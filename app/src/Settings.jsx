@@ -9,6 +9,7 @@ import { ArrowLeft, ChevronRight, Copy, KeyRound, ListChecks, Loader2, LogOut, M
 import SparkMD5 from 'spark-md5'
 import { api, isApp, setShowUntitled, showUntitled } from './api.js'
 import { setShowCrossPaper, showCrossPaper } from './CrossPaper.jsx'
+import { includeCrossPaperInFinishedBooks, setIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
 import { ActionSheet, Bone, Card, EmptyState, notify, Toggle, useLoad } from './ui.jsx'
 import { saveFile, savedMessage } from './shareCard.js'
 import { useNativeBack } from './tabbar.js'
@@ -710,18 +711,28 @@ function UntitledBooks() {
 // Remembered on this device. CrossPaper keeps working when hidden: shared links still open it.
 function CrossPaperShown() {
   const [on, setOn] = useState(showCrossPaper)
+  const [countFinished, setCountFinished] = useState(includeCrossPaperInFinishedBooks)
   return (
-    <label className="flex items-center gap-3 px-4 py-3 text-sm font-medium text-stone-800">
-      <span className="flex-1">Show CrossPaper{isApp ? ' in Browse' : ''}</span>
-      <Toggle
-        checked={on}
-        label="Show CrossPaper"
-        onChange={(next) => {
-          setShowCrossPaper(next)
-          setOn(next)
-        }}
-      />
-    </label>
+    <>
+      <label className="flex items-center gap-3 px-4 py-3 text-sm font-medium text-stone-800">
+        <span className="flex-1">Show CrossPaper{isApp ? ' in Browse' : ''}</span>
+        <Toggle
+          checked={on}
+          label="Show CrossPaper"
+          onChange={(next) => {
+            setShowCrossPaper(next)
+            setOn(next)
+          }}
+        />
+      </label>
+      {on && <label className="flex items-center gap-3 px-4 py-3 pl-8 text-sm font-medium text-stone-800">
+        <span className="flex-1">Count CrossPaper editions as finished books</span>
+        <Toggle checked={countFinished} label="Count CrossPaper editions as finished books" onChange={(next) => {
+          setIncludeCrossPaperInFinishedBooks(next)
+          setCountFinished(next)
+        }} />
+      </label>}
+    </>
   )
 }
 

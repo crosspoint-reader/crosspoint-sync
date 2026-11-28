@@ -2,6 +2,7 @@ import { hasReadingTime, readingStreak } from './readingHistory.js'
 import { useMemo, useState } from 'react'
 import { BookOpen, ChevronRight, Merge } from 'lucide-react'
 import { isApp } from './api.js'
+import { countFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
 import { firstDuplicate } from './Book.jsx'
 import { STATUS, Cover, EmptyAction, EmptyState, ProgressBar, ago, duration, pct, useSwipeTabs } from './ui.jsx'
 
@@ -69,9 +70,11 @@ function sortForTab(list, tab, activity) {
 }
 
 export default function Library({ session, books, summary, activity }) {
+  const includeCrossPaper = useIncludeCrossPaperInFinishedBooks()
   const [tab, setTab] = useState('reading')
   useSwipeTabs(STATUS.map((s) => s.id), tab, setTab)
   const counts = Object.fromEntries(STATUS.map((s) => [s.id, books.filter((b) => b.status === s.id).length]))
+  const finishedCount = countFinishedBooks(books, includeCrossPaper)
   const shown = sortForTab(books.filter((b) => b.status === tab), tab, activity)
   // First book that looks like another synced copy of itself.
   // Only when the books change, not on every render.
@@ -92,12 +95,12 @@ export default function Library({ session, books, summary, activity }) {
             ? [
                 [readingStreak(summary, activity), 'day streak'],
                 [duration(summary.seconds).split(' ')[0], 'read'],
-                [counts.finished, 'finished'],
+                [finishedCount, 'finished'],
               ]
             : [
                 [counts.reading, 'reading'],
                 [read.reduce((n, b) => n + (b.pages_read ?? 0), 0).toLocaleString(), 'pages read'],
-                [counts.finished, 'finished'],
+                [finishedCount, 'finished'],
               ]
           ).map(([v, l]) => (
             <div key={l}>

@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import Library from './Library.jsx'
+import { setIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
 import { localDay } from './readingHistory.js'
 
 vi.mock('./api.js', () => ({ isApp: false, api: { cover: vi.fn() } }))
@@ -14,9 +15,19 @@ const session = {}
 const finished = { document: 'finished', title: 'Finished on CrossInk', status: 'finished', percentage: 0.6, cover_url: '/finished.jpg' }
 const reading = { document: 'reading', title: 'Still reading', status: 'reading', percentage: 0.3, cover_url: '/reading.jpg' }
 
-afterEach(cleanup)
+afterEach(() => { cleanup(); localStorage.clear() })
 
 describe('Library completion updates', () => {
+  it('excludes CrossPaper editions from the finished header while keeping them on the shelf', () => {
+    const paper = { ...finished, document: 'paper', title: 'CrossPaper Nov 16 2026' }
+    const { getByText, getByRole, rerender } = render(<Library session={session} books={[finished, paper]} activity={{ books: [] }} />)
+    expect(getByText('finished').previousElementSibling.textContent).toBe('1')
+    fireEvent.click(getByRole('button', { name: /Finished 2/ }))
+    expect(getByText('CrossPaper Nov 16 2026')).toBeTruthy()
+    act(() => setIncludeCrossPaperInFinishedBooks(true))
+    rerender(<Library session={session} books={[finished, paper]} activity={{ books: [] }} />)
+    expect(getByText('finished').previousElementSibling.textContent).toBe('2')
+  })
   it('shows the grid-derived streak and uses the device total until dated history loads', () => {
     const summary = { devices: [{ device: 'CrossInk' }], current_streak: 8, seconds: 3600, completed: 0 }
     const { getByText, rerender } = render(<Library session={session} books={[]} summary={summary} />)

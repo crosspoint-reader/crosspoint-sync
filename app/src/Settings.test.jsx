@@ -32,12 +32,30 @@ const AUTH = 'https://accounts.spotify.com/authorize?state=s1'
 
 afterEach(() => {
   cleanup()
+  localStorage.clear()
   vi.clearAllMocks()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   vi.useRealTimers()
   env.isApp = false
   deliver = null
+})
+
+it('only offers the finished CrossPaper count while CrossPaper is shown, defaulting off', () => {
+  const props = { session: { ...session, username: 'reader' }, theme: ['system', vi.fn()], onSession: vi.fn(), onLogout: vi.fn() }
+  const { unmount } = render(<Settings {...props} />)
+  const show = screen.getByRole('switch', { name: 'Show CrossPaper' })
+  const count = screen.getByRole('switch', { name: 'Count CrossPaper editions as finished books' })
+  expect(count.getAttribute('aria-checked')).toBe('false')
+  fireEvent.click(count)
+  expect(count.getAttribute('aria-checked')).toBe('true')
+  fireEvent.click(show)
+  expect(screen.queryByRole('switch', { name: 'Count CrossPaper editions as finished books' })).toBeNull()
+  fireEvent.click(show)
+  expect(screen.getByRole('switch', { name: 'Count CrossPaper editions as finished books' }).getAttribute('aria-checked')).toBe('true')
+  unmount()
+  render(<Settings {...props} />)
+  expect(screen.getByRole('switch', { name: 'Count CrossPaper editions as finished books' }).getAttribute('aria-checked')).toBe('true')
 })
 
 describe('LinkForm', () => {
