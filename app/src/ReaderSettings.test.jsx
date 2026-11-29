@@ -1,0 +1,108 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+
+vi.mock('./device.js', () => ({ listReaderSettings: vi.fn(), updateReaderSettings: vi.fn() }))
+vi.mock('./api.js', () => ({ api: { readerSettings: vi.fn(), saveReaderSettings: vi.fn() } }))
+import ReaderSettings from './ReaderSettings.jsx'
+import { listReaderSettings, updateReaderSettings } from './device.js'
+import { api } from './api.js'
+
+const reader = { state: 'ok', base: 'http://reader', status: { device: 'X4', version: '2.0', firmwareFamily: 'crosspoint' } }
+const settings = [
+  { key: 'fontSize', name: 'Reader Font Size', category: 'Reader', type: 'enum', value: 1, options: ['12 pt', '14 pt'] },
+  { key: 'hyphenationEnabled', name: 'Hyphenation', category: 'Reader', type: 'toggle', value: 0 },
+  { key: 'koServerUrl', name: 'Sync server', category: 'Connectivity', type: 'string', value: 'https://sync.example' },
+]
+beforeEach(() => {
+  vi.resetAllMocks()
+  listReaderSettings.mockResolvedValue(settings)
+  updateReaderSettings.mockResolvedValue(undefined)
+  api.readerSettings.mockResolvedValue({ snapshot: null })
+  api.saveReaderSettings.mockImplementation(async (_, payload) => ({ ...payload, saved_at: 123 }))
+})
+afterEach(cleanup)
+
+it('shows a connected reader settings and changes one key in guest mode', async () => {
+  render(<ReaderSettings device={reader} />)
+  expect(await screen.findByText('Reader Font Size')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Sync settings' })).toBeNull()
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Hyphenation' }))
+  await waitFor(() => expect(updateReaderSettings).toHaveBeenCalledWith('http://reader', { hyphenationEnabled: 1 }))
+})
+
+it('saves a portable snapshot and requires a second tap to apply it', async () => {
+  api.readerSettings.mockResolvedValue({ snapshot: { version: 1, settings: [{ key: 'fontSize', type: 'enum', value: 0, option: '12 pt' }] }, source_device: 'X3' })
+  render(<ReaderSettings device={reader} session={{ username: 'me' }} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Apply saved settings' }))
+  expect(within(await screen.findByRole('dialog')).getByText(/Reader Font Size: 12 pt/)).toBeTruthy()
+  expect(updateReaderSettings).toHaveBeenCalledTimes(0)
+  fireEvent.click(await screen.findByRole('button', { name: 'Apply 1 setting' }))
+  await waitFor(() => expect(updateReaderSettings).toHaveBeenCalledWith('http://reader', { fontSize: 0 }))
+  fireEvent.click(screen.getByRole('button', { name: 'Sync settings' }))
+  await waitFor(() => expect(api.saveReaderSettings).toHaveBeenCalled())
+  expect(JSON.stringify(api.saveReaderSettings.mock.calls[0][1])).not.toContain('koServerUrl')
+})
+
+it('does not add an unpreviewed setting if the reader changes before confirmation', async () => {
+  api.readerSettings.mockResolvedValue({ snapshot: { version: 1, settings: [
+    { key: 'fontSize', type: 'enum', value: 0, option: '12 pt' },
+    { key: 'hyphenationEnabled', type: 'toggle', value: 1 },
+  ] }, source_device: 'X3' })
+  const initial = [{ ...settings[0] }, { ...settings[1], value: 1 }, settings[2]]
+  listReaderSettings.mockResolvedValueOnce(initial).mockResolvedValueOnce(initial).mockResolvedValueOnce(settings)
+  render(<ReaderSettings device={reader} session={{ username: 'me' }} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Apply saved settings' }))
+  expect(within(await screen.findByRole('dialog')).getByText(/hyphenationEnabled: Already set/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Apply 1 setting' }))
+  await waitFor(() => expect(updateReaderSettings).toHaveBeenCalled())
+  expect(updateReaderSettings).toHaveBeenCalledWith('http://reader', { fontSize: 0 })
+})
+
+it('explains when the firmware has no settings endpoint', async () => {
+  listReaderSettings.mockResolvedValue(null)
+  render(<ReaderSettings device={reader} />)
+  expect(await screen.findByText(/Update your reader firmware/)).toBeTruthy()
+})
+
+it('reports a partial firmware write after reading settings back', async () => {
+  const saved = { version: 1, settings: [
+    { key: 'fontSize', type: 'enum', value: 0, option: '12 pt' },
+    { key: 'hyphenationEnabled', type: 'toggle', value: 1 },
+  ] }
+  api.readerSettings.mockResolvedValue({ snapshot: saved, source_device: 'X3' })
+  listReaderSettings.mockResolvedValueOnce(settings).mockResolvedValueOnce(settings).mockResolvedValueOnce(settings)
+    .mockResolvedValueOnce([{ ...settings[0], value: 0 }, settings[1], settings[2]])
+  render(<ReaderSettings device={reader} session={{ username: 'me' }} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Apply saved settings' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Apply 2 settings' }))
+  expect(await screen.findByText(/1 setting applied; 1 did not take effect/)).toBeTruthy()
+})
+
+it('does not send a numeric value outside the reader step', async () => {
+  listReaderSettings.mockResolvedValue([{ key: 'screenMargin', name: 'Screen margin', category: 'Reader', type: 'value', value: 10, min: 5, max: 40, step: 5 }])
+  render(<ReaderSettings device={reader} />)
+  const input = await screen.findByRole('spinbutton', { name: 'Screen margin' })
+  fireEvent.change(input, { target: { value: '12' } })
+  fireEvent.blur(input)
+  expect(updateReaderSettings).not.toHaveBeenCalled()
+})
+
+it('warns when a write cannot be verified after the reader disconnects', async () => {
+  api.readerSettings.mockResolvedValue({ snapshot: { version: 1, settings: [{ key: 'fontSize', type: 'enum', value: 0, option: '12 pt' }] }, source_device: 'X3' })
+  listReaderSettings.mockResolvedValueOnce(settings).mockResolvedValueOnce(settings).mockResolvedValueOnce(settings)
+    .mockRejectedValueOnce(new Error('Reader disconnected'))
+  render(<ReaderSettings device={reader} session={{ username: 'me' }} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Apply saved settings' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Apply 1 setting' }))
+  expect(await screen.findByText(/may have changed, but the connection was lost before verification/)).toBeTruthy()
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('clears a stale loading error after Retry succeeds', async () => {
+  listReaderSettings.mockRejectedValueOnce(new Error('Reader disconnected')).mockResolvedValueOnce(settings)
+  render(<ReaderSettings device={reader} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+  await screen.findByText('Reader Font Size')
+  expect(screen.queryByRole('alert')).toBeNull()
+})

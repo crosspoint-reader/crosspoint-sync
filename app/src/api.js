@@ -584,6 +584,8 @@ export const cached = {
 }
 
 export const api = {
+  readerSettings: (s) => call(s, '/api/v1/account/reader-settings', {}, false),
+  saveReaderSettings: (s, payload) => call(s, '/api/v1/account/reader-settings', { method: 'PUT', body: JSON.stringify(payload) }, false),
   readingGoals: async (s) => {
     const version = sessionVersion, revision = goalsVersion
     const sequence = ++goalReadSequence

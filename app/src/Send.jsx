@@ -22,6 +22,7 @@ import { importKind } from './importTypes.js'
 import { listImports, addImport, readImport, removeImport } from './importQueue.js'
 import Plugins from './Plugins.jsx'
 import ReaderFonts from './ReaderFonts.jsx'
+import ReaderSettings from './ReaderSettings.jsx'
 import Wallpaper from './Wallpaper.jsx'
 import { transferProgress } from './epub/log.js'
 import { forgetImport, reconcileImports } from './protectedContent.js'
@@ -439,12 +440,13 @@ const activeImports = new Set()
 
 const TABS = [
   ['', 'Books'],
+  ['settings', 'Settings'],
   ['fonts', 'Fonts'],
   ['wallpaper', 'Sleep screens'],
   ['plugins', 'Plugins'],
 ]
 
-export default function Send({ tab = '' }) {
+export default function Send({ tab = '', session }) {
   const [prefs, setPrefsState] = useState(loadDevicePrefs)
   const [device, setDevice] = useState({ state: 'searching', dirs: [] })
   const [attempt, setAttempt] = useState(0)
@@ -611,7 +613,9 @@ export default function Send({ tab = '' }) {
           ) : (
             <div className="max-w-3xl">
               <Device prefs={prefs} setPrefs={setPrefs} device={device} onRetry={() => setAttempt((a) => a + 1)} books={!tab} />
-              {tab === 'fonts' ? (
+              {tab === 'settings' ? (
+                <ReaderSettings device={device} session={session} />
+              ) : tab === 'fonts' ? (
                 <ReaderFonts base={device.base} device={device.status?.device} />
               ) : tab === 'plugins' ? (
                 <Plugins base={device.base} />

@@ -946,7 +946,7 @@ export function AccountTransfer({ session }) {
   return (
     <Card className="mt-3 space-y-3 p-4">
       <p className="text-sm text-stone-500">Move your library, progress, bookmarks, clippings, device reading history and account preferences between servers. Sign in to the destination account before importing.</p>
-      <p className="text-sm text-stone-500">Passwords, linked services and their imported history, and device-only settings are excluded. Keep the export private: it contains your reading data.</p>
+      <p className="text-sm text-stone-500">Passwords, linked services and their imported history, and local transfer preferences are excluded. A saved reader settings snapshot is included. Keep the export private: it contains your reading data.</p>
       <div className="flex flex-wrap gap-2">
         <button type="button" className={button} disabled={busy || !!archive} onClick={download}>{busy ? 'Working…' : 'Export account data'}</button>
         <button type="button" className={button} disabled={busy || !!archive} onClick={() => input.current.click()}>Import data</button>
@@ -1192,6 +1192,10 @@ export default function Settings({ session, theme, onSession, onLogout, onSignIn
             <CrossPaperShown session={session} />
             {isApp && <CatalogsLink />}
           </Card>
+          {isApp && <>
+            <h3 className={sub}>Reader</h3>
+            <Card className="mt-3"><a href="#/send/settings" className="flex items-center gap-3 px-4 py-3 text-sm font-medium text-stone-800"><Monitor className="size-5 text-stone-500" /><span className="flex-1">Reader settings</span><ChevronRight className="size-4 text-stone-400" /></a></Card>
+          </>}
           <h3 className={sub}>Appearance</h3>
           <div className="mt-2">
             <Appearance theme={theme} />
@@ -1343,6 +1347,8 @@ function GuestSettings({ theme, onSignIn }) {
           <Card className="mt-3">
             <CatalogsLink />
           </Card>
+          <h2 className={section}>Reader</h2>
+          <Card className="mt-3"><a href="#/send/settings" className="flex items-center gap-3 px-4 py-3 text-sm font-medium text-stone-800"><Monitor className="size-5 text-stone-500" /><span className="flex-1">Reader settings</span><ChevronRight className="size-4 text-stone-400" /></a></Card>
         </>
       )}
 

@@ -543,7 +543,7 @@ function Home({ session, onSession, onLogout, theme }) {
 
   let page
   if (route === 'settings') page = id && id !== 'goals' ? <Matches session={session} id={id} /> : <Settings session={session} theme={theme} onSession={onSession} onLogout={onLogout} focusGoals={id === 'goals'} />
-  else if (route === 'send' && isApp) page = <Send tab={id ?? ''} />
+  else if (route === 'send' && isApp) page = <Send tab={id ?? ''} session={session} />
   else if (route === 'crosspaper' && !isApp) page = (
     <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
       <CrossPaper session={session} />

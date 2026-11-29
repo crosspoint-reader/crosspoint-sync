@@ -1,0 +1,152 @@
+import { useEffect, useState } from 'react'
+import { api } from './api.js'
+import { listReaderSettings, updateReaderSettings } from './device.js'
+import { makeSnapshot, planSettingsApply } from './readerSettings.js'
+
+export default function ReaderSettings({ device, session }) {
+  const [items, setItems] = useState()
+  const [saved, setSaved] = useState(null)
+  const [preview, setPreview] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const base = device.state === 'ok' ? device.base : null
+
+  async function reload() {
+    setError('')
+    const next = await listReaderSettings(base)
+    setItems(next)
+    return next
+  }
+  useEffect(() => {
+    let live = true
+    setItems(undefined)
+    setError('')
+    setPreview(null)
+    if (base) listReaderSettings(base).then(v => { if (live) setItems(v) }, e => { if (live) setError(e.message) })
+    return () => { live = false }
+  }, [base])
+  useEffect(() => {
+    let live = true
+    setSaved(null)
+    if (session) api.readerSettings(session).then(v => { if (live) setSaved(v) }, e => { if (live) setError(e.message) })
+    return () => { live = false }
+  }, [session?.username, session?.server])
+
+  async function change(key, value) {
+    setBusy(true)
+    setError('')
+    try {
+      await updateReaderSettings(base, { [key]: value })
+      await reload()
+      setMessage('Reader setting updated')
+    } catch (e) { setError(e.message) }
+    finally { setBusy(false) }
+  }
+  async function save() {
+    setBusy(true)
+    setError('')
+    try {
+      const live = await reload()
+      const { snapshot, omitted } = makeSnapshot(live)
+      const result = await api.saveReaderSettings(session, {
+        snapshot, source_device: String(device.status.device ?? 'Reader'),
+        firmware_family: String(device.status.firmwareFamily ?? 'crosspoint'),
+        firmware_version: String(device.status.version ?? 'unknown'),
+      })
+      setSaved(result)
+      setPreview(null)
+      setMessage(`Saved ${snapshot.settings.length} settings to your account${omitted ? `; ${omitted} device-specific or private settings omitted` : ''}.`)
+    } catch (e) { setError(e.message) }
+    finally { setBusy(false) }
+  }
+  async function openPreview() {
+    setBusy(true)
+    setError('')
+    try {
+      const live = await reload()
+      const names = new Map(live.map(x => [x.key, x.name]))
+      const plan = planSettingsApply(saved.snapshot, live)
+      setPreview({ ...plan, apply: plan.apply.map(x => ({ ...x, name: names.get(x.key) ?? x.key })) })
+    }
+    catch (e) { setError(e.message) }
+    finally { setBusy(false) }
+  }
+  async function apply() {
+    setBusy(true)
+    setError('')
+    try {
+      const plan = planSettingsApply(saved.snapshot, await reload())
+      const reviewed = new Map(preview.apply.map(x => [x.key, x]))
+      const selected = plan.apply.filter(x => reviewed.has(x.key))
+      const patch = Object.fromEntries(selected.map(x => [x.key, plan.patch[x.key]]))
+      let writeError
+      if (selected.length) {
+        try { await updateReaderSettings(base, patch) }
+        catch (e) { writeError = e.message }
+      }
+      let after
+      try { after = await reload() }
+      catch (e) {
+        setMessage(`Reader settings may have changed, but the connection was lost before verification: ${e.message}`)
+        setPreview(null)
+        return
+      }
+      const byKey = new Map(after.map(x => [x.key, x]))
+      const applied = selected.filter(x => {
+        const current = byKey.get(x.key)
+        return current && (x.type === 'enum' ? current.options?.[current.value] === x.option : current.value === x.value)
+      })
+      const failed = selected.filter(x => !applied.includes(x))
+      const failedNames = failed.map(x => reviewed.get(x.key).name).join(', ')
+      setMessage(failed.length ? `${applied.length} ${applied.length === 1 ? 'setting' : 'settings'} applied; ${failed.length} did not take effect: ${failedNames}.${writeError ? ` Reader said: ${writeError}` : ''}` : `${applied.length} ${applied.length === 1 ? 'setting' : 'settings'} applied.`)
+      setPreview(null)
+    } catch (e) { setError(e.message) }
+    finally { setBusy(false) }
+  }
+
+  if (!base) return <p className="mt-5 text-sm text-stone-500">Open File Transfer on your reader, then connect it on the same Wi-Fi.</p>
+  const categories = Object.groupBy?.(items ?? [], x => x.category || 'Other') ?? (items ?? []).reduce((a, x) => { (a[x.category || 'Other'] ??= []).push(x); return a }, {})
+  return <section className="mt-5 space-y-5">
+    <p className="text-sm text-stone-500">Settings on this connected reader. Some settings may not sync across different hardware devices.</p>
+    {items === undefined && !error && <p role="status" className="text-sm text-stone-500">Loading reader settings…</p>}
+    {items === null && <p className="text-sm text-amber-700">Update your reader firmware to manage settings in the app.</p>}
+    {error && <p role="alert" className="text-sm text-red-700">{error} <button onClick={() => reload().catch(e => setError(e.message))} className="underline">Retry</button></p>}
+    {message && <p role="status" className="text-sm text-brand-700">{message}</p>}
+    {items?.length > 0 && <>
+      {Object.entries(categories).map(([category, settings]) => <div key={category}>
+        <h2 className="font-display text-xl font-semibold text-stone-900">{category}</h2>
+        <div className="mt-2 divide-y divide-stone-100 rounded-2xl bg-surface px-4 ring-1 ring-stone-950/10">
+          {settings.map(item => <SettingRow key={item.key} item={item} disabled={busy} onChange={value => change(item.key, value)} />)}
+        </div>
+      </div>)}
+      {session ? <div className="space-y-3 border-t border-stone-200 pt-5">
+        <button type="button" disabled={busy} onClick={save} className="h-11 rounded-xl bg-brand-500 px-4 text-sm font-semibold text-white disabled:opacity-50">Sync settings</button>
+        {saved?.snapshot && <button type="button" disabled={busy} onClick={openPreview} className="ml-2 h-11 rounded-xl px-3 text-sm font-semibold text-brand-700 disabled:opacity-50">Apply saved settings</button>}
+        {preview && <div className="rounded-xl bg-stone-50 p-4 text-sm" role="dialog" aria-label="Apply saved settings preview">
+          <p className="font-semibold">Apply settings from {saved.source_device}?</p>
+          <p className="mt-1 text-stone-500">{preview.apply.length} compatible settings; {preview.skipped.length} skipped. Some settings may not sync across different hardware devices.</p>
+          {preview.apply.length > 0 && <ul className="mt-2 list-inside list-disc text-stone-900">{preview.apply.map(x => <li key={x.key}>{x.name}: {x.type === 'enum' ? x.option : x.type === 'toggle' ? (x.value ? 'On' : 'Off') : x.value}</li>)}</ul>}
+          {preview.skipped.length > 0 && <ul className="mt-2 list-inside list-disc text-stone-600">{preview.skipped.map(x => <li key={x.key}>{x.key}: {x.reason}</li>)}</ul>}
+          <div className="mt-3 flex gap-2">
+            <button type="button" disabled={busy || !preview.apply.length} onClick={apply} className="rounded-lg bg-brand-500 px-3 py-2 font-semibold text-white disabled:opacity-50">Apply {preview.apply.length} {preview.apply.length === 1 ? 'setting' : 'settings'}</button>
+            <button type="button" onClick={() => setPreview(null)} className="px-3 py-2">Cancel</button>
+          </div>
+        </div>}
+      </div> : <p className="text-sm text-stone-500">Sign in to save settings to your account and apply them to another reader.</p>}
+    </>}
+  </section>
+}
+
+function SettingRow({ item, disabled, onChange }) {
+  const [draft, setDraft] = useState(item.value)
+  useEffect(() => setDraft(item.value), [item.value])
+  return <div className="flex min-h-12 items-center gap-3 py-2 text-sm">
+    <label htmlFor={`reader-setting-${item.key}`} className="min-w-0 flex-1 text-stone-900">{item.name}</label>
+    {item.type === 'toggle' ? <input id={`reader-setting-${item.key}`} aria-label={item.name} type="checkbox" checked={item.value === 1} disabled={disabled} onChange={e => onChange(e.target.checked ? 1 : 0)} />
+      : item.type === 'enum' ? <select id={`reader-setting-${item.key}`} aria-label={item.name} value={item.value} disabled={disabled} onChange={e => onChange(Number(e.target.value))} className="max-w-[55%] bg-transparent text-right text-stone-600">{item.options?.map((label, i) => <option key={i} value={i}>{label}</option>)}</select>
+      : item.type === 'value' ? <input id={`reader-setting-${item.key}`} aria-label={item.name} type="number" min={item.min} max={item.max} step={item.step} value={draft} disabled={disabled} onChange={e => setDraft(e.target.value)} onBlur={() => { const n = Number(draft); if (n !== item.value && Number.isInteger(n) && n >= item.min && n <= item.max && Number.isInteger((n - item.min) / item.step)) onChange(n) }} className="w-20 rounded-lg bg-stone-50 p-2 text-right" />
+      : item.type === 'string' ? <input id={`reader-setting-${item.key}`} aria-label={item.name} type="text" value={draft} disabled={disabled} onChange={e => setDraft(e.target.value)} onBlur={() => { if (draft !== item.value) onChange(draft) }} className="w-1/2 rounded-lg bg-stone-50 p-2" />
+      : <span className="text-stone-500">{String(item.value ?? '')}</span>}
+  </div>
+}

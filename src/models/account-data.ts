@@ -6,6 +6,7 @@ import { goalTarget, goalYear } from './reading-goals.js';
 import { cleanDisplayName } from '../routes/profile.js';
 import { seedStatsCounters } from './stats-counters.js';
 import { parseCounterId } from './stats.js';
+import { validateSnapshot } from './reader-settings.js';
 
 // Only portable reading data belongs here; never authentication, secrets, queues or caches.
 export const ACCOUNT_TABLES = [
@@ -13,6 +14,7 @@ export const ACCOUNT_TABLES = [
   'bookmarks', 'clippings', 'stats_device_global', 'stats_device_book',
   'stats_device_day', 'stats_device_book_day', 'reading_sessions',
   'reading_goals',
+  'reader_settings_snapshot',
   'stats_counter_snapshots', 'stats_counter_days', 'reader_history_pages',
 ] as const;
 const localColumns = new Set(['user_id', 'change_seq', 'server_change_seq', 'revision']);
@@ -46,6 +48,7 @@ export function importAccountData(db: DB, userId: number, input: unknown, replac
   }
   // Optional in older version-1 archives. Replacement removes any old targets.
   const data: Record<string, unknown> = { ...input.data, reading_goals: input.data.reading_goals === undefined ? [] : input.data.reading_goals,
+    reader_settings_snapshot: input.data.reader_settings_snapshot === undefined ? [] : input.data.reader_settings_snapshot,
     stats_counter_snapshots: input.data.stats_counter_snapshots === undefined ? [] : input.data.stats_counter_snapshots,
     stats_counter_days: input.data.stats_counter_days === undefined ? [] : input.data.stats_counter_days,
     reader_history_pages: input.data.reader_history_pages === undefined ? [] : input.data.reader_history_pages };
@@ -86,6 +89,11 @@ export function importAccountData(db: DB, userId: number, input: unknown, replac
       if ('counter_id' in row && parseCounterId(row.counter_id) === null) return invalid(`Invalid ${table}.counter_id.`);
       if ('percentage' in row && (Number(row.percentage) < 0 || Number(row.percentage) > 1)) return invalid(`Invalid percentage in ${table}.`);
       if (table === 'reading_goals' && (!goalYear(row.year) || !goalTarget(row.target))) return invalid('Invalid reading goal.');
+      if (table === 'reader_settings_snapshot') {
+        let parsed: unknown;
+        try { parsed = JSON.parse(String(row.snapshot)); } catch { return invalid('Invalid reader settings snapshot.'); }
+        if (rows.length > 1 || typeof row.snapshot !== 'string' || row.snapshot.length > 12_000 || !validateSnapshot(parsed) || typeof row.source_device !== 'string' || row.source_device.length > 80 || typeof row.firmware_family !== 'string' || row.firmware_family.length > 80 || typeof row.firmware_version !== 'string' || row.firmware_version.length > 80) return invalid('Invalid reader settings snapshot.');
+      }
       if ('seconds' in row && (Number(row.seconds) < 0 || Number(row.seconds) > 4294967295)) return invalid(`Invalid seconds in ${table}.`);
       if ('date' in row && (typeof row.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(row.date) || !Number.isFinite(Date.parse(row.date)) || new Date(row.date).toISOString().slice(0, 10) !== row.date)) return invalid(`Invalid date in ${table}.`);
       if (table === 'reading_sessions' && (Number(row.ended_at) < Number(row.started_at) || Number(row.seconds) > Number(row.ended_at) - Number(row.started_at))) return invalid('Invalid reading session duration.');
