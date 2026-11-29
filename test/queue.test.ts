@@ -101,6 +101,34 @@ describe('connector queue', () => {
     expect(left.map((r) => [r.connector_id, JSON.parse(r.payload).percentage])).toEqual([['hardcover', 0.6], ['readwise', 0.6]]);
   });
 
+  it("doesn't hold highlights back behind other books' positions", () => {
+    const db = freshDb();
+    enqueue(db, 1, 'readwise-reader', ev({ kind: 'highlight' }), 'highlight:c1', 100);
+    // A busy server: more due positions than one drain takes, all newer than the highlight.
+    for (let i = 0; i < 25; i++) {
+      enqueue(db, 1, 'hardcover', ev({ document: String(i).padStart(32, '0') }), 'progress', 150 + i);
+    }
+    const batch = claimReady(db, 20, 200);
+    expect(batch).toHaveLength(20);
+    expect(batch[0].kind).toBe('highlight:c1');
+  });
+
+  it("still sends a book's due position before that book's highlights", () => {
+    const db = freshDb();
+    enqueue(db, 1, 'readwise-reader', ev({ kind: 'highlight' }), 'highlight:c1', 100);
+    enqueue(db, 1, 'readwise-reader', ev({ document: 'b'.repeat(32) }), 'progress', 120);
+    enqueue(db, 1, 'readwise-reader', ev(), 'progress', 150);
+    expect(claimReady(db, 10, 200).map((r) => [r.document[0], r.kind]))
+      .toEqual([['b', 'progress'], ['a', 'progress'], ['a', 'highlight:c1']]);
+    // A batch that can't fit the position doesn't take the highlight ahead of it.
+    expect(claimReady(db, 2, 200).map((r) => r.kind)).toEqual(['progress', 'progress']);
+    // A position still backing off doesn't hold the highlight.
+    const [, pos] = claimReady(db, 10, 200);
+    markFailed(db, pos, 'boom', true, 200);
+    expect(claimReady(db, 10, 200).map((r) => [r.document[0], r.kind]))
+      .toEqual([['a', 'highlight:c1'], ['b', 'progress']]);
+  });
+
   it('retryable failure backs off; non-retryable dead-letters immediately', () => {
     const db = freshDb();
     enqueue(db, 1, 'hardcover', ev(), 'progress', 100);
