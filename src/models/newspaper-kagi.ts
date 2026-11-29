@@ -165,12 +165,18 @@ export function kagiSettings(db: DB, userId: number): string[] {
   return row ? JSON.parse(String(row.categories)) : [];
 }
 
-export function saveKagiSettings(db: DB, userId: number, value: unknown): boolean {
+export function kagiTimezone(db: DB, userId: number): number {
+  const row = db.prepare('SELECT tz_offset FROM news_kagi_settings WHERE user_id = ?').get(userId);
+  return row ? Number(row.tz_offset) : 0;
+}
+
+export function saveKagiSettings(db: DB, userId: number, value: unknown, offset = 0): boolean {
   if (!Array.isArray(value) || value.length > MAX_CATEGORIES ||
       value.some((id) => typeof id !== 'string' || !SLUG.test(id)) || new Set(value).size !== value.length) return false;
   if (!value.length) db.prepare('DELETE FROM news_kagi_settings WHERE user_id = ?').run(userId);
-  else db.prepare(`INSERT INTO news_kagi_settings (user_id, categories) VALUES (?, ?)
-    ON CONFLICT(user_id) DO UPDATE SET categories = excluded.categories`).run(userId, JSON.stringify(value));
+  else db.prepare(`INSERT INTO news_kagi_settings (user_id, categories, tz_offset) VALUES (?, ?, ?)
+    ON CONFLICT(user_id) DO UPDATE SET categories = excluded.categories, tz_offset = excluded.tz_offset`)
+    .run(userId, JSON.stringify(value), offset);
   return true;
 }
 

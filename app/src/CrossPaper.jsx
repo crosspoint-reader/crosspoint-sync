@@ -347,9 +347,11 @@ export default function CrossPaper({ session, aside }) {
                   <p className="truncate font-display text-[0.95rem] text-stone-900">{a.title}</p>
                   <p className="truncate text-xs text-stone-500">{a.section}</p>
                 </div>
-                <button onClick={() => run(() => api.removeArticle(session, a.id))} aria-label={`Remove ${a.title}`} className={remove}>
-                  <X className="size-4" />
-                </button>
+                {a.removable !== false && (
+                  <button onClick={() => run(() => api.removeArticle(session, a.id))} aria-label={`Remove ${a.title}`} className={remove}>
+                    <X className="size-4" />
+                  </button>
+                )}
               </li>
             ))}
           </ul>

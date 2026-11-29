@@ -5,14 +5,13 @@ import type { HttpTransport } from '../../connectors/types.js';
 import { escapeXml } from '../../connectors/kindle-fiona.js';
 import { addFeed, buildEpub, issueArticles, issueTitle, NewspaperError, PAPER_NAME, refreshFeeds, rollUp, saveArticle } from '../../models/newspaper.js';
 
-import { assignKagiIssue, kagiArticles, kagiIssues, kagiProvider, kagiSettings, saveKagiSettings } from '../../models/newspaper-kagi.js';
+import { assignKagiIssue, kagiArticles, kagiIssues, kagiProvider, kagiSettings, kagiTimezone, saveKagiSettings } from '../../models/newspaper-kagi.js';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Today's date where the reader is; tz is minutes behind UTC, as in the stats API. */
-function localDay(c: Context): { today: string; offset: number } {
-  const tz = Number(c.req.query('tz') ?? 0);
-  // ponytail: a reader fetching over OPDS sends no tz, so its paper rolls over at UTC midnight; store a per-user tz if that matters.
+function localDay(c: Context, fallbackOffset = 0): { today: string; offset: number } {
+  const tz = Number(c.req.query('tz') ?? fallbackOffset);
   const offset = Number.isFinite(tz) ? Math.max(-840, Math.min(840, tz)) : 0;
   return { today: new Date(Date.now() - offset * 60_000).toISOString().slice(0, 10), offset };
 }
@@ -38,10 +37,10 @@ export function newspaperRoutes(db: DB, http: HttpTransport, kagiEnabled = false
     app.put('/newspaper/kagi', async (c) => {
       const body = await c.req.json().catch(() => null);
       const userId = c.get('user').id;
-      if (!saveKagiSettings(db, userId, body?.categories)) {
+      const { today, offset } = localDay(c, kagiTimezone(db, userId));
+      if (!saveKagiSettings(db, userId, body?.categories, offset)) {
         return c.json({ message: 'Choose up to five distinct Kagi News categories.' }, 422);
       }
-      const { today } = localDay(c);
       await assignKagiIssue(db, userId, today, kagi).catch(() => {});
       return c.json({ ok: true });
     });
@@ -58,11 +57,12 @@ export function newspaperRoutes(db: DB, http: HttpTransport, kagiEnabled = false
   // Articles with no issue are waiting for today's edition; the rest belong to past editions.
   app.get('/newspaper', (c) => {
     const userId = c.get('user').id;
-    const { today, offset } = localDay(c);
+    const { today, offset } = localDay(c, kagiTimezone(db, userId));
     rollUp(db, userId, today, offset);
     const briefings = kagiIssues(db, userId, today);
     const briefingArticles = briefings.flatMap((snapshot) => kagiArticles(snapshot).map((article, index) => ({
-      id: `kagi-${snapshot.issue}-${index}`, issue: snapshot.issue === today ? null : snapshot.issue, title: article.title,
+      id: `kagi-${snapshot.issue}-${index}`, issue: snapshot.issue === today ? null : snapshot.issue,
+      removable: false, title: article.title,
       url: article.url, section: article.category ? `Kagi News · ${article.category}` : 'Kagi News',
     })));
     return c.json({
@@ -108,7 +108,7 @@ export function newspaperRoutes(db: DB, http: HttpTransport, kagiEnabled = false
   app.get('/newspaper/issue/:file', async (c) => {
     const userId = c.get('user').id;
     const name = c.req.param('file').replace(/\.epub$/, '');
-    const { today, offset } = localDay(c);
+    const { today, offset } = localDay(c, kagiTimezone(db, userId));
     rollUp(db, userId, today, offset);
     const date = name === 'today' ? today : name;
     if (!DATE_RE.test(date)) return c.json({ message: 'Unknown issue.' }, 404);

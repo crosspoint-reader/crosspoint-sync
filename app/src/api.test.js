@@ -19,6 +19,20 @@ beforeEach(async () => {
   fetchMock.mockReset()
 })
 
+it('saves Kagi categories using the reader timezone', async () => {
+  const offset = vi.spyOn(Date.prototype, 'getTimezoneOffset').mockReturnValue(480)
+  try {
+    fetchMock.mockResolvedValueOnce(response({ ok: true }))
+    await api.saveCrossPaperKagi(session('reader'), ['world'])
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://sync.test/api/v1/newspaper/kagi?tz=480',
+      expect.objectContaining({ method: 'PUT' }),
+    )
+  } finally {
+    offset.mockRestore()
+  }
+})
+
 it('keeps saved goals offline and rejects a late read after removal', async () => {
   const s = session('reader')
   const year = new Date().getFullYear()

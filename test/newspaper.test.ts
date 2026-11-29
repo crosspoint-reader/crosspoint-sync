@@ -113,23 +113,28 @@ describe('newspaper', () => {
     } });
     const { headers, username } = await registerUser(app);
     const root = '/api/v1/newspaper';
+    const localTz = new Date().getUTCHours() < 12 ? 840 : -720;
     const catalog = await app.request(root + '/kagi/categories', { headers });
     expect(catalog.status).toBe(200);
     expect(await catalog.json()).toEqual({ categories: [{ id: 'world', name: 'World' }] });
-    const config = await app.request(root + '/kagi', {
+    const config = await app.request(root + `/kagi?tz=${localTz}`, {
       method: 'PUT', headers, body: JSON.stringify({ categories: ['world'] }),
     });
     expect(config.status).toBe(200);
-    const ready = await (await app.request(root, { headers })).json();
+    const ready = await (await app.request(root + `?tz=${localTz}`, { headers })).json();
     expect(ready.articles).toEqual(expect.arrayContaining([
-      expect.objectContaining({ title: 'Ports & tides', issue: null }),
+      expect.objectContaining({ title: 'Ports & tides', issue: null, removable: false }),
     ]));
-    const kagiOnly = await app.request(root + '/issue/today.epub', { headers });
+    const kagiOnly = await app.request(root + `/issue/today.epub?tz=${localTz}`, { headers });
     expect(kagiOnly.status).toBe(200);
     expect((await entries(Buffer.from(await kagiOnly.arrayBuffer())))['OEBPS/nav.xhtml']).toContain('Ports &amp; tides');
+    const authorization = 'Basic ' + Buffer.from(username + ':' + headers['x-auth-key']).toString('base64');
+    const opdsOnly = await app.request('/opds/crosspaper/today.epub', { headers: { authorization } });
+    expect(opdsOnly.status).toBe(200);
+    expect((await entries(Buffer.from(await opdsOnly.arrayBuffer())))['OEBPS/nav.xhtml']).toContain('Ports &amp; tides');
     await app.request(root + '/articles', post(headers, 'https://news.test/story'));
     const pull = async () => {
-      const response = await app.request(root + '/issue/today.epub', { headers });
+      const response = await app.request(root + `/issue/today.epub?tz=${localTz}`, { headers });
       expect(response.status).toBe(200);
       return entries(Buffer.from(await response.arrayBuffer()));
     };
@@ -140,7 +145,6 @@ describe('newspaper', () => {
     expect(files['OEBPS/a2.xhtml']).toContain('https://news.kagi.com/api-docs');
     expect(files['OEBPS/a2.xhtml']).not.toContain('javascript:');
     expect((await pull())['OEBPS/a2.xhtml']).toBe(files['OEBPS/a2.xhtml']);
-    const authorization = 'Basic ' + Buffer.from(username + ':' + headers['x-auth-key']).toString('base64');
     const opds = await app.request('/opds/crosspaper/today.epub', { headers: { authorization } });
     expect(opds.status).toBe(200);
     expect((await entries(Buffer.from(await opds.arrayBuffer())))['OEBPS/a2.xhtml']).toBe(files['OEBPS/a2.xhtml']);
