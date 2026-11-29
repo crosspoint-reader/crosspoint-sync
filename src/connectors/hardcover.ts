@@ -176,12 +176,27 @@ async function accessToken(cred: Credential, http: HttpTransport): Promise<strin
   return tokens.access_token;
 }
 
+// Hardcover answers 429 once about 10 requests arrive close together (#158), and
+// one progress push alone makes several. Requests on a token go out at most one
+// per MIN_GAP_MS. Tests set HARDCOVER_MIN_GAP_MS=0.
+const MIN_GAP_MS = Number(process.env.HARDCOVER_MIN_GAP_MS ?? 1000);
+const nextSlot = new Map<string, number>();
+
+async function waitTurn(token: string): Promise<void> {
+  const now = Date.now();
+  for (const [t, at] of nextSlot) if (at <= now) nextSlot.delete(t);
+  const at = Math.max(now, nextSlot.get(token) ?? 0);
+  nextSlot.set(token, at + MIN_GAP_MS);
+  if (at > now) await new Promise((resolve) => setTimeout(resolve, at - now));
+}
+
 async function gql(
   http: HttpTransport,
   token: string,
   query: string,
   variables: Record<string, unknown>
 ): Promise<{ data?: any; errors?: { message: string }[]; status: number }> {
+  if (MIN_GAP_MS > 0) await waitTurn(token);
   const res = await http(ENDPOINT, {
     method: 'POST',
     headers: {
@@ -689,6 +704,7 @@ export const hardcoverConnector: Connector = {
   tier: 1,
   capabilities: { read: false, write: true },
   carries: ['progress', 'finished', 'highlight'],
+  highlightsAppendOnly: true,
   options: [
     { key: 'highlights', label: 'Post highlights as journal quotes', default: false, gates: 'highlight' },
     {

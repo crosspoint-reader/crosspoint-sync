@@ -231,6 +231,11 @@ export interface Connector {
    *    always applies regardless of metadata.
    */
   matchBy?: 'document' | 'metadata';
+  /**
+   * Each highlight push adds a new item on the service instead of updating one,
+   * so a clipping it already has, or has queued, is not queued again.
+   */
+  highlightsAppendOnly?: boolean;
 
   /** PKCE sign-in details. */
   oauth?(): OAuthConfig;
