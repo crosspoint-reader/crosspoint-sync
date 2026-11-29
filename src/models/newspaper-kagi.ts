@@ -173,8 +173,7 @@ export function kagiTimezone(db: DB, userId: number): number {
 export function saveKagiSettings(db: DB, userId: number, value: unknown, offset = 0): boolean {
   if (!Array.isArray(value) || value.length > MAX_CATEGORIES ||
       value.some((id) => typeof id !== 'string' || !SLUG.test(id)) || new Set(value).size !== value.length) return false;
-  if (!value.length) db.prepare('DELETE FROM news_kagi_settings WHERE user_id = ?').run(userId);
-  else db.prepare(`INSERT INTO news_kagi_settings (user_id, categories, tz_offset) VALUES (?, ?, ?)
+  db.prepare(`INSERT INTO news_kagi_settings (user_id, categories, tz_offset) VALUES (?, ?, ?)
     ON CONFLICT(user_id) DO UPDATE SET categories = excluded.categories, tz_offset = excluded.tz_offset`)
     .run(userId, JSON.stringify(value), offset);
   return true;

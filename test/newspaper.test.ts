@@ -153,6 +153,9 @@ describe('newspaper', () => {
     });
     expect(remove.status).toBe(200);
     expect((await pull())['OEBPS/a2.xhtml']).toBe(files['OEBPS/a2.xhtml']);
+    const opdsAfterRemoval = await app.request('/opds/crosspaper/today.epub', { headers: { authorization } });
+    expect(opdsAfterRemoval.status).toBe(200);
+    expect((await entries(Buffer.from(await opdsAfterRemoval.arrayBuffer())))['OEBPS/a2.xhtml']).toBe(files['OEBPS/a2.xhtml']);
     expect(requests.filter((url) => url.includes('/stories?'))).toHaveLength(1);
     const overview = await (await app.request(root, { headers })).json();
     expect(overview.kagi.categories).toEqual([]);
