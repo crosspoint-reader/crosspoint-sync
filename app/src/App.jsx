@@ -14,6 +14,7 @@ import Book from './Book.jsx'
 import Stats from './Stats.jsx'
 import Send from './Send.jsx'
 import CrossPaper, { useShowCrossPaper } from './CrossPaper.jsx'
+import { syncCrossPaperFinishedPreference, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
 import Settings, { Matches } from './Settings.jsx'
 import Browse from './Browse.jsx'
 import Clippings from './Clippings.jsx'
@@ -424,6 +425,11 @@ function useIncomingFiles() {
 
 function Home({ session, onSession, onLogout, theme }) {
   useIncomingFiles()
+  const includeCrossPaper = useIncludeCrossPaperInFinishedBooks(session)
+  useEffect(() => {
+    if (!api.crossPaperCounts) return
+    syncCrossPaperFinishedPreference(session, api.crossPaperCounts).catch(() => {})
+  }, [session])
   useEffect(() => {
     if (!isApp) return
     let live = true, stop
@@ -462,7 +468,7 @@ function Home({ session, onSession, onLogout, theme }) {
   )
   useEffect(() => {
     updateWidget({ session, books, summary, activity, goals })
-  }, [session, books, summary, activity, goals])
+  }, [session, books, summary, activity, goals, includeCrossPaper])
   useEffect(() => {
     const now = new Date(), midnight = new Date(now)
     midnight.setHours(24, 0, 0, 0)

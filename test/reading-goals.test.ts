@@ -12,6 +12,31 @@ async function fixture() {
 }
 
 describe('optional yearly reading goals', () => {
+  it('excludes CrossPaper editions by default and includes them after the account opts in', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-28T12:00:00Z'));
+    const s = await fixture();
+    const year = new Date().getUTCFullYear();
+    await s.put(year, 12);
+    const paper = 'p'.repeat(32);
+    const novel = 'n'.repeat(32);
+    const finish = Date.parse(`${year}-06-01T12:00:00Z`) / 1000;
+    const insert = s.db.prepare("INSERT INTO documents (user_id, document, title, status, finished_date, updated_at) VALUES (?, ?, ?, 'finished', ?, 0)");
+    insert.run(s.id, paper, 'CrossPaper Jun 1 ' + year, finish);
+    insert.run(s.id, novel, 'A novel', finish);
+    expect((await s.get()).goals[0].completed).toBe(1);
+    expect(await (await s.app.request('/api/v1/stats/overview', { headers: s.headers })).json()).toMatchObject({ books_finished: 1, finished_this_year: 1 });
+    expect((await s.get()).recent_finished).toEqual([{ document: novel, title: 'A novel' }]);
+    expect(await (await s.app.request('/api/v1/account/crosspaper-counts', { headers: s.headers })).json()).toEqual({ include_finished: false });
+    expect((await s.app.request('/api/v1/account/crosspaper-counts', { method: 'PUT', headers: s.headers, body: JSON.stringify({ include_finished: 'yes' }) })).status).toBe(400);
+    expect((await s.app.request('/api/v1/account/crosspaper-counts', { method: 'PUT', headers: s.headers, body: JSON.stringify({ include_finished: true }) })).status).toBe(200);
+    expect((await s.get()).goals[0].completed).toBe(2);
+    expect(await (await s.app.request('/api/v1/stats/overview', { headers: s.headers })).json()).toMatchObject({ books_finished: 2, finished_this_year: 2 });
+    expect((await s.get()).recent_finished.map((b: { title: string }) => b.title).sort()).toEqual(['A novel', 'CrossPaper Jun 1 ' + year]);
+    expect((await s.app.request('/api/v1/account/crosspaper-counts', { method: 'PUT', headers: s.headers, body: JSON.stringify({ include_finished: false }) })).status).toBe(200);
+    expect((await s.get()).goals[0].completed).toBe(1);
+    s.db.close();
+  });
   it('starts disabled, keeps years independent, and removes a goal without affecting reading data', async () => {
     const s = await fixture();
     expect((await s.get()).goals).toEqual([]);
@@ -106,17 +131,25 @@ describe('optional yearly reading goals', () => {
   it('exports targets, restores them, accepts older archives, and clears them with reading data', async () => {
     const s = await fixture();
     await s.put(2026, 12);
+    await s.app.request('/api/v1/account/crosspaper-counts', { method: 'PUT', headers: s.headers, body: JSON.stringify({ include_finished: true }) });
     const archive = await (await s.app.request('/api/v1/account/export', { headers: s.headers })).json();
     expect(archive.data.reading_goals).toEqual([{ year: 2026, target: 12 }]);
+    expect(archive.profile.include_crosspaper_finished).toBe(true);
     const restore = (data: unknown) => s.app.request('/api/v1/account/import', { method: 'POST', headers: s.headers, body: JSON.stringify({ archive: data, mode: 'replace' }) });
     expect((await restore(archive)).status).toBe(200);
     expect((await s.get()).goals[0].target).toBe(12);
+    expect(await (await s.app.request('/api/v1/account/crosspaper-counts', { headers: s.headers })).json()).toEqual({ include_finished: true });
+    archive.profile.include_crosspaper_finished = null;
+    expect((await restore(archive)).status).toBe(400);
+    archive.profile.include_crosspaper_finished = true;
     archive.data.reading_goals[0].target = 0;
     expect((await restore(archive)).status).toBe(400);
     expect((await s.get()).goals[0].target).toBe(12);
     delete archive.data.reading_goals;
+    delete archive.profile.include_crosspaper_finished;
     expect((await restore(archive)).status).toBe(200);
     expect((await s.get()).goals).toEqual([]);
+    expect(await (await s.app.request('/api/v1/account/crosspaper-counts', { headers: s.headers })).json()).toEqual({ include_finished: false });
     await s.put(2026, 15);
     await s.app.request('/api/v1/account/data', { method: 'DELETE', headers: s.headers });
     expect((await s.get()).goals).toEqual([]);

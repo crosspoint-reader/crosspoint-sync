@@ -9,6 +9,7 @@ import { readTrackerCsv, trackerPreview, importTracker } from '../../models/trac
 import { MAX_HISTORY_FILE, readHistoryFile, prepareHistory, historyPreview, importHistory, HistoryPageValidationError } from '../../models/koinsight-import.js';
 import { autoPauseDays, setAutoPauseDays } from '../../models/pause.js';
 import { goalTarget, goalYear, goalTimezone, readingGoals } from '../../models/reading-goals.js';
+import { includeCrossPaperFinished, setIncludeCrossPaperFinished } from '../../models/crosspaper-counts.js';
 import { claimMasterAccount, issueMasterToken } from '../auth.js';
 import { decryptSecret } from '../../crypto/secrets.js';
 
@@ -19,6 +20,15 @@ import { decryptSecret } from '../../crypto/secrets.js';
  */
 export function meRoutes(db: DB): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
+
+  app.get('/account/crosspaper-counts', (c) => c.json({ include_finished: includeCrossPaperFinished(db, c.get('user').id) }));
+  app.put('/account/crosspaper-counts', async (c) => {
+    let include: unknown;
+    try { include = (await c.req.json())?.include_finished; } catch { /* validated below */ }
+    if (typeof include !== 'boolean') return c.json({ message: 'Send { include_finished: boolean }' }, 400);
+    setIncludeCrossPaperFinished(db, c.get('user').id, include);
+    return c.json({ include_finished: include });
+  });
 
   app.get('/account/reading-goals', (c) => c.json(readingGoals(db, c.get('user').id, goalTimezone(c.req.query('tz')))));
   app.put('/account/reading-goals/:year', async (c) => {

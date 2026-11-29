@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DOC, makeTestApp, registerUser } from './helpers.js';
 import { resetEncryptionKeyCache } from '../src/crypto/secrets.js';
 import { SAVE_CREDENTIAL, type HttpTransport } from '../src/connectors/types.js';
@@ -931,6 +931,42 @@ describe('hardcover connector (unit)', () => {
     expect(r.ok).toBe(false);
     expect(r.error).toBe('invalid token format');
   });
+
+  // #148: Hardcover creates the quote but returns no journal row, and each retry posted a copy.
+  const quote = (transport: HttpTransport) =>
+    hardcoverConnector.push(
+      { token: 't' },
+      { externalId: '42', confidence: 1 },
+      { kind: 'highlight', document: DOC, timestamp: 1, highlight: { text: 'a line' } },
+      transport
+    );
+
+  it.each([
+    ['a null journal row', { data: { insert_reading_journal: { reading_journal: null } } }],
+    ['an empty body', {}],
+  ])('does not resend a quote when Hardcover answers 200 with %s', async (_label, body) => {
+    const fake = fakeTransport();
+    fake.on('InsQuote', 200, body);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const r = await quote(fake.transport);
+      expect(r.ok).toBe(true);
+      expect(fake.calls.filter((c) => c.body?.includes('InsQuote'))).toHaveLength(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it.each([
+    [429, true],
+    [408, true],
+    [413, false],
+  ])('fails a quote that got HTTP %i (retryable: %s)', async (status, retryable) => {
+    const fake = fakeTransport();
+    fake.on('InsQuote', status, {});
+    const r = await quote(fake.transport);
+    expect(r).toMatchObject({ ok: false, retryable });
+  });
 });
 
 describe('bookorbit connector', () => {
@@ -1065,6 +1101,31 @@ describe('bookorbit connector', () => {
     const m = await bookorbitConnector.match(cred('m'), { document: 'd', title: 'Foundryside', author: 'Robert Jackson Bennett', filename: null }, fake.transport);
     expect(m?.externalId).toBe('12');
     expect(m?.externalEdition).toBe('71');
+  });
+
+  it.each([
+    ['a media overlay', { mediaOverlay: true }],
+    ['a .readaloud.epub name', { filename: 'Foundryside.readaloud.epub' }],
+  ])('skips the read-along EPUB marked by %s', async (_label, readAlong) => {
+    const fake = fakeTransport();
+    fake.on('/auth/login', 200, LOGIN);
+    fake.on('/books/search', 200, [{ id: 12, title: 'Foundryside', authors: ['Robert Jackson Bennett'], formats: ['epub'] }]);
+    fake.on('/books/12', 200, { id: 12, files: [
+      { id: 80, format: 'epub', role: 'primary', sizeBytes: 300_000_000, ...readAlong },
+      { id: 82, format: 'epub', role: 'alternate', sizeBytes: 4_000_000, filename: 'Foundryside (copy).epub' },
+      { id: 81, format: 'epub', role: 'alternate', sizeBytes: 2_000_000, filename: 'Foundryside.epub' },
+    ] });
+    const m = await bookorbitConnector.match(cred('ra'), { document: 'd', title: 'Foundryside', author: 'Robert Jackson Bennett', filename: null }, fake.transport);
+    expect(m?.externalEdition).toBe('81');
+  });
+
+  it('falls back to a read-along EPUB when the book has no other', async () => {
+    const fake = fakeTransport();
+    fake.on('/auth/login', 200, LOGIN);
+    fake.on('/books/search', 200, [{ id: 12, title: 'Foundryside', authors: ['Robert Jackson Bennett'], formats: ['epub'] }]);
+    fake.on('/books/12', 200, { id: 12, files: [{ id: 80, format: 'epub', role: 'primary', mediaOverlay: true }] });
+    const m = await bookorbitConnector.match(cred('ro'), { document: 'd', title: 'Foundryside', author: 'Robert Jackson Bennett', filename: null }, fake.transport);
+    expect(m?.externalEdition).toBe('80');
   });
 
   it('pushes percentage and XPointer, and marks finished books read', async () => {
