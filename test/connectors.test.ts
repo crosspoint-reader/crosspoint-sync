@@ -759,6 +759,15 @@ describe('hardcover quotes are posted once', () => {
     await clip('so good');
     await drainQueue(db, fake.transport, 10, later());
     expect(inserts()).toBe(3);
+
+    // Matched to another book: that book doesn't have it yet.
+    await app.request(`/api/v1/connectors/hardcover/matches/${DOC}`, {
+      method: 'PUT', headers, body: JSON.stringify({ external_id: '43' }),
+    });
+    expect(await (await syncNow()).json()).toMatchObject({ queued: 1 });
+    await drainQueue(db, fake.transport, 10, later());
+    expect(inserts()).toBe(4);
+    expect(JSON.parse(fake.calls.filter((c) => c.body?.includes('InsQuote')).at(-1)!.body!).variables.object.book_id).toBe(43);
   });
 });
 
