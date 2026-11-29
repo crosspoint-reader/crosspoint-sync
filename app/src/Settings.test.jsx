@@ -8,7 +8,7 @@ vi.mock('./api.js', () => ({
   showUntitled: vi.fn(() => false),
   setShowUntitled: vi.fn(),
   cached: { readingGoals: () => null },
-  api: { candidates: vi.fn(), searchConnector: vi.fn(), exportAccount: vi.fn(), importAccount: vi.fn(), oauthBegin: vi.fn(), oauthComplete: vi.fn(), connectors: vi.fn(), linkConnector: vi.fn(), setClientId: vi.fn(), removeClientId: vi.fn(), syncConnector: vi.fn(), unlinkConnector: vi.fn(), clearData: vi.fn(), deleteAccount: vi.fn(), autoPause: vi.fn(), setAutoPause: vi.fn(), profile: vi.fn(), setProfile: vi.fn(), setDisplayName: vi.fn(), recoveryToken: vi.fn(() => Promise.resolve({ token: null })), newRecoveryToken: vi.fn() },
+  api: { candidates: vi.fn(), searchConnector: vi.fn(), exportAccount: vi.fn(), importAccount: vi.fn(), oauthBegin: vi.fn(), oauthComplete: vi.fn(), connectors: vi.fn(), linkConnector: vi.fn(), setClientId: vi.fn(), removeClientId: vi.fn(), syncConnector: vi.fn(), unlinkConnector: vi.fn(), clearData: vi.fn(), deleteAccount: vi.fn(), autoPause: vi.fn(), setAutoPause: vi.fn(), crossPaperCounts: vi.fn(), setCrossPaperCounts: vi.fn(async () => ({ include_finished: true })), profile: vi.fn(), setProfile: vi.fn(), setDisplayName: vi.fn(), recoveryToken: vi.fn(() => Promise.resolve({ token: null })), newRecoveryToken: vi.fn() },
 }))
 vi.mock('./shareCard.js', async (actual) => ({ ...(await actual()), saveFile: vi.fn() }))
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }))
@@ -41,14 +41,15 @@ afterEach(() => {
   deliver = null
 })
 
-it('only offers the finished CrossPaper count while CrossPaper is shown, defaulting off', () => {
+it('only offers the finished CrossPaper count while CrossPaper is shown, defaulting off', async () => {
   const props = { session: { ...session, username: 'reader' }, theme: ['system', vi.fn()], onSession: vi.fn(), onLogout: vi.fn() }
   const { unmount } = render(<Settings {...props} />)
   const show = screen.getByRole('switch', { name: 'Show CrossPaper' })
   const count = screen.getByRole('switch', { name: 'Count CrossPaper editions as finished books' })
   expect(count.getAttribute('aria-checked')).toBe('false')
   fireEvent.click(count)
-  expect(count.getAttribute('aria-checked')).toBe('true')
+  await waitFor(() => expect(count.getAttribute('aria-checked')).toBe('true'))
+  expect(api.setCrossPaperCounts).toHaveBeenCalledWith(props.session, true)
   fireEvent.click(show)
   expect(screen.queryByRole('switch', { name: 'Count CrossPaper editions as finished books' })).toBeNull()
   fireEvent.click(show)

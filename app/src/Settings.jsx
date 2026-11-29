@@ -9,7 +9,7 @@ import { ArrowLeft, ChevronRight, Copy, KeyRound, ListChecks, Loader2, LogOut, M
 import SparkMD5 from 'spark-md5'
 import { api, isApp, setShowUntitled, showUntitled } from './api.js'
 import { setShowCrossPaper, showCrossPaper } from './CrossPaper.jsx'
-import { includeCrossPaperInFinishedBooks, setIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
+import { setIncludeCrossPaperInFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
 import { ActionSheet, Bone, Card, EmptyState, notify, Toggle, useLoad } from './ui.jsx'
 import { saveFile, savedMessage } from './shareCard.js'
 import { useNativeBack } from './tabbar.js'
@@ -709,9 +709,10 @@ function UntitledBooks() {
 }
 
 // Remembered on this device. CrossPaper keeps working when hidden: shared links still open it.
-function CrossPaperShown() {
+function CrossPaperShown({ session }) {
   const [on, setOn] = useState(showCrossPaper)
-  const [countFinished, setCountFinished] = useState(includeCrossPaperInFinishedBooks)
+  const countFinished = useIncludeCrossPaperInFinishedBooks(session)
+  const [saving, setSaving] = useState(false)
   return (
     <>
       <label className="flex items-center gap-3 px-4 py-3 text-sm font-medium text-stone-800">
@@ -727,9 +728,15 @@ function CrossPaperShown() {
       </label>
       {on && <label className="flex items-center gap-3 px-4 py-3 pl-8 text-sm font-medium text-stone-800">
         <span className="flex-1">Count CrossPaper editions as finished books</span>
-        <Toggle checked={countFinished} label="Count CrossPaper editions as finished books" onChange={(next) => {
-          setIncludeCrossPaperInFinishedBooks(next)
-          setCountFinished(next)
+        <Toggle checked={countFinished} label="Count CrossPaper editions as finished books" onChange={async (next) => {
+          if (saving) return
+          setSaving(true)
+          try {
+            await api.setCrossPaperCounts(session, next)
+            setIncludeCrossPaperInFinishedBooks(next, session)
+          } catch (error) {
+            notify({ error: true, title: "Couldn't save CrossPaper count setting", detail: error.message })
+          } finally { setSaving(false) }
         }} />
       </label>}
     </>
@@ -1157,7 +1164,7 @@ export default function Settings({ session, theme, onSession, onLogout, onSignIn
           <p className="mt-1 text-sm text-stone-500">Books your reader synced without a title or author are hidden. Show them to see their progress and last sync, then add the title and author so they match.</p>
           <Card className="mt-3 divide-y divide-stone-100">
             <UntitledBooks />
-            <CrossPaperShown />
+            <CrossPaperShown session={session} />
             {isApp && <CatalogsLink />}
           </Card>
 

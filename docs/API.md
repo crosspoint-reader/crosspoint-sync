@@ -692,6 +692,7 @@ the Stats page shows, from every source: syncs, chosen start and finish dates, a
   `anchor_day - N` was a reading day. The bitmap covers the last `days` days (default 365, at most 3650), so
   the response stays a few hundred bytes.
 - All the counts cover the whole history, whatever `days` is: `reading_days`, the streaks, the finished counts and the pages.
+  CrossPaper editions are omitted from finished counts unless the account opts in below.
   The time fields come from device stats: `seconds`, `sessions`, `today_seconds`, and `week_seconds` for the
   last 7 days including today. With `week_start=0` (Sunday) or `week_start=1` (Monday), `week_seconds` covers the
   calendar week so far instead, in every group too. Any other value is refused.
@@ -1007,6 +1008,14 @@ auto-pause days become `paused` with `pause_reason: "auto"`; any new position un
 `{ "days": 0-365 }` sets it (`0` = never, `null` = back to the default). Changing it applies at
 once: auto-paused books the new window no longer covers go back to reading, and books now past it
 are paused. Manual pauses are left alone.
+
+### CrossPaper finished counts
+
+`GET /api/v1/account/crosspaper-counts` returns `{ "include_finished": false }` by default.
+`PUT` with `{ "include_finished": true | false }` saves the account-wide choice. It changes
+finished-book counts in the overview, reading goals, sleep screen, public profile, and app.
+CrossPaper editions remain in the library and Finished shelf either way. Account exports
+preserve this preference; older archives restore it as off.
 
 ### Public profile
 

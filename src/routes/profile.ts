@@ -7,6 +7,7 @@ import { readBookorbitStats } from '../models/bookorbit-stats.js';
 import { readingActivity } from '../models/activity.js';
 import { fontFaces } from './web.js';
 import { isLibraryCoverPath } from '../models/library.js';
+import { excludedCrossPaperDocuments } from '../models/crosspaper-counts.js';
 
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
@@ -108,6 +109,7 @@ export function publicProfileRoutes(db: DB, basePath: string): Hono<AppEnv> {
       .all(user.id) as unknown as ProfileBook[];
     const reading = books.filter((b) => b.status === 'reading');
     const finished = books.filter((b) => b.status === 'finished');
+    const excludedFinished = excludedCrossPaperDocuments(db, user.id);
 
     // Pages and streak as the app's library header counts them: from the sync
     // history, so readers that never upload stats still get them.
@@ -123,7 +125,7 @@ export function publicProfileRoutes(db: DB, basePath: string): Hono<AppEnv> {
     const tiles = [
       tile(Math.round(stats.seconds / 3600), 'hours read'),
       tile(pages, 'pages read'),
-      tile(finished.length, 'books finished'),
+      tile(finished.filter((b) => !excludedFinished.has(b.document)).length, 'books finished'),
       tile(streak, 'day streak'),
     ].join('');
     const book = (b: ProfileBook) => {
@@ -134,8 +136,8 @@ export function publicProfileRoutes(db: DB, basePath: string): Hono<AppEnv> {
       const bar = b.status === 'reading' ? `<div class="bar"><i style="width:${Math.round(b.percentage * 100)}%"></i></div>` : '';
       return `<li>${cover}<div><p class="t">${title}</p>${b.author ? `<p class="a">${esc(b.author)}</p>` : ''}${bar}</div></li>`;
     };
-    const shelf = (heading: string, list: ProfileBook[]) =>
-      list.length ? `<h2>${heading} <small>${list.length}</small></h2><ul>${list.map(book).join('')}</ul>` : '';
+    const shelf = (heading: string, list: ProfileBook[], showCount = true) =>
+      list.length ? `<h2>${heading}${showCount ? ` <small>${list.length}</small>` : ''}</h2><ul>${list.map(book).join('')}</ul>` : '';
 
     c.header('cache-control', 'public, max-age=300');
     return c.html(`<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -162,7 +164,7 @@ footer{margin-top:32px;color:var(--soft);font-size:12px}footer a{color:inherit}
 <h1>${name}'s reading</h1>
 ${tiles ? `<div class="tiles">${tiles}</div>` : ''}
 ${shelf('Reading now', reading)}
-${shelf('Finished', finished)}
+${shelf('Finished', finished, finished.every((b) => !excludedFinished.has(b.document)))}
 <footer>Synced with <a href="https://crosspointreader.com" target="_blank" rel="noopener">CrossPoint Sync</a></footer>
 </main></body></html>`);
   });

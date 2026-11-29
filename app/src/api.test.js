@@ -37,6 +37,17 @@ it('keeps saved goals offline and rejects a late read after removal', async () =
   expect(cached.readingGoals(s)).toEqual({ year, goals: [] })
 })
 
+it('invalidates an in-flight goal count when the CrossPaper preference changes', async () => {
+  const s = session('reader')
+  let finish
+  fetchMock.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  const pending = api.readingGoals(s)
+  fetchMock.mockResolvedValueOnce(response({ include_finished: true }))
+  await api.setCrossPaperCounts(s, true)
+  finish(response({ year: 2026, goals: [{ year: 2026, target: 12, completed: 2 }] }))
+  await expect(pending).rejects.toMatchObject({ stale: true })
+})
+
 it('keeps the newest successful goal snapshot when overlapping reads finish out of order', async () => {
   const s = session('reader')
   const year = new Date().getFullYear()

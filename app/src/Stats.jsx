@@ -924,7 +924,7 @@ function Timeline({ session, activity, books }) {
 }
 
 export default function Stats({ session, tab = '', summary, activity, books, goals, activityError, activityLoading, activityUpdatedAt, onRetryActivity }) {
-  const includeCrossPaper = useIncludeCrossPaperInFinishedBooks()
+  const includeCrossPaper = useIncludeCrossPaperInFinishedBooks(session)
   const hasTime = hasReadingTime(summary)
   // Reveal daily tiles and calendar time labels together after any history, even a zero counter.
   const daily = summary?.daily?.length ? dailyReading(summary.daily) : null

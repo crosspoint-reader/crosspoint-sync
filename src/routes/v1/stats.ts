@@ -25,6 +25,7 @@ import { SEED_UTC_OFFSET, storeReadingSessions } from '../../models/reading-sess
 import { combineReadingStreak } from '../../models/reading-streak.js';
 import { importBookorbitStats } from '../../connectors/bookorbit-stats.js';
 import { seedStatsCounters, storeStatsDays, storeStatsSnapshot } from '../../models/stats-counters.js';
+import { excludedCrossPaperDocuments } from '../../models/crosspaper-counts.js';
 
 const MAX_BOOK_BATCH = 20;
 // Books per GET /stats/activity/books request.
@@ -532,6 +533,7 @@ export function statsRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
     // 2000-01-01 was a Saturday, so (today + 6) % 7 is the weekday with Sunday as 0.
     const weekDays = weekStart === undefined ? 7 : ((today + 6 - Number(weekStart)) % 7) + 1;
 
+    const excludedFinished = excludedCrossPaperDocuments(db, user.id);
     const digest = (read: Set<number>, books: typeof activity.books, pages: number, time: OverviewTime) => {
       const past = [...read].filter((d) => d <= today).sort((a, b) => a - b);
       let longest = 0;
@@ -544,7 +546,8 @@ export function statsRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
       for (let d = read.has(today) ? today : today - 1; read.has(d); d--) current++;
       const history = Buffer.alloc(Math.ceil(days / 8));
       for (const d of past) if (today - d < days) history[(today - d) >> 3] |= 1 << ((today - d) & 7);
-      const finished = books.filter((b) => b.finished_at);
+      const countable = books.filter((b) => !excludedFinished.has(b.document));
+      const finished = countable.filter((b) => b.finished_at);
       return {
         anchor_day: today,
         days,
@@ -552,7 +555,7 @@ export function statsRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
         reading_days: past.length,
         current_streak: current,
         longest_streak: longest,
-        books_finished: books.filter(b => b.completed || b.finished_at).length,
+        books_finished: countable.filter(b => b.completed || b.finished_at).length,
         finished_this_year: finished.filter((b) => new Date((b.finished_at! - tz * 60) * 1000).getUTCFullYear() === year).length,
         pages_read: pages,
         // Reading time as the reader measured it (devices that upload stats); none for synced-only books.

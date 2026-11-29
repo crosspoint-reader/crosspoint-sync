@@ -70,7 +70,7 @@ function sortForTab(list, tab, activity) {
 }
 
 export default function Library({ session, books, summary, activity }) {
-  const includeCrossPaper = useIncludeCrossPaperInFinishedBooks()
+  const includeCrossPaper = useIncludeCrossPaperInFinishedBooks(session)
   const [tab, setTab] = useState('reading')
   useSwipeTabs(STATUS.map((s) => s.id), tab, setTab)
   const counts = Object.fromEntries(STATUS.map((s) => [s.id, books.filter((b) => b.status === s.id).length]))

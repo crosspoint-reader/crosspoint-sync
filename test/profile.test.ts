@@ -3,6 +3,21 @@ import { DOC, makeTestApp, registerUser } from './helpers.js';
 import { syncStreak } from '../src/routes/profile.js';
 
 describe('public profile', () => {
+  it('keeps CrossPaper on the shelf while excluding it from the finished count by default', async () => {
+    const { app } = makeTestApp();
+    const { headers } = await registerUser(app);
+    for (const [document, title] of [[DOC, 'A novel'], ['p'.repeat(32), 'CrossPaper Nov 16 2026']] as const) {
+      await app.request('/syncs/progress', { method: 'PUT', headers, body: JSON.stringify({ document, progress: 'end', percentage: 1, device: 'X4', device_id: 'x4' }) });
+      await app.request('/api/v1/documents', { method: 'PUT', headers, body: JSON.stringify({ items: [{ document, title }] }) });
+    }
+    const { slug } = (await (await app.request('/api/v1/profile', { method: 'PUT', headers, body: JSON.stringify({ enabled: true }) })).json()) as { slug: string };
+    const page = await (await app.request(`/u/${slug}`)).text();
+    expect(page).toContain('CrossPaper Nov 16 2026');
+    expect(page).toContain('<b>1</b><span>books finished</span>');
+    expect(page).not.toContain('Finished <small>2</small>');
+    await app.request('/api/v1/account/crosspaper-counts', { method: 'PUT', headers, body: JSON.stringify({ include_finished: true }) });
+    expect(await (await app.request(`/u/${slug}`)).text()).toContain('<b>2</b><span>books finished</span>');
+  });
   it('is off by default, shows reading and finished books when on, and 404s once off', async () => {
     const { app } = makeTestApp();
     const { headers } = await registerUser(app);

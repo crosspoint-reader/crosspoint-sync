@@ -42,7 +42,7 @@ it('excludes CrossPaper from finished Stats tiles and list until enabled', () =>
   const { getAllByText, queryByText, rerender } = render(<Stats session={{}} books={books} activity={data} />)
   expect(getAllByText('Books finished')[0].nextElementSibling.textContent).toBe('1')
   expect(queryByText('CrossPaper Sep 29 2026')).toBeNull()
-  setIncludeCrossPaperInFinishedBooks(true)
+  setIncludeCrossPaperInFinishedBooks(true, {})
   rerender(<Stats session={{}} books={books} activity={data} />)
   expect(getAllByText('Books finished')[0].nextElementSibling.textContent).toBe('2')
   expect(queryByText('CrossPaper Sep 29 2026')).toBeTruthy()

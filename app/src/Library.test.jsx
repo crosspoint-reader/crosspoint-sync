@@ -24,7 +24,7 @@ describe('Library completion updates', () => {
     expect(getByText('finished').previousElementSibling.textContent).toBe('1')
     fireEvent.click(getByRole('button', { name: /Finished 2/ }))
     expect(getByText('CrossPaper Nov 16 2026')).toBeTruthy()
-    act(() => setIncludeCrossPaperInFinishedBooks(true))
+    act(() => setIncludeCrossPaperInFinishedBooks(true, session))
     rerender(<Library session={session} books={[finished, paper]} activity={{ books: [] }} />)
     expect(getByText('finished').previousElementSibling.textContent).toBe('2')
   })
