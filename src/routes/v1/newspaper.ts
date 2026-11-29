@@ -37,9 +37,12 @@ export function newspaperRoutes(db: DB, http: HttpTransport, kagiEnabled = false
     });
     app.put('/newspaper/kagi', async (c) => {
       const body = await c.req.json().catch(() => null);
-      if (!saveKagiSettings(db, c.get('user').id, body?.categories)) {
+      const userId = c.get('user').id;
+      if (!saveKagiSettings(db, userId, body?.categories)) {
         return c.json({ message: 'Choose up to five distinct Kagi News categories.' }, 422);
       }
+      const { today } = localDay(c);
+      await assignKagiIssue(db, userId, today, kagi).catch(() => {});
       return c.json({ ok: true });
     });
   }
@@ -59,7 +62,7 @@ export function newspaperRoutes(db: DB, http: HttpTransport, kagiEnabled = false
     rollUp(db, userId, today, offset);
     const briefings = kagiIssues(db, userId, today);
     const briefingArticles = briefings.flatMap((snapshot) => kagiArticles(snapshot).map((article, index) => ({
-      id: `kagi-${snapshot.issue}-${index}`, issue: snapshot.issue, title: article.title,
+      id: `kagi-${snapshot.issue}-${index}`, issue: snapshot.issue === today ? null : snapshot.issue, title: article.title,
       url: article.url, section: article.category ? `Kagi News · ${article.category}` : 'Kagi News',
     })));
     return c.json({

@@ -120,6 +120,13 @@ describe('newspaper', () => {
       method: 'PUT', headers, body: JSON.stringify({ categories: ['world'] }),
     });
     expect(config.status).toBe(200);
+    const ready = await (await app.request(root, { headers })).json();
+    expect(ready.articles).toEqual(expect.arrayContaining([
+      expect.objectContaining({ title: 'Ports & tides', issue: null }),
+    ]));
+    const kagiOnly = await app.request(root + '/issue/today.epub', { headers });
+    expect(kagiOnly.status).toBe(200);
+    expect((await entries(Buffer.from(await kagiOnly.arrayBuffer())))['OEBPS/nav.xhtml']).toContain('Ports &amp; tides');
     await app.request(root + '/articles', post(headers, 'https://news.test/story'));
     const pull = async () => {
       const response = await app.request(root + '/issue/today.epub', { headers });
