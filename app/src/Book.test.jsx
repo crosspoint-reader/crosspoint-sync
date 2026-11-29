@@ -274,7 +274,8 @@ it('builds the progress card from the book, its activity and device stats', asyn
   vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000 + 9 * 86400_000)
   const card = progressCard(
     { ...book, author: 'George Eliot', series: 'Novels', series_position: 2, moods: ['Reflective', 'Slow-paced', 'Emotional'] },
-    { page_count: 880, pages_read: 546, started_at: 1_700_000_000 },
+    // A reread: activity's pages_read is the furthest ever reached; the card follows the current 62%.
+    { page_count: 880, pages_read: 880, started_at: 1_700_000_000 },
     { combined: { seconds: 41_400, sessions: 23, avg_fwd: 48, start_date: 0 },
       devices: [{ updated_at: 1, stats: { eta: 99 } }, { updated_at: 2, stats: { eta: 25_200 } }] },
   )

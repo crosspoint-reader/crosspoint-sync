@@ -550,15 +550,17 @@ export async function renderProgressCard({ title, author, series, coverUrl, prog
 
   const tx = cx + cw + 60
   const tw = W - tx - PAD
-  // Largest title size (60 down to 40) that wraps to four lines; past that, the fourth is cut.
+  // Largest title size (60 down to 40) that wraps to four lines that fit; past that, the fourth is
+  // cut, and a word too long for the column (no spaces to wrap at) is cut to fit.
   let size = 60
   let lines
   for (; ; size -= 4) {
     ctx.font = `600 ${size}px Lora`
     lines = wrap(ctx, title, tw)
-    if (lines.length <= 4 || size <= 40) break
+    if ((lines.length <= 4 && lines.every((l) => ctx.measureText(l).width <= tw)) || size <= 40) break
   }
-  if (lines.length > 4) lines = [...lines.slice(0, 3), fit(ctx, `${lines[3]} ${lines[4]}`, tw)]
+  if (lines.length > 4) lines = [...lines.slice(0, 3), `${lines[3]} ${lines[4]}`]
+  lines = lines.map((l) => fit(ctx, l, tw))
   const lh = Math.round(size * 1.18)
   let y = cy + 58
   ctx.fillStyle = C.ink

@@ -121,7 +121,8 @@ export function progressCard(book, a, stats) {
   const c = stats?.combined
   const progress = book.percentage ?? 0
   const total = a?.page_count ?? book.page_count
-  const read = a?.pages_read ?? (total ? Math.round(progress * total) : null)
+  // From the shown percentage, not activity's pages_read (the furthest ever reached), so a reread matches.
+  const read = total ? Math.round(progress * total) : null
   // The freshest device's own estimate of the time left.
   const eta = [...(stats?.devices ?? [])].sort((x, y) => y.updated_at - x.updated_at).find((d) => d.stats?.eta > 0)?.stats.eta
   const started = a?.start_manual ? a.started_at : c?.start_date || a?.started_at
