@@ -10,6 +10,7 @@ import {
   removeTabBar,
   selectTab,
   showTabBar,
+  updateComponent,
 } from '@sosweetham/tauri-plugin-system-components-api'
 import { invoke } from '@tauri-apps/api/core'
 import { isApp } from './api.js'
@@ -41,14 +42,14 @@ const sync = () => {
 
 // UIKit places actions in the top navigation bar or Duo’s vertical rail.
 // Components have no hide, so they are removed and recreated around sheets.
-const buttons = new Map() // id -> { sfSymbol, anchor, click, shown }
+const buttons = new Map() // id -> { sfSymbol, anchor, click, select, menu, shown }
 let listening = false
 function syncButtons(show) {
   if (!ready) return
   for (const [id, b] of buttons) {
     if (show && !b.shown) {
       b.shown = true
-      const props = { sfSymbol: b.sfSymbol, label: b.label }
+      const props = { sfSymbol: b.sfSymbol, label: b.label, ...(b.menu?.length ? { menu: b.menu } : {}) }
       createComponent({ id, kind: 'button', navigation: b.anchor === 'topLeading' ? 'leading' : 'trailing', props }).catch(() => {})
     } else if (!show && b.shown) {
       b.shown = false
@@ -57,22 +58,40 @@ function syncButtons(show) {
   }
 }
 
-export function useNativeButton(id, { sfSymbol, anchor, label = id }, onClick) {
+// `menu`: [{ id, title, sfSymbol?, subtitle?, destructive? }] makes a tap open the
+// system menu from the glass button; the chosen id goes to `onSelect`. A plugin
+// without menu support ignores it and reports a click, so keep an HTML fallback.
+export function useNativeButton(id, { sfSymbol, anchor, label = id, menu }, onClick, onSelect) {
   const click = useRef(onClick)
   click.current = onClick
+  const select = useRef(onSelect)
+  select.current = onSelect
+  const menuKey = JSON.stringify(menu ?? [])
   useEffect(() => {
     if (!nativeTabBar) return
     if (!listening) {
       listening = true
-      onComponentEvent((e) => e.event === 'click' && buttons.get(e.id)?.click()).catch(() => {})
+      onComponentEvent((e) => {
+        if (e.event === 'click') buttons.get(e.id)?.click()
+        else if (e.event === 'select' && e.detail) buttons.get(e.id)?.select(e.detail)
+      }).catch(() => {})
     }
-    buttons.set(id, { sfSymbol, anchor, label, click: () => click.current(), shown: false })
+    buttons.set(id, { sfSymbol, anchor, label, menu: JSON.parse(menuKey), click: () => click.current(), select: (item) => select.current?.(item), shown: false })
     syncButtons(sheets === 0)
     return () => {
       if (buttons.get(id)?.shown) removeComponent(id).catch(() => {})
       buttons.delete(id)
     }
+    // The menu is updated in place below, not by recreating the button.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, sfSymbol, anchor, label])
+  useEffect(() => {
+    const b = nativeTabBar && buttons.get(id)
+    if (!b || JSON.stringify(b.menu ?? []) === menuKey) return
+    b.menu = JSON.parse(menuKey)
+    // An empty list clears the menu so taps click again.
+    if (b.shown) updateComponent(id, { menu: b.menu }).catch(() => {})
+  }, [id, menuKey])
 }
 
 // to: a hash, or a function (e.g. history.back).

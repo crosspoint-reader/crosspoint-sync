@@ -716,26 +716,39 @@ function BookMenu({ session, book, books, activity, onChange }) {
   const [action, setAction] = useState(null)
   const [open, setOpen] = useState(null) // 'share' | 'edit' | 'cover' | 'dates' | 'merge'
   const [menu, setMenu] = useState(false)
-  useNativeButton('more', { sfSymbol: 'ellipsis', anchor: 'topTrailing' }, () => setMenu((m) => !m))
   const dupes = books.filter((b) => looksLikeSame(book, b)).length
+  const separate = book.aliases?.length ?? 0
+  // One list for the iPhone's native menu and the HTML menu elsewhere.
+  const entries = [
+    book.status === 'reading' && !book.history_only && { id: 'share', title: 'Share', Icon: ShareIcon, sfSymbol: 'square.and.arrow.up', run: () => setOpen('share') },
+    { id: 'edit', title: 'Edit details', Icon: PenLine, sfSymbol: 'pencil', run: () => setOpen('edit') },
+    { id: 'cover', title: 'Change cover', Icon: ImageIcon, sfSymbol: 'photo', run: () => setOpen('cover') },
+    { id: 'dates', title: 'Reading dates', Icon: CalendarDays, sfSymbol: 'calendar', run: () => setOpen('dates') },
+    { id: 'merge', title: 'Merge a duplicate', Icon: Merge, sfSymbol: 'arrow.triangle.merge', badge: dupes > 0 ? `${dupes} likely` : null, run: () => setOpen('merge') },
+    separate > 0 && {
+      id: 'separate',
+      title: separate === 1 ? 'Separate merged copy' : `Separate ${separate} merged copies`,
+      Icon: Split,
+      sfSymbol: 'arrow.triangle.branch',
+      run: () => setAction({ kind: 'separate', aliases: [...book.aliases] }),
+    },
+    { id: 'remove', title: 'Remove from library', Icon: Trash2, sfSymbol: 'trash', destructive: true, run: () => setAction({ kind: 'remove', document: book.document, title: book.title }) },
+  ].filter(Boolean)
+  useNativeButton(
+    'more',
+    {
+      sfSymbol: 'ellipsis',
+      anchor: 'topTrailing',
+      label: 'More',
+      menu: entries.map(({ id, title, sfSymbol, badge, destructive }) => ({ id, title, sfSymbol, ...(badge ? { subtitle: badge } : {}), ...(destructive ? { destructive } : {}) })),
+    },
+    () => setMenu((m) => !m),
+    (id) => entries.find((e) => e.id === id)?.run()
+  )
   const done = () => {
     setOpen(null)
     onChange()
   }
-  const item = (Icon, label, run, extra = null, danger = false) => (
-    <button
-      type="button"
-      role="menuitem"
-      onClick={() => {
-        setMenu(false)
-        run()
-      }}
-      className={`flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-medium active:bg-stone-50 md:hover:bg-stone-50 ${danger ? 'text-red-600' : 'text-stone-800'}`}
-    >
-      <Icon className={`size-4 ${danger ? '' : 'text-stone-400'}`} /> {label}
-      {extra}
-    </button>
-  )
 
   return (
     <div className="relative ml-auto">
@@ -753,19 +766,21 @@ function BookMenu({ session, book, books, activity, onChange }) {
         <>
           <div className="fixed inset-0 z-30" onClick={() => setMenu(false)} />
           <div role="menu" className="native-menu absolute top-12 right-0 z-30 w-64 divide-y divide-stone-100 overflow-hidden rounded-xl bg-surface shadow-lg ring-1 ring-stone-950/10">
-            {book.status === 'reading' && !book.history_only && item(ShareIcon, 'Share', () => setOpen('share'))}
-            {item(PenLine, 'Edit details', () => setOpen('edit'))}
-            {item(ImageIcon, 'Change cover', () => setOpen('cover'))}
-            {item(CalendarDays, 'Reading dates', () => setOpen('dates'))}
-            {item(
-              Merge,
-              'Merge a duplicate',
-              () => setOpen('merge'),
-              dupes > 0 && <span className="ml-auto rounded-full bg-brand-50 px-2 py-0.5 text-[0.65rem] font-semibold text-brand-700">{dupes} likely</span>
-            )}
-            {book.aliases?.length > 0 &&
-              item(Split, book.aliases.length === 1 ? 'Separate merged copy' : `Separate ${book.aliases.length} merged copies`, () => setAction({ kind: 'separate', aliases: [...book.aliases] }))}
-            {item(Trash2, 'Remove from library', () => setAction({ kind: 'remove', document: book.document, title: book.title }), null, true)}
+            {entries.map(({ id, title, Icon, badge, destructive, run }) => (
+              <button
+                key={id}
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenu(false)
+                  run()
+                }}
+                className={`flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-medium active:bg-stone-50 md:hover:bg-stone-50 ${destructive ? 'text-red-600' : 'text-stone-800'}`}
+              >
+                <Icon className={`size-4 ${destructive ? '' : 'text-stone-400'}`} /> {title}
+                {badge && <span className="ml-auto rounded-full bg-brand-50 px-2 py-0.5 text-[0.65rem] font-semibold text-brand-700">{badge}</span>}
+              </button>
+            ))}
           </div>
         </>
       )}
