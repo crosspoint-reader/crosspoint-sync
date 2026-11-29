@@ -59,13 +59,19 @@ export function claimReady(db: DB, limit: number, now = nowSeconds()): QueueRow[
   return db
     .prepare(
       `SELECT id, user_id, connector_id, document, kind, payload, attempts, status, next_try_at, last_error
-       FROM connector_queue
+       FROM connector_queue q
        WHERE status = 'pending' AND next_try_at <= ?
-       -- Positions before highlights: adding a highlight can make a service's copy look newer.
-       ORDER BY kind LIKE 'highlight:%', next_try_at
+       -- Oldest first. A book's due position still goes before that book's highlights, since
+       -- adding a highlight can make a service's copy look newer; other books never hold them back.
+       ORDER BY CASE WHEN kind LIKE 'highlight:%' THEN MAX(next_try_at, COALESCE((
+           SELECT MAX(p.next_try_at) FROM connector_queue p
+           WHERE p.user_id = q.user_id AND p.connector_id = q.connector_id AND p.document = q.document
+             AND p.status = 'pending' AND p.next_try_at <= ? AND p.kind NOT LIKE 'highlight:%'
+         ), 0)) ELSE next_try_at END,
+         kind LIKE 'highlight:%', next_try_at, id
        LIMIT ?`
     )
-    .all(now, limit) as unknown as QueueRow[];
+    .all(now, now, limit) as unknown as QueueRow[];
 }
 
 // Status updates match the payload that was processed: a newer event that replaced the row
