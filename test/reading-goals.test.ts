@@ -25,12 +25,14 @@ describe('optional yearly reading goals', () => {
     insert.run(s.id, paper, 'CrossPaper Jun 1 ' + year, finish);
     insert.run(s.id, novel, 'A novel', finish);
     expect((await s.get()).goals[0].completed).toBe(1);
-    expect((await (await s.app.request('/api/v1/stats/overview', { headers: s.headers })).json()).books_finished).toBe(1);
+    expect(await (await s.app.request('/api/v1/stats/overview', { headers: s.headers })).json()).toMatchObject({ books_finished: 1, finished_this_year: 1 });
+    expect((await s.get()).recent_finished).toEqual([{ document: novel, title: 'A novel' }]);
     expect(await (await s.app.request('/api/v1/account/crosspaper-counts', { headers: s.headers })).json()).toEqual({ include_finished: false });
     expect((await s.app.request('/api/v1/account/crosspaper-counts', { method: 'PUT', headers: s.headers, body: JSON.stringify({ include_finished: 'yes' }) })).status).toBe(400);
     expect((await s.app.request('/api/v1/account/crosspaper-counts', { method: 'PUT', headers: s.headers, body: JSON.stringify({ include_finished: true }) })).status).toBe(200);
     expect((await s.get()).goals[0].completed).toBe(2);
-    expect((await (await s.app.request('/api/v1/stats/overview', { headers: s.headers })).json()).books_finished).toBe(2);
+    expect(await (await s.app.request('/api/v1/stats/overview', { headers: s.headers })).json()).toMatchObject({ books_finished: 2, finished_this_year: 2 });
+    expect((await s.get()).recent_finished.map((b: { title: string }) => b.title).sort()).toEqual(['A novel', 'CrossPaper Jun 1 ' + year]);
     expect((await s.app.request('/api/v1/account/crosspaper-counts', { method: 'PUT', headers: s.headers, body: JSON.stringify({ include_finished: false }) })).status).toBe(200);
     expect((await s.get()).goals[0].completed).toBe(1);
     s.db.close();
