@@ -21,7 +21,8 @@ describe('optional yearly reading goals', () => {
     const paper = 'p'.repeat(32);
     const novel = 'n'.repeat(32);
     const finish = Date.parse(`${year}-06-01T12:00:00Z`) / 1000;
-    const insert = s.db.prepare("INSERT INTO documents (user_id, document, title, status, finished_date, updated_at) VALUES (?, ?, ?, 'finished', ?, 0)");
+    // Already looked up (cover_checked_at), so the stats routes don't query book catalogs over the network.
+    const insert = s.db.prepare("INSERT INTO documents (user_id, document, title, status, finished_date, cover_checked_at, updated_at) VALUES (?, ?, ?, 'finished', ?, 1, 0)");
     insert.run(s.id, paper, 'CrossPaper Jun 1 ' + year, finish);
     insert.run(s.id, novel, 'A novel', finish);
     expect((await s.get()).goals[0].completed).toBe(1);

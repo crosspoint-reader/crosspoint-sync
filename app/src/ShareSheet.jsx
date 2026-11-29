@@ -1,14 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Copy, Download, X } from 'lucide-react'
 import { PLATFORMS, canShareNatively, copyImage, postTo, saveImage, shareNatively } from './shareCard.js'
 import { ShareIcon, Spinner } from './ui.jsx'
 import { useSheet } from './tabbar.js'
 
 // Preview a generated share card, then share it natively, copy/save it, or post it
-// (desktop). Used for clippings and the stats card.
-export default function ShareSheet({ heading, meta, render, renderKey, onClose, children }) {
+// (desktop). Used for clippings, the stats card and reading progress.
+// `autoShare` opens the native share sheet as soon as the card is ready; where the
+// platform refuses (no user gesture left by then), the preview's Share button remains.
+export default function ShareSheet({ heading, meta, render, renderKey, onClose, autoShare = false, children }) {
   const [card, setCard] = useState(null) // { blob, url }
   const [status, setStatus] = useState(null)
+  const autoShared = useRef(false)
   useSheet()
 
   useEffect(() => {
@@ -17,7 +20,12 @@ export default function ShareSheet({ heading, meta, render, renderKey, onClose, 
     ;(async () => {
       const blob = await render()
       url = URL.createObjectURL(blob)
-      if (live) setCard({ blob, url })
+      if (!live) return
+      setCard({ blob, url })
+      if (autoShare && !autoShared.current && canShareNatively(blob)) {
+        autoShared.current = true
+        shareNatively(blob, meta).catch(() => {})
+      }
     })().catch(() => live && setStatus({ error: "Couldn't make the share card." }))
     return () => {
       live = false

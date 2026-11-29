@@ -482,3 +482,169 @@ export async function renderCalendarCard({ eyebrow, heading, subtitle, tiles, bl
   signature(ctx, logo)
   return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
 }
+
+// A cover in a rounded rect with a soft drop shadow, cover-fit cropped.
+function drawCover(ctx, img, x, y, w, h, r) {
+  ctx.save()
+  ctx.shadowColor = 'rgba(0,0,0,0.24)'
+  ctx.shadowBlur = 36
+  ctx.shadowOffsetY = 16
+  ctx.beginPath()
+  ctx.roundRect(x, y, w, h, r)
+  ctx.fillStyle = '#fff'
+  ctx.fill()
+  ctx.restore()
+  ctx.save()
+  ctx.beginPath()
+  ctx.roundRect(x, y, w, h, r)
+  ctx.clip()
+  const s = Math.max(w / img.width, h / img.height)
+  ctx.drawImage(img, x + (w - img.width * s) / 2, y + (h - img.height * s) / 2, img.width * s, img.height * s)
+  ctx.restore()
+}
+
+// `text` cut to fit `width` at the current font, ending in an ellipsis.
+function fit(ctx, text, width) {
+  if (ctx.measureText(text).width <= width) return text
+  let t = text
+  while (t.length > 1 && ctx.measureText(`${t}…`).width > width) t = t.slice(0, -1)
+  return `${t.trimEnd()}…`
+}
+
+// Currently-reading card: the cover beside title, author and series; a big percent over a
+// progress bar with pages and time left; then up to four headline numbers.
+// `progress` is 0-1, `pages` e.g. "Page 128 of 304", `left` e.g. "3h 20m left",
+// `tiles` [label, value] pairs like the stats card's.
+export async function renderProgressCard({ title, author, series, coverUrl, progress, pages, left, tiles = [], moods = [] }) {
+  await Promise.all(['600 48px Lora', '500 34px "Inter Variable"', '500 40px Caveat', '400 24px "Geist Mono"'].map((f) => document.fonts.load(f)))
+  const [cover, logo] = await Promise.all([coverUrl ? loadImage(coverUrl, isApp) : null, loadImage(`${import.meta.env.BASE_URL}logo.png`, false)])
+  const canvas = document.createElement('canvas')
+  canvas.width = W
+  canvas.height = H
+  const ctx = canvas.getContext('2d')
+  ctx.fillStyle = C.paper
+  ctx.fillRect(0, 0, W, H)
+  ctx.fillStyle = 'rgba(0,0,0,0.035)'
+  for (let i = 0; i < 9000; i++) ctx.fillRect(Math.random() * W, Math.random() * H, 1.5, 1.5)
+
+  ctx.fillStyle = C.brand
+  ctx.font = '500 44px Caveat'
+  ctx.save()
+  ctx.translate(PAD, 150)
+  ctx.rotate(-0.02)
+  ctx.fillText('Currently reading', 0, 0)
+  ctx.restore()
+
+  // Cover, with the book's details beside it.
+  const cx = PAD
+  const cy = 220
+  const cw = 316
+  const ch = 474
+  if (cover) drawCover(ctx, cover, cx, cy, cw, ch, 14)
+  else {
+    coverPlaceholder(ctx, cx, cy, cw, ch, '')
+    ctx.fillStyle = C.ink
+    ctx.font = '600 38px Lora'
+    wrap(ctx, title, cw - 56).slice(0, 6).forEach((l, i) => ctx.fillText(l, cx + 28, cy + 72 + i * 48))
+  }
+
+  const tx = cx + cw + 60
+  const tw = W - tx - PAD
+  // Largest title size (60 down to 40) that wraps to four lines that fit; past that, the fourth is
+  // cut, and a word too long for the column (no spaces to wrap at) is cut to fit.
+  let size = 60
+  let lines
+  for (; ; size -= 4) {
+    ctx.font = `600 ${size}px Lora`
+    lines = wrap(ctx, title, tw)
+    if ((lines.length <= 4 && lines.every((l) => ctx.measureText(l).width <= tw)) || size <= 40) break
+  }
+  if (lines.length > 4) lines = [...lines.slice(0, 3), `${lines[3]} ${lines[4]}`]
+  lines = lines.map((l) => fit(ctx, l, tw))
+  const lh = Math.round(size * 1.18)
+  let y = cy + 58
+  ctx.fillStyle = C.ink
+  lines.forEach((l, i) => ctx.fillText(l, tx, y + i * lh))
+  y += (lines.length - 1) * lh + 58
+  if (author) {
+    ctx.fillStyle = C.soft
+    ctx.font = '500 34px "Inter Variable"'
+    ctx.fillText(fit(ctx, author, tw), tx, y)
+    y += 52
+  }
+  if (series) {
+    ctx.fillStyle = C.faint
+    ctx.font = '400 24px "Geist Mono"'
+    ctx.fillText(fit(ctx, series.toUpperCase(), tw), tx, y)
+    y += 44
+  }
+  // Moods along the bottom of the cover, when there's room.
+  if (moods.length && y < cy + ch - 90) {
+    ctx.fillStyle = C.faint
+    ctx.font = '400 22px "Geist Mono"'
+    ctx.fillText('MOODS', tx, cy + ch - 52)
+    ctx.fillStyle = C.brand
+    ctx.font = '600 32px Lora'
+    ctx.fillText(fit(ctx, moods.slice(0, 3).join(' · '), tw), tx, cy + ch - 8)
+  }
+
+  // A big percent, the bar, then pages and time left beneath it.
+  const p = Math.max(0, Math.min(1, progress ?? 0))
+  const py = cy + ch + 190
+  const big = String(Math.round(p * 100))
+  ctx.fillStyle = C.ink
+  ctx.font = '600 156px Lora'
+  ctx.fillText(big, PAD, py)
+  const bigW = ctx.measureText(big).width
+  ctx.fillStyle = C.brand
+  ctx.font = '600 72px Lora'
+  ctx.fillText('%', PAD + bigW + 8, py)
+  ctx.fillStyle = C.soft
+  ctx.font = '500 34px "Inter Variable"'
+  ctx.textAlign = 'right'
+  ctx.fillText('of the way through', W - PAD, py - 8)
+  ctx.textAlign = 'left'
+
+  const barY = py + 44
+  const barH = 22
+  const barW = W - PAD * 2
+  ctx.fillStyle = '#e7e5df'
+  ctx.beginPath()
+  ctx.roundRect(PAD, barY, barW, barH, barH / 2)
+  ctx.fill()
+  if (p > 0) {
+    ctx.fillStyle = C.brand
+    ctx.beginPath()
+    ctx.roundRect(PAD, barY, Math.max(barH, barW * p), barH, barH / 2)
+    ctx.fill()
+  }
+  ctx.fillStyle = C.soft
+  ctx.font = '400 24px "Geist Mono"'
+  if (pages) ctx.fillText(pages.toUpperCase(), PAD, barY + barH + 46)
+  if (left) {
+    ctx.textAlign = 'right'
+    ctx.fillText(left.toUpperCase(), W - PAD, barY + barH + 46)
+    ctx.textAlign = 'left'
+  }
+
+  // Headline numbers in one row, under a rule like the clipping card's.
+  const shown = tiles.slice(0, 4)
+  if (shown.length) {
+    const ty = barY + barH + 176
+    ctx.fillStyle = C.rule
+    ctx.fillRect(PAD, ty - 96, barW, 2)
+    const colW = barW / shown.length
+    shown.forEach(([label, value], i) => {
+      const x = PAD + i * colW
+      ctx.fillStyle = C.ink
+      ctx.font = `600 ${shown.length > 3 ? 50 : 62}px Lora`
+      ctx.fillText(fit(ctx, String(value), colW - 36), x, ty)
+      ctx.fillStyle = C.soft
+      ctx.font = '500 26px "Inter Variable"'
+      ctx.fillText(fit(ctx, label, colW - 24), x, ty + 42)
+    })
+  }
+
+  signature(ctx, logo)
+  return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
+}
