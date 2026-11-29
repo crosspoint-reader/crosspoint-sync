@@ -129,6 +129,13 @@ describe('connector queue', () => {
       .toEqual([['a', 'highlight:c1'], ['b', 'progress']]);
   });
 
+  it('looks up due positions once per drain, not once per highlight', () => {
+    const db = freshDb();
+    const plan = (db.prepare(`EXPLAIN QUERY PLAN ${_internals.CLAIM_READY}`).all(0, 0, 20) as { detail: string }[])
+      .map((r) => r.detail).join('\n');
+    expect(plan).not.toMatch(/CORRELATED/);
+  });
+
   it('retryable failure backs off; non-retryable dead-letters immediately', () => {
     const db = freshDb();
     enqueue(db, 1, 'hardcover', ev(), 'progress', 100);
