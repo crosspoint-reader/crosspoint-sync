@@ -602,6 +602,13 @@ export const api = {
   },
   setReadingGoal: (s, year, target) => changeReadingGoal(s, year, { method: 'PUT', body: JSON.stringify({ target }) }),
   removeReadingGoal: (s, year) => changeReadingGoal(s, year, { method: 'DELETE' }),
+  crossPaperCounts: (s) => call(s, '/api/v1/account/crosspaper-counts'),
+  setCrossPaperCounts: async (s, include_finished) => {
+    const result = await call(s, '/api/v1/account/crosspaper-counts', { method: 'PUT', body: JSON.stringify({ include_finished }) }, false)
+    goalsVersion++
+    window.dispatchEvent(new Event('crosspoint-goals-changed'))
+    return result
+  },
   // Books a device synced without any metadata are hidden unless showUntitled().
   books: (s) => allProgress(s).then((r) => bookList(r)),
   // The hidden ones, so they can be merged into the book they really are.

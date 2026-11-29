@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { localDay } from './readingHistory.js'
+import { setIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
 
 vi.mock('./api.js', () => ({ isApp: true, http: vi.fn(), cached: { cover: vi.fn() } }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn().mockResolvedValue() }))
@@ -19,9 +20,22 @@ beforeEach(async () => {
   vi.stubGlobal('createImageBitmap', vi.fn())
   cached.cover.mockReset()
 })
-afterEach(() => { delete window.CrossPointWidget; vi.unstubAllGlobals() })
+afterEach(() => { delete window.CrossPointWidget; localStorage.clear(); vi.unstubAllGlobals() })
 
 describe('widget account data', () => {
+  it('excludes CrossPaper from the finished-year widget total unless this account opts in', async () => {
+    const session = { server: 'https://sync.test', username: 'reader' }
+    const books = [
+      { document: 'novel', title: 'A novel', status: 'finished' },
+      { document: 'paper', title: 'CrossPaper Nov 16 2026', status: 'finished' },
+    ]
+    const activity = { books: books.map((b) => ({ document: b.document, finished_at: Date.now() / 1000 })) }
+    await updateWidget({ session, books, activity })
+    expect(data().finished_this_year).toBe(1)
+    setIncludeCrossPaperInFinishedBooks(true, session)
+    await updateWidget({ session, books, activity })
+    expect(data().finished_this_year).toBe(2)
+  })
   it('publishes streaks without measured time and only an explicitly selected current-year goal', async () => {
     const year = new Date().getFullYear()
     await updateWidget({ books: [book], activity: { books: [], reading_days: [localDay(new Date())] }, goals: { goals: [{ year, target: 12, completed: 4 }] } })

@@ -5,6 +5,7 @@ import { ReadingGoalCard } from './ReadingGoals.jsx'
 import { renderCalendarCard, renderStatsCard } from './shareCard.js'
 import { Card, Cover, EmptyState, ProgressBar, ShareIcon, Tabs, ViaHardcover, duration, pct } from './ui.jsx'
 import { isPace, moodEmoji } from './moods.js'
+import { countFinishedBooks, includeInFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
 import { decodeHistory, hasReadingTime, localDay, longestReadingStreak, readingStreak, shadeLevels } from './readingHistory.js'
 
 export { decodeHistory } from './readingHistory.js'
@@ -602,17 +603,18 @@ function Finished({ list, titles }) {
   )
 }
 
-function PagesAndBooks({ activity: all, books }) {
+function PagesAndBooks({ activity: all, books, includeCrossPaper }) {
   const titles = new Map(books.map((b) => [b.document, b.title || b.filename || 'Untitled book']))
+  const counted = new Set(books.filter((b) => includeInFinishedBooks(b, includeCrossPaper)).map((b) => b.document))
   // Only books the library shows (metadata-less ones are hidden everywhere unless Settings shows them).
   const shown = all.books.filter((b) => titles.has(b.document))
   const activity = { ...all, books: shown, pages_total: shown.reduce((n, b) => n + (b.pages_read ?? 0), 0) }
-  const finished = activity.books.filter((b) => b.completed || b.finished_at).sort((a, b) => (b.finished_at ?? 0) - (a.finished_at ?? 0))
+  const finished = activity.books.filter((b) => counted.has(b.document) && (b.completed || b.finished_at)).sort((a, b) => (b.finished_at ?? 0) - (a.finished_at ?? 0))
   const spans = finished.map((b) => b.days_to_finish).filter(Boolean)
   const known = activity.books.filter((b) => b.page_count).length
   const tiles = [
     ['Pages read', activity.pages_total.toLocaleString()],
-    ['Books finished', activity.books.filter(b => b.completed || b.finished_at).length],
+    ['Books finished', finished.length],
     ['Reading now', books.filter((b) => b.status === 'reading').length],
     ['Finished this year', finished.filter((b) => b.finished_at && new Date(b.finished_at * 1000).getFullYear() === new Date().getFullYear()).length],
     ['Pages per book', known ? Math.round(activity.books.reduce((n, b) => n + (b.page_count ?? 0), 0) / known) : '-'],
@@ -694,7 +696,7 @@ export function longestRun(days) {
   return longest
 }
 
-function StatsShare({ summary, activity, books, onClose }) {
+function StatsShare({ summary, activity, books, onClose, includeCrossPaper }) {
   const [period, setPeriod] = useState('year')
   const [back, setBack] = useState(0) // periods before the current one
   const p = sharePeriod(period, new Date(), back)
@@ -704,7 +706,7 @@ function StatsShare({ summary, activity, books, onClose }) {
   const inPeriod = (day) => day >= p.from && day <= p.to
   const shown = new Map(books.map((b) => [b.document, b]))
   const finished = activity.books
-    .filter((b) => b.finished_at && shown.has(b.document) && inPeriod(localDay(new Date(b.finished_at * 1000))))
+    .filter((b) => b.finished_at && shown.has(b.document) && includeInFinishedBooks(shown.get(b.document), includeCrossPaper) && inPeriod(localDay(new Date(b.finished_at * 1000))))
     .sort((a, b) => b.finished_at - a.finished_at)
   const days = activity.days.filter((d) => inPeriod(d.day))
   const pages = Math.round(days.reduce((n, d) => n + d.pages, 0))
@@ -922,6 +924,7 @@ function Timeline({ session, activity, books }) {
 }
 
 export default function Stats({ session, tab = '', summary, activity, books, goals, activityError, activityLoading, activityUpdatedAt, onRetryActivity }) {
+  const includeCrossPaper = useIncludeCrossPaperInFinishedBooks(session)
   const hasTime = hasReadingTime(summary)
   // Reveal daily tiles and calendar time labels together after any history, even a zero counter.
   const daily = summary?.daily?.length ? dailyReading(summary.daily) : null
@@ -956,7 +959,7 @@ export default function Stats({ session, tab = '', summary, activity, books, goa
   return (
     <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
       {header}
-      {sharing && <StatsShare summary={summary} activity={activity} books={books} onClose={() => setSharing(false)} />}
+      {sharing && <StatsShare summary={summary} activity={activity} books={books} includeCrossPaper={includeCrossPaper} onClose={() => setSharing(false)} />}
       <ReadingGoalCard goals={goals} />
 
       {/* Share sits right of the title, as on Reading days. */}
@@ -973,7 +976,7 @@ export default function Stats({ session, tab = '', summary, activity, books, goa
           </button>
         )}
       </div>
-      {activity ? <PagesAndBooks activity={activity} books={books} /> : !activityError && <p className="py-6 text-sm text-stone-500">Loading…</p>}
+      {activity ? <PagesAndBooks activity={activity} books={books} includeCrossPaper={includeCrossPaper} /> : !activityError && <p className="py-6 text-sm text-stone-500">Loading…</p>}
       <WhatYouRead books={books} />
 
       {summary?.bookorbit?.excluded_sessions > 0 && (
@@ -997,7 +1000,7 @@ export default function Stats({ session, tab = '', summary, activity, books, goa
               ['Time read', duration(summary.seconds)],
               ['Pages turned', summary.pages.toLocaleString()],
               ['Sessions', summary.sessions.toLocaleString()],
-              ['Books finished', books.filter((b) => b.status === 'finished').length],
+              ['Books finished', countFinishedBooks(books, includeCrossPaper)],
             ]}
           />
         </>

@@ -433,7 +433,7 @@ struct ReadingWidgetView: View {
             Spacer(minLength: 0)
           }
         }
-      } else { Text("Every finished book this year counts.").font(.subheadline).foregroundStyle(soft) }
+      } else { Text("Finish a book to see it here.").font(.subheadline).foregroundStyle(soft) }
     }
   }
   private func empty(_ title: String, detail: String, symbol: String) -> some View {
