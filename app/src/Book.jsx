@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, CalendarDays, MoreHorizontal, PenLine, Split, Trash2, Image as ImageIcon, Loader2, Merge, Quote, Search, Star, X } from 'lucide-react'
 import { api, isApp, untitled } from './api.js'
-import { renderCard } from './shareCard.js'
+import { renderCard, renderProgressCard } from './shareCard.js'
 import { isPace, moodEmoji } from './moods.js'
 import ShareSheet from './ShareSheet.jsx'
 import { useNativeBack, useNativeButton } from './tabbar.js'
@@ -110,6 +110,64 @@ export function ClipShare({ session, book, clip, onClose }) {
       render={async () => {
         const coverUrl = book.cover_url ?? (await api.cover(session, book.document).then((r) => r.url, () => null))
         return renderCard({ ...meta, coverUrl })
+      }}
+    />
+  )
+}
+
+// What the reading-progress card shows, from the book, its sync activity and its
+// device stats (`stats` is /stats/books/:document's answer, or null).
+export function progressCard(book, a, stats) {
+  const c = stats?.combined
+  const progress = book.percentage ?? 0
+  const total = a?.page_count ?? book.page_count
+  const read = a?.pages_read ?? (total ? Math.round(progress * total) : null)
+  // The freshest device's own estimate of the time left.
+  const eta = [...(stats?.devices ?? [])].sort((x, y) => y.updated_at - x.updated_at).find((d) => d.stats?.eta > 0)?.stats.eta
+  const started = a?.start_manual ? a.started_at : c?.start_date || a?.started_at
+  const days = started ? Math.max(1, Math.round((Date.now() / 1000 - started) / 86400)) : null
+  const tiles = [
+    c?.seconds > 0 && ['time read', duration(c.seconds)],
+    days && ['days reading', days.toLocaleString()],
+    c?.sessions > 0 && ['sessions', c.sessions.toLocaleString()],
+    c?.avg_fwd > 0 && ['per page', c.avg_fwd < 60 ? `${c.avg_fwd}s` : duration(c.avg_fwd)],
+    !c?.sessions && started && ['started', date(started, { year: undefined })],
+  ].filter(Boolean)
+  return {
+    title: book.title || book.filename || 'Untitled book',
+    author: book.author,
+    series: seriesLabel(book),
+    progress,
+    pages: total && read != null ? `Page ${Math.min(read, total).toLocaleString()} of ${total.toLocaleString()}` : null,
+    left: eta ? `${duration(eta)} left` : null,
+    tiles,
+    moods: (book.moods ?? []).filter((m) => !isPace(m)).slice(0, 3),
+  }
+}
+
+// The currently reading book's progress card, straight to the native share sheet where it can.
+function ProgressShare({ session, book, activity, onClose }) {
+  const title = book.title || book.filename || 'Untitled book'
+  const meta = {
+    title,
+    author: book.author,
+    postTitle: `Currently reading ${title}`,
+    fileName: `${title} progress.png`,
+    text: `${pct(book.percentage ?? 0)} through ${title}${book.author ? ` by ${book.author}` : ''}. Tracked with CrossPoint Sync.`,
+  }
+  return (
+    <ShareSheet
+      heading="Share your progress"
+      meta={meta}
+      renderKey={`${book.document}-${book.percentage}`}
+      onClose={onClose}
+      autoShare
+      render={async () => {
+        const [coverUrl, stats] = await Promise.all([
+          book.cover_url ?? api.cover(session, book.document).then((r) => r.url, () => null),
+          api.bookStats(session, book.document).catch(() => null),
+        ])
+        return renderProgressCard({ ...progressCard(book, activity, stats), coverUrl })
       }}
     />
   )
@@ -656,7 +714,7 @@ function EditDetailsSheet({ session, book: current, onDone, onClose }) {
 
 function BookMenu({ session, book, books, activity, onChange }) {
   const [action, setAction] = useState(null)
-  const [open, setOpen] = useState(null) // 'edit' | 'cover' | 'dates' | 'merge'
+  const [open, setOpen] = useState(null) // 'share' | 'edit' | 'cover' | 'dates' | 'merge'
   const [menu, setMenu] = useState(false)
   useNativeButton('more', { sfSymbol: 'ellipsis', anchor: 'topTrailing' }, () => setMenu((m) => !m))
   const dupes = books.filter((b) => looksLikeSame(book, b)).length
@@ -695,6 +753,7 @@ function BookMenu({ session, book, books, activity, onChange }) {
         <>
           <div className="fixed inset-0 z-30" onClick={() => setMenu(false)} />
           <div role="menu" className="native-menu absolute top-12 right-0 z-30 w-64 divide-y divide-stone-100 overflow-hidden rounded-xl bg-surface shadow-lg ring-1 ring-stone-950/10">
+            {book.status === 'reading' && !book.history_only && item(ShareIcon, 'Share', () => setOpen('share'))}
             {item(PenLine, 'Edit details', () => setOpen('edit'))}
             {item(ImageIcon, 'Change cover', () => setOpen('cover'))}
             {item(CalendarDays, 'Reading dates', () => setOpen('dates'))}
@@ -736,6 +795,7 @@ function BookMenu({ session, book, books, activity, onChange }) {
             : 'Its progress, clippings and stats are deleted. A reader that still has it will sync it again.'}
         </ActionSheet>
       )}
+      {open === 'share' && <ProgressShare session={session} book={book} activity={activity} onClose={() => setOpen(null)} />}
       {open === 'cover' && <CoverPicker session={session} book={book} onDone={done} onClose={() => setOpen(null)} />}
       {open === 'dates' && <DatesSheet session={session} book={book} activity={activity} onDone={done} onClose={() => setOpen(null)} />}
       {open === 'merge' && <MergePicker session={session} book={book} books={books} onDone={done} onClose={() => setOpen(null)} />}

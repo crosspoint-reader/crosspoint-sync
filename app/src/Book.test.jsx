@@ -258,3 +258,33 @@ it('credits Hardcover only for a description it supplied', () => {
   expect(screen.queryByText('via Hardcover')).toBeNull()
   delete loads['about book']
 })
+
+it('offers Share in the menu only while a book is being read', () => {
+  render(<Book session={{}} book={book} books={[book]} onChange={vi.fn()} />)
+  fireEvent.click(screen.getByRole('button', { name: 'More' }))
+  expect(screen.getByRole('menuitem', { name: 'Share' })).toBeTruthy()
+  cleanup()
+  render(<Book session={{}} book={{ ...book, status: 'finished' }} books={[book]} onChange={vi.fn()} />)
+  fireEvent.click(screen.getByRole('button', { name: 'More' }))
+  expect(screen.queryByRole('menuitem', { name: 'Share' })).toBeNull()
+})
+
+it('builds the progress card from the book, its activity and device stats', async () => {
+  const { progressCard } = await import('./Book.jsx')
+  vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000 + 9 * 86400_000)
+  const card = progressCard(
+    { ...book, author: 'George Eliot', series: 'Novels', series_position: 2, moods: ['Reflective', 'Slow-paced', 'Emotional'] },
+    { page_count: 880, pages_read: 546, started_at: 1_700_000_000 },
+    { combined: { seconds: 41_400, sessions: 23, avg_fwd: 48, start_date: 0 },
+      devices: [{ updated_at: 1, stats: { eta: 99 } }, { updated_at: 2, stats: { eta: 25_200 } }] },
+  )
+  expect(card).toMatchObject({
+    title: 'Middlemarch', author: 'George Eliot', series: 'Novels · Book 2', progress: 0.62,
+    pages: 'Page 546 of 880', left: '7h left', moods: ['Reflective', 'Emotional'],
+    tiles: [['time read', '11h 30m'], ['days reading', '9'], ['sessions', '23'], ['per page', '48s']],
+  })
+  // Sync history only: print pages from the percentage, and the start date.
+  expect(progressCard({ ...book, page_count: 200 }, { started_at: 1_700_000_000 }, null)).toMatchObject({
+    pages: 'Page 124 of 200', left: null, tiles: [['days reading', '9'], ['started', expect.any(String)]],
+  })
+})
