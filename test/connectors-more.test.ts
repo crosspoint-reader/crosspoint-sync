@@ -912,6 +912,32 @@ describe('bookfusion connector', () => {
 });
 
 describe('hardcover connector (unit)', () => {
+  it('spaces requests on one key so a burst stays under the rate limit (#158)', async () => {
+    vi.stubEnv('HARDCOVER_MIN_GAP_MS', '1000');
+    vi.resetModules();
+    vi.useFakeTimers();
+    try {
+      const { hardcoverConnector: hc } = await import('../src/connectors/hardcover.js');
+      const sent: [string, number][] = [];
+      const http: HttpTransport = async (_url, init) => {
+        sent.push([init.headers?.authorization ?? '', Date.now()]);
+        return { status: 200, json: async () => ({ data: { me: [{ username: 'x' }] } }), text: async () => '' };
+      };
+      const start = Date.now();
+      const all = Promise.all([hc.validate({ token: 'a' }, http), hc.validate({ token: 'a' }, http),
+        hc.validate({ token: 'a' }, http), hc.validate({ token: 'b' }, http)]);
+      await vi.runAllTimersAsync();
+      await all;
+      const at = (key: string) => sent.filter(([k]) => k === `Bearer ${key}`).map(([, t]) => t - start);
+      expect(at('a')).toEqual([0, 1000, 2000]);
+      expect(at('b')).toEqual([0]);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+
   it('validate fails when the API accepts the request but returns no account', async () => {
     const fake = fakeTransport();
     fake.on('me', 200, { data: { me: [] } });

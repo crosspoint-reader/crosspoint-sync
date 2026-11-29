@@ -230,6 +230,7 @@ export function saveMatch(
   source: MatchSource,
   now = nowSeconds()
 ): void {
+  const before = getMatch(db, userId, connectorId, document)?.external_id;
   db.prepare(
     `INSERT INTO connector_matches
        (user_id, connector_id, document, external_id, external_edition, confidence, source, query_used, updated_at)
@@ -257,6 +258,13 @@ export function saveMatch(
     match?.queryUsed ?? null,
     now
   );
+  // Clippings delivered to the old book never reached the new one.
+  if (before != null && match?.externalId != null && match.externalId !== before) {
+    db.prepare(
+      `DELETE FROM connector_queue WHERE user_id = ? AND connector_id = ? AND document = ?
+         AND status = 'done' AND kind LIKE 'highlight:%'`
+    ).run(userId, connectorId, document);
+  }
 }
 
 /**

@@ -82,6 +82,24 @@ export function markDone(db: DB, row: Pick<QueueRow, 'id' | 'payload'>, now = no
     .run(now, row.id, row.payload);
 }
 
+/** Whether this clipping, with the same text and note, was already delivered or is queued. */
+export function highlightQueued(
+  db: DB,
+  userId: number,
+  connectorId: string,
+  document: string,
+  kind: string,
+  h: OutboundEvent['highlight']
+): boolean {
+  const row = db.prepare(
+    `SELECT payload FROM connector_queue
+     WHERE user_id = ? AND connector_id = ? AND document = ? AND kind = ? AND status IN ('done', 'pending')`
+  ).get(userId, connectorId, document, kind) as { payload: string } | undefined;
+  if (!row) return false;
+  const prev = (JSON.parse(row.payload) as OutboundEvent).highlight;
+  return prev?.text === h?.text && (prev?.note ?? null) === (h?.note ?? null);
+}
+
 /** The row as it stands now, if it is still pending and due. */
 export function readyRow(db: DB, id: number, now = nowSeconds()): QueueRow | undefined {
   return db.prepare(

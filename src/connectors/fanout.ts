@@ -1,7 +1,7 @@
 import type { DB } from '../db/db.js';
 import { secretsEnabled } from '../crypto/secrets.js';
 import { getConnector } from './registry.js';
-import { enqueue } from './queue.js';
+import { enqueue, highlightQueued } from './queue.js';
 import { activeConnectorIds, carriesFor, documentMeta, getMatch } from './store.js';
 import { extractTitleAuthor } from './matching.js';
 import { nowSeconds } from '../models/sync.js';
@@ -26,6 +26,13 @@ export function isAttemptable(db: DB, userId: number, conn: Connector, document:
   return extractTitleAuthor(documentMeta(db, userId, document)) != null;
 }
 
+// An append-only service (Hardcover journal quotes) gets a new copy on every push,
+// so "Sync now" or a re-uploaded clipping must not send one it already has (#158).
+function alreadyQueued(db: DB, userId: number, conn: Connector, ev: OutboundEvent, key: string): boolean {
+  return ev.kind === 'highlight' && !!conn.highlightsAppendOnly &&
+    highlightQueued(db, userId, conn.id, ev.document, key, ev.highlight);
+}
+
 /**
  * Enqueue canonical reading events to every linked connector that carries the
  * event's kind. Best-effort and synchronous-but-cheap (DB inserts only); the
@@ -46,6 +53,7 @@ function fanOut(
       const conn = getConnector(connectorId);
       if (!conn || !conn.capabilities.write || !carriesFor(db, userId, conn, ev.kind)) continue;
       if (!isAttemptable(db, userId, conn, ev.document)) continue; // no metadata/match: skip
+      if (coalesceKey && alreadyQueued(db, userId, conn, ev, coalesceKey)) continue;
       enqueue(db, userId, connectorId, ev, coalesceKey);
     }
   } catch (err) {
@@ -213,18 +221,14 @@ export function backfillConnector(db: DB, userId: number, connectorId: string, d
     for (const r of rows) {
       if (document && r.document !== document) continue;
       if (!isAttemptable(db, userId, conn, r.document)) continue;
-      enqueue(
-        db,
-        userId,
-        connectorId,
-        {
-          kind: 'highlight',
-          document: r.document,
-          timestamp: r.created_at || nowSeconds(),
-          highlight: highlightFromRow(r, r),
-        },
-        `highlight:${r.id}`
-      );
+      const ev: OutboundEvent = {
+        kind: 'highlight',
+        document: r.document,
+        timestamp: r.created_at || nowSeconds(),
+        highlight: highlightFromRow(r, r),
+      };
+      if (alreadyQueued(db, userId, conn, ev, `highlight:${r.id}`)) continue;
+      enqueue(db, userId, connectorId, ev, `highlight:${r.id}`);
       queued++;
     }
   }

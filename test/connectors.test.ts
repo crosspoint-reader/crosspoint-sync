@@ -715,6 +715,62 @@ describe('hardcover highlight quotes', () => {
   });
 });
 
+describe('hardcover quotes are posted once', () => {
+  it('does not post a delivered quote again when the clipping is re-sent or synced again (#158)', async () => {
+    const fake = fakeTransport();
+    fake.on('graphql', 200, { data: { me: [{ username: 'julia' }] } });
+    const { app, db } = makeTestApp({}, { connectorTransport: fake.transport });
+    const { headers, username } = await registerUser(app);
+    const userId = (db.prepare('SELECT id FROM users WHERE username = ?').get(username) as { id: number }).id;
+    await app.request('/api/v1/connectors/hardcover', {
+      method: 'PUT', headers, body: JSON.stringify({ credential: { token: 'hc-token' } }),
+    });
+    saveMatch(db, userId, 'hardcover', DOC, { externalId: '42', confidence: 1 }, 'manual');
+    await app.request('/api/v1/connectors/hardcover/options', {
+      method: 'PUT', headers, body: JSON.stringify({ highlights: true }),
+    });
+    const clip = (note?: string) =>
+      app.request(`/api/v1/clippings/${DOC}`, {
+        method: 'PUT', headers,
+        body: JSON.stringify({ items: [{ id: 'c0ffee0011223344', spine: 1, text: 'a line', note, created_at: 1752300000 }] }),
+      });
+    const syncNow = () => app.request('/api/v1/connectors/hardcover/sync', { method: 'POST', headers });
+    const inserts = () => fake.calls.filter((c) => c.body?.includes('InsQuote')).length;
+    const later = () => Math.floor(Date.now() / 1000) + 3600;
+
+    await clip();
+    fake.on('InsQuote', 429, {});
+    await drainQueue(db, fake.transport, 10);
+    expect(inserts()).toBe(1);
+    // While it waits to retry, the clipping is re-sent and "Sync now" is pressed.
+    await clip();
+    await syncNow();
+    fake.on('InsQuote', 200, { data: { insert_reading_journal: { reading_journal: { id: 7 } } } });
+    await drainQueue(db, fake.transport, 10, later());
+    expect(inserts()).toBe(2);
+
+    // Hardcover has it now: re-sending the clipping or syncing again posts no copy.
+    await clip();
+    expect(await (await syncNow()).json()).toMatchObject({ queued: 0 });
+    await drainQueue(db, fake.transport, 10, later());
+    expect(inserts()).toBe(2);
+
+    // An edited note is a new quote.
+    await clip('so good');
+    await drainQueue(db, fake.transport, 10, later());
+    expect(inserts()).toBe(3);
+
+    // Matched to another book: that book doesn't have it yet.
+    await app.request(`/api/v1/connectors/hardcover/matches/${DOC}`, {
+      method: 'PUT', headers, body: JSON.stringify({ external_id: '43' }),
+    });
+    expect(await (await syncNow()).json()).toMatchObject({ queued: 1 });
+    await drainQueue(db, fake.transport, 10, later());
+    expect(inserts()).toBe(4);
+    expect(JSON.parse(fake.calls.filter((c) => c.body?.includes('InsQuote')).at(-1)!.body!).variables.object.book_id).toBe(43);
+  });
+});
+
 describe('progress refresh deadline', () => {
   it('serves stored progress when a best-effort puller hangs past the deadline', async () => {
     const hang: HttpTransport = () => new Promise(() => {});
