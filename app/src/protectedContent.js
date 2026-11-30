@@ -109,9 +109,55 @@ function pluginError(result) {
 }
 
 // Jobs that outlived the wait that submitted them, by reader and .acsm path:
-// { id, final: null while watched, then the job's last {state, result} }.
-const jobs = new Map()
+// { id, final: null until known, then the job's last {state, result} }. Saved so a
+// relaunch mid-fetch still resumes the reader's job instead of queueing another.
+const JOBS_KEY = 'crosspoint-acsm-jobs'
+const UPLOADS_KEY = 'crosspoint-acsm-uploads'
 const jobKey = (base, path) => `${base}\n${path}`
+
+function load(key) {
+  try {
+    const value = JSON.parse(localStorage.getItem(key) ?? '{}')
+    return value && typeof value === 'object' ? value : {}
+  } catch {
+    return {}
+  }
+}
+
+function store(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    // storage unavailable: jobs are still remembered until the app closes
+  }
+}
+
+// Only jobs that may still finish or finished unread are worth keeping.
+const jobs = new Map(
+  Object.entries(load(JOBS_KEY)).filter(([, e]) => Number.isInteger(e?.id) && (!e.final || e.final.state === 'done')),
+)
+const saveJobs = () => store(JOBS_KEY, Object.fromEntries(jobs))
+function setJob(key, entry) {
+  jobs.set(key, entry)
+  saveJobs()
+}
+function dropJob(key, id) {
+  if (id !== undefined && jobs.get(key)?.id !== id) return
+  if (jobs.delete(key)) saveJobs()
+}
+
+// Where each queued .acsm import was uploaded, by import id, so a resend after a
+// relaunch can find its job.
+export const uploadedPath = (importId) => load(UPLOADS_KEY)[importId] ?? null
+export function rememberUpload(importId, path) {
+  store(UPLOADS_KEY, { ...load(UPLOADS_KEY), [importId]: path })
+}
+export function forgetUpload(importId) {
+  const uploads = load(UPLOADS_KEY)
+  if (!(importId in uploads)) return
+  delete uploads[importId]
+  store(UPLOADS_KEY, uploads)
+}
 
 /** True while a fetch job for this .acsm may still finish, or finished unread. */
 export function hasOutstandingJob(base, path) {
@@ -125,8 +171,13 @@ export function hasOutstandingJob(base, path) {
 // job pending or running, up to the claim lease, and keep how it ended so a
 // retry picks that up instead of submitting a second job.
 function watchInBackground(base, path, id, { sleep, now }) {
+  const key = jobKey(base, path)
   const entry = { id, final: null }
-  jobs.set(jobKey(base, path), entry)
+  setJob(key, entry)
+  const settle = (final) => {
+    entry.final = final
+    if (jobs.get(key) === entry) saveJobs()
+  }
   const until = now() + LEASE_MS
   ;(async () => {
     try {
@@ -135,7 +186,7 @@ function watchInBackground(base, path, id, { sleep, now }) {
         try {
           const status = await jobStatus(base, id)
           if (status.state !== 'pending' && status.state !== 'running') {
-            entry.final = status
+            settle(status)
             return
           }
         } catch (e) {
@@ -143,10 +194,21 @@ function watchInBackground(base, path, id, { sleep, now }) {
         }
       }
     } finally {
-      entry.final ??= { state: 'unknown', result: null }
+      if (!entry.final) settle({ state: 'unknown', result: null })
       releaseRunner(base)
     }
   })()
+}
+
+// Whether the .acsm is still on the reader. Unsure counts as yes: a duplicate job
+// fails harmlessly, but a wrong "finished" would drop the queued loan.
+async function onReader(base, path) {
+  try {
+    const res = await http(`${base}/download?path=${encodeURIComponent(path)}`, { signal: AbortSignal.timeout(8000) })
+    return res.status !== 404
+  } catch {
+    return true
+  }
 }
 
 function done(id, result, onLog) {
@@ -171,23 +233,31 @@ export async function fulfillAcsm({ base, version, path, onPhase = () => {}, onL
   const key = jobKey(base, path)
   const earlier = jobs.get(key)
   if (earlier?.final?.state === 'done') {
-    jobs.delete(key)
+    dropJob(key)
     return done(earlier.id, earlier.final.result, onLog)
   }
-  let id
-  if (earlier && !earlier.final) {
-    id = earlier.id
-    onLog(`Resuming job ${id} for ${path}`)
-  } else {
-    jobs.delete(key)
+  const submit = async () => {
+    dropJob(key)
     if (!hasProtectedContent(await listPlugins(base))) return { skipped: NEEDS_PLUGIN }
     try {
-      id = await submitJob(base, args)
+      const queued = await submitJob(base, args)
+      onLog(`Queued ${PLUGIN}/${ACTION} job ${queued} for ${path}`)
+      return { id: queued }
     } catch (e) {
       if (e.status === 403) return { skipped: NEEDS_PLUGINS_ENABLED }
       throw e
     }
-    onLog(`Queued ${PLUGIN}/${ACTION} job ${id} for ${path}`)
+  }
+  let id
+  // A job from before a timeout or a relaunch: the reader may still be running it.
+  let resumed = !!earlier && !earlier.final
+  if (resumed) {
+    id = earlier.id
+    onLog(`Resuming job ${id} for ${path}`)
+  } else {
+    const queued = await submit()
+    if (queued.skipped) return queued
+    id = queued.id
   }
   onPhase('waiting')
 
@@ -195,7 +265,7 @@ export async function fulfillAcsm({ base, version, path, onPhase = () => {}, onL
   let mayBeRunning = true
   try {
     let started = false
-    const since = now()
+    let since = now()
     while (true) {
       await sleep(POLL_MS)
       let state, result
@@ -223,6 +293,23 @@ export async function fulfillAcsm({ base, version, path, onPhase = () => {}, onL
       } else if (state === 'error') {
         mayBeRunning = false
         throw new Error(pluginError(result))
+      } else if (resumed && !started) {
+        // The reader no longer knows the earlier job (its slot was recycled, or the
+        // reader restarted). The plugin deletes the .acsm only once the book is
+        // saved, so a missing .acsm means that job finished; otherwise queue anew.
+        resumed = false
+        if (!(await onReader(base, path))) {
+          mayBeRunning = false
+          onLog(`Job ${id} is gone and ${path} is no longer on the reader, so the earlier fetch finished`)
+          return { title: undefined, dest: undefined }
+        }
+        const queued = await submit()
+        if (queued.skipped) {
+          mayBeRunning = false
+          return queued
+        }
+        id = queued.id
+        since = now()
       } else {
         // The firmware recycles finished slots and a restart drops every job, so a
         // vanished job proves nothing either way.
@@ -237,7 +324,7 @@ export async function fulfillAcsm({ base, version, path, onPhase = () => {}, onL
   } finally {
     if (mayBeRunning) watchInBackground(base, path, id, { sleep, now })
     else {
-      if (jobs.get(key)?.id === id) jobs.delete(key)
+      dropJob(key, id)
       releaseRunner(base)
     }
   }

@@ -24,7 +24,7 @@ import Plugins from './Plugins.jsx'
 import ReaderFonts from './ReaderFonts.jsx'
 import Wallpaper from './Wallpaper.jsx'
 import { transferProgress } from './epub/log.js'
-import { fulfillAcsm, hasOutstandingJob, isAcsm } from './protectedContent.js'
+import { forgetUpload, fulfillAcsm, hasOutstandingJob, isAcsm, rememberUpload, uploadedPath } from './protectedContent.js'
 
 const size = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`)
 // Shared progress from the WebView optimizer and native transfers.
@@ -531,6 +531,7 @@ export default function Send({ tab = '' }) {
   async function remove(item) {
     try {
       await removeImport(item.id)
+      forgetUpload(item.id)
       queueRevision.current += 1
       setFiles(cur => cur.filter(f => f.id !== item.id))
       window.dispatchEvent(new Event('crosspoint-imports-changed'))
@@ -576,13 +577,15 @@ export default function Send({ tab = '' }) {
         const acsm = isAcsm(file.name)
         // One connection for the upload and the fetch, so both reach the reader that took the file.
         const connection = acsm ? await readerConnection(prefs) : undefined
-        // A resend after a timed-out fetch picks up that job instead of uploading again.
-        const resumed = acsm && item.acsmPath && hasOutstandingJob(connection.base, item.acsmPath)
+        // A resend after a timed-out fetch, even after a relaunch, picks up that job
+        // instead of uploading again.
+        const earlierPath = acsm ? uploadedPath(item.id) : null
+        const resumed = !!earlierPath && hasOutstandingJob(connection.base, earlierPath)
         // The queued .acsm stays until the reader has the book, so a failed fetch can
         // be sent again. The plugin deletes the reader's copy only once it succeeds,
         // so a resend that finds it there fetches that copy.
         const used = resumed
-          ? item.acsmPath.split('/').pop()
+          ? earlierPath.split('/').pop()
           : await sendFile(file, prefs, progress, connection).catch(async (e) => {
               if (!acsm || !/already on your reader/i.test(String(e))) throw e
               // The upload never overwrites, so the reader's copy may be another loan with
@@ -597,11 +600,12 @@ export default function Send({ tab = '' }) {
             })
         let outcome = null
         if (acsm) {
-          const path = resumed ? item.acsmPath : joinPath(prefs.folder, used)
-          update({ acsmPath: path })
+          const path = resumed ? earlierPath : joinPath(prefs.folder, used)
+          rememberUpload(item.id, path)
           outcome = await fetchProtected(connection, path, progress)
         }
         await removeImport(item.id)
+        forgetUpload(item.id)
         queueRevision.current += 1
         if (outcome?.skipped) {
           update({ state: 'done', saved: true })
