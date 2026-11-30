@@ -57,6 +57,18 @@ export function profileSettingsRoutes(db: DB): Hono<AppEnv> {
   return app;
 }
 
+/** True when the Accept header asks for JSON and does not exclude it (q=0). */
+export function acceptsJson(accept: string | undefined): boolean {
+  if (!accept) return false;
+  for (const part of accept.split(',')) {
+    const [range, ...params] = part.trim().split(';');
+    if (range?.trim().toLowerCase() !== 'application/json') continue;
+    const q = params.map((p) => p.trim()).find((p) => p.toLowerCase().startsWith('q='));
+    if (!q || parseFloat(q.slice(2)) > 0) return true;
+  }
+  return false;
+}
+
 /** Consecutive reading days (YYYY-MM-DD, sorted) ending today or yesterday, in UTC. */
 export function syncStreak(days: string[], now = Date.now()): number {
   // ponytail: UTC days, the visitor's and reader's time zones are unknown here.
@@ -76,6 +88,7 @@ interface ProfileBook {
   cover_url: string | null;
   status: string;
   percentage: number;
+  at: number;
 }
 
 /** Public, embeddable reading profile: stats, currently reading, finished. */
@@ -98,7 +111,7 @@ export function publicProfileRoutes(db: DB, basePath: string): Hono<AppEnv> {
     // Newest progress per book (SQLite returns the MAX row's other columns), status as in GET /progress.
     const books = db
       .prepare(
-        `SELECT p.document, d.title, d.author, d.filename, d.cover_url, p.percentage,
+        `SELECT p.document, d.title, d.author, d.filename, d.cover_url, p.percentage, p.at,
                 COALESCE(d.status, CASE WHEN p.percentage >= 0.98 OR ${completedBookStatsSql('p.user_id', 'p.document')}
                   THEN 'finished' ELSE 'reading' END) AS status
          FROM (SELECT user_id, document, percentage, MAX(updated_at) AS at FROM progress WHERE user_id = ? GROUP BY document) p
@@ -110,6 +123,8 @@ export function publicProfileRoutes(db: DB, basePath: string): Hono<AppEnv> {
     const reading = books.filter((b) => b.status === 'reading');
     const finished = books.filter((b) => b.status === 'finished');
     const excludedFinished = excludedCrossPaperDocuments(db, user.id);
+    // Finished total honoring the account's CrossPaper-count preference (both representations).
+    const finishedCount = finished.filter((b) => !excludedFinished.has(b.document)).length;
 
     // Pages and streak as the app's library header counts them: from the sync
     // history, so readers that never upload stats still get them.
@@ -118,6 +133,29 @@ export function publicProfileRoutes(db: DB, basePath: string): Hono<AppEnv> {
     const pages = activity.books.reduce((n, b) => n + (listed.has(b.document) ? (b.pages_read ?? 0) : 0), 0);
     const streak = Math.max(stats.current_streak, syncStreak(activity.reading_days));
 
+    // Two representations of one URL: keep shared caches from serving one to a request for the other.
+    c.header('vary', 'Accept', { append: true });
+
+    // JSON representation of the same profile, for programmatic consumers.
+    if (acceptsJson(c.req.header('accept'))) {
+      const bookJson = (b: ProfileBook) => ({
+        title: b.title ?? (b.filename ? b.filename.replace(/\.[a-z0-9]+$/i, '') : null),
+        author: b.author,
+        cover_url: isLibraryCoverPath(b.cover_url) ? basePath + b.cover_url : b.cover_url,
+        status: b.status,
+        percentage: b.percentage,
+        last_read_at: b.at,
+      });
+      c.header('cache-control', 'public, max-age=300');
+      return c.json({
+        name: user.display_name ?? user.username,
+        slug: c.req.param('slug'),
+        stats: { hours: Math.round(stats.seconds / 3600), pages, finished: finishedCount, streak },
+        reading: reading.map(bookJson),
+        finished: finished.map(bookJson),
+      });
+    }
+
     const name = esc(user.display_name ?? user.username);
     // Zero stats are left out: a reader that never uploads time shouldn't show "0 hours read".
     const tile = (value: number, label: string) =>
@@ -125,7 +163,7 @@ export function publicProfileRoutes(db: DB, basePath: string): Hono<AppEnv> {
     const tiles = [
       tile(Math.round(stats.seconds / 3600), 'hours read'),
       tile(pages, 'pages read'),
-      tile(finished.filter((b) => !excludedFinished.has(b.document)).length, 'books finished'),
+      tile(finishedCount, 'books finished'),
       tile(streak, 'day streak'),
     ].join('');
     const book = (b: ProfileBook) => {
