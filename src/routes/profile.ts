@@ -76,6 +76,7 @@ interface ProfileBook {
   cover_url: string | null;
   status: string;
   percentage: number;
+  at: number;
 }
 
 /** Public, embeddable reading profile: stats, currently reading, finished. */
@@ -98,7 +99,7 @@ export function publicProfileRoutes(db: DB, basePath: string): Hono<AppEnv> {
     // Newest progress per book (SQLite returns the MAX row's other columns), status as in GET /progress.
     const books = db
       .prepare(
-        `SELECT p.document, d.title, d.author, d.filename, d.cover_url, p.percentage,
+        `SELECT p.document, d.title, d.author, d.filename, d.cover_url, p.percentage, p.at,
                 COALESCE(d.status, CASE WHEN p.percentage >= 0.98 OR ${completedBookStatsSql('p.user_id', 'p.document')}
                   THEN 'finished' ELSE 'reading' END) AS status
          FROM (SELECT user_id, document, percentage, MAX(updated_at) AS at FROM progress WHERE user_id = ? GROUP BY document) p
@@ -117,6 +118,29 @@ export function publicProfileRoutes(db: DB, basePath: string): Hono<AppEnv> {
     const listed = new Set(books.map((b) => b.document));
     const pages = activity.books.reduce((n, b) => n + (listed.has(b.document) ? (b.pages_read ?? 0) : 0), 0);
     const streak = Math.max(stats.current_streak, syncStreak(activity.reading_days));
+
+    // Same data as the HTML profile, for programmatic consumers (a personal
+    // site's "currently reading" widget, embeds, scripts).
+    if (c.req.header('accept')?.includes('application/json')) {
+      const bookJson = (b: ProfileBook) => ({
+        title: b.title,
+        author: b.author,
+        // A library cover is a path on this server; make it absolute so it works off-site.
+        cover_url: isLibraryCoverPath(b.cover_url) ? basePath + b.cover_url : b.cover_url,
+        status: b.status,
+        percentage: b.percentage,
+        // The list is newest-first, so the first reading book is "currently reading".
+        last_read_at: b.at,
+      });
+      c.header('cache-control', 'public, max-age=300');
+      return c.json({
+        name: user.display_name ?? user.username,
+        slug: c.req.param('slug'),
+        stats: { hours: Math.round(stats.seconds / 3600), pages, finished: finished.length, streak },
+        reading: reading.map(bookJson),
+        finished: finished.map(bookJson),
+      });
+    }
 
     const name = esc(user.display_name ?? user.username);
     // Zero stats are left out: a reader that never uploads time shouldn't show "0 hours read".

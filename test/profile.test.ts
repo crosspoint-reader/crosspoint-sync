@@ -43,6 +43,35 @@ describe('public profile', () => {
     await app.request('/api/v1/profile', { method: 'PUT', headers, body: JSON.stringify({ enabled: false }) });
     expect((await app.request(`/u/${slug}`)).status).toBe(404);
   });
+  it('serves the same data as JSON on Accept: application/json, newest reading book first, unescaped', async () => {
+    const { app } = makeTestApp();
+    const { headers, username } = await registerUser(app);
+    const other = 'b'.repeat(32);
+    // Foundryside is mid-book (reading, 40%), Piranesi is finished (100%).
+    for (const [document, title, percentage] of [[DOC, 'Foundryside <b>', 0.4], [other, 'Piranesi', 1]] as const) {
+      await app.request('/syncs/progress', { method: 'PUT', headers, body: JSON.stringify({ document, progress: 'x', percentage, device: 'X4', device_id: 'x4' }) });
+      await app.request('/api/v1/documents', { method: 'PUT', headers, body: JSON.stringify({ items: [{ document, title }] }) });
+    }
+    const { slug } = (await (await app.request('/api/v1/profile', { method: 'PUT', headers, body: JSON.stringify({ enabled: true }) })).json()) as { slug: string };
+
+    const res = await app.request(`/u/${slug}`, { headers: { accept: 'application/json' } });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('application/json');
+    const body = (await res.json()) as {
+      name: string; slug: string;
+      stats: { hours: number; pages: number; finished: number; streak: number };
+      reading: Array<{ title: string | null; percentage: number; status: string; last_read_at: number }>;
+      finished: Array<{ title: string | null; status: string }>;
+    };
+    expect(body.name).toBe(username);
+    expect(body.slug).toBe(slug);
+    // Raw title, not HTML-escaped (the HTML page escapes it).
+    expect(body.reading).toEqual([{ title: 'Foundryside <b>', author: null, cover_url: null, status: 'reading', percentage: 0.4, last_read_at: expect.any(Number) }]);
+    expect(body.finished.map((b) => b.title)).toEqual(['Piranesi']);
+    expect(body.stats.finished).toBe(1);
+    // No Accept header (or non-JSON) still returns the HTML page.
+    expect(await (await app.request(`/u/${slug}`)).text()).toContain('<!doctype html>');
+  });
 });
 
 describe('display name', () => {
