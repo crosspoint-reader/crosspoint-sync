@@ -24,7 +24,7 @@ import Plugins from './Plugins.jsx'
 import ReaderFonts from './ReaderFonts.jsx'
 import Wallpaper from './Wallpaper.jsx'
 import { transferProgress } from './epub/log.js'
-import { forgetUpload, fulfillAcsm, hasOutstandingJob, isAcsm, rememberUpload, uploadedPath } from './protectedContent.js'
+import { forgetImport, fulfillAcsm, hasOutstandingJob, isAcsm, rememberUpload, uploadedPath } from './protectedContent.js'
 
 const size = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`)
 // Shared progress from the WebView optimizer and native transfers.
@@ -531,7 +531,7 @@ export default function Send({ tab = '' }) {
   async function remove(item) {
     try {
       await removeImport(item.id)
-      forgetUpload(item.id)
+      forgetImport(item.id)
       queueRevision.current += 1
       setFiles(cur => cur.filter(f => f.id !== item.id))
       window.dispatchEvent(new Event('crosspoint-imports-changed'))
@@ -541,7 +541,7 @@ export default function Send({ tab = '' }) {
   }
 
   // Hands an uploaded .acsm to the reader's Protected Content plugin.
-  async function fetchProtected({ base, status }, path, progress) {
+  async function fetchProtected({ base, status }, path, owner, progress) {
     const start = Date.now()
     const log = (message, tag = 'ACSM') => progress({ log: { elapsed: (Date.now() - start) / 1000, tag, message } })
     progress({ stage: 'fulfilling', phase: 'waiting', since: start })
@@ -550,6 +550,7 @@ export default function Send({ tab = '' }) {
         base,
         version: status?.version,
         path,
+        owner,
         onLog: log,
         onPhase: (phase) => progress({ stage: 'fulfilling', phase, since: start }),
       })
@@ -580,7 +581,7 @@ export default function Send({ tab = '' }) {
         // A resend after a timed-out fetch, even after a relaunch, picks up that job
         // instead of uploading again.
         const earlierPath = acsm ? uploadedPath(item.id) : null
-        const resumed = !!earlierPath && hasOutstandingJob(connection.base, earlierPath)
+        const resumed = !!earlierPath && hasOutstandingJob(connection.base, earlierPath, item.id)
         // The queued .acsm stays until the reader has the book, so a failed fetch can
         // be sent again. The plugin deletes the reader's copy only once it succeeds,
         // so a resend that finds it there fetches that copy.
@@ -602,10 +603,10 @@ export default function Send({ tab = '' }) {
         if (acsm) {
           const path = resumed ? earlierPath : joinPath(prefs.folder, used)
           rememberUpload(item.id, path)
-          outcome = await fetchProtected(connection, path, progress)
+          outcome = await fetchProtected(connection, path, item.id, progress)
         }
         await removeImport(item.id)
-        forgetUpload(item.id)
+        forgetImport(item.id)
         queueRevision.current += 1
         if (outcome?.skipped) {
           update({ state: 'done', saved: true })

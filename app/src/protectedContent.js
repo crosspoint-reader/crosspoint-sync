@@ -108,12 +108,15 @@ function pluginError(result) {
   return /not activated|sign in/i.test(raw) ? NOT_SIGNED_IN : raw
 }
 
-// Jobs that outlived the wait that submitted them, by reader and .acsm path:
-// { id, final: null until known, then the job's last {state, result} }. Saved so a
-// relaunch mid-fetch still resumes the reader's job instead of queueing another.
+// Fetch jobs by reader and .acsm path: { id, owner (the queued import that
+// submitted it), final: null until known, then the job's last {state, result} }.
+// Saved from submission on, so a timeout or a relaunch mid-fetch resumes the
+// reader's job instead of queueing another. Only the owning import may pick one
+// up: a later loan with the same file name is a different token.
 const JOBS_KEY = 'crosspoint-acsm-jobs'
 const UPLOADS_KEY = 'crosspoint-acsm-uploads'
 const jobKey = (base, path) => `${base}\n${path}`
+const sameOwner = (entry, owner) => (entry.owner ?? null) === (owner ?? null)
 
 function load(key) {
   try {
@@ -152,17 +155,22 @@ export const uploadedPath = (importId) => load(UPLOADS_KEY)[importId] ?? null
 export function rememberUpload(importId, path) {
   store(UPLOADS_KEY, { ...load(UPLOADS_KEY), [importId]: path })
 }
-export function forgetUpload(importId) {
+/** Drops everything remembered for a queued import that was sent or removed. */
+export function forgetImport(importId) {
   const uploads = load(UPLOADS_KEY)
-  if (!(importId in uploads)) return
-  delete uploads[importId]
-  store(UPLOADS_KEY, uploads)
+  if (importId in uploads) {
+    delete uploads[importId]
+    store(UPLOADS_KEY, uploads)
+  }
+  let changed = false
+  for (const [key, entry] of jobs) if (sameOwner(entry, importId)) changed = jobs.delete(key) || changed
+  if (changed) saveJobs()
 }
 
-/** True while a fetch job for this .acsm may still finish, or finished unread. */
-export function hasOutstandingJob(base, path) {
-  const final = jobs.get(jobKey(base, path))?.final
-  return final === null || final?.state === 'done'
+/** True while this import's fetch job for the .acsm may still finish, or finished unread. */
+export function hasOutstandingJob(base, path, owner = null) {
+  const entry = jobs.get(jobKey(base, path))
+  return !!entry && sameOwner(entry, owner) && (entry.final === null || entry.final?.state === 'done')
 }
 
 // A timed-out job may still be waiting for Protected Content to load (the host
@@ -170,9 +178,9 @@ export function hasOutstandingJob(base, path) {
 // would strand or interrupt it. Keep the runner open while the reader reports the
 // job pending or running, up to the claim lease, and keep how it ended so a
 // retry picks that up instead of submitting a second job.
-function watchInBackground(base, path, id, { sleep, now }) {
+function watchInBackground(base, path, id, owner, { sleep, now }) {
   const key = jobKey(base, path)
-  const entry = { id, final: null }
+  const entry = { id, owner, final: null }
   setJob(key, entry)
   const settle = (final) => {
     entry.final = final
@@ -224,14 +232,19 @@ function done(id, result, onLog) {
  * when this reader can't do it (old firmware, no plugin, plugins off). Throws when
  * the fetch fails.
  */
-export async function fulfillAcsm({ base, version, path, onPhase = () => {}, onLog = () => {}, sleep = wait, now = Date.now }) {
+export async function fulfillAcsm({ base, version, path, owner = null, onPhase = () => {}, onLog = () => {}, sleep = wait, now = Date.now }) {
   if (!supportsPluginJobs(version)) return { skipped: NEEDS_FIRMWARE }
   const args = { path }
   if (utf8Bytes(JSON.stringify(args)) > ARGS_MAX_BYTES) {
     throw new Error('The reader path is too long for Protected Content. Use a shorter folder or file name.')
   }
   const key = jobKey(base, path)
-  const earlier = jobs.get(key)
+  let earlier = jobs.get(key)
+  // Another import's job at this path belongs to a different token.
+  if (earlier && !sameOwner(earlier, owner)) {
+    dropJob(key)
+    earlier = undefined
+  }
   if (earlier?.final?.state === 'done') {
     dropJob(key)
     return done(earlier.id, earlier.final.result, onLog)
@@ -241,6 +254,8 @@ export async function fulfillAcsm({ base, version, path, onPhase = () => {}, onL
     if (!hasProtectedContent(await listPlugins(base))) return { skipped: NEEDS_PLUGIN }
     try {
       const queued = await submitJob(base, args)
+      // Saved before waiting, so a relaunch mid-wait still finds this job.
+      setJob(key, { id: queued, owner, final: null })
       onLog(`Queued ${PLUGIN}/${ACTION} job ${queued} for ${path}`)
       return { id: queued }
     } catch (e) {
@@ -322,7 +337,7 @@ export async function fulfillAcsm({ base, version, path, onPhase = () => {}, onL
       }
     }
   } finally {
-    if (mayBeRunning) watchInBackground(base, path, id, { sleep, now })
+    if (mayBeRunning) watchInBackground(base, path, id, owner, { sleep, now })
     else {
       dropJob(key, id)
       releaseRunner(base)

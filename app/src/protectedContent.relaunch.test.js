@@ -53,7 +53,7 @@ it('remembers a timed-out job and where its .acsm went across a relaunch', async
   const second = await relaunched()
   expect(second.uploadedPath('import-1')).toBe('/Books/Loan.acsm')
   expect(second.hasOutstandingJob('http://reader', '/Books/Loan.acsm')).toBe(true)
-  second.forgetUpload('import-1')
+  second.forgetImport('import-1')
   expect(second.uploadedPath('import-1')).toBeNull()
 })
 
@@ -87,4 +87,34 @@ it('drops saved jobs that ended in an error', async () => {
   localStorage.setItem('crosspoint-acsm-jobs', JSON.stringify({ [KEY]: { id: 4, final: { state: 'error', result: null } } }))
   const { hasOutstandingJob } = await relaunched()
   expect(hasOutstandingJob('http://reader', '/Books/Loan.acsm')).toBe(false)
+})
+
+it('saves a job as soon as the reader accepts it, so a relaunch mid-wait finds it', async () => {
+  reader({ status: { state: 'pending' }, next: { state: 'pending' } })
+  const { fulfillAcsm } = await relaunched()
+  // The app is closed during the wait: the poll never comes back.
+  fulfillAcsm({ base: 'http://reader', version: '2.0.0', path: '/Books/Loan.acsm', owner: 'import-1', sleep: () => new Promise(() => {}) })
+  await vi.waitFor(() => expect(JSON.parse(localStorage.getItem('crosspoint-acsm-jobs') ?? '{}')).toEqual({ [KEY]: { id: 5, owner: 'import-1', final: null } }))
+  const after = await relaunched()
+  expect(after.hasOutstandingJob('http://reader', '/Books/Loan.acsm', 'import-1')).toBe(true)
+})
+
+it("doesn't hand another import's finished job to a new loan with the same name", async () => {
+  localStorage.setItem('crosspoint-acsm-jobs', JSON.stringify({ [KEY]: { id: 4, owner: 'old', final: { state: 'done', result: { title: 'Old loan' } } } }))
+  const posts = reader({ status: { state: 'done', result: { title: 'Old loan' } } })
+  const { fulfillAcsm, hasOutstandingJob } = await relaunched()
+  expect(hasOutstandingJob('http://reader', '/Books/Loan.acsm', 'new')).toBe(false)
+  let t = 0
+  const outcome = await fulfillAcsm({ base: 'http://reader', version: '2.0.0', path: '/Books/Loan.acsm', owner: 'new', now: () => t, sleep: async (ms) => { t += ms } })
+  expect(outcome).toEqual({ title: 'New job', dest: undefined })
+  expect(posts).toHaveLength(1)
+})
+
+it("forgets a removed import's job", async () => {
+  localStorage.setItem('crosspoint-acsm-jobs', JSON.stringify({ [KEY]: { id: 4, owner: 'gone', final: { state: 'done', result: {} } } }))
+  const { forgetImport, hasOutstandingJob } = await relaunched()
+  expect(hasOutstandingJob('http://reader', '/Books/Loan.acsm', 'gone')).toBe(true)
+  forgetImport('gone')
+  expect(hasOutstandingJob('http://reader', '/Books/Loan.acsm', 'gone')).toBe(false)
+  expect(JSON.parse(localStorage.getItem('crosspoint-acsm-jobs'))).toEqual({})
 })
