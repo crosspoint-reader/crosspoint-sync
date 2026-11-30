@@ -81,6 +81,17 @@ it('resumes a timed-out fetch on resend instead of uploading again', async () =>
   expect(fulfillAcsm).toHaveBeenLastCalledWith(expect.objectContaining({ path: '/Library/Loan.acsm' }))
 })
 
+it('reports a failed read of the reader copy as that, not as a different loan', async () => {
+  sendFile.mockRejectedValue('Already on your reader')
+  readText.mockRejectedValue(new Error("Couldn't read /Library/Loan.acsm"))
+  render(<Send />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Send 1 book' }))
+  await screen.findByText(/Couldn't read \/Library\/Loan.acsm/)
+  expect(screen.queryByText(/A different/)).toBeNull()
+  expect(fulfillAcsm).not.toHaveBeenCalled()
+  expect(store.entries).toHaveLength(1)
+})
+
 it('saves the .acsm with guidance when the reader cannot fetch it', async () => {
   sendFile.mockResolvedValue('Loan.acsm')
   fulfillAcsm.mockResolvedValue({ skipped: NEEDS_PLUGIN })

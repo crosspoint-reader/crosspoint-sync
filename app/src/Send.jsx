@@ -588,7 +588,7 @@ export default function Send({ tab = '' }) {
               // The upload never overwrites, so the reader's copy may be another loan with
               // the same name. Fetch it only when it is this .acsm; otherwise keep it queued.
               const name = file.name.normalize('NFC')
-              const resident = await readText(connection.base, joinPath(prefs.folder, name)).catch(() => null)
+              const resident = await readText(connection.base, joinPath(prefs.folder, name))
               if (resident !== (await file.text())) {
                 throw new Error(`A different ${name} is already on your reader. Rename or delete it there, then send again.`)
               }
