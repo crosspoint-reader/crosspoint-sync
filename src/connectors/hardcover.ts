@@ -176,12 +176,27 @@ async function accessToken(cred: Credential, http: HttpTransport): Promise<strin
   return tokens.access_token;
 }
 
+// Hardcover answers 429 once about 10 requests arrive close together (#158), and
+// one progress push alone makes several. Requests on a token go out at most one
+// per MIN_GAP_MS. Tests set HARDCOVER_MIN_GAP_MS=0.
+const MIN_GAP_MS = Number(process.env.HARDCOVER_MIN_GAP_MS ?? 1000);
+const nextSlot = new Map<string, number>();
+
+async function waitTurn(token: string): Promise<void> {
+  const now = Date.now();
+  for (const [t, at] of nextSlot) if (at <= now) nextSlot.delete(t);
+  const at = Math.max(now, nextSlot.get(token) ?? 0);
+  nextSlot.set(token, at + MIN_GAP_MS);
+  if (at > now) await new Promise((resolve) => setTimeout(resolve, at - now));
+}
+
 async function gql(
   http: HttpTransport,
   token: string,
   query: string,
   variables: Record<string, unknown>
 ): Promise<{ data?: any; errors?: { message: string }[]; status: number }> {
+  if (MIN_GAP_MS > 0) await waitTurn(token);
   const res = await http(ENDPOINT, {
     method: 'POST',
     headers: {
@@ -630,8 +645,9 @@ async function push(
 /**
  * A clipping becomes a "quote" reading-journal entry on the book, with the
  * reader's note (if any) after it. Modeled on Billiam/hardcoverapp.koplugin.
- * ponytail: insert-only, so a retry after a lost response or an edited clipping
- * posts the quote again; look up existing entries first if that shows up.
+ * Insert-only, so a request Hardcover answered is never resent: a retry would
+ * post a copy.
+ * An edited clipping still posts a new quote.
  */
 async function pushQuote(
   http: HttpTransport,
@@ -668,8 +684,16 @@ async function pushQuote(
   if (res.status === 403) return { ok: false, retryable: false, error: res.errors?.[0]?.message ?? 'forbidden' };
   const auth = classify(res);
   if (auth) return auth;
-  if (res.data?.insert_reading_journal?.reading_journal?.id == null) {
-    return { ok: false, retryable: true, error: 'quote write not confirmed (empty response)' };
+  // A non-2xx reply (HTML or empty body) means the write was refused, not answered.
+  if (res.status < 200 || res.status >= 300) {
+    return { ok: false, retryable: res.status === 408, error: `quote write failed (HTTP ${res.status})` };
+  }
+  // Hardcover can create the quote and still return reading_journal as null
+  // (#148). A 200 without errors may have written it, so don't retry it; only
+  // 429/5xx (above) are retried.
+  if (res.data?.insert_reading_journal == null) {
+    // Nothing at all came back, so the quote may be missing. Log it, don't resend.
+    console.warn(JSON.stringify({ msg: 'hardcover: quote write not confirmed (empty response), not retried', bookId }));
   }
   return { ok: true };
 }
@@ -680,6 +704,7 @@ export const hardcoverConnector: Connector = {
   tier: 1,
   capabilities: { read: false, write: true },
   carries: ['progress', 'finished', 'highlight'],
+  highlightsAppendOnly: true,
   options: [
     { key: 'highlights', label: 'Post highlights as journal quotes', default: false, gates: 'highlight' },
     {

@@ -22,14 +22,14 @@ const columns = (db: DB, table: string) =>
   (db.prepare(`PRAGMA table_info(${table})`).all() as unknown as Column[]).filter(c => !localColumns.has(c.name));
 
 export function exportAccountData(db: DB, userId: number) {
-  const user = db.prepare('SELECT username, display_name, auto_pause_days, profile_slug FROM users WHERE id = ?').get(userId)!;
+  const user = db.prepare('SELECT username, display_name, auto_pause_days, include_crosspaper_finished, profile_slug FROM users WHERE id = ?').get(userId)!;
   const data: Record<string, Row[]> = {};
   for (const table of ACCOUNT_TABLES) {
     data[table] = db.prepare(`SELECT ${columns(db, table).map(c => c.name).join(', ')} FROM ${table} WHERE user_id = ?`).all(userId) as Row[];
   }
   return {
     format: 'crosspoint-sync-account', version: 1, exported_at: new Date().toISOString(),
-    profile: { username: user.username, display_name: user.display_name, auto_pause_days: user.auto_pause_days, public_profile: !!user.profile_slug },
+    profile: { username: user.username, display_name: user.display_name, auto_pause_days: user.auto_pause_days, include_crosspaper_finished: !!user.include_crosspaper_finished, public_profile: !!user.profile_slug },
     data,
   };
 }
@@ -51,9 +51,10 @@ export function importAccountData(db: DB, userId: number, input: unknown, replac
     reader_history_pages: input.data.reader_history_pages === undefined ? [] : input.data.reader_history_pages };
   const { profile } = input;
   const days = profile.auto_pause_days;
+  const includeCrossPaper = 'include_crosspaper_finished' in profile ? profile.include_crosspaper_finished : false;
   // Older archives have no display name; the destination keeps its own then.
   const displayName = 'display_name' in profile ? cleanDisplayName(profile.display_name) : null;
-  if (!(days === null || (Number.isInteger(days) && Number(days) >= 0 && Number(days) <= 365)) || typeof profile.public_profile !== 'boolean' || displayName === undefined) {
+  if (!(days === null || (Number.isInteger(days) && Number(days) >= 0 && Number(days) <= 365)) || typeof includeCrossPaper !== 'boolean' || typeof profile.public_profile !== 'boolean' || displayName === undefined) {
     return invalid('Invalid account preferences.');
   }
   if (Object.keys(data).some(t => !ACCOUNT_TABLES.includes(t as typeof ACCOUNT_TABLES[number]))) return invalid('Unknown archive data section.');
@@ -132,8 +133,8 @@ export function importAccountData(db: DB, userId: number, input: unknown, replac
     }
     seedStatsCounters(db, userId);
     const current = db.prepare('SELECT profile_slug FROM users WHERE id = ?').get(userId)!;
-    db.prepare('UPDATE users SET auto_pause_days = ?, profile_slug = ? WHERE id = ?').run(
-      days as number | null, profile.public_profile ? (current.profile_slug ?? crypto.randomBytes(9).toString('base64url')) : null, userId,
+    db.prepare('UPDATE users SET auto_pause_days = ?, include_crosspaper_finished = ?, profile_slug = ? WHERE id = ?').run(
+      days as number | null, includeCrossPaper ? 1 : 0, profile.public_profile ? (current.profile_slug ?? crypto.randomBytes(9).toString('base64url')) : null, userId,
     );
     if ('display_name' in profile) db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(displayName as string | null, userId);
   });

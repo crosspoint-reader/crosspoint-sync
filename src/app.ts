@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
@@ -24,9 +25,11 @@ import { catalogRoutes } from './routes/catalog.js';
 import { safeFetch } from './safe-fetch.js';
 import { createProgressRefresh } from './connectors/refresh.js';
 import type { HttpTransport } from './connectors/types.js';
+import { libraryCover } from './models/library.js';
 
 // Injected at build time via package.json; read lazily to keep this file dependency-free.
-export const VERSION = process.env.npm_package_version ?? '0.2.0';
+// package.json sits beside src/ and dist/ (and in the image); npm only sets npm_package_version under `npm run`.
+export const VERSION = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version;
 
 export interface AppOptions {
   /** Override the connector HTTP transport (tests inject a fake). */
@@ -51,6 +54,8 @@ export function createApp(db: DB, config: Config, opts: AppOptions = {}): Hono<A
   app.use('/users/*', apiCors);
   app.use('/syncs/*', apiCors);
   app.use('/api/v1/*', apiCors);
+  // Public profile is keyless (no cookie auth), so the same no-credentials CORS is safe.
+  app.use('/u/*', apiCors);
   app.use('/healthz', apiCors);
 
   app.get('/healthz', (c) => c.json({ status: 'ok', version: VERSION }));
@@ -87,6 +92,17 @@ export function createApp(db: DB, config: Config, opts: AppOptions = {}): Hono<A
 
   // Extended CrossPoint API; accepts either the web session cookie or the
   // device x-auth headers.
+  // Covers from the user's library (LIBRARY_OPDS_URL), kept here because the library's own
+  // links need its login. No login: an <img> can't send one; the address is random and unlisted.
+  app.get('/api/v1/library/covers/:id', (c) => {
+    const cover = libraryCover(db, c.req.param('id'));
+    if (!cover) return c.notFound();
+    return c.body(new Uint8Array(cover.data), 200, {
+      'Content-Type': cover.content_type,
+      'Cache-Control': 'public, max-age=31536000, immutable',
+    });
+  });
+
   const v1 = new Hono<AppEnv>();
   v1.use('*', sessionOrKeyAuth(db));
   v1.route('/', progressRoutes(db, refreshProgress));

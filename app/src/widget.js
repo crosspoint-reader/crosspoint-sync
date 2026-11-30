@@ -2,6 +2,7 @@ import { decodeHistory, hasReadingTime, localDay, longestReadingStreak, readingS
 import { invoke } from '@tauri-apps/api/core'
 import { cached, isApp } from './api.js'
 import { coverBlob } from './coverCache.js'
+import { includeCrossPaperInFinishedBooks, includeInFinishedBooks } from './crossPaperCounts.js'
 
 // Feeds the home screen widget: Android through MainActivity's CrossPointWidget
 // bridge, iOS through the Rust update_widget command (App Group container).
@@ -44,7 +45,8 @@ export async function updateWidget({ session, books, summary, activity, goals })
   const current = books.find((b) => b.status === 'reading')
   const year = new Date().getFullYear()
   const shown = new Set(books.map((b) => b.document))
-  const finished = (activity?.books ?? []).filter((b) => shown.has(b.document) && b.finished_at && new Date(b.finished_at * 1000).getFullYear() === year).length
+  const countable = new Set(books.filter((b) => includeInFinishedBooks(b, includeCrossPaperInFinishedBooks(session))).map((b) => b.document))
+  const finished = (activity?.books ?? []).filter((b) => countable.has(b.document) && b.finished_at && new Date(b.finished_at * 1000).getFullYear() === year).length
   const pages = (activity?.books ?? []).filter((b) => shown.has(b.document)).reduce((n, b) => n + (b.pages_read ?? 0), 0)
   const stats = hasReadingTime(summary)
     ? `${readingStreak(summary, activity)}-day streak · ${Math.round(summary.seconds / 3600)}h read`

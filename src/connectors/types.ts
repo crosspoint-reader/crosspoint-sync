@@ -231,6 +231,11 @@ export interface Connector {
    *    always applies regardless of metadata.
    */
   matchBy?: 'document' | 'metadata';
+  /**
+   * Each highlight push adds a new item on the service instead of updating one,
+   * so a clipping it already has, or has queued, is not queued again.
+   */
+  highlightsAppendOnly?: boolean;
 
   /** PKCE sign-in details. */
   oauth?(): OAuthConfig;
@@ -261,6 +266,9 @@ export interface Connector {
     ev: OutboundEvent,
     http: HttpTransport
   ): Promise<Match | null>;
+
+  /** Push an event for a document with no match. Null, or no hook, drops the event. */
+  pushUnmatched?(cred: Credential, doc: DocumentMeta, ev: OutboundEvent, http: HttpTransport): Promise<PushResult | null>;
 
   /** Push one outbound event. Only called for write-capable connectors. */
   push(cred: Credential, match: Match, ev: OutboundEvent, http: HttpTransport, ctx?: ConnectorContext): Promise<PushResult>;
@@ -313,6 +321,8 @@ export interface Connector {
   pullProgress?(
     cred: Credential, match: Match, http: HttpTransport, sinceMs: number, ctx?: ConnectorContext
   ): Promise<InboundChange | null>;
+  /** Called once a pulled change is stored as this service's progress. Optional. */
+  progressStored?(match: Match, change: InboundChange, ctx: ConnectorContext): void;
 
   /**
    * Highlights on a known book, for import as clippings. `skip` says whether a
