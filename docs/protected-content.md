@@ -1,0 +1,84 @@
+# Protected Content: fetching `.acsm` loans
+
+How the app turns an Adobe `.acsm` into a book on a CrossPoint reader. For the
+user-facing summary, see [the app README](../app/README.md#adobe-acsm-loans).
+
+An `.acsm` is a fulfillment token, not a book. The reader's **Protected Content**
+SD plugin (Plugin Hub: `protected-content`, firmware 2.0.0+) is an Adobe ADEPT
+client. It registers the job-queue action `fulfill {path}`, which:
+
+1. reads the `.acsm` through `/download`,
+2. fetches the book with the account signed in from the plugin's own UI,
+3. writes the encrypted EPUB next to the `.acsm` and stores its key,
+4. deletes the `.acsm` and returns `{title, dest, bytes}`.
+
+Nothing removes DRM. The book stays encrypted on the card, and loans still expire.
+
+## Flow
+
+```mermaid
+sequenceDiagram
+    participant App as CrossPoint Sync
+    participant Host as Plugin host<br/>(sandboxed frame in the app)
+    participant Reader as Reader
+    App->>Reader: Upload Loan.acsm
+    App->>Reader: Queue fulfill job
+    App->>Host: Start plugin host
+    Host->>App: Plugin requests
+    App->>Reader: Forward through Rust HTTP
+    Note over Reader: Fetches the book,<br/>deletes the .acsm
+    App->>Reader: Poll job status
+    Reader-->>App: Done: title
+    App->>Host: Stop plugin host
+```
+
+`src/protectedContent.js` drives the job:
+
+- `GET /api/plugins` checks that the plugin is installed. A reader with plugins
+  turned off lists none.
+- `POST /api/plugin-jobs {plugin, action, args}` queues the job. It returns 403
+  when plugins are off. Args must be under 192 bytes of JSON.
+- `GET /api/plugin-jobs/status?id=` is polled every 2 s. Pending jobs time out
+  after 45 s and running jobs after 6 min. 5xx and network errors are retried,
+  because the reader can't answer while it writes the book.
+
+## Plugin host
+
+The firmware runs a queued job only while a page hosting the plugin is open. The
+reader serves one at `/plugins-run`, but that page is `http://` on the LAN, and
+the app's own page can block it as mixed content.
+
+So `src/pluginRunner.js` runs the same host inside the app:
+
+- **What runs:** the firmware's own `/js/plugin-host.js` and SD plugins, unchanged.
+- **Where:** a sandboxed `srcdoc` frame with an opaque origin and no access to the
+  app or Tauri.
+- **Network:** the frame's `fetch` and plugin `<script>` loads are relayed over
+  `postMessage`. The app sends them through its Rust HTTP client, like every
+  other reader request. Only relative paths on that reader are allowed.
+
+If the app stops waiting while the reader still reports the job running, the
+host stays open until the job ends, for at most the firmware's 10-minute claim
+lease. Closing it earlier would interrupt the fetch.
+
+## Failures and retries
+
+- **Older firmware, no plugin, or plugins off:** the `.acsm` is saved to the card,
+  and a notification says what is missing.
+- **Fetch fails:** the `.acsm` stays queued in the app. Uploads never overwrite,
+  so sending it again gets "Already on your reader"; the app then fetches the
+  copy already on the card.
+- **Plugin not signed in:** the error is "device not activated". The app asks
+  the user to sign in once from the reader's web page.
+
+## Testing
+
+- `npx vitest run src/protectedContent.test.js src/Send.acsm.test.jsx` (in `app`).
+- Checked in a browser against the firmware's `RunnerPage.html` and
+  `plugin-host.js` at `crosspoint-reader` `develop` `79ae14f`, with a stand-in
+  `fulfill` plugin.
+- Not yet verified: the real plugin with an Adobe account, and phone, desktop
+  or physical-reader runs.
+
+Firmware reference: `docs/sd-plugins.md` ("Surface 2: the plugin job queue") in
+`crosspoint-reader`.
