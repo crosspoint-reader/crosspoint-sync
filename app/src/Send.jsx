@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import { isApp } from './api.js'
 import { DEFAULT_HOST, connect, deleteFiles, folders, isBook, joinPath, listFiles, loadDevicePrefs, makeFolder, readText, renameFile, saveDevicePrefs } from './device.js'
-import { downloads as listDownloads, removeDownload, sendDownload, sendFile } from './catalogs.js'
+import { downloads as listDownloads, readerConnection, removeDownload, sendDownload, sendFile } from './catalogs.js'
 import { ActionSheet, EmptyState, filesOnly, folderLabel, notify, Tabs, Toggle } from './ui.jsx'
 import ConversionLog from './ConversionLog.jsx'
 import { importKind } from './importTypes.js'
@@ -24,7 +24,7 @@ import Plugins from './Plugins.jsx'
 import ReaderFonts from './ReaderFonts.jsx'
 import Wallpaper from './Wallpaper.jsx'
 import { transferProgress } from './epub/log.js'
-import { fulfillAcsm, isAcsm } from './protectedContent.js'
+import { fulfillAcsm, hasOutstandingJob, isAcsm } from './protectedContent.js'
 
 const size = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`)
 // Shared progress from the WebView optimizer and native transfers.
@@ -540,14 +540,14 @@ export default function Send({ tab = '' }) {
   }
 
   // Hands an uploaded .acsm to the reader's Protected Content plugin.
-  async function fetchProtected(path, progress) {
+  async function fetchProtected({ base, status }, path, progress) {
     const start = Date.now()
     const log = (message, tag = 'ACSM') => progress({ log: { elapsed: (Date.now() - start) / 1000, tag, message } })
     progress({ stage: 'fulfilling', phase: 'waiting', since: start })
     try {
       const outcome = await fulfillAcsm({
-        base: device.base,
-        version: device.status?.version,
+        base,
+        version: status?.version,
         path,
         onLog: log,
         onPhase: (phase) => progress({ stage: 'fulfilling', phase, since: start }),
@@ -573,22 +573,34 @@ export default function Send({ tab = '' }) {
       const progress = (event) => setFiles((cur) => cur.map((f) => f.file === item.file ? transferProgress(f, event) : f))
       try {
         const file = await readImport({ ...item.file, id: item.id })
+        const acsm = isAcsm(file.name)
+        // One connection for the upload and the fetch, so both reach the reader that took the file.
+        const connection = acsm ? await readerConnection(prefs) : undefined
+        // A resend after a timed-out fetch picks up that job instead of uploading again.
+        const resumed = acsm && item.acsmPath && hasOutstandingJob(connection.base, item.acsmPath)
         // The queued .acsm stays until the reader has the book, so a failed fetch can
         // be sent again. The plugin deletes the reader's copy only once it succeeds,
         // so a resend that finds it there fetches that copy.
-        const used = await sendFile(file, prefs, progress).catch(async (e) => {
-          if (!isAcsm(file.name) || !/already on your reader/i.test(String(e))) throw e
-          // The upload never overwrites, so the reader's copy may be another loan with
-          // the same name. Fetch it only when it is this .acsm; otherwise keep it queued.
-          const name = file.name.normalize('NFC')
-          const resident = await readText(device.base, joinPath(prefs.folder, name)).catch(() => null)
-          if (resident !== (await file.text())) {
-            throw new Error(`A different ${name} is already on your reader. Rename or delete it there, then send again.`)
-          }
-          progress({ log: { elapsed: 0, tag: 'ACSM', message: `${name} is already on the reader; fetching that copy` } })
-          return name
-        })
-        const outcome = isAcsm(used) ? await fetchProtected(joinPath(prefs.folder, used), progress) : null
+        const used = resumed
+          ? item.acsmPath.split('/').pop()
+          : await sendFile(file, prefs, progress, connection).catch(async (e) => {
+              if (!acsm || !/already on your reader/i.test(String(e))) throw e
+              // The upload never overwrites, so the reader's copy may be another loan with
+              // the same name. Fetch it only when it is this .acsm; otherwise keep it queued.
+              const name = file.name.normalize('NFC')
+              const resident = await readText(connection.base, joinPath(prefs.folder, name)).catch(() => null)
+              if (resident !== (await file.text())) {
+                throw new Error(`A different ${name} is already on your reader. Rename or delete it there, then send again.`)
+              }
+              progress({ log: { elapsed: 0, tag: 'ACSM', message: `${name} is already on the reader; fetching that copy` } })
+              return name
+            })
+        let outcome = null
+        if (acsm) {
+          const path = resumed ? item.acsmPath : joinPath(prefs.folder, used)
+          update({ acsmPath: path })
+          outcome = await fetchProtected(connection, path, progress)
+        }
         await removeImport(item.id)
         queueRevision.current += 1
         if (outcome?.skipped) {

@@ -128,7 +128,7 @@ export const removeDownload = (name) => invoke('delete_download', { name })
 
 // Reader connection, cached briefly so a burst of sends doesn't re-resolve crosspoint.local each time.
 let cached = null
-async function readerConnection(prefs) {
+export async function readerConnection(prefs) {
   if (cached && cached.host === prefs.host && Date.now() - cached.at < 60_000) return cached
   const { base, status } = await connect(prefs.host)
   cached = { host: prefs.host, base, status, at: Date.now() }
@@ -170,6 +170,7 @@ async function sendConnectedFile(file, prefs, { base, status }, progress) {
   return invoke('send_bytes', await ipcBytes(file), { headers })
 }
 
-export async function sendFile(file, prefs, progress = () => {}) {
-  return sendConnectedFile(file, prefs, await readerConnection(prefs), progress)
+// Pass `connection` to keep later requests on the reader that took the file.
+export async function sendFile(file, prefs, progress = () => {}, connection) {
+  return sendConnectedFile(file, prefs, connection ?? (await readerConnection(prefs)), progress)
 }

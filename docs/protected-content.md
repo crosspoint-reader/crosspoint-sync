@@ -56,18 +56,30 @@ So `src/pluginRunner.js` runs the same host inside the app:
 - **Network:** the frame's `fetch` and plugin `<script>` loads are relayed over
   `postMessage`. The app sends them through its Rust HTTP client, like every
   other reader request. Only relative paths on that reader are allowed.
+- **No other way out:** the frame's Content Security Policy blocks its own
+  network requests (fetch, XHR, WebSocket, beacons, images, CSS, external
+  scripts). If the frame navigates, the app removes it and its relay. The
+  firmware's runner page reloads itself to retry; here the frame asks the app to
+  replace it instead.
+- **One host per reader:** switching readers starts a second host and leaves the
+  first one running until its own job is done.
 
-If the app stops waiting while the reader still reports the job running, the
-host stays open until the job ends, for at most the firmware's 10-minute claim
-lease. Closing it earlier would interrupt the fetch.
+If the app stops waiting while the reader still reports the job pending or
+running, the host stays open until the job ends, for at most the firmware's
+10-minute claim lease. Closing it earlier would interrupt the fetch, or strand a
+job whose plugin is still loading (the host loads plugins one at a time, 30 s
+each).
 
 ## Failures and retries
 
 - **Older firmware, no plugin, or plugins off:** the `.acsm` is saved to the card,
   and a notification says what is missing.
 - **Fetch fails:** the `.acsm` stays queued in the app. Uploads never overwrite,
-  so sending it again gets "Already on your reader"; the app then fetches the
-  copy already on the card.
+  so sending it again gets "Already on your reader". The app then fetches the
+  copy already on the card, but only if its bytes match the queued `.acsm`. A
+  different loan with the same name is an error, and the import stays queued.
+- **Fetch times out:** sending again picks up the same job instead of queueing a
+  second one. If that job finished in the meantime, the app reports its result.
 - **Plugin not signed in:** the error is "device not activated". The app asks
   the user to sign in once from the reader's web page.
 

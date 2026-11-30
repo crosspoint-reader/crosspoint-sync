@@ -11,11 +11,22 @@ import { http } from './api.js'
 // postMessage to this page, which sends them to the reader through the app's Rust
 // HTTP client like every other reader request. Plugins only speak to their reader
 // (relative URLs); anything else is refused.
+//
+// The bridge is the frame's only way out: its CSP blocks every network request
+// (fetch, XHR, WebSocket, beacons, images, CSS, external scripts), and if the frame
+// navigates anywhere the app drops it and its relay.
 
 const READER = 'http://reader.invalid'
 
+// Scripts run inline (plugin sources arrive through the bridge). Eval and wasm stay
+// allowed for plugins that need them; neither reaches the network.
+export const RUNNER_CSP =
+  "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; form-action 'none'; base-uri 'none'"
+
 // The frame: a stand-in for the firmware's RunnerPage.html.
-export const RUNNER_HTML = `<!doctype html><meta charset="utf-8"><title>CrossPoint plugin runner</title>
+export const RUNNER_HTML = `<!doctype html><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${RUNNER_CSP}">
+<title>CrossPoint plugin runner</title>
 <div id="plugin-container" hidden></div>
 <script>
 (() => {
@@ -82,8 +93,9 @@ export const RUNNER_HTML = `<!doctype html><meta charset="utf-8"><title>CrossPoi
       await loaded
       if (await loadPlugins(null)) return
     } catch {}
-    // The host or the plugin list failed to load: retry, as RunnerPage.html does.
-    setTimeout(() => location.reload(), 10000)
+    // The host or the plugin list failed to load: retry, as RunnerPage.html does by
+    // reloading. The app replaces the frame, since it treats any navigation as hostile.
+    setTimeout(() => parent.postMessage({ restart: true }, '*'), 10000)
   }
   start()
 })()
@@ -96,21 +108,28 @@ export const readerPath = (path) => typeof path === 'string' && path.startsWith(
 // another reader's job starts.
 const runners = new Map()
 
-function open(base) {
+function mount(runner, base) {
   const frame = document.createElement('iframe')
   const relay = async (event) => {
-    if (event.source !== frame.contentWindow) return
+    if (event.source !== frame.contentWindow || runner.frame !== frame) return
+    if (event.data?.restart) return remount(runner, base)
     const { id, path, method, headers, body } = event.data ?? {}
     const reply = (message, transfer = []) => frame.contentWindow?.postMessage({ ...message, id }, '*', transfer)
     if (!readerPath(path)) return reply({ error: 'Plugins can only reach their reader.' })
     try {
       const res = await http(`${base}${path}`, { method, headers, body: body ?? undefined })
       const data = await res.arrayBuffer()
-      reply({ status: res.status, statusText: res.statusText, headers: [...res.headers], body: data }, [data])
+      if (runner.frame === frame) reply({ status: res.status, statusText: res.statusText, headers: [...res.headers], body: data }, [data])
     } catch (e) {
-      reply({ error: `Couldn't reach your reader: ${e?.message ?? e}` })
+      if (runner.frame === frame) reply({ error: `Couldn't reach your reader: ${e?.message ?? e}` })
     }
   }
+  // The first load is the srcdoc. Any later one means the frame navigated itself,
+  // so whatever document is in it now gets no bridge.
+  let loads = 0
+  frame.addEventListener('load', () => {
+    if (++loads > 1 && runner.frame === frame) unmount(runner)
+  })
   window.addEventListener('message', relay)
   frame.sandbox = 'allow-scripts'
   frame.srcdoc = RUNNER_HTML
@@ -119,14 +138,31 @@ function open(base) {
   frame.tabIndex = -1
   // A frame with no visible pixels may be throttled; keep one.
   frame.style.cssText = 'position:fixed;left:0;bottom:0;width:1px;height:1px;border:0;opacity:0.01;pointer-events:none'
+  runner.frame = frame
+  runner.relay = relay
   document.body.appendChild(frame)
-  return { users: 0, frame, relay }
+}
+
+function unmount(runner) {
+  window.removeEventListener('message', runner.relay)
+  runner.frame?.remove()
+  runner.frame = null
+  runner.relay = null
+}
+
+function remount(runner, base) {
+  unmount(runner)
+  mount(runner, base)
 }
 
 /** Keeps a plugin host for the reader at `base` running until the matching release. */
 export function acquireRunner(base) {
   let runner = runners.get(base)
-  if (!runner) runners.set(base, (runner = open(base)))
+  if (!runner) {
+    runner = { users: 0, frame: null, relay: null }
+    runners.set(base, runner)
+    mount(runner, base)
+  }
   runner.users += 1
 }
 
@@ -136,6 +172,5 @@ export function releaseRunner(base) {
   runner.users -= 1
   if (runner.users > 0) return
   runners.delete(base)
-  window.removeEventListener('message', runner.relay)
-  runner.frame.remove()
+  unmount(runner)
 }

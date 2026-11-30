@@ -39,7 +39,7 @@ export const NEEDS_FIRMWARE =
   'Saved the .acsm. Reader firmware 2.0.0 or later with the Protected Content plugin can fetch the book.'
 const NOT_SIGNED_IN =
   "Protected Content isn't signed in. Open the reader's web page in a browser, sign in on the Protected Content card, then send the .acsm again."
-const TIMED_OUT = 'Timed out waiting for the reader to fetch the book.'
+const TIMED_OUT = 'Timed out waiting for the reader to fetch the book. It may still finish: send again to check on it.'
 const NOT_STARTED = "The reader didn't start fetching the book. Check that Protected Content loads on the reader's web page."
 
 class HttpError extends Error {
@@ -108,25 +108,52 @@ function pluginError(result) {
   return /not activated|sign in/i.test(raw) ? NOT_SIGNED_IN : raw
 }
 
-// A claimed job is executing the plugin action (fetching, storing the key, deleting
-// the .acsm); closing its runner would interrupt that. Keep the runner open while
-// the reader reports the job running, up to the claim lease.
-function releaseWhenIdle(base, id, { sleep, now }) {
+// Jobs that outlived the wait that submitted them, by reader and .acsm path:
+// { id, final: null while watched, then the job's last {state, result} }.
+const jobs = new Map()
+const jobKey = (base, path) => `${base}\n${path}`
+
+/** True while a fetch job for this .acsm may still finish, or finished unread. */
+export function hasOutstandingJob(base, path) {
+  const final = jobs.get(jobKey(base, path))?.final
+  return final === null || final?.state === 'done'
+}
+
+// A timed-out job may still be waiting for Protected Content to load (the host
+// loads plugins one at a time, 30 s each) or be mid-fetch; closing its runner
+// would strand or interrupt it. Keep the runner open while the reader reports the
+// job pending or running, up to the claim lease, and keep how it ended so a
+// retry picks that up instead of submitting a second job.
+function watchInBackground(base, path, id, { sleep, now }) {
+  const entry = { id, final: null }
+  jobs.set(jobKey(base, path), entry)
   const until = now() + LEASE_MS
   ;(async () => {
     try {
       while (now() < until) {
         await sleep(POLL_MS)
         try {
-          if ((await jobStatus(base, id)).state !== 'running') return
+          const status = await jobStatus(base, id)
+          if (status.state !== 'pending' && status.state !== 'running') {
+            entry.final = status
+            return
+          }
         } catch (e) {
           if (!transient(e)) return
         }
       }
     } finally {
+      entry.final ??= { state: 'unknown', result: null }
       releaseRunner(base)
     }
   })()
+}
+
+function done(id, result, onLog) {
+  const title = typeof result?.title === 'string' ? result.title : undefined
+  const dest = typeof result?.dest === 'string' ? result.dest : undefined
+  onLog(`Job ${id} done: ${dest ?? 'no destination reported'}`)
+  return { title, dest }
 }
 
 /**
@@ -141,15 +168,27 @@ export async function fulfillAcsm({ base, version, path, onPhase = () => {}, onL
   if (utf8Bytes(JSON.stringify(args)) > ARGS_MAX_BYTES) {
     throw new Error('The reader path is too long for Protected Content. Use a shorter folder or file name.')
   }
-  if (!hasProtectedContent(await listPlugins(base))) return { skipped: NEEDS_PLUGIN }
-  let id
-  try {
-    id = await submitJob(base, args)
-  } catch (e) {
-    if (e.status === 403) return { skipped: NEEDS_PLUGINS_ENABLED }
-    throw e
+  const key = jobKey(base, path)
+  const earlier = jobs.get(key)
+  if (earlier?.final?.state === 'done') {
+    jobs.delete(key)
+    return done(earlier.id, earlier.final.result, onLog)
   }
-  onLog(`Queued ${PLUGIN}/${ACTION} job ${id} for ${path}`)
+  let id
+  if (earlier && !earlier.final) {
+    id = earlier.id
+    onLog(`Resuming job ${id} for ${path}`)
+  } else {
+    jobs.delete(key)
+    if (!hasProtectedContent(await listPlugins(base))) return { skipped: NEEDS_PLUGIN }
+    try {
+      id = await submitJob(base, args)
+    } catch (e) {
+      if (e.status === 403) return { skipped: NEEDS_PLUGINS_ENABLED }
+      throw e
+    }
+    onLog(`Queued ${PLUGIN}/${ACTION} job ${id} for ${path}`)
+  }
   onPhase('waiting')
 
   acquireRunner(base)
@@ -180,10 +219,7 @@ export async function fulfillAcsm({ base, version, path, onPhase = () => {}, onL
         if (elapsed > TIMEOUT_MS) throw new Error(TIMED_OUT)
       } else if (state === 'done') {
         mayBeRunning = false
-        const title = typeof result?.title === 'string' ? result.title : undefined
-        const dest = typeof result?.dest === 'string' ? result.dest : undefined
-        onLog(`Job ${id} done: ${dest ?? 'no destination reported'}`)
-        return { title, dest }
+        return done(id, result, onLog)
       } else if (state === 'error') {
         mayBeRunning = false
         throw new Error(pluginError(result))
@@ -199,7 +235,10 @@ export async function fulfillAcsm({ base, version, path, onPhase = () => {}, onL
       }
     }
   } finally {
-    if (mayBeRunning) releaseWhenIdle(base, id, { sleep, now })
-    else releaseRunner(base)
+    if (mayBeRunning) watchInBackground(base, path, id, { sleep, now })
+    else {
+      if (jobs.get(key)?.id === id) jobs.delete(key)
+      releaseRunner(base)
+    }
   }
 }

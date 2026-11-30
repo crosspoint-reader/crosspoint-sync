@@ -5,7 +5,7 @@ vi.mock('./api.js', () => ({ http: vi.fn() }))
 vi.mock('./pluginRunner.js', () => ({ acquireRunner: runner.acquire, releaseRunner: runner.release }))
 
 import { http } from './api.js'
-import { fulfillAcsm, NEEDS_FIRMWARE, NEEDS_PLUGIN, NEEDS_PLUGINS_ENABLED, supportsPluginJobs } from './protectedContent.js'
+import { fulfillAcsm, hasOutstandingJob, NEEDS_FIRMWARE, NEEDS_PLUGIN, NEEDS_PLUGINS_ENABLED, supportsPluginJobs } from './protectedContent.js'
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 const PLUGINS = [{ name: 'protected-content', title: 'Protected Content' }]
@@ -92,9 +92,33 @@ it('retries status while the reader is busy writing the book', async () => {
 
 it('gives up when the reader never starts the job', async () => {
   reader({ statuses: [{ state: 'pending' }] })
-  await expect(run()).rejects.toThrow(/didn't start fetching/)
-  // Pending jobs are not running, so the runner closes once the reader says so.
+  await expect(run({ path: '/Books/Never.acsm' })).rejects.toThrow(/didn't start fetching/)
+  // Protected Content may still be loading, so the runner stays up until the claim lease ends.
   await vi.waitFor(() => expect(runner.release).toHaveBeenCalledTimes(1))
+  expect(http.mock.calls.filter(([url]) => url.endsWith('/status?id=7')).length).toBeGreaterThan(250)
+})
+
+it('resumes a timed-out job on retry instead of queueing another', async () => {
+  let state = 'pending'
+  const posts = []
+  http.mockImplementation(async (url, init = {}) => {
+    const { pathname } = new URL(url)
+    if (pathname === '/api/plugins') return json(PLUGINS)
+    if (pathname === '/api/plugin-jobs') return posts.push(init.body), json({ id: 9 })
+    return json(state === 'done' ? { state, result: { title: 'Slow Book' } } : { state })
+  })
+  // The first wait gives up at the start deadline; its background watch then
+  // holds (still polling the same job) until the test lets it go on.
+  let t = 0, unblock
+  const held = new Promise((r) => { unblock = r })
+  const sleep = async (ms) => { t += ms; if (t > 50_000) await held }
+  await expect(run({ path: '/Books/Slow.acsm', now: () => t, sleep })).rejects.toThrow(/didn't start fetching/)
+  expect(hasOutstandingJob('http://reader', '/Books/Slow.acsm')).toBe(true)
+  state = 'done'
+  unblock()
+  expect(await run({ path: '/Books/Slow.acsm' })).toEqual({ title: 'Slow Book', dest: undefined })
+  expect(posts).toHaveLength(1)
+  expect(hasOutstandingJob('http://reader', '/Books/Slow.acsm')).toBe(false)
 })
 
 it('reports a job the reader lost', async () => {

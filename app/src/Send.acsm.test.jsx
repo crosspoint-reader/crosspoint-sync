@@ -4,10 +4,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 vi.hoisted(() => { window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) })
 vi.mock('./api.js', () => ({ isApp: true }))
 vi.mock('./tabbar.js', () => ({ useSheet() {} }))
-vi.mock('./catalogs.js', () => ({ downloads: async () => [], sendFile: vi.fn(), sendDownload: vi.fn(), removeDownload: vi.fn() }))
+vi.mock('./catalogs.js', () => ({ downloads: async () => [], readerConnection: async () => ({ base: 'http://reader', status: { version: '2.0.0' } }), sendFile: vi.fn(), sendDownload: vi.fn(), removeDownload: vi.fn() }))
 vi.mock('./device.js', async original => ({ ...await original(), connect: async () => ({ base: 'http://reader', status: { version: '2.0.0' } }), folders: async () => ['Library'], listFiles: async () => [], readText: vi.fn() }))
 vi.mock('./ui.jsx', async original => ({ ...await original(), notify: vi.fn() }))
-vi.mock('./protectedContent.js', async original => ({ ...await original(), fulfillAcsm: vi.fn() }))
+vi.mock('./protectedContent.js', async original => ({ ...await original(), fulfillAcsm: vi.fn(), hasOutstandingJob: vi.fn() }))
 const store = vi.hoisted(() => ({ entries: [] }))
 vi.mock('./importQueue.js', () => ({
   listImports: async () => store.entries.map(e => ({ ...e })),
@@ -17,7 +17,7 @@ vi.mock('./importQueue.js', () => ({
 }))
 import Send from './Send.jsx'
 import { sendFile } from './catalogs.js'
-import { fulfillAcsm, NEEDS_PLUGIN } from './protectedContent.js'
+import { fulfillAcsm, hasOutstandingJob, NEEDS_PLUGIN } from './protectedContent.js'
 import { notify } from './ui.jsx'
 import { readText } from './device.js'
 
@@ -28,6 +28,7 @@ beforeEach(() => {
   fulfillAcsm.mockReset()
   notify.mockReset()
   readText.mockReset()
+  hasOutstandingJob.mockReset().mockReturnValue(false)
 })
 afterEach(() => { cleanup(); localStorage.clear() })
 
@@ -64,6 +65,20 @@ it('keeps the import queued when a different .acsm with that name is on the read
   expect(readText).toHaveBeenCalledWith('http://reader', '/Library/Loan.acsm')
   expect(fulfillAcsm).not.toHaveBeenCalled()
   expect(store.entries).toHaveLength(1)
+})
+
+it('resumes a timed-out fetch on resend instead of uploading again', async () => {
+  sendFile.mockResolvedValueOnce('Loan.acsm')
+  fulfillAcsm.mockRejectedValueOnce(new Error('Timed out waiting for the reader to fetch the book.')).mockResolvedValueOnce({ title: 'Book' })
+  render(<Send />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Send 1 book' }))
+  await screen.findAllByText(/Timed out waiting/)
+  hasOutstandingJob.mockReturnValue(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Send 1 book' }))
+  await waitFor(() => expect(store.entries).toEqual([]))
+  expect(hasOutstandingJob).toHaveBeenCalledWith('http://reader', '/Library/Loan.acsm')
+  expect(sendFile).toHaveBeenCalledTimes(1)
+  expect(fulfillAcsm).toHaveBeenLastCalledWith(expect.objectContaining({ path: '/Library/Loan.acsm' }))
 })
 
 it('saves the .acsm with guidance when the reader cannot fetch it', async () => {
