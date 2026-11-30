@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react'
 import { isApp } from './api.js'
-import { DEFAULT_HOST, connect, deleteFiles, folders, isBook, joinPath, listFiles, loadDevicePrefs, makeFolder, renameFile, saveDevicePrefs } from './device.js'
+import { DEFAULT_HOST, connect, deleteFiles, folders, isBook, joinPath, listFiles, loadDevicePrefs, makeFolder, readText, renameFile, saveDevicePrefs } from './device.js'
 import { downloads as listDownloads, removeDownload, sendDownload, sendFile } from './catalogs.js'
 import { ActionSheet, EmptyState, filesOnly, folderLabel, notify, Tabs, Toggle } from './ui.jsx'
 import ConversionLog from './ConversionLog.jsx'
@@ -576,10 +576,17 @@ export default function Send({ tab = '' }) {
         // The queued .acsm stays until the reader has the book, so a failed fetch can
         // be sent again. The plugin deletes the reader's copy only once it succeeds,
         // so a resend that finds it there fetches that copy.
-        const used = await sendFile(file, prefs, progress).catch((e) => {
+        const used = await sendFile(file, prefs, progress).catch(async (e) => {
           if (!isAcsm(file.name) || !/already on your reader/i.test(String(e))) throw e
-          progress({ log: { elapsed: 0, tag: 'ACSM', message: `${file.name} is already on the reader; fetching that copy` } })
-          return file.name.normalize('NFC')
+          // The upload never overwrites, so the reader's copy may be another loan with
+          // the same name. Fetch it only when it is this .acsm; otherwise keep it queued.
+          const name = file.name.normalize('NFC')
+          const resident = await readText(device.base, joinPath(prefs.folder, name)).catch(() => null)
+          if (resident !== (await file.text())) {
+            throw new Error(`A different ${name} is already on your reader. Rename or delete it there, then send again.`)
+          }
+          progress({ log: { elapsed: 0, tag: 'ACSM', message: `${name} is already on the reader; fetching that copy` } })
+          return name
         })
         const outcome = isAcsm(used) ? await fetchProtected(joinPath(prefs.folder, used), progress) : null
         await removeImport(item.id)

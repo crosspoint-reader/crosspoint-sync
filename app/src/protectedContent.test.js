@@ -66,6 +66,7 @@ it('queues the fulfill job, keeps the runner open while it runs and returns the 
   expect(JSON.parse(submit.body)).toEqual({ plugin: 'protected-content', action: 'fulfill', args: { path: '/Books/Loan.acsm' } })
   expect(runner.acquire).toHaveBeenCalledWith('http://reader')
   expect(runner.release).toHaveBeenCalledTimes(1)
+  expect(runner.release).toHaveBeenCalledWith('http://reader')
 })
 
 it('explains a missing plugin and plugins turned off', async () => {

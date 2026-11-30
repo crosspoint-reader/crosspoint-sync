@@ -92,18 +92,16 @@ export const RUNNER_HTML = `<!doctype html><meta charset="utf-8"><title>CrossPoi
 // Only same-reader paths: "/x", not "//host/x".
 export const readerPath = (path) => typeof path === 'string' && path.startsWith('/') && !path.startsWith('//')
 
-let users = 0
-let current = null
-let frame = null
-let relay = null
+// One host per reader: a reader whose job is still running keeps its frame while
+// another reader's job starts.
+const runners = new Map()
 
 function open(base) {
-  frame = document.createElement('iframe')
-  const target = frame
-  relay = async (event) => {
-    if (event.source !== target.contentWindow) return
+  const frame = document.createElement('iframe')
+  const relay = async (event) => {
+    if (event.source !== frame.contentWindow) return
     const { id, path, method, headers, body } = event.data ?? {}
-    const reply = (message, transfer = []) => target.contentWindow?.postMessage({ ...message, id }, '*', transfer)
+    const reply = (message, transfer = []) => frame.contentWindow?.postMessage({ ...message, id }, '*', transfer)
     if (!readerPath(path)) return reply({ error: 'Plugins can only reach their reader.' })
     try {
       const res = await http(`${base}${path}`, { method, headers, body: body ?? undefined })
@@ -122,27 +120,22 @@ function open(base) {
   // A frame with no visible pixels may be throttled; keep one.
   frame.style.cssText = 'position:fixed;left:0;bottom:0;width:1px;height:1px;border:0;opacity:0.01;pointer-events:none'
   document.body.appendChild(frame)
-}
-
-function close() {
-  window.removeEventListener('message', relay)
-  frame?.remove()
-  frame = null
-  relay = null
+  return { users: 0, frame, relay }
 }
 
 /** Keeps a plugin host for the reader at `base` running until the matching release. */
 export function acquireRunner(base) {
-  users += 1
-  if (current === base) return
-  if (current) close()
-  current = base
-  open(base)
+  let runner = runners.get(base)
+  if (!runner) runners.set(base, (runner = open(base)))
+  runner.users += 1
 }
 
-export function releaseRunner() {
-  users = Math.max(0, users - 1)
-  if (users || !current) return
-  current = null
-  close()
+export function releaseRunner(base) {
+  const runner = runners.get(base)
+  if (!runner) return
+  runner.users -= 1
+  if (runner.users > 0) return
+  runners.delete(base)
+  window.removeEventListener('message', runner.relay)
+  runner.frame.remove()
 }

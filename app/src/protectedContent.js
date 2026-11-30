@@ -124,7 +124,7 @@ function releaseWhenIdle(base, id, { sleep, now }) {
         }
       }
     } finally {
-      releaseRunner()
+      releaseRunner(base)
     }
   })()
 }
@@ -200,6 +200,6 @@ export async function fulfillAcsm({ base, version, path, onPhase = () => {}, onL
     }
   } finally {
     if (mayBeRunning) releaseWhenIdle(base, id, { sleep, now })
-    else releaseRunner()
+    else releaseRunner(base)
   }
 }

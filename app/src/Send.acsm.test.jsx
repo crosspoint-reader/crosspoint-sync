@@ -5,7 +5,7 @@ vi.hoisted(() => { window.matchMedia = () => ({ matches: false, addEventListener
 vi.mock('./api.js', () => ({ isApp: true }))
 vi.mock('./tabbar.js', () => ({ useSheet() {} }))
 vi.mock('./catalogs.js', () => ({ downloads: async () => [], sendFile: vi.fn(), sendDownload: vi.fn(), removeDownload: vi.fn() }))
-vi.mock('./device.js', async original => ({ ...await original(), connect: async () => ({ base: 'http://reader', status: { version: '2.0.0' } }), folders: async () => ['Library'], listFiles: async () => [] }))
+vi.mock('./device.js', async original => ({ ...await original(), connect: async () => ({ base: 'http://reader', status: { version: '2.0.0' } }), folders: async () => ['Library'], listFiles: async () => [], readText: vi.fn() }))
 vi.mock('./ui.jsx', async original => ({ ...await original(), notify: vi.fn() }))
 vi.mock('./protectedContent.js', async original => ({ ...await original(), fulfillAcsm: vi.fn() }))
 const store = vi.hoisted(() => ({ entries: [] }))
@@ -19,6 +19,7 @@ import Send from './Send.jsx'
 import { sendFile } from './catalogs.js'
 import { fulfillAcsm, NEEDS_PLUGIN } from './protectedContent.js'
 import { notify } from './ui.jsx'
+import { readText } from './device.js'
 
 beforeEach(() => {
   localStorage.setItem('crosspoint-device', JSON.stringify({ folder: '/Library' }))
@@ -26,6 +27,7 @@ beforeEach(() => {
   sendFile.mockReset()
   fulfillAcsm.mockReset()
   notify.mockReset()
+  readText.mockReset()
 })
 afterEach(() => { cleanup(); localStorage.clear() })
 
@@ -42,6 +44,7 @@ it('asks the reader to fetch an uploaded .acsm and reports the fetched title', a
 it('keeps the queued .acsm when the fetch fails and fetches the reader copy on retry', async () => {
   sendFile.mockResolvedValueOnce('Loan.acsm').mockRejectedValueOnce('Already on your reader')
   fulfillAcsm.mockRejectedValueOnce(new Error('Protected Content isn\'t signed in.')).mockResolvedValueOnce({ title: 'Book' })
+  readText.mockResolvedValue('<fulfillmentToken/>')
   render(<Send />)
   fireEvent.click(await screen.findByRole('button', { name: 'Send 1 book' }))
   await screen.findByText(/couldn't fetch the book: Protected Content isn't signed in/)
@@ -50,6 +53,17 @@ it('keeps the queued .acsm when the fetch fails and fetches the reader copy on r
   await waitFor(() => expect(store.entries).toEqual([]))
   expect(fulfillAcsm).toHaveBeenCalledTimes(2)
   expect(fulfillAcsm).toHaveBeenLastCalledWith(expect.objectContaining({ path: '/Library/Loan.acsm' }))
+})
+
+it('keeps the import queued when a different .acsm with that name is on the reader', async () => {
+  sendFile.mockRejectedValue('Already on your reader')
+  readText.mockResolvedValue('<fulfillmentToken>another loan</fulfillmentToken>')
+  render(<Send />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Send 1 book' }))
+  await screen.findByText(/A different Loan.acsm is already on your reader/)
+  expect(readText).toHaveBeenCalledWith('http://reader', '/Library/Loan.acsm')
+  expect(fulfillAcsm).not.toHaveBeenCalled()
+  expect(store.entries).toHaveLength(1)
 })
 
 it('saves the .acsm with guidance when the reader cannot fetch it', async () => {
