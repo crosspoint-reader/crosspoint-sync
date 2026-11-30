@@ -111,6 +111,8 @@ export function publicProfileRoutes(db: DB, basePath: string): Hono<AppEnv> {
     const reading = books.filter((b) => b.status === 'reading');
     const finished = books.filter((b) => b.status === 'finished');
     const excludedFinished = excludedCrossPaperDocuments(db, user.id);
+    // Finished total honoring the account's CrossPaper-count preference (both representations).
+    const finishedCount = finished.filter((b) => !excludedFinished.has(b.document)).length;
 
     // Pages and streak as the app's library header counts them: from the sync
     // history, so readers that never upload stats still get them.
@@ -119,24 +121,24 @@ export function publicProfileRoutes(db: DB, basePath: string): Hono<AppEnv> {
     const pages = activity.books.reduce((n, b) => n + (listed.has(b.document) ? (b.pages_read ?? 0) : 0), 0);
     const streak = Math.max(stats.current_streak, syncStreak(activity.reading_days));
 
-    // Same data as the HTML profile, for programmatic consumers (a personal
-    // site's "currently reading" widget, embeds, scripts).
-    if (c.req.header('accept')?.includes('application/json')) {
+    // Two representations of one URL: keep shared caches from serving one to a request for the other.
+    c.header('vary', 'Accept');
+
+    // JSON representation of the same profile, for programmatic consumers.
+    if (c.req.header('accept')?.toLowerCase().includes('application/json')) {
       const bookJson = (b: ProfileBook) => ({
-        title: b.title,
+        title: b.title ?? (b.filename ? b.filename.replace(/\.[a-z0-9]+$/i, '') : null),
         author: b.author,
-        // A library cover is a path on this server; make it absolute so it works off-site.
         cover_url: isLibraryCoverPath(b.cover_url) ? basePath + b.cover_url : b.cover_url,
         status: b.status,
         percentage: b.percentage,
-        // The list is newest-first, so the first reading book is "currently reading".
         last_read_at: b.at,
       });
       c.header('cache-control', 'public, max-age=300');
       return c.json({
         name: user.display_name ?? user.username,
         slug: c.req.param('slug'),
-        stats: { hours: Math.round(stats.seconds / 3600), pages, finished: finished.length, streak },
+        stats: { hours: Math.round(stats.seconds / 3600), pages, finished: finishedCount, streak },
         reading: reading.map(bookJson),
         finished: finished.map(bookJson),
       });
@@ -149,7 +151,7 @@ export function publicProfileRoutes(db: DB, basePath: string): Hono<AppEnv> {
     const tiles = [
       tile(Math.round(stats.seconds / 3600), 'hours read'),
       tile(pages, 'pages read'),
-      tile(finished.filter((b) => !excludedFinished.has(b.document)).length, 'books finished'),
+      tile(finishedCount, 'books finished'),
       tile(streak, 'day streak'),
     ].join('');
     const book = (b: ProfileBook) => {

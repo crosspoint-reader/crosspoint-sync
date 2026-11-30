@@ -54,6 +54,8 @@ export function createApp(db: DB, config: Config, opts: AppOptions = {}): Hono<A
   app.use('/users/*', apiCors);
   app.use('/syncs/*', apiCors);
   app.use('/api/v1/*', apiCors);
+  // Public profile is keyless (no cookie auth), so the same no-credentials CORS is safe.
+  app.use('/u/*', apiCors);
   app.use('/healthz', apiCors);
 
   app.get('/healthz', (c) => c.json({ status: 'ok', version: VERSION }));

@@ -69,8 +69,24 @@ describe('public profile', () => {
     expect(body.reading).toEqual([{ title: 'Foundryside <b>', author: null, cover_url: null, status: 'reading', percentage: 0.4, last_read_at: expect.any(Number) }]);
     expect(body.finished.map((b) => b.title)).toEqual(['Piranesi']);
     expect(body.stats.finished).toBe(1);
+    // Two representations, one URL: shared caches must vary on Accept.
+    expect(res.headers.get('vary')).toBe('Accept');
+    // Media type matching is case-insensitive.
+    expect((await app.request(`/u/${slug}`, { headers: { accept: 'Application/JSON' } })).status).toBe(200);
+    // Off-site widgets read the JSON cross-origin: CORS is allowed on the public profile.
+    expect(res.headers.get('access-control-allow-origin')).toBe('*');
     // No Accept header (or non-JSON) still returns the HTML page.
     expect(await (await app.request(`/u/${slug}`)).text()).toContain('<!doctype html>');
+  });
+  it('falls back to the filename when a book has no title', async () => {
+    const { app } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const doc = 'c'.repeat(32);
+    await app.request('/syncs/progress', { method: 'PUT', headers, body: JSON.stringify({ document: doc, progress: 'x', percentage: 0.1, device: 'X4', device_id: 'x4' }) });
+    await app.request('/api/v1/documents', { method: 'PUT', headers, body: JSON.stringify({ items: [{ document: doc, filename: 'Untitled Book.epub' }] }) });
+    const { slug } = (await (await app.request('/api/v1/profile', { method: 'PUT', headers, body: JSON.stringify({ enabled: true }) })).json()) as { slug: string };
+    const body = (await (await app.request(`/u/${slug}`, { headers: { accept: 'application/json' } })).json()) as { reading: Array<{ title: string | null }> };
+    expect(body.reading[0].title).toBe('Untitled Book');
   });
 });
 
