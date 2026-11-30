@@ -118,6 +118,7 @@ describe('acceptsJson', () => {
     expect(acceptsJson('Application/JSON')).toBe(true);
     expect(acceptsJson('text/html, application/json')).toBe(true);
     expect(acceptsJson('application/json;q=0')).toBe(false);
+    expect(acceptsJson('application/json;Q=0')).toBe(false);
     expect(acceptsJson('text/html, application/json;q=0')).toBe(false);
     expect(acceptsJson('text/html')).toBe(false);
     expect(acceptsJson(undefined)).toBe(false);

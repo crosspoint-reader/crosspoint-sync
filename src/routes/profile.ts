@@ -63,7 +63,7 @@ export function acceptsJson(accept: string | undefined): boolean {
   for (const part of accept.split(',')) {
     const [range, ...params] = part.trim().split(';');
     if (range?.trim().toLowerCase() !== 'application/json') continue;
-    const q = params.map((p) => p.trim()).find((p) => p.startsWith('q='));
+    const q = params.map((p) => p.trim()).find((p) => p.toLowerCase().startsWith('q='));
     if (!q || parseFloat(q.slice(2)) > 0) return true;
   }
   return false;
