@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DOC, makeTestApp, registerUser } from './helpers.js';
-import { syncStreak } from '../src/routes/profile.js';
+import { acceptsJson, syncStreak } from '../src/routes/profile.js';
 
 describe('public profile', () => {
   it('keeps CrossPaper on the shelf while excluding it from the finished count by default', async () => {
@@ -70,9 +70,11 @@ describe('public profile', () => {
     expect(body.finished.map((b) => b.title)).toEqual(['Piranesi']);
     expect(body.stats.finished).toBe(1);
     // Two representations, one URL: shared caches must vary on Accept.
-    expect(res.headers.get('vary')).toBe('Accept');
+    expect(res.headers.get('vary')).toContain('Accept');
     // Media type matching is case-insensitive.
     expect((await app.request(`/u/${slug}`, { headers: { accept: 'Application/JSON' } })).status).toBe(200);
+    // q=0 explicitly excludes JSON even when the type is named.
+    expect(await (await app.request(`/u/${slug}`, { headers: { accept: 'text/html, application/json;q=0' } })).text()).toContain('<!doctype html>');
     // Off-site widgets read the JSON cross-origin: CORS is allowed on the public profile.
     expect(res.headers.get('access-control-allow-origin')).toBe('*');
     // No Accept header (or non-JSON) still returns the HTML page.
@@ -107,6 +109,18 @@ describe('display name', () => {
     expect((await put({})).status).toBe(400);
 
     expect(await (await put({ display_name: '   ' })).json()).toEqual({ slug, display_name: null });
+  });
+});
+
+describe('acceptsJson', () => {
+  it('selects JSON for plain and mixed-case, rejects q=0 and non-JSON', () => {
+    expect(acceptsJson('application/json')).toBe(true);
+    expect(acceptsJson('Application/JSON')).toBe(true);
+    expect(acceptsJson('text/html, application/json')).toBe(true);
+    expect(acceptsJson('application/json;q=0')).toBe(false);
+    expect(acceptsJson('text/html, application/json;q=0')).toBe(false);
+    expect(acceptsJson('text/html')).toBe(false);
+    expect(acceptsJson(undefined)).toBe(false);
   });
 });
 

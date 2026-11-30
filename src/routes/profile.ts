@@ -57,6 +57,18 @@ export function profileSettingsRoutes(db: DB): Hono<AppEnv> {
   return app;
 }
 
+/** True when the Accept header asks for JSON and does not exclude it (q=0). */
+export function acceptsJson(accept: string | undefined): boolean {
+  if (!accept) return false;
+  for (const part of accept.split(',')) {
+    const [range, ...params] = part.trim().split(';');
+    if (range?.trim().toLowerCase() !== 'application/json') continue;
+    const q = params.map((p) => p.trim()).find((p) => p.startsWith('q='));
+    if (!q || parseFloat(q.slice(2)) > 0) return true;
+  }
+  return false;
+}
+
 /** Consecutive reading days (YYYY-MM-DD, sorted) ending today or yesterday, in UTC. */
 export function syncStreak(days: string[], now = Date.now()): number {
   // ponytail: UTC days, the visitor's and reader's time zones are unknown here.
@@ -122,10 +134,10 @@ export function publicProfileRoutes(db: DB, basePath: string): Hono<AppEnv> {
     const streak = Math.max(stats.current_streak, syncStreak(activity.reading_days));
 
     // Two representations of one URL: keep shared caches from serving one to a request for the other.
-    c.header('vary', 'Accept');
+    c.header('vary', 'Accept', { append: true });
 
     // JSON representation of the same profile, for programmatic consumers.
-    if (c.req.header('accept')?.toLowerCase().includes('application/json')) {
+    if (acceptsJson(c.req.header('accept'))) {
       const bookJson = (b: ProfileBook) => ({
         title: b.title ?? (b.filename ? b.filename.replace(/\.[a-z0-9]+$/i, '') : null),
         author: b.author,
