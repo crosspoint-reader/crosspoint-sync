@@ -92,7 +92,7 @@ describe('KOReader stats sync', () => {
     const alias = 'b'.repeat(32);
     await s.upload(payload());
     await s.upload(payload([first, next], alias));
-    mergeDocuments(s.db, s.id, alias, DOC, true);
+    mergeDocuments(s.db, s.id, alias, DOC, Math.floor(Date.now() / 1000), true);
     expect((await s.upload(payload([next], alias))).status).toBe(200);
     expect(s.stored().seconds).toBe(90);
     const archive = await (await s.app.request('/api/v1/account/export', { headers: s.headers })).json();
@@ -111,7 +111,7 @@ describe('KOReader stats sync', () => {
     await s.upload(payload());
     await s.upload(payload([next], alias));
     s.db.prepare('DELETE FROM reader_history_pages WHERE document = ?').run(alias);
-    mergeDocuments(s.db, s.id, alias, DOC, true);
+    mergeDocuments(s.db, s.id, alias, DOC, Math.floor(Date.now() / 1000), true);
     const before = s.stored();
     expect((await s.upload(payload())).status).toBe(409);
     expect(s.stored()).toEqual(before);
