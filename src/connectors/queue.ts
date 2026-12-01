@@ -108,6 +108,12 @@ export function readyRow(db: DB, id: number, now = nowSeconds()): QueueRow | und
   ).get(id, now) as unknown as QueueRow | undefined;
 }
 
+/** Put a row off until `at` without counting an attempt (the service was busy, nothing was sent). */
+export function markDeferred(db: DB, row: Pick<QueueRow, 'id' | 'payload'>, at: number, now = nowSeconds()): void {
+  db.prepare(`UPDATE connector_queue SET next_try_at = ?, updated_at = ? WHERE id = ? AND payload = ? AND status = 'pending'`)
+    .run(Math.max(at, now + 1), now, row.id, row.payload);
+}
+
 /** Record a failed attempt: reschedule with backoff, or dead-letter past the cap. */
 export function markFailed(
   db: DB,

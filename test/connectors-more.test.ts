@@ -912,8 +912,8 @@ describe('bookfusion connector', () => {
 });
 
 describe('hardcover connector (unit)', () => {
-  it('spaces requests on one key so a burst stays under the rate limit (#158)', async () => {
-    vi.stubEnv('HARDCOVER_MIN_GAP_MS', '1000');
+  it('lets a small burst through at once, then paces requests on one key (#158)', async () => {
+    vi.stubEnv('HARDCOVER_REFILL_MS', '1200');
     vi.resetModules();
     vi.useFakeTimers();
     try {
@@ -924,18 +924,75 @@ describe('hardcover connector (unit)', () => {
         return { status: 200, json: async () => ({ data: { me: [{ username: 'x' }] } }), text: async () => '' };
       };
       const start = Date.now();
-      const all = Promise.all([hc.validate({ token: 'a' }, http), hc.validate({ token: 'a' }, http),
-        hc.validate({ token: 'a' }, http), hc.validate({ token: 'b' }, http)]);
+      const calls = [...Array.from({ length: 7 }, () => hc.validate({ token: 'a' }, http)), hc.validate({ token: 'b' }, http)];
       await vi.runAllTimersAsync();
-      await all;
+      await Promise.all(calls);
       const at = (key: string) => sent.filter(([k]) => k === `Bearer ${key}`).map(([, t]) => t - start);
-      expect(at('a')).toEqual([0, 1000, 2000]);
+      // One progress push (two to five requests) goes out without waiting; a backlog is paced.
+      expect(at('a')).toEqual([0, 0, 0, 0, 0, 1200, 2400]);
       expect(at('b')).toEqual([0]);
     } finally {
       vi.useRealTimers();
       vi.unstubAllEnvs();
       vi.resetModules();
     }
+  });
+
+  it('after a 429 sends nothing on that key until Hardcover\'s reset time', async () => {
+    vi.stubEnv('HARDCOVER_REFILL_MS', '1200');
+    vi.resetModules();
+    vi.useFakeTimers();
+    try {
+      const { hardcoverConnector: hc } = await import('../src/connectors/hardcover.js');
+      let sent = 0;
+      let status = 429;
+      const http: HttpTransport = async () => {
+        sent++;
+        return {
+          status,
+          headers: { get: (name: string) => (name === 'ratelimit-reset' ? '20' : null) },
+          json: async () => (status === 200 ? { data: { me: [{ username: 'x' }] } } : {}),
+          text: async () => '',
+        };
+      };
+      expect(await hc.validate({ token: 'c' }, http)).toMatchObject({ ok: false });
+      expect(sent).toBe(1);
+      // Within the reset window the request is answered as rate limited without reaching Hardcover.
+      expect(await hc.validate({ token: 'c' }, http)).toMatchObject({ ok: false, error: 'rate limited' });
+      expect(sent).toBe(1);
+      expect(await hc.busyUntil!({ token: 'c' }, { kind: 'progress', document: 'd', timestamp: 0 }, http))
+        .toBeGreaterThanOrEqual(Math.floor(Date.now() / 1000) + 20);
+      status = 200;
+      vi.advanceTimersByTime(21_000);
+      const ok = hc.validate({ token: 'c' }, http);
+      await vi.runAllTimersAsync();
+      expect(await ok).toMatchObject({ ok: true });
+      expect(sent).toBe(2);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+
+  it('reads the reset time from ratelimit-reset or retry-after', async () => {
+    const { resetSeconds } = await import('../src/connectors/hardcover.js');
+    const h = (v: Record<string, string>) => ({ get: (n: string) => v[n] ?? null });
+    const now = Date.UTC(2026, 11, 1, 12, 0, 0);
+    expect(resetSeconds(h({ 'ratelimit-reset': '12' }), now)).toBe(12);
+    expect(resetSeconds(h({ 'retry-after': '7' }), now)).toBe(7);
+    expect(resetSeconds(h({ 'ratelimit-reset': String(now / 1000 + 40) }), now)).toBe(40);
+    expect(resetSeconds(h({ 'retry-after': new Date(now + 15_000).toUTCString() }), now)).toBe(15);
+    expect(resetSeconds(h({}), now)).toBe(30);
+    expect(resetSeconds(undefined, now)).toBe(30);
+    expect(resetSeconds(h({ 'retry-after': '99999' }), now)).toBe(300);
+  });
+
+  it('a rate-limited search fails the lookup instead of leaving the book unmatched', async () => {
+    const fake = fakeTransport();
+    fake.on('Search', 429, {});
+    await expect(hardcoverConnector.match({ token: 't' }, { title: 'Dune', author: 'Frank Herbert' }, fake.transport))
+      .rejects.toThrow('rate limited');
   });
 
   it('validate fails when the API accepts the request but returns no account', async () => {

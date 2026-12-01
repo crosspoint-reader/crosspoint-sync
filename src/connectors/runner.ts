@@ -4,6 +4,7 @@ import { getConnector, fetchTransport } from './registry.js';
 import {
   claimReady,
   readyRow,
+  markDeferred,
   markDone,
   markFailed,
   _internals,
@@ -153,6 +154,19 @@ export async function processRow(db: DB, row: QueueRow, http: HttpTransport): Pr
   ) === false) {
     markDone(db, row);
     return;
+  }
+
+  if (connector.busyUntil) {
+    let until: number | null = null;
+    try {
+      until = await connector.busyUntil(decryptCredential(account, db), ev, http);
+    } catch {
+      until = null; // the push itself reports a real problem
+    }
+    if (until != null) {
+      markDeferred(db, row, until);
+      return;
+    }
   }
 
   let match: Match | null;
