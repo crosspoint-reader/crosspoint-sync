@@ -244,8 +244,11 @@ async function search(cred: Credential, query: string, http: HttpTransport): Pro
   return (await searchBooks(http, c, query)).map((b) => ({ externalId: b.externalId, title: b.title, author: b.author ?? null }));
 }
 
-/** A read-along EPUB carries its audio, often past the size we can download. */
-const isReadAlong = (f: any) => !!f.mediaOverlay || /\.readaloud\.epub$/i.test(String(f.filename ?? ''));
+/**
+ * A read-along EPUB carries its audio, often past the size we can download. BookOrbit describes
+ * every inspected EPUB's overlay, `{ available: false }` included, so only an available one counts.
+ */
+const isReadAlong = (f: any) => f.mediaOverlay?.available === true || /\.readaloud\.epub$/i.test(String(f.filename ?? ''));
 
 /**
  * The book's EPUB file id (progress is stored per file). Read-along editions only when nothing
