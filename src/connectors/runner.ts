@@ -186,12 +186,13 @@ export async function processRow(db: DB, row: QueueRow, http: HttpTransport): Pr
     return;
   }
   const canPull = !!connector.pullProgress && connector.capabilities.read;
-  // A highlight pushes no position, so the first position event after it still pulls first.
-  if (match && !wasMatched && ev.kind === 'highlight' && canPull) {
+  const pushesPosition = ev.kind === 'progress' || ev.kind === 'finished';
+  // Highlights and reading totals push no position, so the first position event after them still pulls first.
+  if (match && !wasMatched && !pushesPosition && canPull) {
     setFirstPullPending(db, row.user_id, row.connector_id, row.document, true);
   }
   // A new match may point at a book already read elsewhere: pull its place first, like Sync now.
-  if (match && !wasMatched && ev.kind !== 'highlight' && canPull) {
+  if (match && !wasMatched && pushesPosition && canPull) {
     try {
       const applied = await pollConnector(db, row.user_id, row.connector_id, http,
         { document: row.document, throwOnError: true, firstContact: true, positionOnly: true });
@@ -210,7 +211,7 @@ export async function processRow(db: DB, row: QueueRow, http: HttpTransport): Pr
   }
   // A position pulled from this service since the event was made (say, on first contact
   // from a progress request) is the newer one; pushing the event would move the service back.
-  if (match && ev.kind !== 'highlight') {
+  if (match && pushesPosition) {
     const own = db.prepare('SELECT updated_at FROM progress WHERE user_id = ? AND document = ? AND device_id = ?')
       .get(row.user_id, row.document, row.connector_id) as { updated_at: number } | undefined;
     if (own && own.updated_at > ev.timestamp) {
@@ -234,8 +235,8 @@ export async function processRow(db: DB, row: QueueRow, http: HttpTransport): Pr
     }
     if (result.ok) {
       // Persist (or clear) the per-book condition so the review UI can show it.
-      // A highlight push says nothing about progress, so it keeps the current note unless it sets one.
-      if (ev.kind !== 'highlight' || result.note !== undefined) {
+      // A push without a position says nothing about progress, so it keeps the current note unless it sets one.
+      if (pushesPosition || result.note !== undefined) {
         setMatchNote(db, row.user_id, row.connector_id, row.document, result.note ?? null);
       }
       markDone(db, row);

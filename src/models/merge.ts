@@ -4,6 +4,7 @@ import { md5Hex } from '../auth/password.js';
 import { autoUnpause } from './pause.js';
 import { mergeMicroblogClippings, scheduleMicroblogClippings } from '../connectors/microblog-clippings.js';
 import { MANUAL_COLUMNS, mergeManualSql } from './manual-details.js';
+import { purgeDocumentStats } from '../connectors/queue.js';
 
 /**
  * Manual document merges. The kosync document key is client-computed and
@@ -204,6 +205,7 @@ export function mergeDocuments(
     if (last.at !== null) autoUnpause(db, userId, into, last.at);
 
     mergeMicroblogClippings(db, userId, from, into);
+    if (!mergeStats) purgeDocumentStats(db, userId, from);
     // Uniquely-keyed side tables: move what fits, drop the (rare) conflicts.
     for (const table of ['bookmarks', 'clippings', 'connector_matches', 'connector_queue']) {
       db.prepare(`UPDATE OR IGNORE ${table} SET document = ? WHERE user_id = ? AND document = ?`).run(
