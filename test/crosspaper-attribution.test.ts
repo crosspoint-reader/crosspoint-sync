@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import { inflateSync } from 'node:zlib';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { makeTestApp, registerUser } from './helpers.js';
 import { matchCrossPaperSource, recordCrossPaperDelivery } from '../src/models/crosspaper-attribution.js';
 import { buildEpub, issueTitle, type AttributedIssueArticle } from '../src/models/newspaper.js';
-import { crossPaperCoverPath } from '../src/models/cover.js';
+import { crossPaperCoverPath, enrichSoon } from '../src/models/cover.js';
 import { renderCover } from '../src/render/crosspaper-cover.js';
 
 const prose = 'A long and distinctive passage about the harbour, its tides, and the people who work there. '.repeat(5);
@@ -18,6 +18,28 @@ const hashFromReader = (bytes: Buffer) => {
 };
 
 describe('CrossPaper delivery attribution', () => {
+  it('does not let CrossPaper editions occupy ordinary-book enrichment slots', async () => {
+    const { app, db } = makeTestApp();
+    await registerUser(app);
+    const userId = db.prepare('SELECT id FROM users').get()!.id as number;
+    for (let day = 1; day <= 11; day++) {
+      db.prepare('INSERT INTO documents(user_id,document,title,author,updated_at) VALUES(?,?,?,?,?)')
+        .run(userId, day.toString(16).padStart(32, '0'), `CrossPaper Dec ${day} 2026`, 'CrossPoint', 100 + day);
+    }
+    const ordinary = 'f'.repeat(32);
+    db.prepare('INSERT INTO documents(user_id,document,title,author,updated_at) VALUES(?,?,?,?,1)')
+      .run(userId, ordinary, 'Dune', 'Frank Herbert');
+    const asked: string[] = [];
+    enrichSoon(db, userId, async (url) => {
+      asked.push(String(url));
+      return Response.json({ books: [], results: [], docs: [] });
+    }, { METADATA_API_URL: 'https://meta.test' }, 10);
+    await vi.waitFor(() => expect(db.prepare('SELECT hc_checked_at FROM documents WHERE document = ?')
+      .get(ordinary)!.hc_checked_at).not.toBeNull());
+    expect(asked.some((url) => url.startsWith('https://meta.test'))).toBe(true);
+    db.close();
+  });
+
   it('serves the generated EPUB cover for a CrossPaper edition', async () => {
     const { app, db } = makeTestApp();
     const { headers } = await registerUser(app);

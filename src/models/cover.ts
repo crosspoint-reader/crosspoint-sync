@@ -534,7 +534,10 @@ export function enrichSoon(db: DB, userId: number, http: HttpTransport = fetchTr
          AND (hc_checked_at IS NULL
               OR (? AND (library_checked_at IS NULL
                          OR library_checked_at < CASE WHEN library_match = 1 THEN ? ELSE ? END)))
-         AND (title IS NOT NULL OR filename IS NOT NULL) ORDER BY updated_at DESC LIMIT ?`
+         AND (title IS NOT NULL OR filename IS NOT NULL)
+         -- CrossPaper has its own cover; leave limited external lookups for ordinary books.
+         AND NOT (title GLOB 'CrossPaper *' AND author = 'CrossPoint')
+         ORDER BY updated_at DESC LIMIT ?`
     )
     .all(userId, library ? 1 : 0, nowSeconds() - LIBRARY_HIT_TTL, nowSeconds() - LIBRARY_MISS_RETRY, limit) as { document: string }[];
   if (!docs.length) return;
