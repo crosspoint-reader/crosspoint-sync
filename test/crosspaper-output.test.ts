@@ -5,12 +5,19 @@ import { microblogClippingsContent, selectMicroblogClipping } from '../src/conne
 import { postHighlight } from '../src/connectors/readwise.js';
 import { resetEncryptionKeyCache } from '../src/crypto/secrets.js';
 import { setConnectorOptions, upsertAccount } from '../src/connectors/store.js';
+import { limitedCrossPaperCredit } from '../src/models/crosspaper-attribution.js';
 
 const source = { kind: 'article', title: 'Harbour watch', feed: 'Harbour Journal' };
 const row = { text: 'A passage', note: 'Personal note', created_at: 1, spine_index: 1,
   start_offset: null, end_offset: null, chapter_title: 'Harbour', source_json: JSON.stringify(source) };
 
 describe('CrossPaper outbound clipping credit', () => {
+  it('retains the CrossPaper marker in length-limited connector fields', () => {
+    const long = { ...source, title: 'T'.repeat(300), feed: 'F'.repeat(200) };
+    expect(limitedCrossPaperCredit(long, 500)).toHaveLength(500);
+    expect(limitedCrossPaperCredit(long, 500)).toMatch(/ · via CrossPaper$/);
+    expect(limitedCrossPaperCredit(source, 500)).toBe('Harbour watch — Harbour Journal · via CrossPaper');
+  });
   it('updates a pending append-only highlight with delayed source credit without reposting a completed one', async () => {
     process.env.TOKEN_ENC_KEY = 'a'.repeat(64);
     resetEncryptionKeyCache();

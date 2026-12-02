@@ -28,6 +28,14 @@ export function crossPaperCredit(source: CrossPaperSource): string {
   return `${source.title} — ${origin} · via CrossPaper`;
 }
 
+/** Keep the edition marker intact when a destination limits its chapter field. */
+export function limitedCrossPaperCredit(source: CrossPaperSource, limit: number): string {
+  const credit = crossPaperCredit(source);
+  if (credit.length <= limit) return credit;
+  const suffix = ' · via CrossPaper';
+  return `${credit.slice(0, Math.max(0, limit - suffix.length - 1)).trimEnd()}…${suffix}`;
+}
+
 export function noteWithCrossPaperCredit(note: string | null | undefined, source: CrossPaperSource): string {
   return `${note ? `${note}\n\n` : ''}${crossPaperCredit(source)}`;
 }
@@ -125,8 +133,9 @@ export function matchCrossPaperSource(
   const rows = db.prepare(`SELECT binary_document, filename_document, issue, filename, filesize, articles
     FROM crosspaper_deliveries WHERE user_id = ? AND delivered_at >= ?`)
     .all(userId, at - KEEP_DAYS * DAY) as unknown as DeliveryRow[];
+  const binaryRows = rows.filter((row) => row.binary_document === document);
   const matches = new Map<string, { source: CrossPaperSource; corroborated: boolean; conflicted: boolean }>();
-  for (const row of rows) {
+  for (const row of binaryRows.length ? binaryRows : rows) {
     const binary = row.binary_document === document;
     if (!binary && !filenameMetadataMatches(db, userId, document, row)) continue;
     let articles: DeliveredArticle[];

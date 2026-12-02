@@ -26,6 +26,8 @@ import { safeFetch } from './safe-fetch.js';
 import { createProgressRefresh } from './connectors/refresh.js';
 import type { HttpTransport } from './connectors/types.js';
 import { libraryCover } from './models/library.js';
+import { renderCover } from './render/crosspaper-cover.js';
+import { issueTitle, PAPER_NAME } from './models/newspaper.js';
 
 // Injected at build time via package.json; read lazily to keep this file dependency-free.
 // package.json sits beside src/ and dist/ (and in the image); npm only sets npm_package_version under `npm run`.
@@ -92,10 +94,20 @@ export function createApp(db: DB, config: Config, opts: AppOptions = {}): Hono<A
 
   // Extended CrossPoint API; accepts either the web session cookie or the
   // device x-auth headers.
-  // Covers from the user's library (LIBRARY_OPDS_URL), kept here because the library's own
-  // links need its login. No login: an <img> can't send one; the address is random and unlisted.
+  // Library covers have random, unlisted URLs because <img> cannot send library credentials.
+  // CrossPaper covers contain only the date and are the same for every account.
   app.get('/api/v1/library/covers/:id', (c) => {
-    const cover = libraryCover(db, c.req.param('id'));
+    const id = c.req.param('id');
+    const paper = /^crosspaper-(\d{4}-\d{2}-\d{2})$/.exec(id);
+    if (paper) {
+      const date = paper[1];
+      const parsed = new Date(`${date}T00:00:00Z`);
+      if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) return c.notFound();
+      return c.body(new Uint8Array(renderCover({ name: PAPER_NAME, date })), 200, {
+        'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=31536000, immutable',
+      });
+    }
+    const cover = libraryCover(db, id);
     if (!cover) return c.notFound();
     return c.body(new Uint8Array(cover.data), 200, {
       'Content-Type': cover.content_type,

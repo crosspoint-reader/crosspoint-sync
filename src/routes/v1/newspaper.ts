@@ -120,7 +120,11 @@ export function newspaperRoutes(db: DB, http: HttpTransport, kagiHttp = http): H
     if (!articles.length) return c.json({ message: 'Nothing new to read yet.' }, 404);
     const epub = buildEpub(date, articles);
     const filename = `${issueTitle(date)}.epub`;
-    recordCrossPaperDelivery(db, userId, date, filename, epub, articles, Math.floor(Date.now() / 1000));
+    try { recordCrossPaperDelivery(db, userId, date, filename, epub, articles, Math.floor(Date.now() / 1000)); }
+    catch (err) {
+      console.error(JSON.stringify({ msg: 'crosspaper delivery attribution failed', user_id: userId, date,
+        error: err instanceof Error ? err.message : String(err) }));
+    }
     return c.body(new Uint8Array(epub), 200, {
       'Content-Type': 'application/epub+zip',
       'Content-Disposition': `attachment; filename="${filename}"`,

@@ -2,8 +2,10 @@ import { createHash } from 'node:crypto';
 import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { makeTestApp, registerUser } from './helpers.js';
-import { recordCrossPaperDelivery } from '../src/models/crosspaper-attribution.js';
+import { matchCrossPaperSource, recordCrossPaperDelivery } from '../src/models/crosspaper-attribution.js';
 import { buildEpub, issueTitle, type AttributedIssueArticle } from '../src/models/newspaper.js';
+import { crossPaperCoverPath } from '../src/models/cover.js';
+import { renderCover } from '../src/render/crosspaper-cover.js';
 
 const prose = 'A long and distinctive passage about the harbour, its tides, and the people who work there. '.repeat(5);
 const page = (title: string) => `<html><head><title>${title}</title></head><body><article><h1>${title}</h1><p>${prose}</p></article></body></html>`;
@@ -16,6 +18,46 @@ const hashFromReader = (bytes: Buffer) => {
 };
 
 describe('CrossPaper delivery attribution', () => {
+  it('serves the generated EPUB cover for a CrossPaper edition', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const userId = db.prepare('SELECT id FROM users').get()!.id;
+    const document = 'a'.repeat(32);
+    db.prepare('INSERT INTO documents(user_id,document,title,author,updated_at) VALUES(?,?,?,?,0)')
+      .run(userId, document, 'CrossPaper Dec 1 2026', 'CrossPoint');
+    const lookup = await app.request(`/api/v1/documents/${document}/cover`, { headers });
+    expect(lookup.status).toBe(200);
+    const path = (await lookup.json()).url;
+    expect(path).toBe('/api/v1/library/covers/crosspaper-2026-12-01');
+    const cover = await app.request(path);
+    expect(cover.status).toBe(200);
+    expect(cover.headers.get('content-type')).toContain('image/jpeg');
+    expect(Buffer.from(await cover.arrayBuffer())).toEqual(renderCover({ name: 'CrossPaper', date: '2026-12-01' }));
+    expect(crossPaperCoverPath('CrossPaper Dec 1 2026', 'Someone Else')).toBeNull();
+    expect(crossPaperCoverPath('A Regular Book', 'CrossPoint')).toBeNull();
+    db.close();
+  });
+
+  it('limits a binary-hash match to the exact delivered edition', () => {
+    const { db } = makeTestApp();
+    db.prepare('INSERT INTO users(id,username,key_hash,created_at) VALUES(1,?,?,0)').run('test', 'hash');
+    const first: AttributedIssueArticle = { sourceKey: 'article:1', sourceKind: 'article', feed: 'First Feed',
+      title: 'First headline', section: 'First Feed', byline: '', content: `<p>${prose}</p>` };
+    const second: AttributedIssueArticle = { ...first, sourceKey: 'article:2', feed: 'Second Feed',
+      title: 'Second headline', section: 'Second Feed' };
+    const filename = `${issueTitle('2026-12-01')}.epub`;
+    const firstEpub = Buffer.from(buildEpub('2026-12-01', [first]));
+    firstEpub[1024] ^= 1; // a distinct sampled reader hash for the earlier delivery
+    recordCrossPaperDelivery(db, 1, '2026-12-01', filename, firstEpub, [first], 100);
+    const epub = buildEpub('2026-12-01', [second]);
+    recordCrossPaperDelivery(db, 1, '2026-12-01', filename, epub, [second], 100);
+    const document = hashFromReader(epub);
+    db.prepare('INSERT INTO documents(user_id,document,title,author,filename,updated_at) VALUES(?,?,?,?,?,0)')
+      .run(1, document, issueTitle('2026-12-01'), 'CrossPoint', filename);
+    expect(matchCrossPaperSource(db, 1, document, prose.slice(0, 85), '', 1, 100))
+      .toMatchObject({ title: 'Second headline', feed: 'Second Feed' });
+    db.close();
+  });
   it('prunes delivery snapshots older than 14 days when serving a new edition', () => {
     const { db } = makeTestApp();
     const userId = 1;

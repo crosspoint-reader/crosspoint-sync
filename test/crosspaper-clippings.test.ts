@@ -195,8 +195,11 @@ describe('CrossPaper clipping source matching', () => {
       .run(userId, s.binary, issueTitle(date), 'CrossPoint');
     s.db.prepare('INSERT INTO clippings(user_id,document,id,text,updated_at) VALUES(?,?,?,?,1)')
       .run(userId, s.filenameHash, 'source-clip', quote);
+    const before = await s.get(s.filenameHash);
     mergeDocuments(s.db, userId, s.binary, s.filenameHash, Math.floor(Date.now() / 1000));
     expect((await s.get(s.filenameHash)).source?.title).toBe('Harbour watch');
+    const delta = await (await s.app.request(`/api/v1/clippings/${s.filenameHash}?cursor=${before.revision}`, { headers: s.headers })).json();
+    expect(delta.items[0].source?.title).toBe('Harbour watch');
     s.db.close();
   });
 

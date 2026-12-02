@@ -21,6 +21,14 @@ describe('CrossPaper clipping credit', () => {
     expect(shareText(meta)).toBe('“A passage”\n— CrossPaper Dec 1 2026, CrossPoint')
   })
 
+  it('keeps long sourced share text within the post limit and retains the marker', () => {
+    const long = { kind: 'article', title: 'T'.repeat(300), feed: 'F'.repeat(200) }
+    const text = shareText({ quote: 'A passage '.repeat(50), title: 'CrossPaper Dec 1 2026', author: 'CrossPoint', source: long }, 280)
+    expect(text.length).toBeLessThanOrEqual(280)
+    expect(text).toContain('via CrossPaper')
+    expect(text).toContain('“')
+  })
+
   it('prints Kagi News on a sourced share card', async () => {
     const drawn = []
     const ctx = {

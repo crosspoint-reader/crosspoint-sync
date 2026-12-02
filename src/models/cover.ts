@@ -11,6 +11,18 @@ import {
   type LibraryBook,
 } from './library.js';
 import { keepManual } from './manual-details.js';
+import { issueTitle } from './newspaper.js';
+
+/** The public cover is the same deterministic image embedded in the edition EPUB. */
+export function crossPaperCoverPath(title: string | null, author: string | null): string | null {
+  if (author !== 'CrossPoint' || !title) return null;
+  const match = /^CrossPaper ([A-Z][a-z]{2}) (\d{1,2}) (\d{4})$/.exec(title);
+  if (!match) return null;
+  const month = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].indexOf(match[1]);
+  if (month < 0) return null;
+  const date = new Date(Date.UTC(Number(match[3]), month, Number(match[2]))).toISOString().slice(0, 10);
+  return issueTitle(date) === title ? `/api/v1/library/covers/crosspaper-${date}` : null;
+}
 
 /**
  * Cover art and print page count from title/author. Covers use the same
@@ -320,11 +332,13 @@ export async function documentInfo(
 ): Promise<BookInfo> {
   const row = db
     .prepare(
-      `SELECT cover_url, cover_manual, cover_library, page_count, cover_checked_at, hc_checked_at, hc_id, hc_manual, library_checked_at,
+      `SELECT title, author, cover_url, cover_manual, cover_library, page_count, cover_checked_at, hc_checked_at, hc_id, hc_manual, library_checked_at,
          library_match FROM documents WHERE user_id = ? AND document = ?`
     )
     .get(userId, document) as
     | {
+        title: string | null;
+        author: string | null;
         cover_url: string | null;
         cover_manual: number;
         cover_library: number;
@@ -338,6 +352,8 @@ export async function documentInfo(
       }
     | undefined;
   if (!row) return { cover: null, pages: null }; // no metadata, nothing to search on
+  const paperCover = crossPaperCoverPath(row.title, row.author);
+  if (paperCover && !row.cover_manual) return { cover: paperCover, pages: row.page_count };
   if (row.cover_library && !row.cover_manual && isLibraryCoverPath(row.cover_url) && !hasLibraryCover(db, row.cover_url)) {
     // A library cover this server doesn't hold (an account restored from another server): treat it as none.
     db.prepare('UPDATE documents SET cover_url = NULL, cover_library = 0, cover_checked_at = NULL WHERE user_id = ? AND document = ? AND cover_url = ?')

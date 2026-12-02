@@ -138,10 +138,18 @@ export function saveDocumentMetadata(
   if (Object.keys(meta.externalIds).length > 0) {
     seedSidecarMatches(db, userId, document, meta.externalIds, (id) => getConnector(id) !== undefined, updatedAt);
   }
-  refreshCrossPaperAttribution(db, userId, document);
+  try { refreshCrossPaperAttribution(db, userId, document); }
+  catch (err) {
+    console.error(JSON.stringify({ msg: 'crosspaper attribution failed', user_id: userId, document,
+      error: err instanceof Error ? err.message : String(err) }));
+  }
 }
 
+const CROSSPAPER_BOOK = "d.title LIKE 'CrossPaper %' AND d.author = 'CrossPoint'";
+
 function refreshCrossPaperAttribution(db: DB, userId: number, document: string): void {
+  if (!db.prepare(`SELECT 1 FROM documents d WHERE d.user_id = ? AND d.document = ? AND ${CROSSPAPER_BOOK}`)
+    .get(userId, document)) return;
   const attributed = reconcileCrossPaperClippings(db, userId, document, nowSeconds());
   if (attributed.length) {
     const book = documentMeta(db, userId, document);
@@ -168,9 +176,15 @@ export function backfillCrossPaperAttribution(db: DB): void {
   const books = db.prepare(`SELECT DISTINCT c.user_id, c.document FROM clippings c
     JOIN documents d ON d.user_id = c.user_id AND d.document = c.document
     WHERE c.deleted = 0 AND c.source_json IS NULL AND c.source_document IS NOT NULL
-      AND d.title LIKE 'CrossPaper %' AND d.author = 'CrossPoint'`)
+      AND ${CROSSPAPER_BOOK}`)
     .all() as unknown as { user_id: number; document: string }[];
-  for (const book of books) refreshCrossPaperAttribution(db, book.user_id, book.document);
+  for (const book of books) {
+    try { refreshCrossPaperAttribution(db, book.user_id, book.document); }
+    catch (err) {
+      console.error(JSON.stringify({ msg: 'crosspaper backfill failed', user_id: book.user_id, document: book.document,
+        error: err instanceof Error ? err.message : String(err) }));
+    }
+  }
 }
 
 /**

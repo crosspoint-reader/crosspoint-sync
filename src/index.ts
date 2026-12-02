@@ -17,8 +17,15 @@ const ADDRESS = process.env.LISTEN_ADDRESS ?? 'localhost';
 
 const db = openDatabase(DATABASE_PATH);
 migrate(db);
-pruneCrossPaperDeliveries(db);
-backfillCrossPaperAttribution(db);
+for (const [name, work] of [
+  ['crosspaper delivery pruning', () => pruneCrossPaperDeliveries(db)],
+  ['crosspaper attribution backfill', () => backfillCrossPaperAttribution(db)],
+] as const) {
+  try { work(); }
+  catch (err) {
+    console.error(JSON.stringify({ msg: `${name} failed`, error: err instanceof Error ? err.message : String(err) }));
+  }
+}
 loadSessionSecret(db);
 
 const app = createApp(db, fromEnv());

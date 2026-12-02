@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { crossPaperCredit } from '../models/crosspaper-attribution.js';
+import { limitedCrossPaperCredit } from '../models/crosspaper-attribution.js';
 import { documentMeta, getMatchSnapshot, hasPathOnlyReader, setMatchSnapshot } from './store.js';
 import { ConnectorOperationError } from './types.js';
 import type {
@@ -233,7 +233,7 @@ async function pushHighlight(c: SeekquelCred, m: Match, ev: OutboundEvent, http:
   };
   if (h.note) highlight.note = h.note;
   const chapter = clip(h.chapter);
-  if (h.source) highlight.chapter = crossPaperCredit(h.source).slice(0, 500);
+  if (h.source) highlight.chapter = limitedCrossPaperCredit(h.source, 500);
   else if (chapter) highlight.chapter = chapter;
 
   const res = await http(`${c.server}/highlights`, {

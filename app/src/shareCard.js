@@ -203,11 +203,18 @@ const toBase64 = (blob) =>
 
 const byline = ({ title, author, source }) => source ? crossPaperCredit(source) : `${title}${author ? `, ${author}` : ''}`
 
+const limitedSourceByline = (source, limit) => {
+  const credit = crossPaperCredit(source)
+  if (credit.length <= limit) return credit
+  const suffix = ' · via CrossPaper'
+  return `${credit.slice(0, Math.max(0, limit - suffix.length - 1)).trimEnd()}…${suffix}`
+}
+
 /** "quote" — Title, Author, trimming the quote so the whole post fits `limit` characters. */
 export function shareText(meta, limit = Infinity) {
   // Stats and other non-quote cards bring their own text.
   if (meta.text) return meta.text.length > limit ? `${meta.text.slice(0, limit - 1).replace(/\s+\S*$/, '')}\u2026` : meta.text
-  const tail = `\u201D\n\u2014 ${byline(meta)}`
+  const tail = `\u201D\n\u2014 ${meta.source && Number.isFinite(limit) ? limitedSourceByline(meta.source, Math.max(0, limit - 6)) : byline(meta)}`
   const room = limit - tail.length - 1
   const quote = meta.quote.length > room ? `${meta.quote.slice(0, Math.max(0, room - 1)).replace(/\s+\S*$/, '')}\u2026` : meta.quote
   return `\u201C${quote}${tail}`
