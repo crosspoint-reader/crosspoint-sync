@@ -42,7 +42,8 @@ export function catalogRoutes(db: DB, token: string): Hono {
               MAX(language) AS language,
               MAX(CASE WHEN cover_library = 0 THEN cover_url END) AS cover_url
          FROM documents
-        WHERE isbn IS NOT NULL OR (hc_id IS NOT NULL AND meta_manual = 0)
+        -- Recognised by a lookup: a Hardcover match set by hand says nothing about what the file is.
+        WHERE isbn IS NOT NULL OR (hc_id IS NOT NULL AND hc_manual = 0 AND meta_manual = 0)
         GROUP BY k
        HAVING title IS NOT NULL AND k > ?
         ORDER BY k

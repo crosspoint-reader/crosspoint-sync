@@ -192,6 +192,10 @@ export function mergeDocuments(
          isbn = COALESCE(documents.isbn, excluded.isbn),
          user_rating = COALESCE(documents.user_rating, excluded.user_rating),
          ${mergeManualSql()},
+         -- A Hardcover match set by hand on the alias replaces the kept one's: the kept details are the old
+         -- match's, so the book is looked up again.
+         hc_checked_at = CASE WHEN excluded.hc_manual AND NOT documents.hc_manual AND excluded.hc_id IS NOT documents.hc_id
+           THEN NULL ELSE documents.hc_checked_at END,
          updated_at = excluded.updated_at`
     ).run(into, now, userId, from);
     db.prepare('DELETE FROM documents WHERE user_id = ? AND document = ?').run(userId, from);

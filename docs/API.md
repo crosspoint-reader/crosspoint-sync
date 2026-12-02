@@ -817,6 +817,10 @@ The details Hardcover fills in can all be set this way:
 - `series` with an optional `series_position` (a number from 0 to 10000). They go together: a series set here
   replaces Hardcover's series and number, and next-in-series lookups stop for the book, since they follow
   Hardcover's series. `series_position` without `series` is rejected; `series: null` hands both back.
+- `hardcover_id` (Hardcover's book id) with an optional `hardcover_slug` for links: the Hardcover book, for an
+  edition the title search can't find (a translation). It stays over lookups; their details are used only when
+  they find that same book. `hardcover_slug` without `hardcover_id` is rejected; `hardcover_id: null` hands
+  both back.
 
 `language` (a BCP 47 tag) can be set the same way and then stays over device syncs; `null` clears it so the
 next device sync fills it again. Returns the stored `{document, cover_url, page_count, title, author, language,
