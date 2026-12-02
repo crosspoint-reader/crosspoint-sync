@@ -8,6 +8,7 @@ import { SESSION_COOKIE, verifySession } from '../auth/session.js';
 import { extensionZip } from '../kindle-zip.js';
 import { HARDCOVER_NEW_KEY_URL, HARDCOVER_SCOPES } from '../connectors/hardcover.js';
 import { landingPage, metaTags } from './landing.js';
+import { GUIDES, SITE, guidePage, guidesIndex, llmsTxt, sitemapXml } from './guides.js';
 
 /**
  * Minimal server-rendered web UI (no framework, no build step, no deps). Styled
@@ -1164,6 +1165,19 @@ export function webRoutes(legacy = process.env.LEGACY_WEB === '1', basePath = ''
     c.header('cache-control', 'public, max-age=3600');
     return c.body(new Uint8Array(zip));
   });
+
+  // Public guides and crawler files, in every website mode.
+  const guideFonts = fontFaces(basePath);
+  const GUIDES_INDEX = guidesIndex(guideFonts, basePath);
+  const GUIDE_PAGES = new Map(GUIDES.map((g) => [g.slug, guidePage(g.slug, guideFonts, basePath)!]));
+  app.get('/guides', (c) => c.html(GUIDES_INDEX));
+  app.get('/guides/:slug', (c) => {
+    const page = GUIDE_PAGES.get(c.req.param('slug'));
+    return page ? c.html(page) : c.notFound();
+  });
+  app.get('/robots.txt', (c) => c.text(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /users/\nDisallow: /syncs/\nSitemap: ${SITE}/sitemap.xml\n`));
+  app.get('/sitemap.xml', (c) => c.body(sitemapXml(), 200, { 'content-type': 'application/xml; charset=utf-8' }));
+  app.get('/llms.txt', (c) => c.text(llmsTxt()));
 
   // By default the website is the app at /app/; these pages stay only for the
   // Kindle connector (its browser-extension link flow). LEGACY_WEB=1 keeps the

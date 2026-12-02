@@ -1,9 +1,10 @@
 # crosspoint-sync
 
-Reading progress sync, stats and highlights for any KOSync-compatible e-reader, including
-[KOReader](https://koreader.rocks) and [CrossPoint / CrossInk](https://github.com/crosspoint-reader).
-Self-hostable, with a companion app. Syncs with 3rd party connectors such as Hardcover, Spotify,
-Audiobookshelf, BookOrbit, BookFusion, Readest, and Readwise.
+A free KOReader sync server with highlights, reading stats and a phone app. Sync reading progress,
+highlights and stats from [KOReader](https://koreader.rocks) on Kobo, Kindle, PocketBook, Boox and Android,
+or from [CrossPoint / CrossInk](https://github.com/crosspoint-reader) readers, to your phone, the web, and
+services such as Hardcover, Readwise, Audiobookshelf, BookFusion, Readest and Spotify. Use the hosted
+service at [sync.crosspointreader.com](https://sync.crosspointreader.com) or self-host it with one Docker image.
 
 Point your reader at it by changing only the sync server URL. The [companion app](app/README.md) (iOS, Android
 and web) shows your library, stats and clippings, and browses OPDS catalogs. On CrossPoint and CrossInk readers
@@ -11,6 +12,10 @@ it also sends books, fonts, sleep screens and plugins over Wi-Fi.
 
 - **100% KOSync-compatible.** Point stock KOReader or current CrossPoint firmware at it by changing
   only the sync-server URL. Same accounts, same auth, same endpoints as `sync.koreader.rocks`.
+- **Not progress-only: highlights and stats from KOReader too.** The
+  [CrossPoint Sync KOReader plugin](#koreader-reading-statistics-plugin) uploads highlights, notes,
+  bookmarks and your full reading history after each progress sync. They show up in the app
+  (pages per week, streaks, searchable highlights) and in linked services like Readwise.
 - **Better multi-device sync.** Progress is stored per device and the newest position wins, fixing
   the ping-pong you get with stock kosync servers.
 - **Server-side service connectors.** Link services such as Hardcover, Micro.blog, Audiobookshelf, Jellyfin, BookOrbit, Readwise Reader, Seekquel, and Readest once; readers continue speaking standard KOSync while the server updates external reading state.
@@ -26,7 +31,12 @@ it also sends books, fonts, sleep screens and plugins over Wi-Fi.
   service and self-hosted installs run the exact same thing. No native dependencies (uses Node's
   built-in `node:sqlite`).
 
-The full wire contract is in [docs/API.md](docs/API.md).
+The full wire contract is in [docs/API.md](docs/API.md). Step-by-step guides for KOReader users
+(phone sync, highlights, stats, Hardcover, Readwise, Audiobookshelf, Raspberry Pi) are at
+[sync.crosspointreader.com/guides](https://sync.crosspointreader.com/guides).
+
+Not to be confused with the "CrossPoint Sync" Wi-Fi file-transfer app for Xteink readers
+(crosspointsync.com), which is a separate project.
 
 ## Run it
 
