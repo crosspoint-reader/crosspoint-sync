@@ -5,6 +5,7 @@ import { enqueue, highlightQueued } from './queue.js';
 import { activeConnectorIds, carriesFor, documentMeta, getMatch } from './store.js';
 import { extractTitleAuthor } from './matching.js';
 import { nowSeconds } from '../models/sync.js';
+import { isCrossPaperEdition } from '../models/crosspaper-counts.js';
 import type { Connector, OutboundEvent } from './types.js';
 import { scheduleMicroblogClippings } from './microblog-clippings.js';
 
@@ -17,13 +18,15 @@ import { scheduleMicroblogClippings } from './microblog-clippings.js';
  */
 export function isAttemptable(db: DB, userId: number, conn: Connector, document: string): boolean {
   if (conn.matchBy === 'document') return true;
+  const meta = documentMeta(db, userId, document);
+  if (isCrossPaperEdition(meta)) return false;
   const match = getMatch(db, userId, conn.id, document);
   if (match) {
     if (match.external_id != null) return true; // already matched
     if (match.source === 'manual') return false; // explicit "don't sync this"
   }
   // No usable match yet: only attempt if we have metadata to match on.
-  return extractTitleAuthor(documentMeta(db, userId, document)) != null;
+  return extractTitleAuthor(meta) != null;
 }
 
 // An append-only service (Hardcover journal quotes) gets a new copy on every push,
