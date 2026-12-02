@@ -207,28 +207,23 @@ export function mergeDocuments(
     // A duplicate clipping ID can represent the same highlight under two reader
     // hashes. Keep verified attribution only when the surviving book is still
     // CrossPaper and both copies contain the exact same passage.
-    const sourceTransfer = db.prepare(`SELECT 1 FROM clippings AS kept
+    const sourceTransfers = db.prepare(`SELECT kept.id, old.source_document, old.source_json FROM clippings AS kept
       JOIN documents AS book ON book.user_id = kept.user_id AND book.document = kept.document
       JOIN clippings AS old ON old.user_id = kept.user_id AND old.document = ? AND old.id = kept.id
       WHERE kept.user_id = ? AND kept.document = ? AND kept.deleted = 0 AND kept.source_json IS NULL
         AND book.title GLOB 'CrossPaper *' AND book.author = 'CrossPoint'
-        AND old.deleted = 0 AND old.text = kept.text AND old.source_json IS NOT NULL LIMIT 1`)
-      .get(from, userId, into);
-    if (sourceTransfer) {
-      db.prepare('UPDATE clipping_sync_clock SET revision = revision + 1 WHERE id = 1').run();
-      db.prepare(`UPDATE clippings AS kept SET
-       source_document = (SELECT source_document FROM clippings AS old
-         WHERE old.user_id = kept.user_id AND old.document = ? AND old.id = kept.id),
-       source_json = (SELECT source_json FROM clippings AS old
-         WHERE old.user_id = kept.user_id AND old.document = ? AND old.id = kept.id),
-       revision = (SELECT revision FROM clipping_sync_clock WHERE id = 1),
-       updated_at = MAX(kept.updated_at + 1, ?)
-       WHERE kept.user_id = ? AND kept.document = ? AND kept.deleted = 0 AND kept.source_json IS NULL
-         AND EXISTS (SELECT 1 FROM documents AS book WHERE book.user_id = kept.user_id
-           AND book.document = kept.document AND book.title GLOB 'CrossPaper *' AND book.author = 'CrossPoint')
-         AND EXISTS (SELECT 1 FROM clippings AS old WHERE old.user_id = kept.user_id AND old.document = ?
-           AND old.id = kept.id AND old.deleted = 0 AND old.text = kept.text AND old.source_json IS NOT NULL)`)
-        .run(from, from, now, userId, into, from);
+        AND old.deleted = 0 AND old.text = kept.text AND old.source_json IS NOT NULL
+      ORDER BY kept.id`).all(from, userId, into) as unknown as {
+        id: string; source_document: string | null; source_json: string;
+      }[];
+    const bumpClippingRevision = db.prepare('UPDATE clipping_sync_clock SET revision = revision + 1 WHERE id = 1');
+    const copyClippingSource = db.prepare(`UPDATE clippings SET source_document = ?, source_json = ?,
+      revision = (SELECT revision FROM clipping_sync_clock WHERE id = 1),
+      updated_at = MAX(updated_at + 1, ?)
+      WHERE user_id = ? AND document = ? AND id = ? AND deleted = 0 AND source_json IS NULL`);
+    for (const clipping of sourceTransfers) {
+      bumpClippingRevision.run();
+      copyClippingSource.run(clipping.source_document, clipping.source_json, now, userId, into, clipping.id);
     }
     // Uniquely-keyed side tables: move what fits, drop the (rare) conflicts.
     for (const table of ['bookmarks', 'clippings', 'connector_matches', 'connector_queue']) {

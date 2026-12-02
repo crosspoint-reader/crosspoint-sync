@@ -29,12 +29,20 @@ describe('CrossPaper delivery attribution', () => {
     expect(lookup.status).toBe(200);
     const path = (await lookup.json()).url;
     expect(path).toBe('/api/v1/library/covers/crosspaper-2026-12-01');
+    const stored = db.prepare('SELECT cover_url, cover_checked_at FROM documents WHERE user_id = ? AND document = ?')
+      .get(userId, document) as { cover_url: string | null; cover_checked_at: number | null };
+    expect(stored.cover_url).toBe(path);
+    expect(stored.cover_checked_at).toBeGreaterThan(0);
     const cover = await app.request(path);
     expect(cover.status).toBe(200);
     expect(cover.headers.get('content-type')).toContain('image/jpeg');
     expect(Buffer.from(await cover.arrayBuffer())).toEqual(renderCover({ name: 'CrossPaper', date: '2026-12-01' }));
     expect(crossPaperCoverPath('CrossPaper Dec 1 2026', 'Someone Else')).toBeNull();
     expect(crossPaperCoverPath('A Regular Book', 'CrossPoint')).toBeNull();
+    db.prepare('UPDATE documents SET cover_url = ?, cover_manual = 1 WHERE user_id = ? AND document = ?')
+      .run('https://example.test/manual.jpg', userId, document);
+    expect((await (await app.request(`/api/v1/documents/${document}/cover`, { headers })).json()).url)
+      .toBe('https://example.test/manual.jpg');
     db.close();
   });
 

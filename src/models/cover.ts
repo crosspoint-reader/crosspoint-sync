@@ -353,7 +353,13 @@ export async function documentInfo(
     | undefined;
   if (!row) return { cover: null, pages: null }; // no metadata, nothing to search on
   const paperCover = crossPaperCoverPath(row.title, row.author);
-  if (paperCover && !row.cover_manual) return { cover: paperCover, pages: row.page_count };
+  if (paperCover && !row.cover_manual) {
+    db.prepare(`UPDATE documents SET cover_url = ?, cover_checked_at = ?, cover_library = 0
+      WHERE user_id = ? AND document = ? AND cover_manual = 0 AND title IS ? AND author IS ?
+        AND (cover_url IS NOT ? OR cover_checked_at IS NULL)`)
+      .run(paperCover, nowSeconds(), userId, document, row.title, row.author, paperCover);
+    return { cover: paperCover, pages: row.page_count };
+  }
   if (row.cover_library && !row.cover_manual && isLibraryCoverPath(row.cover_url) && !hasLibraryCover(db, row.cover_url)) {
     // A library cover this server doesn't hold (an account restored from another server): treat it as none.
     db.prepare('UPDATE documents SET cover_url = NULL, cover_library = 0, cover_checked_at = NULL WHERE user_id = ? AND document = ? AND cover_url = ?')

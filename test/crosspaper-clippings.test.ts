@@ -203,6 +203,33 @@ describe('CrossPaper clipping source matching', () => {
     s.db.close();
   });
 
+  it('pages every credited clipping after a merge', async () => {
+    const s = await setup();
+    await s.put(s.binary);
+    const userId = s.db.prepare('SELECT id FROM users').get()!.id as number;
+    s.db.prepare('INSERT INTO documents(user_id,document,title,author,updated_at) VALUES(?,?,?,?,0)')
+      .run(userId, s.binary, issueTitle(date), 'CrossPoint');
+    const sourced = s.db.prepare('SELECT source_document,source_json FROM clippings WHERE user_id=? AND document=? AND id=?')
+      .get(userId, s.binary, 'source-clip') as { source_document: string; source_json: string };
+    s.db.prepare('INSERT INTO clippings(user_id,document,id,text,source_document,source_json,updated_at) VALUES(?,?,?,?,?,?,1)')
+      .run(userId, s.binary, 'source-clip-2', quote, sourced.source_document, sourced.source_json);
+    for (const id of ['source-clip', 'source-clip-2']) {
+      s.db.prepare('INSERT INTO clippings(user_id,document,id,text,updated_at) VALUES(?,?,?,?,1)')
+        .run(userId, s.filenameHash, id, quote);
+    }
+    mergeDocuments(s.db, userId, s.binary, s.filenameHash, Math.floor(Date.now() / 1000));
+    const first = await (await s.app.request(`/api/v1/clippings/${s.filenameHash}?cursor=0&limit=1`, { headers: s.headers })).json();
+    expect(first.items).toHaveLength(1);
+    expect(first.items[0].source?.feed).toBe('Harbour Journal');
+    expect(first.more).toBe(true);
+    const second = await (await s.app.request(`/api/v1/clippings/${s.filenameHash}?cursor=${first.cursor}&limit=1`, { headers: s.headers })).json();
+    expect(second.items).toHaveLength(1);
+    expect(second.items[0].id).not.toBe(first.items[0].id);
+    expect(second.items[0].source?.feed).toBe('Harbour Journal');
+    expect(second.items[0].revision).toBeGreaterThan(first.items[0].revision);
+    s.db.close();
+  });
+
   it('does not transfer source across a merge into an ordinary book', async () => {
     const s = await setup();
     await s.put(s.binary);
