@@ -1,4 +1,5 @@
 import { decideMatch, extractTitleAuthor, type Candidate } from './matching.js';
+import { crossPaperCredit } from '../models/crosspaper-attribution.js';
 import { baseUrl } from './audiobookshelf.js';
 import { replaceMatchEdition } from './store.js';
 import { cachedEpub, epubPosition, epubQuoteRangeCfi, epubRangeCfi, epubRangeOffsets, epubXPath, normalizeEpubQuote, withEpubMap, type Epub } from './bookfusion-epub.js';
@@ -431,7 +432,8 @@ async function pushHighlight(http: HttpTransport, c: OrbitCred, m: Match, file: 
   }
   const body: Record<string, unknown> = { cfi, bookFileId: Number(file), text: h.text };
   if (h.note) body.note = h.note;
-  if (h.chapter) body.chapterTitle = h.chapter.slice(0, 500);
+  if (h.source) body.chapterTitle = crossPaperCredit(h.source).slice(0, 500);
+  else if (h.chapter) body.chapterTitle = h.chapter.slice(0, 500);
   return result(await call(http, c, 'POST', `/books/${book}/annotations`, body));
 }
 

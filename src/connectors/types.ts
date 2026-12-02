@@ -1,4 +1,5 @@
 import type { DB } from '../db/db.js';
+import type { CrossPaperSource } from '../models/crosspaper-attribution.js';
 
 /**
  * Connector framework types. A connector adapts crosspoint-sync's canonical
@@ -145,6 +146,7 @@ export interface OutboundEvent {
     startOffset?: number | null;
     endOffset?: number | null;
     chapter?: string | null;
+    source?: CrossPaperSource;
   };
 }
 

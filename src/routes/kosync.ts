@@ -16,9 +16,11 @@ import { parsePosition } from '../models/position.js';
 import { adoptFilenameTwin, resolveDocument } from '../models/merge.js';
 import { nowSeconds } from '../models/sync.js';
 import { nextChangeSeq } from '../models/changes.js';
+import { reconcileCrossPaperClippings } from '../models/crosspaper-attribution.js';
 import { FINISHED_AT } from '../models/activity.js';
-import { fanOutProgress } from '../connectors/fanout.js';
-import { seedSidecarMatches } from '../connectors/store.js';
+import { fanOutHighlight, fanOutProgress, highlightFromRow, type ClippingHighlightRow } from '../connectors/fanout.js';
+import { documentMeta, seedSidecarMatches } from '../connectors/store.js';
+import { scheduleMicroblogClippings } from '../connectors/microblog-clippings.js';
 import { getConnector } from '../connectors/registry.js';
 
 export const USERNAME_RE = /^[A-Za-z0-9._@+-]{1,64}$/;
@@ -136,6 +138,39 @@ export function saveDocumentMetadata(
   if (Object.keys(meta.externalIds).length > 0) {
     seedSidecarMatches(db, userId, document, meta.externalIds, (id) => getConnector(id) !== undefined, updatedAt);
   }
+  refreshCrossPaperAttribution(db, userId, document);
+}
+
+function refreshCrossPaperAttribution(db: DB, userId: number, document: string): void {
+  const attributed = reconcileCrossPaperClippings(db, userId, document, nowSeconds());
+  if (attributed.length) {
+    const book = documentMeta(db, userId, document);
+    const read = db.prepare(`SELECT text, note, created_at, spine_index, start_offset, end_offset, chapter_title, source_json
+      FROM clippings WHERE user_id = ? AND document = ? AND id = ? AND deleted = 0`);
+    for (const id of attributed) {
+      const clipping = read.get(userId, document, id) as ClippingHighlightRow | undefined;
+      if (clipping) fanOutHighlight(db, userId, document, id, highlightFromRow(clipping, book), nowSeconds(), undefined, true);
+    }
+    const published = db.prepare('SELECT 1 FROM microblog_clipping_posts WHERE user_id = ? AND document = ? AND url IS NOT NULL')
+      .get(userId, document);
+    if (!published) {
+      try { scheduleMicroblogClippings(db, userId, document); }
+      catch (err) {
+        console.error(JSON.stringify({ msg: 'microblog schedule failed', user_id: userId, document,
+          error: err instanceof Error ? err.message : String(err) }));
+      }
+    }
+  }
+}
+
+/** Recover previously synced clippings when a newer matching rule becomes available. */
+export function backfillCrossPaperAttribution(db: DB): void {
+  const books = db.prepare(`SELECT DISTINCT c.user_id, c.document FROM clippings c
+    JOIN documents d ON d.user_id = c.user_id AND d.document = c.document
+    WHERE c.deleted = 0 AND c.source_json IS NULL AND c.source_document IS NOT NULL
+      AND d.title LIKE 'CrossPaper %' AND d.author = 'CrossPoint'`)
+    .all() as unknown as { user_id: number; document: string }[];
+  for (const book of books) refreshCrossPaperAttribution(db, book.user_id, book.document);
 }
 
 /**

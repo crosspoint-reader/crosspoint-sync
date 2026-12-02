@@ -204,6 +204,20 @@ export function mergeDocuments(
     if (last.at !== null) autoUnpause(db, userId, into, last.at);
 
     mergeMicroblogClippings(db, userId, from, into);
+    // A duplicate clipping ID can represent the same highlight under two reader
+    // hashes. Keep verified attribution only when the surviving book is still
+    // CrossPaper and both copies contain the exact same passage.
+    db.prepare(`UPDATE clippings AS kept SET
+       source_document = (SELECT source_document FROM clippings AS old
+         WHERE old.user_id = kept.user_id AND old.document = ? AND old.id = kept.id),
+       source_json = (SELECT source_json FROM clippings AS old
+         WHERE old.user_id = kept.user_id AND old.document = ? AND old.id = kept.id)
+       WHERE kept.user_id = ? AND kept.document = ? AND kept.deleted = 0 AND kept.source_json IS NULL
+         AND EXISTS (SELECT 1 FROM documents AS book WHERE book.user_id = kept.user_id
+           AND book.document = kept.document AND book.title GLOB 'CrossPaper *' AND book.author = 'CrossPoint')
+         AND EXISTS (SELECT 1 FROM clippings AS old WHERE old.user_id = kept.user_id AND old.document = ?
+           AND old.id = kept.id AND old.deleted = 0 AND old.text = kept.text AND old.source_json IS NOT NULL)`)
+      .run(from, from, userId, into, from);
     // Uniquely-keyed side tables: move what fits, drop the (rare) conflicts.
     for (const table of ['bookmarks', 'clippings', 'connector_matches', 'connector_queue']) {
       db.prepare(`UPDATE OR IGNORE ${table} SET document = ? WHERE user_id = ? AND document = ?`).run(
@@ -285,7 +299,8 @@ export function mergedClippingsCte(documentCount = 0, byId = false): string {
   SELECT canonical_document AS document, id, spine_index, start_page, end_page, page_count,
     start_word, end_word, word_count, paragraph_index, chapter_title, text,
     saved_note AS note, saved_color AS color, created_at, deleted,
-    sync_updated_at AS updated_at, sync_revision AS revision, layout_signature, start_offset, end_offset
+    sync_updated_at AS updated_at, sync_revision AS revision, layout_signature, start_offset, end_offset,
+    source_document, source_json
   FROM candidates WHERE row_rank = 1
 )`;
 }

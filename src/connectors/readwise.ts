@@ -1,3 +1,4 @@
+import { noteWithCrossPaperCredit } from '../models/crosspaper-attribution.js';
 import type {
   Connector,
   Credential,
@@ -98,7 +99,7 @@ export async function postHighlight(
     author: h.author ?? undefined,
     source_type: 'crosspoint',
     category: 'books',
-    note: h.note ?? undefined,
+    note: h.source ? noteWithCrossPaperCredit(h.note, h.source) : h.note ?? undefined,
     location: h.location ?? undefined,
     location_type: 'order',
     highlighted_at: h.highlightedAt ? new Date(h.highlightedAt * 1000).toISOString() : undefined,

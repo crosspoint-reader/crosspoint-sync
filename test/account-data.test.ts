@@ -28,6 +28,20 @@ const archiveOf = async (s: Awaited<ReturnType<typeof fixture>>) => (await s.app
 const restore = (s: Awaited<ReturnType<typeof fixture>>, archive: unknown, mode = 'empty') => s.app.request('/api/v1/account/import', { method: 'POST', headers: s.headers, body: JSON.stringify({ archive, mode }) });
 
 describe('account migration', () => {
+  it('round trips clipping credit and clears temporary delivery snapshots on replacement', async () => {
+    const source = await fixture();
+    source.db.prepare('INSERT INTO clippings(user_id,document,id,text,source_document,source_json,updated_at) VALUES(?,?,?,?,?,?,1)')
+      .run(source.id, DOC, 'credited', 'A passage', DOC, JSON.stringify({ kind: 'article', title: 'Harbour watch', feed: 'Harbour Journal' }));
+    const archive = await archiveOf(source);
+    const target = await fixture();
+    target.db.prepare(`INSERT INTO crosspaper_deliveries(user_id,binary_document,epub_sha256,source_sha256,filename_document,issue,filename,filesize,articles,delivered_at)
+      VALUES(?,?,?,?,?,?,?,?,?,1)`).run(target.id, DOC, DOC, DOC, DOC, '2026-12-01', 'Old.epub', 1, Buffer.from('[]'));
+    expect((await restore(target, archive, 'replace')).status).toBe(200);
+    expect(target.db.prepare('SELECT COUNT(*) AS n FROM crosspaper_deliveries').get()!.n).toBe(0);
+    expect(target.db.prepare('SELECT source_json FROM clippings').get()!.source_json).toBe(archive.data.clippings[0].source_json);
+    source.db.close(); target.db.close();
+  });
+
   it('round trips all portable tables between instances and assigns destination identity/cursors', async () => {
     const source = await fixture();
     await seed(source);

@@ -8,6 +8,8 @@ import { backfillMasterAccounts } from './routes/auth.js';
 import { startQueueWorker } from './connectors/runner.js';
 import { pollMatched, pollSpotify, startFanInWorker } from './connectors/fanin.js';
 import { autoPause } from './models/pause.js';
+import { pruneCrossPaperDeliveries } from './models/crosspaper-attribution.js';
+import { backfillCrossPaperAttribution } from './routes/kosync.js';
 
 const DATABASE_PATH = process.env.DATABASE_PATH ?? '/data/crosspoint.db';
 const PORT = Number(process.env.PORT ?? 8080);
@@ -15,6 +17,8 @@ const ADDRESS = process.env.LISTEN_ADDRESS ?? 'localhost';
 
 const db = openDatabase(DATABASE_PATH);
 migrate(db);
+pruneCrossPaperDeliveries(db);
+backfillCrossPaperAttribution(db);
 loadSessionSecret(db);
 
 const app = createApp(db, fromEnv());
@@ -34,6 +38,7 @@ if (connectorsEnabled) {
 }
 // Daily: pause books with no progress for each user's auto-pause days (reads also check lazily).
 startFanInWorker(db, 24 * 60 * 60_000, async (d) => autoPause(d));
+startFanInWorker(db, 60 * 60_000, async (d) => { pruneCrossPaperDeliveries(d); return 0; });
 
 serve({ fetch: app.fetch, port: PORT, hostname: ADDRESS }, (info) => {
   console.log(

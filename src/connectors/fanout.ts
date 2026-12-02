@@ -7,6 +7,7 @@ import { extractTitleAuthor } from './matching.js';
 import { nowSeconds } from '../models/sync.js';
 import type { Connector, OutboundEvent } from './types.js';
 import { scheduleMicroblogClippings } from './microblog-clippings.js';
+import { sourceFromClipping } from '../models/crosspaper-attribution.js';
 
 /**
  * Whether it's worth attempting a document on this connector. Metadata-matched
@@ -43,7 +44,8 @@ function fanOut(
   userId: number,
   ev: OutboundEvent,
   coalesceKey?: string,
-  exceptConnectorId?: string
+  exceptConnectorId?: string,
+  skipDone = false
 ): void {
   if (!secretsEnabled()) return;
   try {
@@ -54,6 +56,9 @@ function fanOut(
       if (!conn || !conn.capabilities.write || !carriesFor(db, userId, conn, ev.kind)) continue;
       if (!isAttemptable(db, userId, conn, ev.document)) continue; // no metadata/match: skip
       if (coalesceKey && alreadyQueued(db, userId, conn, ev, coalesceKey)) continue;
+      if (skipDone && coalesceKey && db.prepare(`SELECT 1 FROM connector_queue
+        WHERE user_id = ? AND connector_id = ? AND document = ? AND kind = ? AND status = 'done'`)
+        .get(userId, connectorId, ev.document, coalesceKey)) continue;
       enqueue(db, userId, connectorId, ev, coalesceKey);
     }
   } catch (err) {
@@ -113,12 +118,14 @@ export interface ClippingHighlightRow {
   start_offset: number | null;
   end_offset: number | null;
   chapter_title: string;
+  source_json?: string | null;
 }
 
 export function highlightFromRow(
   r: ClippingHighlightRow,
   meta: { title: string | null; author: string | null }
 ): NonNullable<OutboundEvent['highlight']> {
+  const source = sourceFromClipping(r);
   return {
     text: r.text,
     note: r.note,
@@ -129,6 +136,7 @@ export function highlightFromRow(
     startOffset: r.start_offset,
     endOffset: r.end_offset,
     chapter: r.chapter_title || null,
+    ...(source ? { source } : {}),
   };
 }
 
@@ -139,10 +147,11 @@ export function fanOutHighlight(
   clippingId: string,
   h: NonNullable<OutboundEvent['highlight']>,
   timestamp: number,
-  exceptConnectorId?: string
+  exceptConnectorId?: string,
+  skipDone = false
 ): void {
   // Per-clipping coalesce key so distinct highlights on one book each queue.
-  fanOut(db, userId, { kind: 'highlight', document, timestamp, highlight: h }, `highlight:${clippingId}`, exceptConnectorId);
+  fanOut(db, userId, { kind: 'highlight', document, timestamp, highlight: h }, `highlight:${clippingId}`, exceptConnectorId, skipDone);
 }
 
 /**
@@ -212,7 +221,7 @@ export function backfillConnector(db: DB, userId: number, connectorId: string, d
     const rows = db
       .prepare(
         `SELECT c.id, c.document, c.text, c.note, c.created_at, c.spine_index, c.start_offset, c.end_offset,
-                c.chapter_title, d.title, d.author
+                c.chapter_title, c.source_json, d.title, d.author
          FROM clippings c
          LEFT JOIN documents d ON d.user_id = c.user_id AND d.document = c.document
          WHERE c.user_id = ? AND c.deleted = 0`
@@ -247,7 +256,7 @@ export function queueUnsentHighlights(db: DB, userId: number, connectorId: strin
   const rows = db
     .prepare(
       `SELECT c.id, c.text, c.note, c.created_at, c.spine_index, c.start_offset, c.end_offset,
-              c.chapter_title, d.title, d.author
+              c.chapter_title, c.source_json, d.title, d.author
        FROM clippings c
        LEFT JOIN documents d ON d.user_id = c.user_id AND d.document = c.document
        WHERE c.user_id = ? AND c.document = ? AND c.deleted = 0

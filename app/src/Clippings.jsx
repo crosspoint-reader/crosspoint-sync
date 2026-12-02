@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { ChevronDown, Copy, FileDown, MessageSquareQuote, Search } from 'lucide-react'
 import { api, cached, isApp } from './api.js'
 import { saveFile } from './shareCard.js'
+import { crossPaperCredit } from './crossPaperAttribution.js'
 import { ClipMenu, ClipShare, DeleteClip, hold } from './Book.jsx'
 import { ActionSheet, Cover, EmptyState, ErrorNote, ShareIcon, Spinner, useLoad } from './ui.jsx'
 
@@ -19,7 +20,7 @@ function markdown(groups) {
     .map(({ book, clips }) =>
       [
         `## ${book.title || book.filename}${book.author ? ` by ${book.author}` : ''}`,
-        ...clips.map((c) => [`> ${c.text.replace(/\n/g, '\n> ')}`, c.note ? `\n${c.note}` : '', c.chapter ? `\n*${c.chapter}*` : ''].join('')),
+        ...clips.map((c) => [`> ${c.text.replace(/\n/g, '\n> ')}`, c.note ? `\n${c.note}` : '', c.chapter ? `\n*${c.chapter}*` : '', c.source ? `\n${crossPaperCredit(c.source)}` : ''].join('')),
       ].join('\n\n')
     )
     .join('\n\n---\n\n')
@@ -33,6 +34,7 @@ function Clip({ session, clip, book, onShare, onDelete, showBook, onMicroblog, s
       <ClipMenu onDelete={() => onDelete(clip)} />
       <blockquote className={`font-display text-lg/relaxed text-stone-800 ${showBook ? 'md:text-xl/relaxed' : ''}`}>{clip.text}</blockquote>
       {clip.note && <p className="mt-3 font-hand text-lg/6 text-brand-700">{clip.note}</p>}
+      {clip.source && <p className="mt-2 text-xs text-stone-500">{crossPaperCredit(clip.source)}</p>}
       {showBook && (
         <a href={`#/book/${book.document}`} className="mt-6 flex items-center gap-3 pr-5 text-left md:justify-center md:pr-0">
           <Cover session={session} book={book} small className="w-8" />

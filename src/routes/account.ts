@@ -23,6 +23,7 @@ export function deleteKosyncUserData(db: DB, userId: number, username: string, {
       'microblog_clipping_posts',
       'bookorbit_session_exports',
       'news_kagi_issues',
+      'crosspaper_deliveries',
       'news_kagi_settings',
       'news_articles',
       'news_feeds',

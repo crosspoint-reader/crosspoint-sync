@@ -4,6 +4,7 @@ import type { AppEnv } from '../../auth/middleware.js';
 import type { HttpTransport } from '../../connectors/types.js';
 import { escapeXml } from '../../connectors/kindle-fiona.js';
 import { addFeed, buildEpub, issueArticles, issueTitle, NewspaperError, PAPER_NAME, refreshFeeds, rollUp, saveArticle } from '../../models/newspaper.js';
+import { recordCrossPaperDelivery } from '../../models/crosspaper-attribution.js';
 
 import { assignKagiIssue, kagiArticles, kagiIssues, kagiProvider, kagiSettings, kagiTimezone, saveKagiSettings } from '../../models/newspaper-kagi.js';
 
@@ -117,9 +118,12 @@ export function newspaperRoutes(db: DB, http: HttpTransport, kagiHttp = http): H
     const briefing = kagiIssues(db, userId, today).find(({ issue }) => issue === date);
     const articles = [...issueArticles(db, userId, date, date === today), ...kagiArticles(briefing)];
     if (!articles.length) return c.json({ message: 'Nothing new to read yet.' }, 404);
-    return c.body(new Uint8Array(buildEpub(date, articles)), 200, {
+    const epub = buildEpub(date, articles);
+    const filename = `${issueTitle(date)}.epub`;
+    recordCrossPaperDelivery(db, userId, date, filename, epub, articles, Math.floor(Date.now() / 1000));
+    return c.body(new Uint8Array(epub), 200, {
       'Content-Type': 'application/epub+zip',
-      'Content-Disposition': `attachment; filename="${issueTitle(date)}.epub"`,
+      'Content-Disposition': `attachment; filename="${filename}"`,
     });
   });
 

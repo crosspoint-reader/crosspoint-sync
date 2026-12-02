@@ -7,6 +7,7 @@ import { fanOutHighlight, highlightFromRow, type ClippingHighlightRow } from '..
 import { documentMeta } from '../../connectors/store.js';
 import { clippingDocuments, mergedClippingsCte, resolveDocument } from '../../models/merge.js';
 import { scheduleMicroblogClippings } from '../../connectors/microblog-clippings.js';
+import { matchCrossPaperSource, sourceFromClipping } from '../../models/crosspaper-attribution.js';
 
 const MAX_BATCH = 50;
 const MAX_TEXT = 4096; // full firmware clipping, not the text-export cap
@@ -34,6 +35,8 @@ interface ClippingRow {
   layout_signature: number;
   start_offset: number | null;
   end_offset: number | null;
+  source_document: string | null;
+  source_json: string | null;
 }
 
 function uint(v: unknown, fallback?: number): number | undefined {
@@ -51,12 +54,14 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
     const rows = db
       .prepare(
         `${mergedClippingsCte()}
-         SELECT document, id, spine_index, paragraph_index, start_offset, chapter_title, text, note, created_at
+         SELECT document, id, spine_index, paragraph_index, start_offset, chapter_title, text, note, created_at, source_json
          FROM merged WHERE deleted = 0 ORDER BY created_at DESC, id LIMIT 5000`
       )
-      .all(user.id) as unknown as (Pick<ClippingRow, 'id' | 'spine_index' | 'paragraph_index' | 'start_offset' | 'chapter_title' | 'text' | 'note' | 'created_at'> & { document: string })[];
+      .all(user.id) as unknown as (Pick<ClippingRow, 'id' | 'spine_index' | 'paragraph_index' | 'start_offset' | 'chapter_title' | 'text' | 'note' | 'created_at' | 'source_json'> & { document: string })[];
     return c.json({
-      items: rows.map((r) => ({
+      items: rows.map((r) => {
+        const source = sourceFromClipping(r);
+        return {
         document: r.document,
         id: r.id,
         spine: r.spine_index,
@@ -66,7 +71,9 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
         text: r.text,
         note: r.note,
         created_at: r.created_at,
-      })),
+        ...(source ? { source } : {}),
+        };
+      }),
     });
   });
 
@@ -94,7 +101,7 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
         `${mergedClippingsCte(documents.length)}
          SELECT id, spine_index, start_page, end_page, page_count, start_word, end_word, word_count,
                 paragraph_index, chapter_title, text, note, color, created_at, deleted, updated_at,
-                revision, layout_signature, start_offset, end_offset
+                revision, layout_signature, start_offset, end_offset, source_json
          FROM merged WHERE document = ? AND ${revisionMode ? 'revision' : 'updated_at'} > ?
          ORDER BY ${revisionMode ? 'revision' : 'updated_at, id'} LIMIT ?`
       )
@@ -102,13 +109,16 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
     const more = rows.length > limit;
     const items = more ? rows.slice(0, limit) : rows;
     const until = more ? items[items.length - 1].updated_at : nowSeconds();
+    const readerFormat = c.req.query('format') === 'reader';
     return c.json({
       document,
       sync_version: 2,
       cursor: items.length ? items[items.length - 1].revision : cursor,
       until,
       more,
-      items: items.map((r) => ({
+      items: items.map((r) => {
+        const source = readerFormat ? null : sourceFromClipping(r);
+        return {
         id: r.id,
         revision: r.revision,
         spine: r.spine_index,
@@ -121,14 +131,16 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
         para: r.paragraph_index,
         chapter: r.chapter_title,
         text: r.text,
-        ...(c.req.query('format') === 'reader' ? {} : { note: r.note, color: r.color }),
+        ...(readerFormat ? {} : { note: r.note, color: r.color }),
         created_at: r.created_at,
         deleted: r.deleted,
         updated_at: r.updated_at,
         layout_signature: r.layout_signature,
         start_offset: r.start_offset,
         end_offset: r.end_offset,
-      })),
+        ...(source ? { source } : {}),
+        };
+      }),
     });
   });
 
@@ -157,9 +169,10 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
     const upsert = db.prepare(
       `INSERT INTO clippings (user_id, document, id, spine_index, start_page, end_page, page_count,
                               start_word, end_word, word_count, paragraph_index, chapter_title, text,
-                              note, color, created_at, deleted, updated_at, layout_signature, start_offset, end_offset, revision)
+                              note, color, created_at, deleted, updated_at, layout_signature, start_offset, end_offset,
+                              source_document, source_json, revision)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?,
-               (SELECT revision FROM clipping_sync_clock WHERE id = 1))
+               ?, ?, (SELECT revision FROM clipping_sync_clock WHERE id = 1))
        ON CONFLICT(user_id, document, id) DO UPDATE SET
          spine_index = excluded.spine_index,
          start_page = excluded.start_page,
@@ -176,10 +189,13 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
          -- Pre-v2 firmware sends no time (0): keep the one the server already has.
          created_at = CASE WHEN excluded.created_at > 0 THEN excluded.created_at ELSE clippings.created_at END,
          deleted = 0,
-         updated_at = excluded.updated_at,
+         updated_at = CASE WHEN clippings.source_json IS NOT NULL
+           THEN MAX(excluded.updated_at, clippings.updated_at + 1) ELSE excluded.updated_at END,
          layout_signature = excluded.layout_signature,
          start_offset = excluded.start_offset,
          end_offset = excluded.end_offset,
+         source_document = excluded.source_document,
+         source_json = excluded.source_json,
          revision = excluded.revision
        WHERE clippings.deleted = 0`
     );
@@ -249,12 +265,15 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
         // canonical row has never seen. Preserve it before any new live write.
         const previous = readPrevious.get(user.id, ...documents, id) as ClippingRow | undefined;
         if (previous?.deleted) return;
+        const source = matchCrossPaperSource(db, user.id, document, text, chapter, spine, now)
+          ?? (previous?.text === text ? sourceFromClipping(previous) : null);
         const result = upsert.run(
           user.id, canonical, id, spine, startPage, endPage, pages,
           startWord, endWord, words, para, chapter, text,
           Object.hasOwn(o, 'note') ? note : (previous?.note ?? null),
           Object.hasOwn(o, 'color') ? color : (previous?.color ?? null),
-          createdAt || now, now, layoutSignature, startOffset, endOffset, 1, 1
+          createdAt || now, now, layoutSignature, startOffset, endOffset,
+          document, source ? JSON.stringify(source) : null, 1, 1
         );
         if (result.changes) highlightIds.add(id);
       });
@@ -270,7 +289,7 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
     if (highlightIds.size > 0) {
       const meta = documentMeta(db, user.id, canonical);
       const readHighlight = db.prepare(
-        `SELECT text, note, created_at, spine_index, start_offset, end_offset, chapter_title
+        `SELECT text, note, created_at, spine_index, start_offset, end_offset, chapter_title, source_json
          FROM clippings WHERE user_id = ? AND document = ? AND id = ? AND deleted = 0`
       );
       for (const id of highlightIds) {

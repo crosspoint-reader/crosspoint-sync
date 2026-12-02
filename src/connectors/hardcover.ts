@@ -1,4 +1,5 @@
 import { decideMatch, extractTitleAuthor, type Candidate } from './matching.js';
+import { noteWithCrossPaperCredit } from '../models/crosspaper-attribution.js';
 import { connectorOptions } from './store.js';
 import {
   ConnectorOperationError,
@@ -755,7 +756,8 @@ async function pushQuote(
 ): Promise<PushResult> {
   const h = ev.highlight;
   if (!h?.text?.trim()) return { ok: true };
-  const entry = h.note?.trim() ? `${h.text}\n\n${h.note.trim()}` : h.text;
+  const entry = h.source ? `${h.text}\n\n${noteWithCrossPaperCredit(h.note?.trim(), h.source)}`
+    : h.note?.trim() ? `${h.text}\n\n${h.note.trim()}` : h.text;
   const res = await gql(
     http,
     token,
