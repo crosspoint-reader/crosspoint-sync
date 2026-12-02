@@ -16,7 +16,7 @@
     "test": "vitest run --dir test",
     "test:watch": "vitest",
     "preversion": "npm test",
-    "postversion": "git push --follow-tags && gh release create v$npm_package_version --generate-notes"
+    "postversion": "git push --follow-tags && gh release create v$npm_package_version --verify-tag --generate-notes"
   },
   "engines": {
     "node": ">=22.13"
