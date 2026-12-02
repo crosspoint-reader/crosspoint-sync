@@ -281,20 +281,26 @@ function saveLibraryDetails(db: DB, userId: number, document: string, lib: Libra
   db.prepare(`UPDATE documents SET ${sets.join(', ')} WHERE user_id = ? AND document = ? ${SAME}`).run(...values, userId, document, ...same(id));
 }
 
+/** The Hardcover match a lookup started with. */
+type HardcoverMatch = { hc_id: string | null; hc_manual: number };
+
 /** Store Hardcover's details on a document (a miss just records the check). Details set by hand stay, and so
- *  does a Hardcover match set by hand. */
-function saveHardcover(db: DB, userId: number, document: string, hc: HardcoverBook | null, id: Identity, lib: LibraryBook | null = null): void {
+ *  does a Hardcover match set by hand. Nothing is written over a match set by hand while the lookup ran: that
+ *  match is looked up on the next round. */
+function saveHardcover(
+  db: DB, userId: number, document: string, hc: HardcoverBook | null, id: Identity, match: HardcoverMatch, lib: LibraryBook | null = null
+): void {
   const json = (v: string[] | undefined) => (v?.length ? JSON.stringify(v) : null);
   db.prepare(
     `UPDATE documents SET ${keepManual('hc_id')}, ${keepManual('hc_slug')}, ${keepManual('moods')}, ${keepManual('genres')},
        ${keepManual('content_warnings')}, rating = ?, ${keepManual('series')}, ${keepManual('hc_series_id')},
        ${keepManual('series_position')}, ${keepManual('release_year')}, ${keepManual('description')}, hc_checked_at = ?,
        library_fields = ?
-     WHERE user_id = ? AND document = ? ${SAME}`
+     WHERE user_id = ? AND document = ? ${SAME} AND hc_manual = ? AND (hc_manual = 0 OR hc_id IS ?)`
   ).run(
     hc?.id || null, hc?.slug ?? null, json(hc?.moods), json(hc?.genres), json(hc?.content_warnings), hc?.rating ?? null,
     hc?.series ?? null, hc?.series_id ?? null, hc?.series_position ?? null, hc?.release_year ?? null,
-    hc?.description ?? null, nowSeconds(), libraryFields(lib), userId, document, ...same(id)
+    hc?.description ?? null, nowSeconds(), libraryFields(lib), userId, document, ...same(id), match.hc_manual, match.hc_id
   );
 }
 
@@ -403,7 +409,7 @@ export async function documentInfo(
         db.prepare(`UPDATE documents SET hc_checked_at = NULL WHERE user_id = ? AND document = ? ${SAME}`).run(userId, document, ...same(id));
         row.hc_checked_at = null;
       } else {
-        saveHardcover(db, userId, document, withLibrary(lib, cached, want!), id, lib);
+        saveHardcover(db, userId, document, withLibrary(lib, cached, want!), id, row, lib);
       }
     }
     // A cover that couldn't be fetched counts as a miss for now, so it is tried again after a day.
@@ -420,7 +426,7 @@ export async function documentInfo(
       : null;
     if (found !== 'later') {
       hc = withLibrary(lib, own(found), want);
-      saveHardcover(db, userId, document, hc, id, lib);
+      saveHardcover(db, userId, document, hc, id, row, lib);
     } else if (lib) {
       saveLibraryDetails(db, userId, document, lib, id);
     }

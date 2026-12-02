@@ -147,4 +147,36 @@ describe('book details set by hand', () => {
     await documentInfo(db, id, DOC, nothing, { HARDCOVER_API_KEY: 'k' }, { hardcover: true });
     expect(db.prepare('SELECT hc_id, hc_slug FROM documents WHERE document = ?').get(DOC)).toEqual({ hc_id: '12345', hc_slug: 'shift' });
   });
+
+  it('leave a Hardcover match set by hand while a lookup ran to the next lookup', async () => {
+    const { app, db } = makeTestApp();
+    const { username, headers } = await registerUser(app);
+    await app.request('/syncs/progress', { ...progress(DOC), headers });
+    const { id } = db.prepare('SELECT id FROM users WHERE username = ?').get(username) as { id: number };
+    // The match is set while Hardcover is answering.
+    const racing: HttpTransport = async (url, init) => {
+      if (url.includes('hardcover')) {
+        await app.request(`/api/v1/documents/${DOC}/info`, { method: 'PUT', headers, body: JSON.stringify({ hardcover_id: 12345 }) });
+      }
+      return hardcover(url, init);
+    };
+
+    await documentInfo(db, id, DOC, racing, { HARDCOVER_API_KEY: 'k' }, { hardcover: true });
+    expect(db.prepare('SELECT hc_id, hc_manual, content_warnings, hc_checked_at FROM documents WHERE document = ?').get(DOC))
+      .toEqual({ hc_id: '12345', hc_manual: 1, content_warnings: null, hc_checked_at: null });
+  });
+
+  it('look a book up again when a merge brings a Hardcover match set by hand', async () => {
+    const { app, db } = makeTestApp();
+    const { username, headers } = await registerUser(app);
+    const OTHER = 'ffffffffffffffffffffffffffffffff';
+    for (const document of [DOC, OTHER]) await app.request('/syncs/progress', { ...progress(document), headers });
+    const { id } = db.prepare('SELECT id FROM users WHERE username = ?').get(username) as { id: number };
+    await documentInfo(db, id, DOC, hardcover, { HARDCOVER_API_KEY: 'k' }, { hardcover: true });
+    await app.request(`/api/v1/documents/${OTHER}/info`, { method: 'PUT', headers, body: JSON.stringify({ hardcover_id: 12345, hardcover_slug: 'shift' }) });
+
+    await app.request('/api/v1/documents/merge', { method: 'POST', headers, body: JSON.stringify({ document: OTHER, into: DOC }) });
+    expect(db.prepare('SELECT hc_id, hc_slug, hc_manual, hc_checked_at FROM documents WHERE document = ?').get(DOC))
+      .toEqual({ hc_id: '12345', hc_slug: 'shift', hc_manual: 1, hc_checked_at: null });
+  });
 });
