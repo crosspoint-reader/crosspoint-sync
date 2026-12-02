@@ -182,9 +182,10 @@ async function accessToken(cred: Credential, http: HttpTransport): Promise<strin
 // until Hardcover's reset time. HARDCOVER_REFILL_MS=0 turns this off (tests).
 //
 // The queue drain is one loop for every user and connector, so a Hardcover wait must stay
-// short: push rows that would wait longer are put off by busyUntil() instead, and a request
-// that would wait out a 429 cooldown is answered as rate limited without being sent.
-const BURST = 5;
+// short: busyUntil() puts a push off unless the bucket already holds every request it can
+// make, and a request that would wait out a 429 cooldown is answered as rate limited
+// without being sent. BURST covers the longest push: a new book's two lookups and four writes.
+const BURST = 6;
 const MAX_INLINE_WAIT_MS = 5000;
 const refillMs = () => Number(process.env.HARDCOVER_REFILL_MS ?? 1200);
 
@@ -214,13 +215,16 @@ export function hardcoverWaitMs(token: string, need: number, now = Date.now()): 
   return Math.max(0, b.at - now) + Math.ceil(short * refillMs());
 }
 
-/** Take a slot for one request; false when the wait would hold the drain too long. */
-async function takeSlot(token: string): Promise<boolean> {
+/**
+ * Take a slot for one request; false when the wait would hold the drain too long, or with
+ * `wait` false when no slot is free right now.
+ */
+async function takeSlot(token: string, wait = true): Promise<boolean> {
   if (refillMs() <= 0) return true;
   for (let i = 0; i < 3; i++) {
-    const wait = hardcoverWaitMs(token, 1);
-    if (wait > MAX_INLINE_WAIT_MS) return false;
-    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+    const ms = hardcoverWaitMs(token, 1);
+    if (ms > (wait ? MAX_INLINE_WAIT_MS : 0)) return false;
+    if (ms > 0) await new Promise((resolve) => setTimeout(resolve, ms));
     const b = bucket(token, Date.now());
     if (b.tokens >= 1) {
       b.tokens -= 1;
@@ -260,9 +264,10 @@ async function gql(
   http: HttpTransport,
   token: string,
   query: string,
-  variables: Record<string, unknown>
+  variables: Record<string, unknown>,
+  opts: { wait?: boolean } = {}
 ): Promise<{ data?: any; errors?: { message: string }[]; status: number }> {
-  if (!(await takeSlot(token))) return { status: 429, errors: [{ message: 'rate limited' }] };
+  if (!(await takeSlot(token, opts.wait ?? true))) return { status: 429, errors: [{ message: 'rate limited' }] };
   const res = await http(ENDPOINT, {
     method: 'POST',
     headers: {
@@ -472,14 +477,22 @@ function pickEdition(meUb: any, data: any): Edition | null {
 }
 
 /**
- * Put a push off while this account's request budget can't cover it soon: a progress push
- * makes two to five requests (three are kept for it), a quote one.
+ * Put a push off unless this account's bucket already holds every request it can make, so
+ * nothing sleeps in the shared drain. A quote is one request and a progress push up to four
+ * (Ctx, status, OpenRead, the read write; duplicate-read cleanup never waits). A book with
+ * no match yet first costs up to two lookups (currently reading, Search).
  */
-async function busyUntil(cred: Credential, ev: OutboundEvent, http: HttpTransport): Promise<number | null> {
+async function busyUntil(
+  cred: Credential,
+  ev: OutboundEvent,
+  http: HttpTransport,
+  matched = false
+): Promise<number | null> {
   if (refillMs() <= 0) return null;
   const token = await accessToken(cred, http);
-  const wait = hardcoverWaitMs(token, ev.kind === 'highlight' ? 1 : 3);
-  return wait > refillMs() ? Math.ceil((Date.now() + wait) / 1000) : null;
+  const need = (ev.kind === 'highlight' ? 1 : 4) + (matched ? 0 : 2);
+  const wait = hardcoverWaitMs(token, need);
+  return wait > 0 ? Math.ceil((Date.now() + wait) / 1000) : null;
 }
 
 /**
@@ -715,10 +728,12 @@ async function push(
   }
   // Clean up duplicate open reads (our insert racing Hardcover's auto-create
   // left some users with two). Best effort: the write above already landed, and
-  // any survivor gets caught on the next push.
+  // any survivor gets caught on the next push, so this never waits for the budget.
   for (const dup of openReads.slice(1)) {
     if (dup?.id != null) {
-      await gql(http, token, `mutation DelRead($id: Int!) { delete_user_book_read(id: $id) { id } }`, { id: dup.id });
+      const del = await gql(http, token, `mutation DelRead($id: Int!) { delete_user_book_read(id: $id) { id } }`,
+        { id: dup.id }, { wait: false });
+      if (del.status === 429) break;
     }
   }
   return { ok: true };

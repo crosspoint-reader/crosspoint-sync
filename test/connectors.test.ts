@@ -800,14 +800,15 @@ describe('hardcover request budget', () => {
       }
       const started = Date.now();
       await drainQueue(db, fake.transport, 10, now);
-      // Two pushes (two requests each) fit the burst; the rest wait their turn without sleeping here.
+      // Linking spent one of six slots. A matched progress push needs four free and uses two
+      // here, so one goes now; the rest wait their turn without sleeping in the drain.
       expect(Date.now() - started).toBeLessThan(1000);
-      expect(fake.calls.filter((c) => c.body?.includes('UpdRead'))).toHaveLength(2);
+      expect(fake.calls.filter((c) => c.body?.includes('UpdRead'))).toHaveLength(1);
       const rows = db.prepare(`SELECT status, attempts, last_error, next_try_at FROM connector_queue
         WHERE user_id = ? AND connector_id = 'hardcover' ORDER BY document`).all(userId) as
         { status: string; attempts: number; last_error: string | null; next_try_at: number }[];
-      expect(rows.map((r) => r.status)).toEqual(['done', 'done', 'pending', 'pending']);
-      for (const r of rows.slice(2)) {
+      expect(rows.map((r) => r.status)).toEqual(['done', 'pending', 'pending', 'pending']);
+      for (const r of rows.slice(1)) {
         expect(r).toMatchObject({ attempts: 0, last_error: null });
         expect(r.next_try_at).toBeGreaterThan(now);
       }
