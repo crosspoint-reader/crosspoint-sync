@@ -6,9 +6,8 @@ import { activeConnectorIds, carriesFor, documentMeta, getMatch } from './store.
 import { extractTitleAuthor } from './matching.js';
 import { nowSeconds } from '../models/sync.js';
 import type { Connector, OutboundEvent } from './types.js';
-import { combineBookStats, type BookStatsSnapshot } from '../models/stats.js';
+import { combineBookStats, HISTORY_DEVICE, type BookStatsSnapshot } from '../models/stats.js';
 import { resolveDocument, statsDocuments } from '../models/merge.js';
-import { HISTORY_DEVICE } from '../models/koinsight-import.js';
 import { scheduleMicroblogClippings } from './microblog-clippings.js';
 
 /**

@@ -7,11 +7,11 @@ import { fromBufferPromise } from 'yauzl';
 import { withTransaction, type DB } from '../db/db.js';
 import { AccountImportError } from './account-data.js';
 import { resolveDocument, statsDocuments } from './merge.js';
-import { combineBookStats, HISTORY_BYTES, HISTORY_DAYS, type BookStatsSnapshot } from './stats.js';
+import { combineBookStats, HISTORY_BYTES, HISTORY_DAYS, HISTORY_DEVICE, type BookStatsSnapshot } from './stats.js';
 import { seedStatsCounters } from './stats-counters.js';
 
 export const MAX_HISTORY_FILE = 50 * 1024 * 1024;
-export const HISTORY_DEVICE = 'import:koinsight';
+export { HISTORY_DEVICE };
 const DEVICE = HISTORY_DEVICE;
 const MAX_ROWS = 200_000;
 const fail = (message: string): never => { throw new AccountImportError(message); };
