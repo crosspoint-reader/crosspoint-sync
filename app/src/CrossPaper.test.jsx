@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 
 vi.mock('./api.js', () => ({
   isApp: false,
-  api: { crossPaper: vi.fn(), refreshCrossPaper: vi.fn(), removeArticle: vi.fn() },
+  api: { crossPaper: vi.fn(), refreshCrossPaper: vi.fn(), removeArticle: vi.fn(), crossPaperKagiCategories: vi.fn(), saveCrossPaperKagi: vi.fn() },
 }))
 import CrossPaper from './CrossPaper.jsx'
 import { api } from './api.js'
@@ -29,4 +29,30 @@ it('offers removal for saved articles but not immutable Kagi stories', async () 
   await screen.findByText('Kagi story')
   expect(screen.queryByRole('button', { name: 'Remove Kagi story' })).toBeNull()
   expect(screen.getByRole('button', { name: 'Remove Saved story' })).toBeTruthy()
+})
+
+it('counts Kagi as one feed and shows the saved category count when collapsed', async () => {
+  let categories = []
+  api.crossPaper.mockImplementation(async () => ({
+    feeds: [{ id: 1, title: 'Example feed', url: 'https://example.test/rss' }],
+    articles: [],
+    kagi: { categories, missing: [] },
+  }))
+  api.crossPaperKagiCategories.mockResolvedValue({
+    categories: [{ id: 'world', name: 'World' }, { id: 'tech', name: 'Technology' }],
+  })
+  api.saveCrossPaperKagi.mockImplementation(async (_session, selection) => { categories = selection })
+  render(<CrossPaper session={session} />)
+  fireEvent.click(await screen.findByRole('button', { name: /^Feeds *1$/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Add Kagi News' }))
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Technology' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Add to paper' }))
+  await screen.findByRole('button', { name: 'Edit categories' })
+  expect(screen.getByRole('button', { name: /^Feeds *2$/ })).toBeTruthy()
+  expect(screen.getByText('2 categories selected')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Edit categories' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Remove from paper' }))
+  await screen.findByRole('button', { name: 'Add Kagi News' })
+  expect(screen.getByRole('button', { name: /^Feeds *1$/ })).toBeTruthy()
+  expect(screen.queryByText('2 categories selected')).toBeNull()
 })
