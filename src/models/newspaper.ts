@@ -418,16 +418,29 @@ export const PAPER_NAME = 'CrossPaper';
 export const issueTitle = (date: string) =>
   `${PAPER_NAME} ${new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).replace(',', '')}`;
 
+// CrossPoint Reader uses the navigation label in its status bar alongside progress.
+const navigationLabelLimit = 32;
+const headlineSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+function navigationLabel(title: string): string {
+  const graphemes = [...headlineSegmenter.segment(title)];
+  if (graphemes.length <= navigationLabelLimit) return title;
+  const prefix = title.slice(0, graphemes[navigationLabelLimit - 1].index);
+  const wordEnd = prefix.search(/\s+\S*$/u);
+  return (wordEnd > prefix.length / 2 ? prefix.slice(0, wordEnd) : prefix.trimEnd()) + '…';
+}
+
 /** One EPUB (3, with an NCX for older readers): a cover, a contents page, then a chapter per article. */
 export function buildEpub(date: string, articles: IssueArticle[]): Buffer {
   const title = issueTitle(date);
+  const labels = articles.map(({ title }) => escapeXml(navigationLabel(title)));
   const sectionGroups = new Map<string, { label: string; links: string[]; categories: Map<string, string[]> }>();
   const file = (i: number) => `a${i + 1}.xhtml`;
   articles.forEach((article, i) => {
     const key = article.provider === 'kagi' ? 'provider:kagi' : 'feed:' + article.section;
     const group = sectionGroups.get(key) ?? { label: article.section, links: [], categories: new Map<string, string[]>() };
     sectionGroups.set(key, group);
-    const link = `<li><a href="${file(i)}">${escapeXml(article.title)}</a></li>`;
+    const link = `<li><a href="${file(i)}">${labels[i]}</a></li>`;
     if (!article.category) { group.links.push(link); return; }
     const links = group.categories.get(article.category) ?? [];
     links.push(link);
@@ -441,7 +454,7 @@ export function buildEpub(date: string, articles: IssueArticle[]): Buffer {
   ).join('');
   const nav = page(title, `<h1>${escapeXml(title)}</h1><nav epub:type="toc"><ol>${contents}</ol></nav>`);
   const ncx = `<?xml version="1.0" encoding="UTF-8"?>\n<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="crosspoint-newspaper-${date}"/></head><docTitle><text>${escapeXml(title)}</text></docTitle><navMap>${
-    articles.map((a, i) => `<navPoint id="n${i + 1}" playOrder="${i + 1}"><navLabel><text>${escapeXml(a.title)}</text></navLabel><content src="${file(i)}"/></navPoint>`).join('')
+    labels.map((label, i) => `<navPoint id="n${i + 1}" playOrder="${i + 1}"><navLabel><text>${label}</text></navLabel><content src="${file(i)}"/></navPoint>`).join('')
   }</navMap></ncx>`;
   const opf = `<?xml version="1.0" encoding="UTF-8"?>\n<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">crosspoint-newspaper-${date}</dc:identifier><dc:title>${escapeXml(title)}</dc:title><dc:creator>CrossPoint</dc:creator><dc:language>en</dc:language><dc:date>${date}</dc:date><meta property="dcterms:modified">${date}T00:00:00Z</meta><meta name="cover" content="cover"/></metadata><manifest><item id="cover" href="cover.jpg" media-type="image/jpeg" properties="cover-image"/><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>${
     articles.map((_, i) => `<item id="a${i + 1}" href="${file(i)}" media-type="application/xhtml+xml"/>`).join('')

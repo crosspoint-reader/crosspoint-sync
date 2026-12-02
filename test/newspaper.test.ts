@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import jpeg from 'jpeg-js';
 import yauzl from 'yauzl';
 import type { HttpTransport } from '../src/connectors/types.js';
-import { extractArticle } from '../src/models/newspaper.js';
+import { buildEpub, extractArticle } from '../src/models/newspaper.js';
 import { renderCover } from '../src/render/crosspaper-cover.js';
 import { isPublicAddress, safeFetch } from '../src/safe-fetch.js';
 import { makeTestApp, registerUser } from './helpers.js';
@@ -197,6 +197,19 @@ describe('newspaper', () => {
     expect(articles.map(({ category }) => category)).toEqual(duplicates
       ? ['world']
       : categories.flatMap(({ categoryId }) => Array(3).fill(categoryId)));
+  });
+
+  it('keeps long headlines in the article and gives both EPUB navigation formats a compact label', async () => {
+    const title = 'Wolff criticizes potential Cadillac F1 sale at reported $3 billion valuation';
+    const files = await entries(buildEpub('2026-12-01', [
+      { title, byline: 'Kagi News', section: 'Kagi News', url: 'https://news.kagi.com/', content: '<p>Summary.</p>' },
+      { title: 'Short & clear', byline: '', section: 'Saved', url: 'https://example.test/', content: '<p>Article.</p>' },
+    ]));
+    expect(files['OEBPS/a1.xhtml']).toContain(`<h1>${title}</h1>`);
+    expect(files['OEBPS/nav.xhtml']).toContain('href="a1.xhtml">Wolff criticizes potential…</a>');
+    expect(files['OEBPS/toc.ncx']).toContain('<text>Wolff criticizes potential…</text>');
+    expect(files['OEBPS/nav.xhtml']).toContain('href="a2.xhtml">Short &amp; clear</a>');
+    expect(files['OEBPS/toc.ncx']).toContain('<text>Short &amp; clear</text>');
   });
 
   it('keeps the article and drops the page around it', () => {
