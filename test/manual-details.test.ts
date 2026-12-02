@@ -91,5 +91,60 @@ describe('book details set by hand', () => {
     await app.request('/api/v1/documents/merge', { method: 'POST', headers, body: JSON.stringify({ document: OTHER, into: DOC }) });
     expect(db.prepare('SELECT moods, moods_manual FROM documents WHERE document = ?').get(DOC)).toEqual({ moods: null, moods_manual: 1 });
   });
-});
 
+  it('keep a Hardcover match set by hand over lookups that find nothing or another book', async () => {
+    const { app, db } = makeTestApp();
+    const { username, headers } = await registerUser(app);
+    await app.request('/syncs/progress', { ...progress(DOC), headers });
+    const { id } = db.prepare('SELECT id FROM users WHERE username = ?').get(username) as { id: number };
+    const put = (body: unknown) => app.request(`/api/v1/documents/${DOC}/info`, { method: 'PUT', headers, body: JSON.stringify(body) });
+    const row = () => db.prepare(`SELECT hc_id, hc_slug, hc_manual, ${COLUMNS} FROM documents WHERE document = ?`).get(DOC);
+    const enrich = (http: HttpTransport) => documentInfo(db, id, DOC, http, { HARDCOVER_API_KEY: 'k' }, { hardcover: true });
+    const again = () => db.prepare('UPDATE documents SET hc_checked_at = NULL WHERE document = ?').run(DOC);
+    const nothing: HttpTransport = async () => ({ status: 200, text: async () => '{}', json: async () => ({}) });
+    const none = { content_warnings: null, description: null, release_year: null, series: null, series_position: null, hc_series_id: null };
+
+    expect((await put({ hardcover_slug: 'shift' })).status).toBe(403); // a slug needs its id
+    expect((await put({ hardcover_id: 'abc' })).status).toBe(403);
+    expect((await put({ hardcover_id: 12, hardcover_slug: 'Not A Slug' })).status).toBe(403);
+
+    // The title search finds nothing (a translated edition): the match set by hand stays.
+    expect((await put({ hardcover_id: 12345, hardcover_slug: 'shift' })).status).toBe(200);
+    await enrich(nothing);
+    expect(row()).toEqual({ hc_id: '12345', hc_slug: 'shift', hc_manual: 1, ...none });
+    again();
+    await enrich(nothing);
+    expect(row()).toEqual({ hc_id: '12345', hc_slug: 'shift', hc_manual: 1, ...none });
+
+    // The title search finds another book: the match stays and that book's details stay out.
+    db.prepare('DELETE FROM catalog_cache').run(); // the miss above is cached
+    again();
+    await enrich(hardcover);
+    expect(row()).toEqual({ hc_id: '12345', hc_slug: 'shift', hc_manual: 1, ...none });
+
+    // The same book: its details go in.
+    const found = { content_warnings: '["Violence"]', description: 'A thief in Tevanne.', release_year: 2018,
+      series: 'The Founders', series_position: 1, hc_series_id: 77 };
+    await put({ hardcover_id: '41398' });
+    await enrich(hardcover);
+    expect(row()).toEqual({ hc_id: '41398', hc_slug: null, hc_manual: 1, ...found });
+
+    // null hands the match back to the lookup.
+    await put({ hardcover_id: 12345 });
+    await put({ hardcover_id: null });
+    await enrich(hardcover);
+    expect(row()).toEqual({ hc_id: '41398', hc_slug: 'foundryside', hc_manual: 0, ...found });
+  });
+
+  it('keep a Hardcover match set in the database when the lookup runs again', async () => {
+    const { app, db } = makeTestApp();
+    const { username, headers } = await registerUser(app);
+    await app.request('/syncs/progress', { ...progress(DOC), headers });
+    const { id } = db.prepare('SELECT id FROM users WHERE username = ?').get(username) as { id: number };
+    const nothing: HttpTransport = async () => ({ status: 200, text: async () => '{}', json: async () => ({}) });
+    db.prepare("UPDATE documents SET hc_id = '12345', hc_slug = 'shift', hc_manual = 1, hc_checked_at = NULL WHERE document = ?").run(DOC);
+
+    await documentInfo(db, id, DOC, nothing, { HARDCOVER_API_KEY: 'k' }, { hardcover: true });
+    expect(db.prepare('SELECT hc_id, hc_slug FROM documents WHERE document = ?').get(DOC)).toEqual({ hc_id: '12345', hc_slug: 'shift' });
+  });
+});

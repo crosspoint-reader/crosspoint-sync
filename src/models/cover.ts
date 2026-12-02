@@ -281,11 +281,12 @@ function saveLibraryDetails(db: DB, userId: number, document: string, lib: Libra
   db.prepare(`UPDATE documents SET ${sets.join(', ')} WHERE user_id = ? AND document = ? ${SAME}`).run(...values, userId, document, ...same(id));
 }
 
-/** Store Hardcover's details on a document (a miss just records the check). Details set by hand stay. */
+/** Store Hardcover's details on a document (a miss just records the check). Details set by hand stay, and so
+ *  does a Hardcover match set by hand. */
 function saveHardcover(db: DB, userId: number, document: string, hc: HardcoverBook | null, id: Identity, lib: LibraryBook | null = null): void {
   const json = (v: string[] | undefined) => (v?.length ? JSON.stringify(v) : null);
   db.prepare(
-    `UPDATE documents SET hc_id = ?, hc_slug = ?, ${keepManual('moods')}, ${keepManual('genres')},
+    `UPDATE documents SET ${keepManual('hc_id')}, ${keepManual('hc_slug')}, ${keepManual('moods')}, ${keepManual('genres')},
        ${keepManual('content_warnings')}, rating = ?, ${keepManual('series')}, ${keepManual('hc_series_id')},
        ${keepManual('series_position')}, ${keepManual('release_year')}, ${keepManual('description')}, hc_checked_at = ?,
        library_fields = ?
@@ -311,8 +312,8 @@ export async function documentInfo(
 ): Promise<BookInfo> {
   const row = db
     .prepare(
-      `SELECT cover_url, cover_manual, cover_library, page_count, cover_checked_at, hc_checked_at, hc_id, library_checked_at, library_match
-       FROM documents WHERE user_id = ? AND document = ?`
+      `SELECT cover_url, cover_manual, cover_library, page_count, cover_checked_at, hc_checked_at, hc_id, hc_manual, library_checked_at,
+         library_match FROM documents WHERE user_id = ? AND document = ?`
     )
     .get(userId, document) as
     | {
@@ -323,6 +324,7 @@ export async function documentInfo(
         cover_checked_at: number | null;
         hc_checked_at: number | null;
         hc_id: string | null;
+        hc_manual: number;
         library_checked_at: number | null;
         library_match: number;
       }
@@ -340,6 +342,9 @@ export async function documentInfo(
   const meta = documentMeta(db, userId, document);
   const id: Identity = { title: meta.title, author: meta.author };
   const want = extractTitleAuthor(meta);
+  // With a Hardcover match set by hand, a book the title search finds is used only when it is that one:
+  // anything else is another book's details.
+  const own = (found: HardcoverBook | null) => (!row.hc_manual || found?.id === row.hc_id ? found : null);
 
   // The user's own library goes first. A book is due when the library never answered for it, didn't
   // have it a day ago, or had it a week ago (the library, or LIBRARY_OPDS_URL, may have changed since).
@@ -388,8 +393,9 @@ export async function documentInfo(
     }
     // Details stored before the library had the book: its own go over them now (those set by hand stay).
     if (lib && row.hc_checked_at != null) {
-      const cached = row.hc_id ? cachedHardcoverBook(db, want!.title, want!.author) : null;
-      if (row.hc_id && !cached) {
+      const cached = row.hc_id ? own(cachedHardcoverBook(db, want!.title, want!.author)) : null;
+      // A match set by hand can't be looked up by title, so asking again would find nothing new.
+      if (row.hc_id && !cached && !row.hc_manual) {
         // The other source's answer isn't cached any more, so it can't be checked against the library: the
         // library's details go in now and that source is asked again below (or on the next round), instead
         // of wiping its details or keeping them unchecked.
@@ -413,14 +419,14 @@ export async function documentInfo(
       ? await hardcoverBook(db, http, want.title, want.author, env.HARDCOVER_API_KEY ?? '', metadataApiUrl(env), env.ISBNDB_API_KEY, env.METADATA_API_KEY)
       : null;
     if (found !== 'later') {
-      hc = withLibrary(lib, found, want);
+      hc = withLibrary(lib, own(found), want);
       saveHardcover(db, userId, document, hc, id, lib);
     } else if (lib) {
       saveLibraryDetails(db, userId, document, lib, id);
     }
   }
   // A book matched earlier: its Hardcover details are in the cache, no lookup needed.
-  if (!hc && want && row.hc_id) hc = withLibrary(lib, cachedHardcoverBook(db, want.title, want.author), want);
+  if (!hc && want && row.hc_id) hc = withLibrary(lib, own(cachedHardcoverBook(db, want.title, want.author)), want);
   // Hardcover's print page count is the stats source of truth, and its cover fills
   // a gap the free sources left, even when the cover lookup below is still cached
   // (it often ran before the throttled Hardcover lookup did).
