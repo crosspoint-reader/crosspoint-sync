@@ -7,7 +7,7 @@ import { drainQueue } from '../src/connectors/runner.js';
 import { claimReady } from '../src/connectors/queue.js';
 import { kosyncConnector, baseUrl } from '../src/connectors/kosync.js';
 import { bookfusionConnector, extractBooks } from '../src/connectors/bookfusion.js';
-import { hardcoverConnector } from '../src/connectors/hardcover.js';
+import { hardcoverConnector, _resetHardcoverLimits } from '../src/connectors/hardcover.js';
 import { audiobookshelfConnector, baseUrl as absBaseUrl } from '../src/connectors/audiobookshelf.js';
 import { bookorbitConnector } from '../src/connectors/bookorbit.js';
 import { pollConnector } from '../src/connectors/fanin.js';
@@ -912,8 +912,8 @@ describe('bookfusion connector', () => {
 });
 
 describe('hardcover connector (unit)', () => {
-  it('spaces requests on one key so a burst stays under the rate limit (#158)', async () => {
-    vi.stubEnv('HARDCOVER_MIN_GAP_MS', '1000');
+  it('lets a small burst through at once, then paces requests on one key (#158)', async () => {
+    vi.stubEnv('HARDCOVER_REFILL_MS', '1200');
     vi.resetModules();
     vi.useFakeTimers();
     try {
@@ -924,18 +924,139 @@ describe('hardcover connector (unit)', () => {
         return { status: 200, json: async () => ({ data: { me: [{ username: 'x' }] } }), text: async () => '' };
       };
       const start = Date.now();
-      const all = Promise.all([hc.validate({ token: 'a' }, http), hc.validate({ token: 'a' }, http),
-        hc.validate({ token: 'a' }, http), hc.validate({ token: 'b' }, http)]);
+      const calls = [...Array.from({ length: 8 }, () => hc.validate({ token: 'a' }, http)), hc.validate({ token: 'b' }, http)];
       await vi.runAllTimersAsync();
-      await all;
+      await Promise.all(calls);
       const at = (key: string) => sent.filter(([k]) => k === `Bearer ${key}`).map(([, t]) => t - start);
-      expect(at('a')).toEqual([0, 1000, 2000]);
+      // The longest push (six requests) goes out without waiting; a backlog is paced.
+      expect(at('a')).toEqual([0, 0, 0, 0, 0, 0, 1200, 2400]);
       expect(at('b')).toEqual([0]);
     } finally {
       vi.useRealTimers();
       vi.unstubAllEnvs();
       vi.resetModules();
     }
+  });
+
+  it('after a 429 sends nothing on that key until Hardcover\'s reset time', async () => {
+    vi.stubEnv('HARDCOVER_REFILL_MS', '1200');
+    vi.resetModules();
+    vi.useFakeTimers();
+    try {
+      const { hardcoverConnector: hc } = await import('../src/connectors/hardcover.js');
+      let sent = 0;
+      let status = 429;
+      const http: HttpTransport = async () => {
+        sent++;
+        return {
+          status,
+          headers: { get: (name: string) => (name === 'ratelimit-reset' ? '20' : null) },
+          json: async () => (status === 200 ? { data: { me: [{ username: 'x' }] } } : {}),
+          text: async () => '',
+        };
+      };
+      expect(await hc.validate({ token: 'c' }, http)).toMatchObject({ ok: false });
+      expect(sent).toBe(1);
+      // Within the reset window the request is answered as rate limited without reaching Hardcover.
+      expect(await hc.validate({ token: 'c' }, http)).toMatchObject({ ok: false, error: 'rate limited' });
+      expect(sent).toBe(1);
+      expect(await hc.busyUntil!({ token: 'c' }, { kind: 'progress', document: 'd', timestamp: 0 }, http))
+        .toBeGreaterThanOrEqual(Math.floor(Date.now() / 1000) + 20);
+      status = 200;
+      vi.advanceTimersByTime(21_000);
+      const ok = hc.validate({ token: 'c' }, http);
+      await vi.runAllTimersAsync();
+      expect(await ok).toMatchObject({ ok: true });
+      expect(sent).toBe(2);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+
+  it('admits a push only when the bucket already holds every request it can make', async () => {
+    vi.stubEnv('HARDCOVER_REFILL_MS', '1200');
+    vi.resetModules();
+    vi.useFakeTimers();
+    try {
+      const { hardcoverConnector: hc } = await import('../src/connectors/hardcover.js');
+      const http: HttpTransport = async () =>
+        ({ status: 200, json: async () => ({ data: { me: [{ username: 'x' }] } }), text: async () => '' });
+      const quote = { kind: 'highlight', document: 'd', timestamp: 0 } as const;
+      const progress = { kind: 'progress', document: 'd', timestamp: 0 } as const;
+      const spend = async (token: string, n: number) => {
+        for (let i = 0; i < n; i++) await hc.validate({ token }, http);
+      };
+      // A new book's first progress push can make six requests: it waits for a full bucket.
+      expect(await hc.busyUntil!({ token: 'u' }, progress, http, false)).toBeNull();
+      await spend('u', 1);
+      expect(await hc.busyUntil!({ token: 'u' }, progress, http, false)).not.toBeNull();
+      expect(await hc.busyUntil!({ token: 'u' }, progress, http, true)).toBeNull();
+      // A matched quote goes while one slot is free, and is put off rather than sleeping once none is.
+      await spend('u', 4);
+      expect(await hc.busyUntil!({ token: 'u' }, quote, http, true)).toBeNull();
+      expect(await hc.busyUntil!({ token: 'u' }, progress, http, true)).not.toBeNull();
+      await spend('u', 1);
+      expect(await hc.busyUntil!({ token: 'u' }, quote, http, true)).not.toBeNull();
+      vi.advanceTimersByTime(1200);
+      expect(await hc.busyUntil!({ token: 'u' }, quote, http, true)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+
+  it('skips duplicate-read cleanup the budget cannot cover instead of waiting for it', async () => {
+    vi.stubEnv('HARDCOVER_REFILL_MS', '1200');
+    try {
+      const fake = fakeTransport();
+      const reads = Array.from({ length: 7 }, (_, i) =>
+        ({ id: 80 - i, started_at: '2026-08-08', finished_at: null, edition: { id: 5, pages: 300 } }));
+      fake.on('Ctx', 200, {
+        data: {
+          me: [{ user_books: [{ id: 10, status_id: 2, edition: { id: 5, pages: 300 }, user_book_reads: reads }] }],
+          books_by_pk: {}, editions: [],
+        },
+      });
+      fake.on('UpdRead', 200, { data: { update_user_book_read: { error: null, user_book_read: { id: 80 } } } });
+      fake.on('DelRead', 200, { data: { delete_user_book_read: { id: 1 } } });
+      const started = Date.now();
+      const r = await hardcoverConnector.push(
+        { token: 'dup-token' },
+        { externalId: '42', confidence: 1 },
+        { kind: 'progress', document: 'd', percentage: 0.5, timestamp: 1_754_000_000 },
+        fake.transport
+      );
+      expect(r.ok).toBe(true);
+      expect(Date.now() - started).toBeLessThan(1000);
+      // Ctx and UpdRead leave four of six slots: four duplicates go now, the other two next push.
+      expect(fake.calls.filter((c) => c.body?.includes('DelRead'))).toHaveLength(4);
+    } finally {
+      vi.unstubAllEnvs();
+      _resetHardcoverLimits();
+    }
+  });
+
+  it('reads the reset time from ratelimit-reset or retry-after', async () => {
+    const { resetSeconds } = await import('../src/connectors/hardcover.js');
+    const h = (v: Record<string, string>) => ({ get: (n: string) => v[n] ?? null });
+    const now = Date.UTC(2026, 11, 1, 12, 0, 0);
+    expect(resetSeconds(h({ 'ratelimit-reset': '12' }), now)).toBe(12);
+    expect(resetSeconds(h({ 'retry-after': '7' }), now)).toBe(7);
+    expect(resetSeconds(h({ 'ratelimit-reset': String(now / 1000 + 40) }), now)).toBe(40);
+    expect(resetSeconds(h({ 'retry-after': new Date(now + 15_000).toUTCString() }), now)).toBe(15);
+    expect(resetSeconds(h({}), now)).toBe(30);
+    expect(resetSeconds(undefined, now)).toBe(30);
+    expect(resetSeconds(h({ 'retry-after': '99999' }), now)).toBe(300);
+  });
+
+  it('a rate-limited search fails the lookup instead of leaving the book unmatched', async () => {
+    const fake = fakeTransport();
+    fake.on('Search', 429, {});
+    await expect(hardcoverConnector.match({ token: 't' }, { title: 'Dune', author: 'Frank Herbert' }, fake.transport))
+      .rejects.toThrow('rate limited');
   });
 
   it('validate fails when the API accepts the request but returns no account', async () => {

@@ -6,6 +6,7 @@ import { drainQueue } from '../src/connectors/runner.js';
 import { claimReady, enqueue, markFailed } from '../src/connectors/queue.js';
 import { saveMatch, upsertAccount } from '../src/connectors/store.js';
 import { fromEnv } from '../src/config.js';
+import { _resetHardcoverLimits } from '../src/connectors/hardcover.js';
 
 // A programmable fake transport. Records requests; returns queued responses by
 // URL substring match.
@@ -768,6 +769,53 @@ describe('hardcover quotes are posted once', () => {
     await drainQueue(db, fake.transport, 10, later());
     expect(inserts()).toBe(4);
     expect(JSON.parse(fake.calls.filter((c) => c.body?.includes('InsQuote')).at(-1)!.body!).variables.object.book_id).toBe(43);
+  });
+});
+
+describe('hardcover request budget', () => {
+  it('puts off pushes the budget cannot cover instead of waiting inside the drain', async () => {
+    vi.stubEnv('HARDCOVER_REFILL_MS', '1200');
+    try {
+      const fake = fakeTransport();
+      fake.on('graphql', 200, { data: { me: [{ username: 'julia' }] } });
+      const { app, db } = makeTestApp({}, { connectorTransport: fake.transport });
+      const { headers, username } = await registerUser(app);
+      const userId = (db.prepare('SELECT id FROM users WHERE username = ?').get(username) as { id: number }).id;
+      await app.request('/api/v1/connectors/hardcover', {
+        method: 'PUT', headers, body: JSON.stringify({ credential: { token: 'budget-token' } }),
+      });
+      fake.on('Ctx', 200, {
+        data: {
+          me: [{ user_books: [{ id: 10, status_id: 2, edition: null, user_book_reads: [{ id: 77, started_at: '2026-08-01', finished_at: null, edition: null }] }] }],
+          books_by_pk: {},
+          editions: [{ id: 900, pages: 500 }],
+        },
+      });
+      fake.on('UpdRead', 200, { data: { update_user_book_read: { error: null, user_book_read: { id: 77 } } } });
+      const now = Math.floor(Date.now() / 1000);
+      const docs = ['d1', 'd2', 'd3', 'd4'].map((d) => d.padEnd(32, '0'));
+      for (const d of docs) {
+        saveMatch(db, userId, 'hardcover', d, { externalId: '42', confidence: 1 }, 'manual');
+        enqueue(db, userId, 'hardcover', { kind: 'progress', document: d, timestamp: now, percentage: 0.4 }, 'progress', now - 10);
+      }
+      const started = Date.now();
+      await drainQueue(db, fake.transport, 10, now);
+      // Linking spent one of six slots. A matched progress push needs four free and uses two
+      // here, so one goes now; the rest wait their turn without sleeping in the drain.
+      expect(Date.now() - started).toBeLessThan(1000);
+      expect(fake.calls.filter((c) => c.body?.includes('UpdRead'))).toHaveLength(1);
+      const rows = db.prepare(`SELECT status, attempts, last_error, next_try_at FROM connector_queue
+        WHERE user_id = ? AND connector_id = 'hardcover' ORDER BY document`).all(userId) as
+        { status: string; attempts: number; last_error: string | null; next_try_at: number }[];
+      expect(rows.map((r) => r.status)).toEqual(['done', 'pending', 'pending', 'pending']);
+      for (const r of rows.slice(1)) {
+        expect(r).toMatchObject({ attempts: 0, last_error: null });
+        expect(r.next_try_at).toBeGreaterThan(now);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      _resetHardcoverLimits();
+    }
   });
 });
 

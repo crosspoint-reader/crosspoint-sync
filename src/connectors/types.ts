@@ -248,6 +248,14 @@ export interface Connector {
   /** Per-account settings shown under the linked connector. */
   options?: ConnectorOption[];
 
+  /**
+   * When the service can't take this event's requests right now (say, its rate limit
+   * is spent), the time in epoch seconds to try again. The queued row waits until then
+   * without counting an attempt, so the drain moves on to other rows. Null: go ahead.
+   * `matched` is true when a cached match means the push needs no book lookup first.
+   */
+  busyUntil?(cred: Credential, ev: OutboundEvent, http: HttpTransport, matched?: boolean): Promise<number | null>;
+
   /** Return false to acknowledge an event without matching or pushing it. */
   shouldPush?(ev: OutboundEvent, canonicalPercentage?: number | null): boolean;
 

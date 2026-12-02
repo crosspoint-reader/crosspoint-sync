@@ -4,6 +4,7 @@ import { getConnector, fetchTransport } from './registry.js';
 import {
   claimReady,
   readyRow,
+  markDeferred,
   markDone,
   markFailed,
   _internals,
@@ -155,8 +156,23 @@ export async function processRow(db: DB, row: QueueRow, http: HttpTransport): Pr
     return;
   }
 
-  let match: Match | null;
   const before = getMatch(db, row.user_id, row.connector_id, row.document);
+  if (connector.busyUntil) {
+    // resolveMatch() looks the book up only without a usable cached match.
+    const matched = !!before && (before.source === 'manual' || !!before.external_id);
+    let until: number | null = null;
+    try {
+      until = await connector.busyUntil(decryptCredential(account, db), ev, http, matched);
+    } catch {
+      until = null; // the push itself reports a real problem
+    }
+    if (until != null) {
+      markDeferred(db, row, until);
+      return;
+    }
+  }
+
+  let match: Match | null;
   // A match whose first pull failed is still new: pull before pushing over the service's place.
   const wasMatched = !!before?.external_id && !before.first_pull_pending;
   try {
