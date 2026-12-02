@@ -197,6 +197,8 @@ async function sharedBookInfo(
     return { cover: cached.cover ?? known.cover ?? null, pages: cached.pages ?? known.pages ?? null };
   }
   const info = await findBookInfo(http, title, author, env, known);
+  // Hardcover's cover and pages belong to one document's match, not to every book with this title.
+  if (known.cover || known.pages) return info;
   db.prepare(
     `INSERT INTO catalog_cache (key, data, checked_at) VALUES (?, ?, ?)
      ON CONFLICT(key) DO UPDATE SET data = excluded.data, checked_at = excluded.checked_at`
@@ -289,9 +291,9 @@ type HardcoverMatch = { hc_id: string | null; hc_manual: number };
  *  match is looked up on the next round. */
 function saveHardcover(
   db: DB, userId: number, document: string, hc: HardcoverBook | null, id: Identity, match: HardcoverMatch, lib: LibraryBook | null = null
-): void {
+): boolean {
   const json = (v: string[] | undefined) => (v?.length ? JSON.stringify(v) : null);
-  db.prepare(
+  return db.prepare(
     `UPDATE documents SET ${keepManual('hc_id')}, ${keepManual('hc_slug')}, ${keepManual('moods')}, ${keepManual('genres')},
        ${keepManual('content_warnings')}, rating = ?, ${keepManual('series')}, ${keepManual('hc_series_id')},
        ${keepManual('series_position')}, ${keepManual('release_year')}, ${keepManual('description')}, hc_checked_at = ?,
@@ -301,7 +303,7 @@ function saveHardcover(
     hc?.id || null, hc?.slug ?? null, json(hc?.moods), json(hc?.genres), json(hc?.content_warnings), hc?.rating ?? null,
     hc?.series ?? null, hc?.series_id ?? null, hc?.series_position ?? null, hc?.release_year ?? null,
     hc?.description ?? null, nowSeconds(), libraryFields(lib), userId, document, ...same(id), match.hc_manual, match.hc_id
-  );
+  ).changes > 0;
 }
 
 /** Cached cover URL + print page count for a document, resolving on first ask. The user's library
@@ -419,6 +421,7 @@ export async function documentInfo(
   }
   const external = metadataApiUrl(env) || env.HARDCOVER_API_KEY || env.ISBNDB_API_KEY;
   let hc: HardcoverBook | null = null;
+  let stale = false;
   // A library that can't be asked right now leaves the book for the next round, so its details aren't missed.
   if (hardcover && want && (external || libraryConfig(env)) && row.hc_checked_at == null && asked !== 'later') {
     const found = external
@@ -426,13 +429,14 @@ export async function documentInfo(
       : null;
     if (found !== 'later') {
       hc = withLibrary(lib, own(found), want);
-      saveHardcover(db, userId, document, hc, id, row, lib);
+      // Not stored: the match (or the book) changed by hand while this ran, so its cover and pages don't apply either.
+      if (!saveHardcover(db, userId, document, hc, id, row, lib)) [hc, stale] = [null, true];
     } else if (lib) {
       saveLibraryDetails(db, userId, document, lib, id);
     }
   }
   // A book matched earlier: its Hardcover details are in the cache, no lookup needed.
-  if (!hc && want && row.hc_id) hc = withLibrary(lib, own(cachedHardcoverBook(db, want.title, want.author)), want);
+  if (!hc && !stale && want && row.hc_id) hc = withLibrary(lib, own(cachedHardcoverBook(db, want.title, want.author)), want);
   // Hardcover's print page count is the stats source of truth, and its cover fills
   // a gap the free sources left, even when the cover lookup below is still cached
   // (it often ran before the throttled Hardcover lookup did).

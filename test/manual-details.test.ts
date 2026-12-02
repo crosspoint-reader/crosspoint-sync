@@ -15,6 +15,14 @@ const hardcover: HttpTransport = async (url) => {
   return { status: 200, text: async () => JSON.stringify(body), json: async () => body };
 };
 
+// The same, with Hardcover's page count.
+const withPages: HttpTransport = async (url, init) => {
+  if (!url.includes('hardcover')) return hardcover(url, init);
+  const body = JSON.parse(await (await hardcover(url, init)).text());
+  Object.assign(body.data.search.results.hits[0].document, { pages: 512 });
+  return { status: 200, text: async () => JSON.stringify(body), json: async () => body };
+};
+
 beforeEach(() => resetHardcoverThrottle());
 
 const progress = (document: string) => ({
@@ -158,12 +166,30 @@ describe('book details set by hand', () => {
       if (url.includes('hardcover')) {
         await app.request(`/api/v1/documents/${DOC}/info`, { method: 'PUT', headers, body: JSON.stringify({ hardcover_id: 12345 }) });
       }
-      return hardcover(url, init);
+      return withPages(url, init);
     };
 
     await documentInfo(db, id, DOC, racing, { HARDCOVER_API_KEY: 'k' }, { hardcover: true });
-    expect(db.prepare('SELECT hc_id, hc_manual, content_warnings, hc_checked_at FROM documents WHERE document = ?').get(DOC))
-      .toEqual({ hc_id: '12345', hc_manual: 1, content_warnings: null, hc_checked_at: null });
+    // The other book's page count stays out too.
+    expect(db.prepare('SELECT hc_id, hc_manual, content_warnings, hc_checked_at, page_count, cover_url FROM documents WHERE document = ?').get(DOC))
+      .toEqual({ hc_id: '12345', hc_manual: 1, content_warnings: null, hc_checked_at: null, page_count: null, cover_url: null });
+  });
+
+  it("keep another document's Hardcover page count from a book matched by hand", async () => {
+    const { app, db } = makeTestApp();
+    const { username, headers } = await registerUser(app);
+    const OTHER = 'ffffffffffffffffffffffffffffffff';
+    for (const document of [DOC, OTHER]) await app.request('/syncs/progress', { ...progress(document), headers });
+    const { id } = db.prepare('SELECT id FROM users WHERE username = ?').get(username) as { id: number };
+    await app.request(`/api/v1/documents/${OTHER}/info`, { method: 'PUT', headers, body: JSON.stringify({ hardcover_id: 12345 }) });
+    const enrich = (document: string) => documentInfo(db, id, document, withPages, { HARDCOVER_API_KEY: 'k' }, { hardcover: true });
+
+    await enrich(DOC); // matched by the title search, with Hardcover's page count (and no cover, so the free sources are asked)
+    await enrich(OTHER); // same title, matched by hand to another book
+    expect(db.prepare('SELECT document, hc_id, page_count, cover_url FROM documents ORDER BY document').all()).toEqual([
+      { document: DOC, hc_id: '41398', page_count: 512, cover_url: null },
+      { document: OTHER, hc_id: '12345', page_count: null, cover_url: null },
+    ]);
   });
 
   it('look a book up again when a merge brings a Hardcover match set by hand', async () => {
