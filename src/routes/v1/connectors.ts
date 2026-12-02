@@ -26,6 +26,8 @@ import {
   saveMatch,
   setAccountStatus,
   setMatchAnchor,
+  stillLinkedAs,
+  type AccountRow,
   setClientId,
   setConnectorOptions,
   upsertAccount,
@@ -640,24 +642,34 @@ export function connectorRoutes(
     const document = c.req.param('document') ?? '';
     if (!isValidDocument(document)) return { error: kosyncError(c, 403, 2004, "Field 'document' not provided.") };
     const user = c.get('user');
-    const account = getAccount(db, user.id, 'spotify');
-    if (!account) return { error: c.json({ code: 2003, message: 'Spotify not linked' }, 400) };
+    const linked = getAccount(db, user.id, 'spotify');
+    if (!linked) return { error: c.json({ code: 2003, message: 'Spotify not linked' }, 400) };
     let m = getMatch(db, user.id, 'spotify', document);
     // Search once per book, again only after a re-link, like refresh.ts's matchOnDemand.
-    if (!m || (!m.external_id && m.source !== 'manual' && m.updated_at < account.updated_at)) {
+    if (!m || (!m.external_id && m.source !== 'manual' && m.updated_at < linked.updated_at)) {
       await resolveMatch(db, 'spotify', user.id, document, transport).catch(() => null);
       m = getMatch(db, user.id, 'spotify', document);
     }
+    // Matching can refresh the token or outlast an unlink: go on with the link as it is now.
+    const account = getAccount(db, user.id, 'spotify');
+    if (!account) return { error: c.json({ code: 2003, message: 'Spotify not linked' }, 400) };
     const externalId = m?.external_id ?? null;
     return {
-      user, document, cred: decryptCredential(account, db), externalId,
+      user, document, account, cred: decryptCredential(account, db), externalId,
       readerPct: latestPercentage(db, user.id, document),
       anchor: externalId ? getMatchAnchor(db, user.id, 'spotify', externalId) : null,
     };
   }
 
-  function spotifyFailed(c: Context<AppEnv>, userId: number, err: unknown) {
-    if (err instanceof ConnectorOperationError && err.needsReauth) setAccountStatus(db, userId, 'spotify', 'needs_reauth', err.message);
+  /** A refusal asks for a new link only while the refused one is still the stored one. */
+  function refused(account: AccountRow, err: unknown) {
+    if (err instanceof ConnectorOperationError && err.needsReauth && stillLinkedAs(db, account)) {
+      setAccountStatus(db, account.user_id, account.connector_id, 'needs_reauth', err.message);
+    }
+  }
+
+  function spotifyFailed(c: Context<AppEnv>, account: AccountRow, err: unknown) {
+    refused(account, err);
     return c.json({ code: 2003, message: err instanceof Error ? err.message : 'Spotify failed' }, 502);
   }
 
@@ -673,7 +685,7 @@ export function connectorRoutes(
         reader_pct: b.readerPct, anchor: b.anchor,
       });
     } catch (err) {
-      return spotifyFailed(c, b.user.id, err);
+      return spotifyFailed(c, b.account, err);
     }
   });
 
@@ -691,7 +703,7 @@ export function connectorRoutes(
       if (retrying) void playWhenDeviceAppears(b.cred, r.position, transport).catch(() => {});
       return c.json({ ok: false, position: r.position, reason: r.reason, fallback_url: r.fallbackUrl, app_url: r.appUrl, retrying });
     } catch (err) {
-      return spotifyFailed(c, b.user.id, err);
+      return spotifyFailed(c, b.account, err);
     }
   });
 
@@ -704,7 +716,7 @@ export function connectorRoutes(
     try {
       return c.json({ applied: await pollConnector(db, b.user.id, 'spotify', transport, { document: b.document, throwOnError: true }) });
     } catch (err) {
-      return spotifyFailed(c, b.user.id, err);
+      return spotifyFailed(c, b.account, err);
     }
   });
 
@@ -764,7 +776,7 @@ export function connectorRoutes(
     try {
       return c.json({ ...(await spotifyTracks(b.cred, b.externalId, transport)), reader_pct: b.readerPct, anchor: b.anchor });
     } catch (err) {
-      return spotifyFailed(c, b.user.id, err);
+      return spotifyFailed(c, b.account, err);
     }
   });
 
@@ -788,7 +800,7 @@ export function connectorRoutes(
       setMatchAnchor(db, b.user.id, 'spotify', b.document, anchor);
       return c.json({ anchor });
     } catch (err) {
-      return spotifyFailed(c, b.user.id, err);
+      return spotifyFailed(c, b.account, err);
     }
   });
 
@@ -809,14 +821,14 @@ export function connectorRoutes(
     if (!account) return { error: c.json({ code: 2003, message: 'Audiobookshelf not linked' }, 400) };
     const externalId = getMatch(db, user.id, 'audiobookshelf', document)?.external_id ?? null;
     return {
-      user, document, cred: decryptCredential(account, db), externalId,
+      user, document, account, cred: decryptCredential(account, db), externalId,
       readerPct: latestPercentage(db, user.id, document),
       anchor: externalId ? getMatchAnchor(db, user.id, 'audiobookshelf', externalId) : null,
     };
   }
 
-  function absFailed(c: Context<AppEnv>, userId: number, err: unknown) {
-    if (err instanceof ConnectorOperationError && err.needsReauth) setAccountStatus(db, userId, 'audiobookshelf', 'needs_reauth', err.message);
+  function absFailed(c: Context<AppEnv>, account: AccountRow, err: unknown) {
+    refused(account, err);
     return c.json({ code: 2003, message: err instanceof Error ? err.message : 'Audiobookshelf failed' }, 502);
   }
 
@@ -827,7 +839,7 @@ export function connectorRoutes(
     try {
       return c.json({ matched: true, ...(await absTracks(b.cred, b.externalId, transport)), reader_pct: b.readerPct, anchor: b.anchor });
     } catch (err) {
-      return absFailed(c, b.user.id, err);
+      return absFailed(c, b.account, err);
     }
   });
 
@@ -853,7 +865,7 @@ export function connectorRoutes(
       backfillConnector(db, b.user.id, 'audiobookshelf', b.document);
       return c.json({ anchor });
     } catch (err) {
-      return absFailed(c, b.user.id, err);
+      return absFailed(c, b.account, err);
     }
   });
 

@@ -122,10 +122,11 @@ export function decryptCredential(row: AccountRow, db?: DB): Credential {
   if (db) {
     cred[SAVE_CREDENTIAL] = () => {
       const enc = encryptSecret(JSON.stringify(cred));
-      db.prepare('UPDATE connector_accounts SET cred_enc = ?, updated_at = ? WHERE user_id = ? AND connector_id = ?').run(
-        enc, nowSeconds(), row.user_id, row.connector_id
+      // Only over the credential this copy was read from: a link replaced meanwhile keeps its own.
+      const saved = db.prepare('UPDATE connector_accounts SET cred_enc = ?, updated_at = ? WHERE user_id = ? AND connector_id = ? AND cred_enc = ?').run(
+        enc, nowSeconds(), row.user_id, row.connector_id, row.cred_enc
       );
-      row.cred_enc = enc;
+      if (saved.changes) row.cred_enc = enc;
     };
   }
   return cred;
