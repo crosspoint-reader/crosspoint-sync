@@ -65,6 +65,26 @@ html { color-scheme: light; }
    bg-transparent select drops a see-through list over the page. */
 option { background-color: var(--color-surface); color: var(--color-stone-900); }
 
+/* Native controls get a hand cursor when interactive. Kept in the base layer so
+   utilities like cursor-grab (drag handles) still override it. Text fields stay
+   on their I-beam cursor, and disabled controls stay on the default arrow. */
+@layer base {
+  button:not(:disabled):not([aria-disabled="true"]),
+  summary:not([aria-disabled="true"]),
+  [role="button"]:not(:disabled):not([aria-disabled="true"]),
+  label[for]:not([aria-disabled="true"]),
+  select:not(:disabled):not([aria-disabled="true"]),
+  input[type="checkbox"]:not(:disabled):not([aria-disabled="true"]),
+  input[type="radio"]:not(:disabled):not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  [aria-disabled="true"] {
+    cursor: default;
+  }
+}
+
 /* Dark mode: the same utilities, remapped. Stone flips so text-stone-900 stays the
    strongest text and bg-stone-50 the page; brand keeps its mid tones for buttons
    and lightens where it is used as text. Set by theme.js (and index.html, pre-paint). */
@@ -136,6 +156,14 @@ body {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
+}
+
+/* The apps behave like native ones, where a long press does not select the
+   interface. In a browser, text on the page selects and copies as usual. */
+.in-browser body {
+  -webkit-user-select: auto;
+  user-select: auto;
+  -webkit-touch-callout: default;
 }
 
 /* Text entry still needs selection handles and copy/paste. */
@@ -237,7 +265,16 @@ body::before {
   padding-right: calc(max(env(safe-area-inset-right), var(--native-inset-right, 0px)) + 1rem);
   padding-left: calc(max(env(safe-area-inset-left), var(--native-inset-left, 0px)) + 1rem);
 }
+/* Below the navigation bar (44pt) and its glass button, not over them. Only seen when
+   the plugin has no native menus; otherwise the ⋯ button opens a UIMenu. */
 .native-adaptive .native-menu {
-  top: max(env(safe-area-inset-top), var(--native-inset-top, 0px));
+  top: calc(max(env(safe-area-inset-top), var(--native-inset-top, 0px)) + 3.25rem);
   right: calc(max(env(safe-area-inset-right), var(--native-inset-right, 0px)) + 0.75rem);
+}
+
+/* Browsers with the sidebar: no vertical rubber-band, which drags the fixed sidebar
+   along with the page. Horizontal overscroll stays for swipe back/forward. */
+@media (width >= 48rem) {
+  .in-browser, .in-browser body { overscroll-behavior-y: none; }
+  .in-browser .app-sidebar { overscroll-behavior-y: contain; }
 }

@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import Stats, { decodeHistory } from './Stats.jsx'
+import { setIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
 import { renderCalendarCard } from './shareCard.js'
 
 vi.mock('./shareCard.js', async (importOriginal) => ({
@@ -24,7 +25,27 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  localStorage.clear()
   vi.useRealTimers()
+})
+
+it('excludes CrossPaper from finished Stats tiles and list until enabled', () => {
+  const at = day('2026-09-29') / 1000
+  const books = [
+    { document: 'novel', title: 'A novel', status: 'finished' },
+    { document: 'paper', title: 'CrossPaper Sep 29 2026', status: 'finished' },
+  ]
+  const data = { ...activity, books: [
+    { document: 'novel', completed: true, finished_at: at },
+    { document: 'paper', completed: true, finished_at: at },
+  ] }
+  const { getAllByText, queryByText, rerender } = render(<Stats session={{}} books={books} activity={data} />)
+  expect(getAllByText('Books finished')[0].nextElementSibling.textContent).toBe('1')
+  expect(queryByText('CrossPaper Sep 29 2026')).toBeNull()
+  setIncludeCrossPaperInFinishedBooks(true, {})
+  rerender(<Stats session={{}} books={books} activity={data} />)
+  expect(getAllByText('Books finished')[0].nextElementSibling.textContent).toBe('2')
+  expect(queryByText('CrossPaper Sep 29 2026')).toBeTruthy()
 })
 
 it('leaves Stats unchanged without a current-year goal and adds progress only after opt-in', () => {

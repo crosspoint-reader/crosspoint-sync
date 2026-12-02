@@ -316,6 +316,14 @@ export function documentRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
       return typeof name === 'string' && name.length > 0 && name.length <= 200 && posOk ? [name, (pos as number | undefined) ?? null, null] : undefined;
     });
     if (o.series_position !== undefined && o.series === undefined) detailsOk = false;
+    // A Hardcover book id, with its slug for links when given, for an edition the title search can't find.
+    take('hc', o.hardcover_id, (v) => {
+      const id = typeof v === 'number' ? String(v) : v;
+      const slug = o.hardcover_slug ?? null;
+      const slugOk = slug === null || (typeof slug === 'string' && /^[a-z0-9][a-z0-9-]{0,199}$/.test(slug));
+      return typeof id === 'string' && /^[1-9][0-9]{0,11}$/.test(id) && slugOk ? [id, slug as string | null] : undefined;
+    });
+    if (o.hardcover_slug !== undefined && (o.hardcover_id === undefined || o.hardcover_id === null)) detailsOk = false;
     // A title is required once edited; an empty author means "no author".
     const titleOk = title === undefined || (typeof title === 'string' && title.length > 0);
     const authorOk = author === undefined || typeof author === 'string';
@@ -329,13 +337,18 @@ export function documentRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
     const now = nowSeconds();
     db.prepare('INSERT INTO documents (user_id, document, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id, document) DO NOTHING').run(user.id, document, now);
     if (cover !== undefined) {
-      db.prepare('UPDATE documents SET cover_url = ?, cover_checked_at = ? WHERE user_id = ? AND document = ?').run(cover as string | null, cover === null ? null : now, user.id, document);
+      // A cover picked here stays over the user's library; clearing it asks the library again too.
+      db.prepare(
+        `UPDATE documents SET cover_url = ?, cover_checked_at = ?, cover_manual = ?, cover_library = 0,
+           library_checked_at = CASE WHEN ? IS NULL THEN NULL ELSE library_checked_at END
+         WHERE user_id = ? AND document = ?`
+      ).run(cover as string | null, cover === null ? null : now, cover === null ? 0 : 1, cover as string | null, user.id, document);
     }
     if (pages !== undefined) {
       db.prepare(
-        `UPDATE documents SET page_count = ?, cover_checked_at = CASE WHEN ? IS NULL THEN NULL ELSE cover_checked_at END,
-           pages_checked_at = CASE WHEN ? IS NULL THEN NULL ELSE pages_checked_at END WHERE user_id = ? AND document = ?`
-      ).run(pages as number | null, pages as number | null, pages as number | null, user.id, document);
+        `UPDATE documents SET page_count = ?, cover_checked_at = CASE WHEN ? IS NULL THEN NULL ELSE cover_checked_at END
+         WHERE user_id = ? AND document = ?`
+      ).run(pages as number | null, pages as number | null, user.id, document);
     }
     if (language !== undefined) {
       db.prepare('UPDATE documents SET language = ? WHERE user_id = ? AND document = ?').run(language as string | null, user.id, document);
@@ -344,20 +357,24 @@ export function documentRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
       if (!details.has(d.flag)) continue;
       const values = details.get(d.flag) ?? null;
       // Set here, it sticks over Hardcover's; cleared, it is handed back: the next enrichment pass looks the
-      // book up again. Column names come from MANUAL_DETAILS, never from the request.
+      // book up again. A new Hardcover match is looked up too, so the old match's details give way.
+      // Column names come from MANUAL_DETAILS, never from the request.
+      const keepCheck = values && d.flag !== 'hc' ? 1 : 0;
       db.prepare(
         `UPDATE documents SET ${d.columns.map((c) => `${c} = ?`).join(', ')}, ${d.flag}_manual = ?,
            hc_checked_at = CASE WHEN ? THEN hc_checked_at ELSE NULL END
          WHERE user_id = ? AND document = ?`
-      ).run(...(values ?? d.columns.map(() => null)), values ? 1 : 0, values ? 1 : 0, user.id, document);
+      ).run(...(values ?? d.columns.map(() => null)), values ? 1 : 0, keepCheck, user.id, document);
     }
     if (title !== undefined || author !== undefined) {
       // New title/author: everything found with the old one is looked up again
-      // (blank cover and page count, Hardcover details, automatic service matches).
+      // (blank cover and page count, Hardcover details, the user's library and its cover, automatic service matches).
       // A cover or page count the user set stays; so do matches they picked.
       db.prepare(
         `UPDATE documents SET title = COALESCE(?, title), author = CASE WHEN ? THEN NULLIF(?, '') ELSE author END,
-           meta_manual = 1, cover_checked_at = NULL, pages_checked_at = NULL, hc_checked_at = NULL
+           meta_manual = 1, cover_checked_at = NULL, hc_checked_at = NULL, library_checked_at = NULL, library_match = 0,
+           cover_url = CASE WHEN cover_manual = 0 AND cover_library = 1 THEN NULL ELSE cover_url END,
+           cover_library = CASE WHEN cover_manual = 0 THEN 0 ELSE cover_library END
          WHERE user_id = ? AND document = ?`
       ).run((title as string | undefined) ?? null, author !== undefined ? 1 : 0, (author as string | undefined) ?? '', user.id, document);
       db.prepare("DELETE FROM connector_matches WHERE user_id = ? AND document = ? AND source IN ('auto', 'none')").run(user.id, document);

@@ -14,6 +14,7 @@ it also sends books, fonts, sleep screens and plugins over Wi-Fi.
 - **Better multi-device sync.** Progress is stored per device and the newest position wins, fixing
   the ping-pong you get with stock kosync servers.
 - **Server-side service connectors.** Link services such as Hardcover, Micro.blog, Audiobookshelf, Jellyfin, BookOrbit, Readwise Reader, Seekquel, and Readest once; readers continue speaking standard KOSync while the server updates external reading state.
+- **Readwise Reader progress.** Link **Readwise Reader** in Settings, sync a book from your device, and check its match under the book’s **Connected services** (you can select the matching Reader document manually; only EPUB documents in Reader are matched). Reading percentages sync both ways; finishing on your device also archives the Reader document. Clippings are added as highlights on the matched Reader document, so they land in the same Readwise book as highlights made in Reader. Clippings on a book with no Reader match still reach Readwise, as a separate book; choose **Don't sync this book** to keep them out. **Sync now** queues eligible local books, not your entire Reader library. Library files and Reader highlights are not imported. Position matching across readers is approximate, and Reader’s API cannot update PDF reading positions. Newer Reader updates are preserved; use the book’s **Sync now** to pull them.
 - **BookOrbit on demand.** Reader progress requests fetch the matched book’s latest progress and highlights. On a book’s page, **Connected services → BookOrbit → Sync now** pulls before queueing outbound updates and refreshes that book’s reading history. BookOrbit has no periodic polling; reading-session uploads trigger delivery directly.
 - **Lossless CrossPoint sync.** An extended API carries the full CrossPoint position (spine,
   paragraph, anchor, page hints), not just a lossy xpath + percentage.
@@ -158,6 +159,9 @@ DATABASE_PATH=./data/crosspoint.db PORT=8080 node dist/index.js
 
 ## Configuration
 
+For noncommercial use, add Kagi News under **CrossPaper → Feeds** and select the categories you want in your paper. The server fetches the public Kagi News API without an API key, and CrossPaper includes attributed summaries in the same EPUB as saved pages and RSS articles. Contact Kagi for commercial licensing. [Kagi News API terms](https://news.kagi.com/api-docs)
+
+
 | Env var | Default | Meaning |
 |---------|---------|---------|
 | `PORT` | `8080` | Listen port |
@@ -170,11 +174,16 @@ DATABASE_PATH=./data/crosspoint.db PORT=8080 node dist/index.js
 | `ALLOW_HTTP_LOCALHOST` | `false` | Local Docker testing only: allow connector credentials over HTTP at `localhost`, `127.0.0.1`, or `[::1]` when Docker forwards from a bridge peer. Bind the published port to `127.0.0.1`; leave disabled on network-facing deployments. |
 | `TRUST_PROXY` | `false` (`true` on Railway) | Set `true` only when direct access is blocked and a trusted reverse proxy overwrites any client-supplied `X-Forwarded-Proto`; permits connector linking through an HTTPS-terminating proxy. Defaults to `true` when `RAILWAY_ENVIRONMENT` is present, since Railway always fronts the service with its TLS-terminating edge; set `TRUST_PROXY=false` to override. |
 | `GOOGLE_BOOKS_API_KEY` | _(unset)_ | Optional. Fallback source for print page counts when Open Library has none (keyless Google Books has no quota). |
+| `METADATA_API` | `true` | Book details, covers and page counts come from [metadata.dev](https://metadata.dev), so a server needs no catalog keys of its own: one request per distinct book, cached for all users. This sends each book's title and author (nothing else) to that service; set `false` to turn it off. With `HARDCOVER_API_KEY` also set, both are asked: the description, genres, cover and release year come from the metadata API, and Hardcover adds what only it has (its link, the series and "next in series", moods, content warnings, rating) and the print page count. Without a Hardcover key, books have no Hardcover link or "next in series". The free cover and page sources below still fill anything left blank. |
+| `METADATA_API_URL` | _(unset)_ | Optional. The base URL of a different book-metadata API to use in place of metadata.dev. Ignored when `METADATA_API` is `false`. |
+| `METADATA_API_KEY` | _(unset)_ | Optional. An API key for `METADATA_API_URL`, sent as a bearer token with each lookup so that API can tell this server's requests apart. Lookups work without one. |
+| `LIBRARY_OPDS_URL` | _(unset)_ | Optional. Your own library's OPDS catalog (Calibre's content server, Calibre-Web, Calibre-Web-Automated, Kavita, Komga …), e.g. `http://calibre:8083/opds`. It is asked first for every book: a book found there with the same title and author gets the library's cover, description, tags, series and year, and the other sources only fill what it lacks (and only when they found the same book). The cover is fetched once with the library's login and served by this server (only from the library's own address; a cover the catalog links on another host is shown as it is), and replaces covers the other sources found (not one picked by hand). Books the library doesn't have are looked up as before, and asked for again a day later. |
+| `LIBRARY_OPDS_USERNAME` / `LIBRARY_OPDS_PASSWORD` | _(unset)_ | Optional. HTTP Basic login for `LIBRARY_OPDS_URL`. A read-only account is enough. |
+| `CATALOG_EXPORT_TOKEN` | _(unset)_ | Optional. Enables `GET /api/catalog/books`, a bearer-token export of the published books this server knows (catalog fields only, no user data) for a book-metadata API to pull from. |
 | `HARDCOVER_API_KEY` | _(unset)_ | Optional. A Hardcover API key (`read:catalog` is enough) for book details from Hardcover's catalog: moods, genres, content warnings, rating, series, release year, and page counts/covers where other sources miss. One lookup per distinct book, cached for all users, throttled under Hardcover's free-plan limits. |
+| `ISBNDB_API_KEY` | _(unset)_ | Optional, paid ([isbndb.com](https://isbndb.com)). Page counts, covers, descriptions, genres and release years from ISBNdb: one title and author search per distinct book, cached for all users, only the title and author are sent. Fills whatever Hardcover or `METADATA_API_URL` lacks, or works alone without them (ISBNdb has no moods, content warnings, ratings or series). |
 | `LEGACY_WEB` | _(unset)_ | The website is the CrossPoint Sync app at `/app/` (the old account pages redirect there; Kindle setup keeps its pages). Set `1` to keep the old server-rendered website instead. |
 | `HARDCOVER_CLIENT_ID` | CrossPoint Sync's app | Optional. Hardcover OAuth client id for "Connect Hardcover" sign-in. The built-in id is CrossPoint Sync's public Hardcover app and works for self-hosted servers too; set this only to use your own Hardcover developer app. |
-| `SEARCHAPI_KEY` | _(unset)_ | Optional, paid ([searchapi.io](https://www.searchapi.io)). Last fallback for print page counts: Amazon search + product "Print length", up to 2 credits per book. Only stats views ask (never library covers), only for books the free sources miss, once per book across all users; a miss is retried after 90 days. Pauses for an hour when SearchAPI refuses (out of credits, rate limited). |
-| `SEARCHAPI_DAILY_LIMIT` | _(unset)_ | Optional. Most SearchAPI credits to spend per UTC day; unset means no cap. Usage is counted either way. |
 | `SEEKQUEL_URL` | `https://api.seekquel.app` | Optional. The Seekquel API the Seekquel connector links to and syncs with. Only for testing against a local Seekquel. |
 | `READEST_URL` | `https://web.readest.com` | Optional. The Readest web origin the Readest connector links to and syncs with. Only for testing against a local Readest. |
 | `READEST_SUPABASE_URL` / `READEST_SUPABASE_ANON_KEY` | Readest's hosted values | Optional. The Supabase project the Readest connector refreshes its sign-in with. Only for testing against a local Readest. |
@@ -365,15 +374,17 @@ Use **CrossPoint Sync → Last sync result** to check the outcome, or
 also show a brief notice. Reading positions stay under normal KOSync.
 
 The plugin also uploads **highlights/clippings, their notes, and bookmarks** from
-the currently opened book after the same successful progress push. Open each book
-and push progress once to backfill its annotations. Edits and deletions of previously
+the currently opened book after the same successful progress push. Use **Sync all
+highlights and bookmarks** to backfill saved annotations from books retained in
+KOReader reading history, without opening each book. Missing or unreadable metadata
+is skipped and reported. The backfill uploads additions and edits only. Edits and deletions of previously
 uploaded annotations follow on later pushes; missing or unopened books are not
 treated as deleted. This is upload-only: server annotations are not downloaded into
 KOReader. Highlights appear in the app and use any configured highlight connectors.
 Bookmark locations are available through the authenticated server API for future
 firmware support; firmware integration is not included here.
 
-Use the **CrossPoint Sync for KOReader 0.2.6** release for annotation sync, with server **v0.2.0**
+Use the **CrossPoint Sync for KOReader 0.2.9** release for annotation sync, with server **v0.2.0**
 or newer. The original `koreader-v0.1.0` release contains statistics sync only.
 
 See the [plugin guide](koreader/crosspoint.koplugin/README.md) for history-import

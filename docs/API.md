@@ -380,6 +380,14 @@ CrossPoint devices must compute ids identically.
 `si`/`pc`/`pp` are CrossPoint's spine index / chapter page count / page-in-chapter hints
 (nullable — layout dependent).
 
+`name` is the reader's label for the bookmark (at most 128 UTF-8 bytes) and `vo` is the
+bookmarked page's visible-text offset within its spine item (unsigned 32-bit), which does not
+depend on pagination. Both are optional on upload. Responses always carry `name` (empty when
+unset), so a reader can tell an unlabelled bookmark from a server that predates labels, and omit
+`vo` when unset. An upsert that omits
+them keeps the stored values, so a client that does not know them cannot erase them; an empty
+`name` clears the label. Neither is part of the item id.
+
 #### PUT /api/v1/bookmarks/{document}
 
 Batch upsert, max 50 items:
@@ -552,17 +560,27 @@ Accepts 1–20 records. IDs are scoped to the authenticated user and device;
 32-hex reader document ID. Timestamps are integer Unix UTC seconds; the offset
 records the device's local timezone at capture. Active seconds must be at least
 10, no greater than the wall-clock span, and the span cannot exceed seven days.
-Future timestamps beyond five minutes are rejected. Undated reading remains in
-legacy counters and is not manufactured into dated sessions.
+Sessions ending more than five minutes after the server's clock were measured
+with a wrong clock and are not stored. Undated reading remains in legacy
+counters and is not manufactured into dated sessions.
 
-Checkpoints retain their ID and original book, start, and timezone. Later
-checkpoints may increase both duration and end time; exact or older checkpoints
-are acknowledged without decreasing stored values. Inconsistent identities or
-mixed-direction updates reject the complete batch.
+Each record is handled on its own, so one bad record never blocks the rest of
+the batch. Checkpoints keep their ID, book and start; a later checkpoint of the
+same session keeps the larger duration and the later end, and an older or
+repeated one changes nothing. A record whose ID already belongs to a session with
+another book or start is refused and the stored session is left as it is. Only a
+malformed request (no `device_id`, or `items` not an array of 1–20) is answered
+with 403.
 
-Returns `{"until":1609503100,"accepted_session_ids":["stable-session-id"]}`.
-Readers must verify the specific acknowledged IDs before clearing their outbox.
-HTTP success or an old server's generic stats response alone is insufficient.
+Returns `{"until":1609503100,"accepted_session_ids":["stable-session-id"],"refused":[]}`.
+`accepted_session_ids` lists every ID the reader can clear from its outbox:
+stored, already held, or refused for good. `refused` lists the IDs that were not
+stored, each with a `reason`: `invalid` (outside the limits above), `future`
+(dated ahead of the server's clock) or `conflict` (the ID already belongs to
+another session). A refused ID is acknowledged because a reader that kept resending it
+would hold back every session after it. Readers must verify the
+specific acknowledged IDs before clearing their outbox. HTTP success or an old
+server's generic stats response alone is insufficient.
 
 CrossInk keeps session capture in RAM and writes it at existing reader save points
 (progress saves, sleep/exit, tracking disable and restart handoffs), without an
@@ -586,6 +604,37 @@ from imported stats; independent Kindle/other reader sessions remain included.
 BookOrbit's current client API records these exports as `web` reading sessions.
 Export errors appear with the connector's `queue_errors` and retry in the
 background (or on **Sync now**). Account switches use separate ownership mappings.
+
+#### GET /api/v1/stats/sessions/export
+
+The account's reading history as a CrossPoint reader's session log
+(`/.crosspoint/reading_sessions.jsonl`, JSON Lines), so a reader's on-device
+Reading Stats can start from it. Download it as `reading_sessions.jsonl` and copy it
+to that path on the SD card, or send it from the app (**Settings → Account migration →
+Reading history on your reader**), which merges it with the log already on the reader.
+
+Each line is `{"doc","start","secs","tz","from","to","title"}`, oldest first. Measured
+sessions keep their start, seconds and offset. Time known only as a daily total
+(KOReader imports, other readers' counters, BookOrbit) becomes one session per book
+and local day at noon with `tz` 1, sized so each book's days match the Stats page.
+Days known only from progress syncs (no reading time from any source) also become
+one such session, with that day's real progress in `from`/`to` (basis points) and
+time estimated at 75 seconds per print page. Elsewhere `from`/`to` are 0, and `path`
+is omitted. `?tz=` (as JavaScript's `getTimezoneOffset()`) dates those days in the
+reader's zone.
+
+#### GET /api/v1/stats/sessions/export-link
+
+Returns `{"path":"/api/v1/stats/sessions/export?tz=300&export_token=…","sessions":412,"estimated":true}`
+for readers that download straight to the SD card and cannot send headers. Append
+`path` to the server's base URL; its token opens only that export and expires after
+10 minutes. `sessions` 0 means there is nothing to import, and `estimated` that some
+time was estimated from pages. Pass the same `?tz=`. Like any kosync request, the
+key may be the password itself.
+
+When the seeded reader uploads the log, `PUT /stats/sessions` acknowledges these
+lines without storing them again: offset 1 marks a seed, and a measured session is
+known by its document, start and seconds.
 
 #### PUT /api/v1/stats/books
 
@@ -643,6 +692,7 @@ the Stats page shows, from every source: syncs, chosen start and finish dates, a
   `anchor_day - N` was a reading day. The bitmap covers the last `days` days (default 365, at most 3650), so
   the response stays a few hundred bytes.
 - All the counts cover the whole history, whatever `days` is: `reading_days`, the streaks, the finished counts and the pages.
+  CrossPaper editions are omitted from finished counts unless the account opts in below.
   The time fields come from device stats: `seconds`, `sessions`, `today_seconds`, and `week_seconds` for the
   last 7 days including today. With `week_start=0` (Sunday) or `week_start=1` (Monday), `week_seconds` covers the
   calendar week so far instead, in every group too. Any other value is refused.
@@ -732,12 +782,22 @@ finish date also marks the book `finished` and fans out a finished event dated t
 #### GET /api/v1/documents/{document}/cover
 
 `{"url": "https://..." | null, "pages": 433 | null}`: cover URL and print-edition page count,
-resolved from the document's title/author and cached (a miss is retried after 7 days). Covers come
+resolved from the document's title/author and cached (a miss is retried after 7 days). When the server
+has `LIBRARY_OPDS_URL`, the user's own library is asked first: a book there with the same title and
+author gets the library's cover. A cover on the library's own address is served by this server, so `url` (and
+`cover_url` everywhere else) is then a path on this server (after any `BASE_PATH`: prepend the server's base
+URL, e.g. `https://host/reading` + `/api/v1/library/covers/…`, not just its origin), `/api/v1/library/covers/{id}`: resolve it against the server's address. The library's cover
+also replaces one another source found earlier, but never one set with `PUT /info`; it goes again when the library
+drops it or the book's title or author is edited. Otherwise covers come
 from iTunes Search (ebooks), then Open Library; page counts from Open Library, then Google Books when
-the server has `GOOGLE_BOOKS_API_KEY`. Amazon's "Print length" via SearchAPI (when the server has
-`SEARCHAPI_KEY`) is paid, so this endpoint never asks it: the stats endpoints do, for books the
-free sources missed, and the result then shows up here too. `GET /api/v1/progress` items also carry
+the server has `GOOGLE_BOOKS_API_KEY`. A book-metadata API (`METADATA_API_URL`) and Hardcover fill
+both in the background when the server has them. `GET /api/v1/progress` items also carry
 `page_count`.
+
+#### GET /api/v1/library/covers/{id}
+
+A cover from the user's library (see `GET /api/v1/documents/{document}/cover`), as the image itself. No
+login: the id is random and only handed out in cover URLs. Unknown ids answer 404.
 
 #### PUT /api/v1/documents/{document}/info
 
@@ -757,6 +817,10 @@ The details Hardcover fills in can all be set this way:
 - `series` with an optional `series_position` (a number from 0 to 10000). They go together: a series set here
   replaces Hardcover's series and number, and next-in-series lookups stop for the book, since they follow
   Hardcover's series. `series_position` without `series` is rejected; `series: null` hands both back.
+- `hardcover_id` (Hardcover's book id) with an optional `hardcover_slug` for links: the Hardcover book, for an
+  edition the title search can't find (a translation). It stays over lookups; their details are used only when
+  they find that same book. `hardcover_slug` without `hardcover_id` is rejected; `hardcover_id: null` hands
+  both back.
 
 `language` (a BCP 47 tag) can be set the same way and then stays over device syncs; `null` clears it so the
 next device sync fills it again. Returns the stored `{document, cover_url, page_count, title, author, language,
@@ -949,6 +1013,14 @@ auto-pause days become `paused` with `pause_reason: "auto"`; any new position un
 once: auto-paused books the new window no longer covers go back to reading, and books now past it
 are paused. Manual pauses are left alone.
 
+### CrossPaper finished counts
+
+`GET /api/v1/account/crosspaper-counts` returns `{ "include_finished": false }` by default.
+`PUT` with `{ "include_finished": true | false }` saves the account-wide choice. It changes
+finished-book counts in the overview, reading goals, sleep screen, public profile, and app.
+CrossPaper editions remain in the library and Finished shelf either way. Account exports
+preserve this preference; older archives restore it as off.
+
 ### Public profile
 
 `GET /api/v1/profile` returns `{ "slug": null }` while off. `PUT /api/v1/profile` with
@@ -1014,11 +1086,14 @@ but not `finished_this_year`.
 
 `GET /api/v1/progress?include_history=1` includes metadata-backed historical books
 with statistics, activity, or a manual status even when they have no current
-progress. These rows have `history_only: true`, null `percentage`, `progress`,
-`device_id`, and `device`; their timestamp comes from their last historical activity
-or metadata. Pagination works across current and historical books. The app uses
-this option for its Library. Without this option, the endpoint continues to return
-only synced progress; the KOReader sync and progress change endpoints are unchanged.
+progress. Books marked finished in synced reading stats also appear without
+metadata; the app shows them as Untitled book until metadata is available.
+Historical rows have `history_only: true` and null `percentage`, `progress`,
+`device_id`, and `device`. Their timestamp comes from historical activity or
+metadata, or the latest completed stats update when neither is available.
+Pagination works across current and historical books. The app uses this option
+for its Library. Without this option, the endpoint returns only synced progress;
+the KOReader sync and progress change endpoints are unchanged.
 
 ### Sleep-image plugin support
 

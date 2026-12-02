@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, CalendarDays, MoreHorizontal, PenLine, Split, Trash2, Image as ImageIcon, Loader2, Merge, Quote, Search, Star, X } from 'lucide-react'
 import { api, isApp, untitled } from './api.js'
-import { renderCard } from './shareCard.js'
+import { renderCard, renderProgressCard } from './shareCard.js'
 import { isPace, moodEmoji } from './moods.js'
 import ShareSheet from './ShareSheet.jsx'
 import { useNativeBack, useNativeButton } from './tabbar.js'
@@ -115,6 +115,65 @@ export function ClipShare({ session, book, clip, onClose }) {
   )
 }
 
+// What the reading-progress card shows, from the book, its sync activity and its
+// device stats (`stats` is /stats/books/:document's answer, or null).
+export function progressCard(book, a, stats) {
+  const c = stats?.combined
+  const progress = book.percentage ?? 0
+  const total = a?.page_count ?? book.page_count
+  // From the shown percentage, not activity's pages_read (the furthest ever reached), so a reread matches.
+  const read = total ? Math.round(progress * total) : null
+  // The freshest device's own estimate of the time left.
+  const eta = [...(stats?.devices ?? [])].sort((x, y) => y.updated_at - x.updated_at).find((d) => d.stats?.eta > 0)?.stats.eta
+  const started = a?.start_manual ? a.started_at : c?.start_date || a?.started_at
+  const days = started ? Math.max(1, Math.round((Date.now() / 1000 - started) / 86400)) : null
+  const tiles = [
+    c?.seconds > 0 && ['time read', duration(c.seconds)],
+    days && ['days reading', days.toLocaleString()],
+    c?.sessions > 0 && ['sessions', c.sessions.toLocaleString()],
+    c?.avg_fwd > 0 && ['per page', c.avg_fwd < 60 ? `${c.avg_fwd}s` : duration(c.avg_fwd)],
+    !c?.sessions && started && ['started', date(started, { year: undefined })],
+  ].filter(Boolean)
+  return {
+    title: book.title || book.filename || 'Untitled book',
+    author: book.author,
+    series: seriesLabel(book),
+    progress,
+    pages: total && read != null ? `Page ${Math.min(read, total).toLocaleString()} of ${total.toLocaleString()}` : null,
+    left: eta ? `${duration(eta)} left` : null,
+    tiles,
+    moods: (book.moods ?? []).filter((m) => !isPace(m)).slice(0, 3),
+  }
+}
+
+// The currently reading book's progress card, straight to the native share sheet where it can.
+function ProgressShare({ session, book, activity, onClose }) {
+  const title = book.title || book.filename || 'Untitled book'
+  const meta = {
+    title,
+    author: book.author,
+    postTitle: `Currently reading ${title}`,
+    fileName: `${title} progress.png`,
+    text: `${pct(book.percentage ?? 0)} through ${title}${book.author ? ` by ${book.author}` : ''}. Tracked with CrossPoint Sync.`,
+  }
+  return (
+    <ShareSheet
+      heading="Share your progress"
+      meta={meta}
+      renderKey={`${book.document}-${book.percentage}`}
+      onClose={onClose}
+      autoShare
+      render={async () => {
+        const [coverUrl, stats] = await Promise.all([
+          book.cover_url ?? api.cover(session, book.document).then((r) => r.url, () => null),
+          api.bookStats(session, book.document).catch(() => null),
+        ])
+        return renderProgressCard({ ...progressCard(book, activity, stats), coverUrl })
+      }}
+    />
+  )
+}
+
 // Touch: press and hold a clipping to delete it (desktop uses ClipMenu). One press at a time, so one timer.
 let holdTimer
 export function hold(fn) {
@@ -207,34 +266,41 @@ function Clippings({ session, book, revision = 0 }) {
       </EmptyState>
     )
   }
-  let chapter = null
+  // Consecutive clippings under the same chapter share a heading.
+  const chapters = []
+  for (const c of items) {
+    const last = chapters.at(-1)
+    if (last && (!c.chapter || c.chapter === last.chapter)) last.clips.push(c)
+    else chapters.push({ chapter: c.chapter, clips: [c] })
+  }
   return (
     <div className="space-y-3">
-      {items.map((c) => {
-        const heading = c.chapter && c.chapter !== chapter ? (chapter = c.chapter) : null
-        return (
-          <div key={c.id}>
-            {heading && <p className="mt-5 mb-2 text-sm font-medium text-stone-500">{heading}</p>}
-            <article className="group relative border-b border-stone-200 py-5 md:pr-8 select-none [-webkit-touch-callout:none]" {...hold(() => setDeleting(c))}>
-              <ClipMenu onDelete={() => setDeleting(c)} />
-              <blockquote className="font-display text-lg/relaxed text-stone-800">
-                {c.text}
-              </blockquote>
-              {c.note && <p className="mt-3 font-hand text-lg/6 text-brand-700">{c.note}</p>}
-              <div className="mt-2 flex items-center justify-between">
-                <button
-                  onClick={() => setSharing(c)}
-                  className="-ml-2 flex h-9 items-center gap-1.5 rounded-full px-2 text-sm font-medium text-brand-600 active:bg-stone-100"
-                  aria-label="Share clipping"
-                >
-                  <ShareIcon className="size-4" /> Share
-                </button>
-                <p className="text-xs text-stone-500">{date(c.created_at)}</p>
-              </div>
-            </article>
+      {chapters.map(({ chapter, clips }) => (
+        <div key={clips[0].id}>
+          {chapter && <p className="mt-5 mb-2 text-sm font-medium text-stone-500">{chapter}</p>}
+          <div className="space-y-3 md:grid md:grid-cols-2 md:gap-x-8 md:space-y-0">
+            {clips.map((c) => (
+              <article key={c.id} className="group relative border-b border-stone-200 py-5 md:pr-8 pointer-coarse:select-none [-webkit-touch-callout:none]" {...hold(() => setDeleting(c))}>
+                <ClipMenu onDelete={() => setDeleting(c)} />
+                <blockquote className="font-display text-lg/relaxed text-stone-800">
+                  {c.text}
+                </blockquote>
+                {c.note && <p className="mt-3 font-hand text-lg/6 text-brand-700">{c.note}</p>}
+                <div className="mt-2 flex items-center justify-between">
+                  <button
+                    onClick={() => setSharing(c)}
+                    className="-ml-2 flex h-9 items-center gap-1.5 rounded-full px-2 text-sm font-medium text-brand-600 active:bg-stone-100"
+                    aria-label="Share clipping"
+                  >
+                    <ShareIcon className="size-4" /> Share
+                  </button>
+                  <p className="text-xs text-stone-500">{date(c.created_at)}</p>
+                </div>
+              </article>
+            ))}
           </div>
-        )
-      })}
+        </div>
+      ))}
       {sharing && <ClipShare session={session} book={book} clip={sharing} onClose={() => setSharing(null)} />}
       {deleting && (
         <DeleteClip
@@ -649,28 +715,41 @@ function EditDetailsSheet({ session, book: current, onDone, onClose }) {
 
 function BookMenu({ session, book, books, activity, onChange }) {
   const [action, setAction] = useState(null)
-  const [open, setOpen] = useState(null) // 'edit' | 'cover' | 'dates' | 'merge'
+  const [open, setOpen] = useState(null) // 'share' | 'edit' | 'cover' | 'dates' | 'merge'
   const [menu, setMenu] = useState(false)
-  useNativeButton('more', { sfSymbol: 'ellipsis', anchor: 'topTrailing' }, () => setMenu((m) => !m))
   const dupes = books.filter((b) => looksLikeSame(book, b)).length
+  const separate = book.aliases?.length ?? 0
+  // One list for the iPhone's native menu and the HTML menu elsewhere.
+  const entries = [
+    book.status === 'reading' && !book.history_only && { id: 'share', title: 'Share', Icon: ShareIcon, sfSymbol: 'square.and.arrow.up', run: () => setOpen('share') },
+    { id: 'edit', title: 'Edit details', Icon: PenLine, sfSymbol: 'pencil', run: () => setOpen('edit') },
+    { id: 'cover', title: 'Change cover', Icon: ImageIcon, sfSymbol: 'photo', run: () => setOpen('cover') },
+    { id: 'dates', title: 'Reading dates', Icon: CalendarDays, sfSymbol: 'calendar', run: () => setOpen('dates') },
+    { id: 'merge', title: 'Merge a duplicate', Icon: Merge, sfSymbol: 'arrow.triangle.merge', badge: dupes > 0 ? `${dupes} likely` : null, run: () => setOpen('merge') },
+    separate > 0 && {
+      id: 'separate',
+      title: separate === 1 ? 'Separate merged copy' : `Separate ${separate} merged copies`,
+      Icon: Split,
+      sfSymbol: 'arrow.triangle.branch',
+      run: () => setAction({ kind: 'separate', aliases: [...book.aliases] }),
+    },
+    { id: 'remove', title: 'Remove from library', Icon: Trash2, sfSymbol: 'trash', destructive: true, run: () => setAction({ kind: 'remove', document: book.document, title: book.title }) },
+  ].filter(Boolean)
+  useNativeButton(
+    'more',
+    {
+      sfSymbol: 'ellipsis',
+      anchor: 'topTrailing',
+      label: 'More',
+      menu: entries.map(({ id, title, sfSymbol, badge, destructive }) => ({ id, title, sfSymbol, ...(badge ? { subtitle: badge } : {}), ...(destructive ? { destructive } : {}) })),
+    },
+    () => setMenu((m) => !m),
+    (id) => entries.find((e) => e.id === id)?.run()
+  )
   const done = () => {
     setOpen(null)
     onChange()
   }
-  const item = (Icon, label, run, extra = null, danger = false) => (
-    <button
-      type="button"
-      role="menuitem"
-      onClick={() => {
-        setMenu(false)
-        run()
-      }}
-      className={`flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-medium active:bg-stone-50 md:hover:bg-stone-50 ${danger ? 'text-red-600' : 'text-stone-800'}`}
-    >
-      <Icon className={`size-4 ${danger ? '' : 'text-stone-400'}`} /> {label}
-      {extra}
-    </button>
-  )
 
   return (
     <div className="relative ml-auto">
@@ -688,18 +767,21 @@ function BookMenu({ session, book, books, activity, onChange }) {
         <>
           <div className="fixed inset-0 z-30" onClick={() => setMenu(false)} />
           <div role="menu" className="native-menu absolute top-12 right-0 z-30 w-64 divide-y divide-stone-100 overflow-hidden rounded-xl bg-surface shadow-lg ring-1 ring-stone-950/10">
-            {item(PenLine, 'Edit details', () => setOpen('edit'))}
-            {item(ImageIcon, 'Change cover', () => setOpen('cover'))}
-            {item(CalendarDays, 'Reading dates', () => setOpen('dates'))}
-            {item(
-              Merge,
-              'Merge a duplicate',
-              () => setOpen('merge'),
-              dupes > 0 && <span className="ml-auto rounded-full bg-brand-50 px-2 py-0.5 text-[0.65rem] font-semibold text-brand-700">{dupes} likely</span>
-            )}
-            {book.aliases?.length > 0 &&
-              item(Split, book.aliases.length === 1 ? 'Separate merged copy' : `Separate ${book.aliases.length} merged copies`, () => setAction({ kind: 'separate', aliases: [...book.aliases] }))}
-            {item(Trash2, 'Remove from library', () => setAction({ kind: 'remove', document: book.document, title: book.title }), null, true)}
+            {entries.map(({ id, title, Icon, badge, destructive, run }) => (
+              <button
+                key={id}
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenu(false)
+                  run()
+                }}
+                className={`flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-medium active:bg-stone-50 md:hover:bg-stone-50 ${destructive ? 'text-red-600' : 'text-stone-800'}`}
+              >
+                <Icon className={`size-4 ${destructive ? '' : 'text-stone-400'}`} /> {title}
+                {badge && <span className="ml-auto rounded-full bg-brand-50 px-2 py-0.5 text-[0.65rem] font-semibold text-brand-700">{badge}</span>}
+              </button>
+            ))}
           </div>
         </>
       )}
@@ -729,6 +811,7 @@ function BookMenu({ session, book, books, activity, onChange }) {
             : 'Its progress, clippings and stats are deleted. A reader that still has it will sync it again.'}
         </ActionSheet>
       )}
+      {open === 'share' && <ProgressShare session={session} book={book} activity={activity} onClose={() => setOpen(null)} />}
       {open === 'cover' && <CoverPicker session={session} book={book} onDone={done} onClose={() => setOpen(null)} />}
       {open === 'dates' && <DatesSheet session={session} book={book} activity={activity} onDone={done} onClose={() => setOpen(null)} />}
       {open === 'merge' && <MergePicker session={session} book={book} books={books} onDone={done} onClose={() => setOpen(null)} />}

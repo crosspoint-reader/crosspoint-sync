@@ -1,6 +1,6 @@
 import type { DB } from '../db/db.js';
 import type { HttpTransport } from '../connectors/types.js';
-import { coreTitle, normalizeAuthor, normalizeText, scoreCandidate } from '../connectors/matching.js';
+import { normalizeAuthor, normalizeText, scoreCandidate, searchTitle } from '../connectors/matching.js';
 import { nowSeconds } from './sync.js';
 
 /**
@@ -131,7 +131,7 @@ export async function searchHardcover(
       },
       body: JSON.stringify({
         query: 'query ($q: String!) { search(query: $q, query_type: "Book", per_page: 5, page: 1) { results } }',
-        variables: { q: `${coreTitle(title)} ${author}`.trim() },
+        variables: { q: `${searchTitle(title)} ${author}`.trim() },
       }),
     });
   } catch {
@@ -163,7 +163,146 @@ export async function searchHardcover(
   return top?.book ?? null;
 }
 
-export const cacheKey = (title: string, author: string) => `${normalizeText(coreTitle(title))}|${normalizeAuthor(author)}`;
+/**
+ * The same lookup against a book-metadata API (METADATA_API_URL): one request
+ * returns details, cover and page count, so a server needs no catalog keys of
+ * its own. Only the title and author are sent. The result has no Hardcover
+ * slug or series id: with HARDCOVER_API_KEY also set, hardcoverBook asks
+ * Hardcover as well and those come from it; without, Hardcover links and
+ * "next in series" are unavailable.
+ */
+export async function searchMetadataApi(
+  http: HttpTransport,
+  title: string,
+  author: string,
+  baseUrl: string,
+  /** METADATA_API_KEY: sent as a bearer token when set, so the API can tell this server apart. */
+  apiKey?: string
+): Promise<HardcoverBook | null | 'later'> {
+  let body: any;
+  try {
+    const res = await http(`${baseUrl.replace(/\/+$/, '')}/books?${new URLSearchParams({ title, author })}`, {
+      method: 'GET',
+      ...(apiKey && { headers: { authorization: `Bearer ${apiKey}` } }),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (res.status !== 200) return 'later'; // busy, rate limited or down: not a miss
+    body = await res.json();
+  } catch {
+    return 'later';
+  }
+  const b = body?.books?.[0];
+  if (!b?.id || typeof b.title !== 'string') return null;
+  const num = (v: unknown) => (typeof v === 'number' ? v : null);
+  return {
+    id: String(b.id),
+    slug: null,
+    title: b.title,
+    author: typeof b.author === 'string' ? b.author : null,
+    moods: tidy(b.moods, 12),
+    genres: tidy(b.genres, 6),
+    content_warnings: tidy(b.content_warnings, 8),
+    rating: num(b.rating),
+    series: typeof b.series === 'string' ? b.series : null,
+    series_id: null,
+    series_position: num(b.series_position),
+    release_year: num(b.release_year),
+    pages: num(b.page_count),
+    cover: typeof b.cover_url === 'string' ? b.cover_url : null,
+    description: typeof b.description === 'string' && b.description.trim() ? b.description.trim().slice(0, 6000) : null,
+  };
+}
+
+let isbndbPausedUntil = 0;
+
+/**
+ * The same lookup against ISBNdb (ISBNDB_API_KEY, a paid plan): one title
+ * and author search, scored again here. ISBNdb lists every edition, so the
+ * page count, cover and synopsis each come from the best-matching edition that
+ * has one. It knows no moods, content warnings, ratings or series.
+ */
+export async function searchIsbndb(
+  http: HttpTransport,
+  title: string,
+  author: string,
+  key: string
+): Promise<HardcoverBook | null | 'later'> {
+  const q = searchTitle(title).slice(0, 150); // ISBNdb's query limit
+  if (!q) return null;
+  if (Date.now() < isbndbPausedUntil) return 'later';
+  let body: any;
+  try {
+    // "Herbert, Frank" is searched as "Frank Herbert".
+    const who = author.trim().replace(/^([^,]+),\s*([^,]+)$/, '$2 $1').slice(0, 150);
+    const params = new URLSearchParams({ text: q, ...(who && { author: who }), pageSize: '50' });
+    const res = await http(`https://api2.isbndb.com/search/books?${params}`, {
+      method: 'GET',
+      headers: { authorization: key },
+      signal: AbortSignal.timeout(20000),
+    });
+    if (res.status === 404 || res.status === 400) return null; // nothing found / a query it won't take
+    if (res.status === 429) isbndbPausedUntil = Date.now() + 60 * 1000;
+    if (res.status !== 200) return 'later';
+    body = await res.json();
+  } catch {
+    return 'later';
+  }
+  const matched: { b: any; score: number }[] = [];
+  for (const b of Array.isArray(body?.data) ? body.data : []) {
+    if (typeof b?.title !== 'string' || !b.isbn13) continue;
+    const authors: (string | undefined)[] = Array.isArray(b.authors) && b.authors.length ? b.authors : [undefined];
+    const score = Math.max(...authors.map((a) => scoreCandidate(title, author, { externalId: String(b.isbn13), title: b.title, author: a })));
+    if (score >= THRESHOLD) matched.push({ b, score });
+  }
+  if (!matched.length) return null;
+  matched.sort((x, y) => y.score - x.score); // stable: ISBNdb's own order breaks ties
+  const first = (has: (b: any) => unknown) => matched.find(({ b }) => has(b))?.b;
+  // An audiobook's "pages" are not a print length.
+  const print = first((b) => Number.isInteger(b.pages) && b.pages > 0 && !/audio|\bcd\b|mp3|cassette/i.test(b.binding ?? ''));
+  const top = print ?? matched[0].b;
+  // The earliest of the equally good editions is the closest thing to a release year.
+  const years = matched
+    .filter((m) => m.score === matched[0].score)
+    .map(({ b }) => parseInt(String(b.date_published ?? ''), 10))
+    .filter((y) => y > 0);
+  const thema = (first((b) => Array.isArray(b.thema))?.thema ?? []).filter((t: any) => t?.type === 'subject').map((t: any) => t.name);
+  // Synopses arrive with markup ("<p>", "<br/>").
+  const synopsis = String(first((b) => typeof b.synopsis === 'string' && b.synopsis.trim())?.synopsis ?? '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return {
+    id: String(top.isbn13),
+    slug: null,
+    title: top.title,
+    author: typeof top.authors?.[0] === 'string' ? top.authors[0] : null,
+    moods: [],
+    genres: tidy(thema.length ? thema : first((b) => Array.isArray(b.subjects) && b.subjects.length)?.subjects, 6),
+    content_warnings: [],
+    rating: null,
+    series: null,
+    series_id: null,
+    series_position: null,
+    release_year: years.length ? Math.min(...years) : null,
+    pages: print?.pages ?? null,
+    // ponytail: ISBNdb may hand back a placeholder image and the URL can't tell; the free sources are asked first, so this only fills gaps.
+    cover: first((b) => typeof b.image === 'string' && b.image)?.image ?? null,
+    description: synopsis ? synopsis.slice(0, 6000) : null,
+  };
+}
+
+/**
+ * The book-metadata API to ask, or '' for none. It is metadata.dev unless told otherwise, so a
+ * self-hosted server gets book details without finding a URL or a catalog key. It sends each
+ * book's title and author to that service: METADATA_API=false turns it off. METADATA_API_URL
+ * names a different API.
+ */
+export const DEFAULT_METADATA_API_URL = 'https://api.metadata.dev';
+export const metadataApiUrl = (env: NodeJS.ProcessEnv): string =>
+  /^(0|false|no|off)$/i.test(env.METADATA_API?.trim() ?? '') ? '' : env.METADATA_API_URL?.trim() || DEFAULT_METADATA_API_URL;
+
+/** Keyed on searchTitle(), so "241 - Title" and "241 - Other Title" don't share an entry but "Dune: A Novel" and "Dune" do. */
+export const cacheKey = (title: string, author: string) => `${normalizeText(searchTitle(title))}|${normalizeAuthor(author)}`;
 
 /** Shared, cached lookup: one Hardcover request per distinct book across all users. */
 /** Hardcover's cached match for a title, without a lookup (null when none is cached). */
@@ -177,7 +316,13 @@ export async function hardcoverBook(
   http: HttpTransport,
   title: string,
   author: string,
-  key: string
+  key: string,
+  /** METADATA_API_URL: when set, that API says what the book is; Hardcover (with a key) adds what only it has. */
+  api?: string,
+  /** ISBNDB_API_KEY: fills what the source above lacks, or answers alone without one. */
+  isbndb?: string,
+  /** METADATA_API_KEY: optional key for the metadata API. */
+  apiKey?: string
 ): Promise<HardcoverBook | null | 'later'> {
   const k = cacheKey(title, author);
   const hit = db.prepare('SELECT data, checked_at FROM catalog_cache WHERE key = ?').get(k) as
@@ -186,8 +331,44 @@ export async function hardcoverBook(
   if (hit && (hit.data || nowSeconds() - hit.checked_at < RETRY_AFTER)) {
     return hit.data ? (JSON.parse(hit.data) as HardcoverBook) : null;
   }
-  const found = await searchHardcover(http, title, author, key);
-  if (found === 'later') return 'later';
+  const [meta, hc] = await Promise.all([
+    api ? searchMetadataApi(http, title, author, api, apiKey) : null,
+    key ? searchHardcover(http, title, author, key) : null,
+  ]);
+  if (meta === 'later' || hc === 'later') return 'later';
+  // Both answered: the metadata API for what the book is (description, genres, cover, year),
+  // Hardcover for what only it has (its id and link, the series and the book's place in it,
+  // moods, content warnings, rating) and for the print page count.
+  let found: HardcoverBook | null =
+    hc && meta
+      ? {
+          ...hc,
+          genres: meta.genres.length ? meta.genres : hc.genres,
+          description: meta.description ?? hc.description,
+          cover: meta.cover ?? hc.cover,
+          release_year: meta.release_year ?? hc.release_year,
+          pages: hc.pages ?? meta.pages,
+          series: hc.series ?? meta.series,
+          series_position: hc.series ? hc.series_position : meta.series_position,
+        }
+      : (hc ?? meta);
+  if (isbndb && (!found || !found.pages || !found.cover || !found.description)) {
+    const extra = await searchIsbndb(http, title, author, isbndb);
+    // ponytail: a match from the first source is kept (and cached) without ISBNdb's gaps when ISBNdb is busy.
+    if (extra === 'later' && !found) return 'later';
+    if (extra && extra !== 'later') {
+      found = found
+        ? {
+            ...found,
+            pages: found.pages ?? extra.pages,
+            cover: found.cover ?? extra.cover,
+            description: found.description ?? extra.description,
+            release_year: found.release_year ?? extra.release_year,
+            genres: found.genres.length ? found.genres : extra.genres,
+          }
+        : extra;
+    }
+  }
   db.prepare(
     `INSERT INTO catalog_cache (key, data, checked_at) VALUES (?, ?, ?)
      ON CONFLICT(key) DO UPDATE SET data = excluded.data, checked_at = excluded.checked_at`

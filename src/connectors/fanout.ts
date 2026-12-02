@@ -1,7 +1,7 @@
 import type { DB } from '../db/db.js';
 import { secretsEnabled } from '../crypto/secrets.js';
 import { getConnector } from './registry.js';
-import { enqueue, STATS_QUEUE_PREFIX } from './queue.js';
+import { enqueue, highlightQueued, STATS_QUEUE_PREFIX } from './queue.js';
 import { activeConnectorIds, carriesFor, documentMeta, getMatch } from './store.js';
 import { extractTitleAuthor } from './matching.js';
 import { nowSeconds } from '../models/sync.js';
@@ -29,6 +29,13 @@ export function isAttemptable(db: DB, userId: number, conn: Connector, document:
   return extractTitleAuthor(documentMeta(db, userId, document)) != null;
 }
 
+// An append-only service (Hardcover journal quotes) gets a new copy on every push,
+// so "Sync now" or a re-uploaded clipping must not send one it already has (#158).
+function alreadyQueued(db: DB, userId: number, conn: Connector, ev: OutboundEvent, key: string): boolean {
+  return ev.kind === 'highlight' && !!conn.highlightsAppendOnly &&
+    highlightQueued(db, userId, conn.id, ev.document, key, ev.highlight);
+}
+
 /**
  * Enqueue canonical reading events to every linked connector that carries the
  * event's kind. Best-effort and synchronous-but-cheap (DB inserts only); the
@@ -49,6 +56,7 @@ function fanOut(
       const conn = getConnector(connectorId);
       if (!conn || !conn.capabilities.write || !carriesFor(db, userId, conn, ev.kind)) continue;
       if (!isAttemptable(db, userId, conn, ev.document)) continue; // no metadata/match: skip
+      if (coalesceKey && alreadyQueued(db, userId, conn, ev, coalesceKey)) continue;
       enqueue(db, userId, connectorId, coalesceKey ? withFloor(db, userId, connectorId, ev, coalesceKey) : ev, coalesceKey);
     }
   } catch (err) {
@@ -406,21 +414,47 @@ export function backfillConnector(db: DB, userId: number, connectorId: string, d
       .all(userId) as unknown as (ClippingHighlightRow & { id: string; document: string; title: string | null; author: string | null })[];
     for (const r of rows) {
       if (document && r.document !== document) continue;
-      enqueue(
-        db,
-        userId,
-        connectorId,
-        {
-          kind: 'highlight',
-          document: r.document,
-          timestamp: r.created_at || nowSeconds(),
-          highlight: highlightFromRow(r, r),
-        },
-        `highlight:${r.id}`
-      );
+      if (!isAttemptable(db, userId, conn, r.document)) continue;
+      const ev: OutboundEvent = {
+        kind: 'highlight',
+        document: r.document,
+        timestamp: r.created_at || nowSeconds(),
+        highlight: highlightFromRow(r, r),
+      };
+      if (alreadyQueued(db, userId, conn, ev, `highlight:${r.id}`)) continue;
+      enqueue(db, userId, connectorId, ev, `highlight:${r.id}`);
       queued++;
     }
   }
 
   return queued;
+}
+
+/**
+ * Queue a newly matched book's clippings that never reached this connector. A clipping
+ * synced before the book had a title or match was skipped by fan-out; this catches it up.
+ */
+export function queueUnsentHighlights(db: DB, userId: number, connectorId: string, document: string): number {
+  if (!secretsEnabled() || connectorId === 'microblog') return 0;
+  const conn = getConnector(connectorId);
+  if (!conn || !conn.capabilities.write || !carriesFor(db, userId, conn, 'highlight')) return 0;
+  const rows = db
+    .prepare(
+      `SELECT c.id, c.text, c.note, c.created_at, c.spine_index, c.start_offset, c.end_offset,
+              c.chapter_title, d.title, d.author
+       FROM clippings c
+       LEFT JOIN documents d ON d.user_id = c.user_id AND d.document = c.document
+       WHERE c.user_id = ? AND c.document = ? AND c.deleted = 0
+         AND NOT EXISTS (SELECT 1 FROM connector_queue q WHERE q.user_id = c.user_id AND q.connector_id = ?
+                           AND q.document = c.document AND q.kind = 'highlight:' || c.id
+                           -- a clipping that died for want of a match goes again now that there is one
+                           AND NOT (q.status = 'dead' AND q.last_error = 'no book match'))`
+    )
+    .all(userId, document, connectorId) as unknown as (ClippingHighlightRow & { id: string; title: string | null; author: string | null })[];
+  for (const r of rows) {
+    enqueue(db, userId, connectorId, {
+      kind: 'highlight', document, timestamp: r.created_at || nowSeconds(), highlight: highlightFromRow(r, r),
+    }, `highlight:${r.id}`);
+  }
+  return rows.length;
 }

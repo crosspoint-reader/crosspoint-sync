@@ -210,6 +210,7 @@ export interface MatchRow {
   source: string;
   query_used: string | null;
   push_note: string | null;
+  first_pull_pending: number;
   updated_at: number;
 }
 
@@ -242,6 +243,7 @@ export function saveMatch(
   source: MatchSource,
   now = nowSeconds()
 ): void {
+  const before = getMatch(db, userId, connectorId, document)?.external_id;
   db.prepare(
     `INSERT INTO connector_matches
        (user_id, connector_id, document, external_id, external_edition, confidence, source, query_used, updated_at)
@@ -252,7 +254,9 @@ export function saveMatch(
        confidence = excluded.confidence,
        source = excluded.source,
        query_used = excluded.query_used,
-       push_note = NULL,
+       -- a book that stays unmatched keeps the note on where its clippings went
+       push_note = CASE WHEN excluded.external_id IS NULL AND connector_matches.external_id IS NULL
+                         AND excluded.source = connector_matches.source THEN connector_matches.push_note ELSE NULL END,
        snapshot = NULL,
        anchor = CASE WHEN excluded.external_id IS connector_matches.external_id THEN connector_matches.anchor ELSE NULL END,
        updated_at = excluded.updated_at`
@@ -267,6 +271,13 @@ export function saveMatch(
     match?.queryUsed ?? null,
     now
   );
+  // Clippings delivered to the old book never reached the new one.
+  if (before != null && match?.externalId != null && match.externalId !== before) {
+    db.prepare(
+      `DELETE FROM connector_queue WHERE user_id = ? AND connector_id = ? AND document = ?
+         AND status = 'done' AND kind LIKE 'highlight:%'`
+    ).run(userId, connectorId, document);
+  }
 }
 
 /**
@@ -302,6 +313,12 @@ export function seedSidecarMatches(
 }
 
 /** Record (or clear) a per-book push condition for the review UI. */
+/** Mark whether a new match still needs its pull before its first push. */
+export function setFirstPullPending(db: DB, userId: number, connectorId: string, document: string, pending: boolean): void {
+  db.prepare('UPDATE connector_matches SET first_pull_pending = ? WHERE user_id = ? AND connector_id = ? AND document = ?')
+    .run(pending ? 1 : 0, userId, connectorId, document);
+}
+
 export function setMatchNote(
   db: DB,
   userId: number,

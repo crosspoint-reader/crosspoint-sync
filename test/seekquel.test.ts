@@ -448,6 +448,22 @@ describe('seekquel connector (end to end)', () => {
     expect(sent.filter((s) => s.device_id === 'crossink-bbbb')).toEqual([expect.objectContaining({ baseline: false, items: [expect.objectContaining({ document: DOC, seconds: 300 })] })]);
   });
 
+  it('sends a book\'s first reading total even when Seekquel already has a place for it', async () => {
+    const fake = fakeTransport();
+    const { app, db, headers } = await linkSeekquel(fake);
+    fake.on(`/syncs/progress/${DOC}`, 200, { document: DOC, progress: 'seekquel-linked-copy', percentage: 0.5, device: 'Seekquel', device_id: 'seekquel', timestamp: 1_760_000_000 });
+    expect((await app.request('/api/v1/stats/books', {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ device_id: 'crossink-aaaa', device: 'CrossInk', items: [{ document: DOC, ...BOOK_STATS, seconds: 600 }] }),
+    })).status).toBe(200);
+    await drainQueue(db, fake.transport, 10);
+
+    const sent = fake.calls.filter((c) => c.url.endsWith('/api/v1/stats/books')).map(body);
+    expect(sent).toEqual([expect.objectContaining({ items: [expect.objectContaining({ document: DOC, seconds: 600 })] })]);
+    expect(db.prepare('SELECT first_pull_pending FROM connector_matches WHERE connector_id = ? AND document = ?').get('seekquel', DOC)).toMatchObject({ first_pull_pending: 1 });
+  });
+
   it('forwards the reading time a KOReader history sync adds, as one running total for that source', async () => {
     const fake = fakeTransport();
     const { app, db, headers, linked } = await linkSeekquel(fake);

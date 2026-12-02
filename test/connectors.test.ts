@@ -6,6 +6,7 @@ import { drainQueue } from '../src/connectors/runner.js';
 import { claimReady, enqueue, markFailed } from '../src/connectors/queue.js';
 import { saveMatch, upsertAccount } from '../src/connectors/store.js';
 import { fromEnv } from '../src/config.js';
+import { _resetHardcoverLimits } from '../src/connectors/hardcover.js';
 
 // A programmable fake transport. Records requests; returns queued responses by
 // URL substring match.
@@ -422,6 +423,144 @@ describe('fan-out on progress sync', () => {
     expect(after.books[0].push_note).toBeNull();
   });
 
+  it('keeps a progress push note when a later clipping push succeeds', async () => {
+    const fake = fakeTransport();
+    // Reader holds newer progress than the device, so the progress push is skipped with a note.
+    fake.on('/list/', 200, {
+      results: [{ id: '01bbb', title: 'Obscure Book', author: 'Nobody', category: 'epub',
+        reading_progress: 0.9, updated_at: '2099-01-01T00:00:00Z' }],
+    });
+    fake.on('/save/', 201, { id: '01hhh' });
+    const { app, db } = makeTestApp({}, { connectorTransport: fake.transport });
+    const { headers } = await registerUser(app);
+    await app.request('/api/v1/connectors/readwise-reader', {
+      method: 'PUT', headers, body: JSON.stringify({ credential: { token: 'rw' } }),
+    });
+    await app.request('/api/v1/documents', {
+      method: 'PUT', headers,
+      body: JSON.stringify({ items: [{ document: DOC, title: 'Obscure Book', author: 'Nobody' }] }),
+    });
+    await app.request('/syncs/progress', {
+      method: 'PUT', headers,
+      body: JSON.stringify({ document: DOC, progress: 'p', percentage: 0.3, device_id: 'd1' }),
+    });
+    await drainQueue(db, fake.transport, 10);
+    const review = await (await app.request('/api/v1/connectors/readwise-reader/review', { headers })).json();
+    expect(review.books[0].push_note).toMatch(/Newer Reader progress/);
+
+    await app.request(`/api/v1/clippings/${DOC}`, {
+      method: 'PUT', headers,
+      body: JSON.stringify({ items: [{ id: 'c0ffee0011223344', spine: 1, text: 'A clipping', created_at: 1752300000 }] }),
+    });
+    await drainQueue(db, fake.transport, 10);
+    expect(fake.calls.some((c) => c.url.includes('/save/'))).toBe(true);
+    const after = await (await app.request('/api/v1/connectors/readwise-reader/review', { headers })).json();
+    expect(after.books[0].push_note).toMatch(/Newer Reader progress/);
+  });
+
+  it('sends clippings on a book missing from Reader to Readwise as its own book', async () => {
+    const fake = fakeTransport();
+    fake.on('/list/', 200, { results: [{ id: '01bbb', title: 'Some Other Book', author: 'Someone', category: 'epub' }] });
+    fake.on('/highlights/', 200, []);
+    const { app, db } = makeTestApp({}, { connectorTransport: fake.transport });
+    const { headers } = await registerUser(app);
+    await app.request('/api/v1/connectors/readwise-reader', {
+      method: 'PUT', headers, body: JSON.stringify({ credential: { token: 'rw-not-in-reader' } }),
+    });
+    await app.request('/api/v1/documents', {
+      method: 'PUT', headers,
+      body: JSON.stringify({ items: [{ document: DOC, title: 'Obscure Book', author: 'Nobody' }] }),
+    });
+    await app.request('/syncs/progress', {
+      method: 'PUT', headers,
+      body: JSON.stringify({ document: DOC, progress: 'p', percentage: 0.3, device_id: 'd1' }),
+    });
+    await app.request(`/api/v1/clippings/${DOC}`, {
+      method: 'PUT', headers,
+      body: JSON.stringify({ items: [{ id: 'c0ffee0011223344', spine: 1, text: 'A clipping', created_at: 1752300000 }] }),
+    });
+    await drainQueue(db, fake.transport, 10);
+    const posts = fake.calls.filter((c) => c.method === 'POST');
+    expect(posts.map((c) => new URL(c.url).pathname)).toEqual(['/api/v2/highlights/']);
+    expect(JSON.parse(posts[0].body!).highlights[0]).toMatchObject({ text: 'A clipping', title: 'Obscure Book', author: 'Nobody' });
+    const review = await (await app.request('/api/v1/connectors/readwise-reader/review', { headers })).json();
+    expect(review.books[0].push_note).toMatch(/separate Readwise book/);
+  });
+
+  it('keeps clippings on a book marked not to sync out of Readwise', async () => {
+    const fake = fakeTransport();
+    fake.on('/list/', 200, { results: [] });
+    const { app, db } = makeTestApp({}, { connectorTransport: fake.transport });
+    const { headers } = await registerUser(app);
+    await app.request('/api/v1/connectors/readwise-reader', {
+      method: 'PUT', headers, body: JSON.stringify({ credential: { token: 'rw-opted-out' } }),
+    });
+    await app.request('/api/v1/documents', {
+      method: 'PUT', headers,
+      body: JSON.stringify({ items: [{ document: DOC, title: 'Obscure Book', author: 'Nobody' }] }),
+    });
+    await app.request(`/api/v1/connectors/readwise-reader/matches/${DOC}`, {
+      method: 'PUT', headers, body: JSON.stringify({ external_id: null }),
+    });
+    await app.request(`/api/v1/clippings/${DOC}`, {
+      method: 'PUT', headers,
+      body: JSON.stringify({ items: [{ id: 'c0ffee0011223344', spine: 1, text: 'A clipping', created_at: 1752300000 }] }),
+    });
+    await app.request('/api/v1/connectors/readwise-reader/sync', { method: 'POST', headers });
+    await drainQueue(db, fake.transport, 10);
+    expect(fake.calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+  });
+
+  it('does not send a queued clipping once its book is marked not to sync', async () => {
+    const fake = fakeTransport();
+    fake.on('/list/', 200, { results: [] });
+    const { app, db } = makeTestApp({}, { connectorTransport: fake.transport });
+    const { headers } = await registerUser(app);
+    await app.request('/api/v1/connectors/readwise-reader', {
+      method: 'PUT', headers, body: JSON.stringify({ credential: { token: 'rw-opted-out-queued' } }),
+    });
+    await app.request('/api/v1/documents', {
+      method: 'PUT', headers,
+      body: JSON.stringify({ items: [{ document: DOC, title: 'Obscure Book', author: 'Nobody' }] }),
+    });
+    await app.request(`/api/v1/clippings/${DOC}`, {
+      method: 'PUT', headers,
+      body: JSON.stringify({ items: [{ id: 'c0ffee0011223344', spine: 1, text: 'A clipping', created_at: 1752300000 }] }),
+    });
+    await app.request(`/api/v1/connectors/readwise-reader/matches/${DOC}`, {
+      method: 'PUT', headers, body: JSON.stringify({ external_id: null }),
+    });
+    await drainQueue(db, fake.transport, 10);
+    expect(fake.calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+  });
+
+  it('keeps the separate-book note on an unmatched book after a progress sync', async () => {
+    const fake = fakeTransport();
+    fake.on('/list/', 200, { results: [] });
+    fake.on('/highlights/', 200, []);
+    const { app, db } = makeTestApp({}, { connectorTransport: fake.transport });
+    const { headers } = await registerUser(app);
+    await app.request('/api/v1/connectors/readwise-reader', {
+      method: 'PUT', headers, body: JSON.stringify({ credential: { token: 'rw-note-kept' } }),
+    });
+    await app.request('/api/v1/documents', {
+      method: 'PUT', headers,
+      body: JSON.stringify({ items: [{ document: DOC, title: 'Obscure Book', author: 'Nobody' }] }),
+    });
+    await app.request(`/api/v1/clippings/${DOC}`, {
+      method: 'PUT', headers,
+      body: JSON.stringify({ items: [{ id: 'c0ffee0011223344', spine: 1, text: 'A clipping', created_at: 1752300000 }] }),
+    });
+    await drainQueue(db, fake.transport, 10);
+    await app.request('/syncs/progress', {
+      method: 'PUT', headers,
+      body: JSON.stringify({ document: DOC, progress: 'p', percentage: 0.3, device_id: 'd1' }),
+    });
+    await drainQueue(db, fake.transport, 10);
+    const review = await (await app.request('/api/v1/connectors/readwise-reader/review', { headers })).json();
+    expect(review.books[0].push_note).toMatch(/separate Readwise book/);
+  });
+
   it('does not fan out when no connector is linked', async () => {
     const fake = fakeTransport();
     const { app, db } = makeTestApp({}, { connectorTransport: fake.transport });
@@ -513,7 +652,7 @@ describe('readwise highlight fan-out', () => {
 });
 
 describe('hardcover highlight quotes', () => {
-  it('posts clippings as journal quotes only when turned on, with the chosen privacy', async () => {
+  it.each(['2025-07-12T06:00:00.000Z', '2026-11-14T17:17:23.000Z'])('preserves highlight time %s with the chosen privacy and opt-in', async (highlightedAt) => {
     const fake = fakeTransport();
     fake.on('graphql', 200, { data: { me: [{ username: 'julia' }] } });
     const { app, db } = makeTestApp({}, { connectorTransport: fake.transport });
@@ -529,7 +668,7 @@ describe('hardcover highlight quotes', () => {
       app.request(`/api/v1/clippings/${DOC}`, {
         method: 'PUT',
         headers,
-        body: JSON.stringify({ items: [{ id, spine: 1, text, note: 'so good', created_at: 1752300000 }] }),
+        body: JSON.stringify({ items: [{ id, spine: 1, text, note: 'so good', created_at: Date.parse(highlightedAt) / 1000 }] }),
       });
     const queued = () =>
       (db.prepare(`SELECT COUNT(*) AS n FROM connector_queue WHERE connector_id = 'hardcover' AND kind LIKE 'highlight%' AND status = 'pending'`).get() as { n: number }).n;
@@ -559,7 +698,7 @@ describe('hardcover highlight quotes', () => {
       entry: 'second line\n\nso good',
       privacy_setting_id: 2,
       tags: [],
-      action_at: '2025-07-12',
+      action_at: highlightedAt,
     });
     expect(claimReady(db, 10)).toHaveLength(0);
 
@@ -574,6 +713,109 @@ describe('hardcover highlight quotes', () => {
     expect(
       (db.prepare(`SELECT COUNT(*) AS n FROM connector_queue WHERE connector_id = 'hardcover' AND kind LIKE 'highlight%' AND status = 'pending'`).get() as { n: number }).n
     ).toBe(0);
+  });
+});
+
+describe('hardcover quotes are posted once', () => {
+  it('does not post a delivered quote again when the clipping is re-sent or synced again (#158)', async () => {
+    const fake = fakeTransport();
+    fake.on('graphql', 200, { data: { me: [{ username: 'julia' }] } });
+    const { app, db } = makeTestApp({}, { connectorTransport: fake.transport });
+    const { headers, username } = await registerUser(app);
+    const userId = (db.prepare('SELECT id FROM users WHERE username = ?').get(username) as { id: number }).id;
+    await app.request('/api/v1/connectors/hardcover', {
+      method: 'PUT', headers, body: JSON.stringify({ credential: { token: 'hc-token' } }),
+    });
+    saveMatch(db, userId, 'hardcover', DOC, { externalId: '42', confidence: 1 }, 'manual');
+    await app.request('/api/v1/connectors/hardcover/options', {
+      method: 'PUT', headers, body: JSON.stringify({ highlights: true }),
+    });
+    const clip = (note?: string) =>
+      app.request(`/api/v1/clippings/${DOC}`, {
+        method: 'PUT', headers,
+        body: JSON.stringify({ items: [{ id: 'c0ffee0011223344', spine: 1, text: 'a line', note, created_at: 1752300000 }] }),
+      });
+    const syncNow = () => app.request('/api/v1/connectors/hardcover/sync', { method: 'POST', headers });
+    const inserts = () => fake.calls.filter((c) => c.body?.includes('InsQuote')).length;
+    const later = () => Math.floor(Date.now() / 1000) + 3600;
+
+    await clip();
+    fake.on('InsQuote', 429, {});
+    await drainQueue(db, fake.transport, 10);
+    expect(inserts()).toBe(1);
+    // While it waits to retry, the clipping is re-sent and "Sync now" is pressed.
+    await clip();
+    await syncNow();
+    fake.on('InsQuote', 200, { data: { insert_reading_journal: { reading_journal: { id: 7 } } } });
+    await drainQueue(db, fake.transport, 10, later());
+    expect(inserts()).toBe(2);
+
+    // Hardcover has it now: re-sending the clipping or syncing again posts no copy.
+    await clip();
+    expect(await (await syncNow()).json()).toMatchObject({ queued: 0 });
+    await drainQueue(db, fake.transport, 10, later());
+    expect(inserts()).toBe(2);
+
+    // An edited note is a new quote.
+    await clip('so good');
+    await drainQueue(db, fake.transport, 10, later());
+    expect(inserts()).toBe(3);
+
+    // Matched to another book: that book doesn't have it yet.
+    await app.request(`/api/v1/connectors/hardcover/matches/${DOC}`, {
+      method: 'PUT', headers, body: JSON.stringify({ external_id: '43' }),
+    });
+    expect(await (await syncNow()).json()).toMatchObject({ queued: 1 });
+    await drainQueue(db, fake.transport, 10, later());
+    expect(inserts()).toBe(4);
+    expect(JSON.parse(fake.calls.filter((c) => c.body?.includes('InsQuote')).at(-1)!.body!).variables.object.book_id).toBe(43);
+  });
+});
+
+describe('hardcover request budget', () => {
+  it('puts off pushes the budget cannot cover instead of waiting inside the drain', async () => {
+    vi.stubEnv('HARDCOVER_REFILL_MS', '1200');
+    try {
+      const fake = fakeTransport();
+      fake.on('graphql', 200, { data: { me: [{ username: 'julia' }] } });
+      const { app, db } = makeTestApp({}, { connectorTransport: fake.transport });
+      const { headers, username } = await registerUser(app);
+      const userId = (db.prepare('SELECT id FROM users WHERE username = ?').get(username) as { id: number }).id;
+      await app.request('/api/v1/connectors/hardcover', {
+        method: 'PUT', headers, body: JSON.stringify({ credential: { token: 'budget-token' } }),
+      });
+      fake.on('Ctx', 200, {
+        data: {
+          me: [{ user_books: [{ id: 10, status_id: 2, edition: null, user_book_reads: [{ id: 77, started_at: '2026-08-01', finished_at: null, edition: null }] }] }],
+          books_by_pk: {},
+          editions: [{ id: 900, pages: 500 }],
+        },
+      });
+      fake.on('UpdRead', 200, { data: { update_user_book_read: { error: null, user_book_read: { id: 77 } } } });
+      const now = Math.floor(Date.now() / 1000);
+      const docs = ['d1', 'd2', 'd3', 'd4'].map((d) => d.padEnd(32, '0'));
+      for (const d of docs) {
+        saveMatch(db, userId, 'hardcover', d, { externalId: '42', confidence: 1 }, 'manual');
+        enqueue(db, userId, 'hardcover', { kind: 'progress', document: d, timestamp: now, percentage: 0.4 }, 'progress', now - 10);
+      }
+      const started = Date.now();
+      await drainQueue(db, fake.transport, 10, now);
+      // Linking spent one of six slots. A matched progress push needs four free and uses two
+      // here, so one goes now; the rest wait their turn without sleeping in the drain.
+      expect(Date.now() - started).toBeLessThan(1000);
+      expect(fake.calls.filter((c) => c.body?.includes('UpdRead'))).toHaveLength(1);
+      const rows = db.prepare(`SELECT status, attempts, last_error, next_try_at FROM connector_queue
+        WHERE user_id = ? AND connector_id = 'hardcover' ORDER BY document`).all(userId) as
+        { status: string; attempts: number; last_error: string | null; next_try_at: number }[];
+      expect(rows.map((r) => r.status)).toEqual(['done', 'pending', 'pending', 'pending']);
+      for (const r of rows.slice(1)) {
+        expect(r).toMatchObject({ attempts: 0, last_error: null });
+        expect(r.next_try_at).toBeGreaterThan(now);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      _resetHardcoverLimits();
+    }
   });
 });
 

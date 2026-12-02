@@ -8,16 +8,16 @@ vi.mock('./api.js', () => ({
   showUntitled: vi.fn(() => false),
   setShowUntitled: vi.fn(),
   cached: { readingGoals: () => null },
-  api: { exportAccount: vi.fn(), importAccount: vi.fn(), oauthBegin: vi.fn(), oauthComplete: vi.fn(), connectors: vi.fn(), linkConnector: vi.fn(), setClientId: vi.fn(), removeClientId: vi.fn(), syncConnector: vi.fn(), unlinkConnector: vi.fn(), clearData: vi.fn(), deleteAccount: vi.fn(), autoPause: vi.fn(), setAutoPause: vi.fn(), profile: vi.fn(), setProfile: vi.fn(), setDisplayName: vi.fn(), recoveryToken: vi.fn(() => Promise.resolve({ token: null })), newRecoveryToken: vi.fn() },
+  api: { candidates: vi.fn(), searchConnector: vi.fn(), exportAccount: vi.fn(), importAccount: vi.fn(), oauthBegin: vi.fn(), oauthComplete: vi.fn(), connectors: vi.fn(), linkConnector: vi.fn(), setClientId: vi.fn(), removeClientId: vi.fn(), syncConnector: vi.fn(), unlinkConnector: vi.fn(), clearData: vi.fn(), deleteAccount: vi.fn(), autoPause: vi.fn(), setAutoPause: vi.fn(), crossPaperCounts: vi.fn(), setCrossPaperCounts: vi.fn(async () => ({ include_finished: true })), profile: vi.fn(), setProfile: vi.fn(), setDisplayName: vi.fn(), recoveryToken: vi.fn(() => Promise.resolve({ token: null })), newRecoveryToken: vi.fn() },
 }))
-vi.mock('./shareCard.js', () => ({ saveFile: vi.fn() }))
+vi.mock('./shareCard.js', async (actual) => ({ ...(await actual()), saveFile: vi.fn() }))
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }))
 let deliver = null
 vi.mock('@tauri-apps/plugin-deep-link', () => ({ onOpenUrl: vi.fn(async (fn) => { deliver = fn; return () => (deliver = null) }) }))
 
 const { api, setShowUntitled } = await import('./api.js')
 const { openUrl } = await import('@tauri-apps/plugin-opener')
-const { default: Settings, LinkForm, AccountTransfer } = await import('./Settings.jsx')
+const { default: Settings, LinkForm, AccountTransfer, Picker } = await import('./Settings.jsx')
 vi.mock('./tabbar.js', async (orig) => ({ ...(await orig()), useNativeBack: vi.fn() }))
 const { useNativeBack } = await import('./tabbar.js')
 vi.mock('./ui.jsx', async (orig) => ({ ...(await orig()), notify: vi.fn() }))
@@ -32,12 +32,31 @@ const AUTH = 'https://accounts.spotify.com/authorize?state=s1'
 
 afterEach(() => {
   cleanup()
+  localStorage.clear()
   vi.clearAllMocks()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   vi.useRealTimers()
   env.isApp = false
   deliver = null
+})
+
+it('only offers the finished CrossPaper count while CrossPaper is shown, defaulting off', async () => {
+  const props = { session: { ...session, username: 'reader' }, theme: ['system', vi.fn()], onSession: vi.fn(), onLogout: vi.fn() }
+  const { unmount } = render(<Settings {...props} />)
+  const show = screen.getByRole('switch', { name: 'Show CrossPaper' })
+  const count = screen.getByRole('switch', { name: 'Count CrossPaper editions as finished books' })
+  expect(count.getAttribute('aria-checked')).toBe('false')
+  fireEvent.click(count)
+  await waitFor(() => expect(count.getAttribute('aria-checked')).toBe('true'))
+  expect(api.setCrossPaperCounts).toHaveBeenCalledWith(props.session, true)
+  fireEvent.click(show)
+  expect(screen.queryByRole('switch', { name: 'Count CrossPaper editions as finished books' })).toBeNull()
+  fireEvent.click(show)
+  expect(screen.getByRole('switch', { name: 'Count CrossPaper editions as finished books' }).getAttribute('aria-checked')).toBe('true')
+  unmount()
+  render(<Settings {...props} />)
+  expect(screen.getByRole('switch', { name: 'Count CrossPaper editions as finished books' }).getAttribute('aria-checked')).toBe('true')
 })
 
 describe('LinkForm', () => {
@@ -463,4 +482,16 @@ it('saves a display name with its case and spaces, falling back to the username 
   fireEvent.change(input, { target: { value: '  Jane Q. Reader ' } })
   fireEvent.blur(input)
   await waitFor(() => expect(api.setDisplayName).toHaveBeenCalledWith(expect.anything(), 'Jane Q. Reader'))
+})
+
+it('shows a matching error and lets the reader retry the search', async () => {
+  api.candidates.mockResolvedValue([])
+  api.searchConnector.mockRejectedValueOnce(new Error('Readwise Reader is rate limited; try again later'))
+  render(<Picker session={session} id="readwise-reader" name="Readwise Reader" book={{ document: OWN, title: 'Dawn' }} onDone={() => {}} />)
+  expect((await screen.findByRole('alert')).textContent).toContain('rate limited')
+  expect(screen.queryByText('No matches found.')).toBeNull()
+  api.searchConnector.mockResolvedValueOnce([{ externalId: 'book', title: 'The Robots of Dawn', author: 'Isaac Asimov' }])
+  fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+  expect(await screen.findByText('The Robots of Dawn')).toBeTruthy()
+  expect(screen.queryByRole('alert')).toBeNull()
 })

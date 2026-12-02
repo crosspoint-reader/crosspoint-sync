@@ -42,6 +42,10 @@ function GoalEditor({ session }) {
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)
   })
+  useEffect(() => {
+    window.addEventListener('crosspoint-goals-changed', reload)
+    return () => window.removeEventListener('crosspoint-goals-changed', reload)
+  })
   const send = async (remove = false) => {
     setBusy(true)
     setFailure('')

@@ -3,6 +3,7 @@ import { withTransaction, type DB } from '../../db/db.js';
 import { kosyncError, type AppEnv } from '../../auth/middleware.js';
 import { isValidDocument } from '../kosync.js';
 import { nowSeconds } from '../../models/sync.js';
+import { SESSIONS_EXPORT_PURPOSE, signSession } from '../../auth/session.js';
 import {
   combineBookStats,
   combineGlobalStats,
@@ -15,16 +16,17 @@ import {
   type GlobalStatsSnapshot,
 } from '../../models/stats.js';
 import { bookActivity, readingActivity } from '../../models/activity.js';
-import { documentInfo, pagesCheckedSince } from '../../models/cover.js';
+import { documentInfo } from '../../models/cover.js';
 import { resolveDocument, statsAliases, statsDocuments } from '../../models/merge.js';
 import type { HttpTransport } from '../../connectors/types.js';
 import { bookorbitExclusions, readBookorbitStats } from '../../models/bookorbit-stats.js';
 
-import { parseReadingSession } from '../../models/reading-sessions.js';
+import { SEED_UTC_OFFSET, storeReadingSessions } from '../../models/reading-sessions.js';
 import { combineReadingStreak } from '../../models/reading-streak.js';
 import { importBookorbitStats } from '../../connectors/bookorbit-stats.js';
 import { seedStatsCounters, storeStatsDays, storeStatsSnapshot } from '../../models/stats-counters.js';
 import { bookStatsFor, fanOutBookStats, statsSince } from '../../connectors/fanout.js';
+import { excludedCrossPaperDocuments } from '../../models/crosspaper-counts.js';
 
 const MAX_BOOK_BATCH = 20;
 // Books per GET /stats/activity/books request.
@@ -32,6 +34,9 @@ const MAX_ACTIVITY_BOOKS = 50;
 const DEFAULT_BOOK_PAGE = 50;
 const MAX_BOOK_PAGE = 200;
 const MAX_INFO_LOOKUPS = 25;
+// Estimated reading time per print page (about 300 words at 240 words a minute) for days known only
+// from progress syncs, in the session log export.
+const SECONDS_PER_PAGE = 75;
 
 const EPOCH_DAY = Date.UTC(2000, 0, 1) / 86400000;
 const DEFAULT_OVERVIEW_DAYS = 365;
@@ -88,6 +93,14 @@ function deviceSince(device: string | undefined, sinceRaw: string | undefined) {
   return { deviceId: device || undefined, since: Number.isSafeInteger(since) && since > 0 ? since : 0 };
 }
 
+/** A title cut to the firmware log's 80 bytes without splitting a UTF-8 character. */
+function clipTitle(title: string): string {
+  const bytes = Buffer.from(title);
+  let n = Math.min(bytes.length, 80);
+  while (n < bytes.length && n > 0 && (bytes[n] & 0xc0) === 0x80) n--;
+  return bytes.subarray(0, n).toString();
+}
+
 function tzFrom(raw: string | undefined): number {
   const tz = Number(raw ?? 0);
   return Number.isFinite(tz) && Math.abs(tz) <= 14 * 60 ? tz : 0;
@@ -123,23 +136,21 @@ export function statsRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
   }
 
   async function activityFor(userId: number, tz: number) {
-    // Books never looked up yet get their page count now (bounded per request), never-looked-up
-    // first; with SEARCHAPI_KEY, so do books the free sources missed and SearchAPI hasn't been asked about.
-    const paid = !!process.env.SEARCHAPI_KEY;
+    // Books never looked up yet get their page count now (bounded per request).
     const pending = db
       .prepare(
         `SELECT document FROM documents WHERE user_id = ? AND (title IS NOT NULL OR filename IS NOT NULL)
-           AND (cover_checked_at IS NULL OR (? AND page_count IS NULL AND (pages_checked_at IS NULL OR pages_checked_at < ?)))
-         ORDER BY cover_checked_at IS NOT NULL LIMIT ?`
+           AND cover_checked_at IS NULL LIMIT ?`
       )
-      .all(userId, paid ? 1 : 0, pagesCheckedSince(), MAX_INFO_LOOKUPS) as { document: string }[];
-    await Promise.all(pending.map((d) => documentInfo(db, userId, d.document, http, process.env, { paid }).catch(() => null)));
+      .all(userId, MAX_INFO_LOOKUPS) as { document: string }[];
+    await Promise.all(pending.map((d) => documentInfo(db, userId, d.document, http).catch(() => null)));
 
     return readingActivity(db, userId, tz);
   }
 
 
-  // Cumulative session checkpoints retain one identity, including stale retries.
+  // Each session in a batch is stored or refused on its own: a reader resends unacknowledged sessions
+  // oldest first, so one it can never get stored must not hold back the rest of its history.
   app.put('/stats/sessions', async (c) => {
     let body: any;
     try { body = await c.req.json(); } catch { return kosyncError(c, 403, 2003, 'Invalid request'); }
@@ -148,33 +159,87 @@ export function statsRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
     if (!deviceId || !Array.isArray(body.items) || !body.items.length || body.items.length > 20) {
       return kosyncError(c, 403, 2003, 'Invalid request');
     }
-    const items = body.items.map((s: unknown) => parseReadingSession(s, now));
-    if (items.some((s: unknown) => !s) || new Set(items.map((s: any) => s.session_id)).size !== items.length) {
-      return kosyncError(c, 403, 2003, 'Invalid request');
-    }
     const userId = c.get('user').id;
-    const existing = db.prepare('SELECT * FROM reading_sessions WHERE user_id=? AND device_id=? AND session_id=?');
-    for (const s of items) {
-      const old = existing.get(userId, deviceId, s.session_id);
-      if (old && (['document', 'started_at', 'utc_offset_minutes'].some((key) => old[key] !== s[key]) ||
-          !((s.seconds >= Number(old.seconds) && s.ended_at >= Number(old.ended_at)) ||
-            (s.seconds <= Number(old.seconds) && s.ended_at <= Number(old.ended_at))))) {
-        return kosyncError(c, 403, 2003, 'Session ID already has different data');
-      }
+    const result = storeReadingSessions(db, userId, deviceId, body.items, now);
+    if (result.refused.length) {
+      const reasons: Record<string, number> = {};
+      for (const r of result.refused) reasons[r.reason] = (reasons[r.reason] ?? 0) + 1;
+      console.warn(JSON.stringify({ msg: 'reading sessions refused', user_id: userId, device_id: deviceId, reasons }));
     }
-    withTransaction(db, () => {
-      const insert = db.prepare(`INSERT INTO reading_sessions
-        (user_id, device_id, session_id, document, started_at, ended_at, seconds, utc_offset_minutes, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id,device_id,session_id) DO UPDATE SET
-          seconds=MAX(reading_sessions.seconds, excluded.seconds),
-          ended_at=MAX(reading_sessions.ended_at, excluded.ended_at)`);
-      for (const s of items) insert.run(userId, deviceId, s.session_id, s.document, s.started_at,
-        s.ended_at, s.seconds, s.utc_offset_minutes, now);
-    });
-    for (const document of new Set<string>(items.map((s: any) => resolveDocument(db, userId, s.document)))) {
+    for (const document of new Set<string>(result.documents.map((d) => resolveDocument(db, userId, d)))) {
       void importBookorbitStats(db, userId, http, { document }).catch(() => {});
     }
-    return c.json({ until: now, accepted_session_ids: items.map((s: any) => s.session_id) });
+    return c.json({ until: now, accepted_session_ids: result.acknowledged, refused: result.refused });
+  });
+
+  // The account's reading as the firmware's session log (/.crosspoint/reading_sessions.jsonl), so a
+  // reader's on-device stats start from this history. Measured sessions come as they are. Time known only
+  // per day (KOReader imports, other readers' counters, BookOrbit) becomes one session per book and day at
+  // local noon, offset SEED_UTC_OFFSET; the days total what the Stats page shows for each book. Days known
+  // only from progress syncs get their real progress and time estimated from print pages.
+  function sessionLog(userId: number, tz: number) {
+    const now = nowSeconds();
+    const resolve = statsAliases(db, userId);
+    const canonical = (d: string) => resolve.get(d) ?? d;
+    const titles = new Map((db.prepare('SELECT document, COALESCE(title, filename) AS title FROM documents WHERE user_id = ?')
+      .all(userId) as { document: string; title: string | null }[]).map((r) => [r.document, r.title]));
+    const titleOf = (d: string) => clipTitle(titles.get(d) ?? titles.get(canonical(d)) ?? '');
+    const lines: { start: number; line: string }[] = [];
+    const add = (doc: string, start: number, secs: number, tz: number, from = 0, to = 0) => lines.push({ start,
+      line: JSON.stringify({ doc, start, secs, tz, from, to, title: titleOf(doc) }) });
+
+    const timed = new Map<string, Map<number, number>>(); // canonical book -> day -> seconds measured
+    for (const s of db.prepare('SELECT document, started_at, seconds, utc_offset_minutes FROM reading_sessions WHERE user_id = ?')
+      .all(userId) as { document: string; started_at: number; seconds: number; utc_offset_minutes: number }[]) {
+      add(s.document, Number(s.started_at), Number(s.seconds), Number(s.utc_offset_minutes));
+      const key = canonical(s.document);
+      const days = timed.get(key) ?? timed.set(key, new Map()).get(key)!;
+      const d = Math.floor((Number(s.started_at) + Number(s.utc_offset_minutes) * 60) / 86400) - EPOCH_DAY;
+      days.set(d, (days.get(d) ?? 0) + Number(s.seconds));
+    }
+    const perDay = new Map<number, number>(); // seeds already on each day, so their starts differ
+    const seed = (document: string, d: number, secs: number, from = 0, to = 0) => {
+      const n = perDay.get(d) ?? 0;
+      const start = (d + EPOCH_DAY) * 86400 + 43200 - SEED_UTC_OFFSET * 60 + n;
+      if (d < 0 || secs < 10 || start + secs > now) return false;
+      perDay.set(d, n + 1);
+      add(document, start, secs, SEED_UTC_OFFSET, from, to);
+      return true;
+    };
+    const books = booksFor(userId).time;
+    for (const [document, t] of books) {
+      for (const [d, seconds] of t.perDay) seed(document, d, Math.min(seconds - (timed.get(document)?.get(d) ?? 0), 86400), 0, 0);
+    }
+    let estimated = false;
+    const bp = (p: number) => Math.round(Math.min(Math.max(p, 0), 1) * 10000);
+    for (const day of readingActivity(db, userId, tz).days) {
+      const d = dayNumber(day.day);
+      for (const b of day.books) {
+        const document = canonical(b.document);
+        if (timed.get(document)?.has(d) || books.get(document)?.perDay.has(d)) continue;
+        const secs = Math.min(Math.round((b.pages ?? 0) * SECONDS_PER_PAGE), 86400);
+        if (seed(document, d, secs, bp(b.from ?? 0), bp(b.to ?? 0))) estimated = true;
+      }
+    }
+    lines.sort((a, b) => a.start - b.start);
+    return { text: lines.map((l) => `${l.line}\n`).join(''), sessions: lines.length, estimated };
+  }
+
+  app.get('/stats/sessions/export', (c) => {
+    c.header('Cache-Control', 'no-store');
+    c.header('Content-Disposition', 'attachment; filename="reading_sessions.jsonl"');
+    return c.body(sessionLog(c.get('user').id, tzFrom(c.req.query('tz'))).text, 200,
+      { 'Content-Type': 'application/x-ndjson; charset=utf-8' });
+  });
+
+  // The export as a link that works without headers for 10 minutes, relative to the server's base URL:
+  // a reader app can't attach the sync login to a download straight to its SD card. `sessions` 0 means
+  // there is nothing to import (readers refuse an empty download); `estimated` that some time is estimated.
+  app.get('/stats/sessions/export-link', (c) => {
+    const tz = tzFrom(c.req.query('tz'));
+    const { sessions, estimated } = sessionLog(c.get('user').id, tz);
+    const token = signSession(c.get('user').id, 600, process.env, SESSIONS_EXPORT_PURPOSE);
+    return c.json({ path: `/api/v1/stats/sessions/export?tz=${tz}&export_token=${token}`, sessions, estimated });
   });
 
   // New firmware uses distinct write URLs so older servers cannot silently discard IDs.
@@ -479,6 +544,7 @@ export function statsRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
     // 2000-01-01 was a Saturday, so (today + 6) % 7 is the weekday with Sunday as 0.
     const weekDays = weekStart === undefined ? 7 : ((today + 6 - Number(weekStart)) % 7) + 1;
 
+    const excludedFinished = excludedCrossPaperDocuments(db, user.id);
     const digest = (read: Set<number>, books: typeof activity.books, pages: number, time: OverviewTime) => {
       const past = [...read].filter((d) => d <= today).sort((a, b) => a - b);
       let longest = 0;
@@ -491,7 +557,8 @@ export function statsRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
       for (let d = read.has(today) ? today : today - 1; read.has(d); d--) current++;
       const history = Buffer.alloc(Math.ceil(days / 8));
       for (const d of past) if (today - d < days) history[(today - d) >> 3] |= 1 << ((today - d) & 7);
-      const finished = books.filter((b) => b.finished_at);
+      const countable = books.filter((b) => !excludedFinished.has(b.document));
+      const finished = countable.filter((b) => b.finished_at);
       return {
         anchor_day: today,
         days,
@@ -499,7 +566,7 @@ export function statsRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
         reading_days: past.length,
         current_streak: current,
         longest_streak: longest,
-        books_finished: books.filter(b => b.completed || b.finished_at).length,
+        books_finished: countable.filter(b => b.completed || b.finished_at).length,
         finished_this_year: finished.filter((b) => new Date((b.finished_at! - tz * 60) * 1000).getUTCFullYear() === year).length,
         pages_read: pages,
         // Reading time as the reader measured it (devices that upload stats); none for synced-only books.

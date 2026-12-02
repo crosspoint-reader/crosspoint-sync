@@ -46,6 +46,11 @@ Acknowledged batches are checkpointed so interrupted uploads can retry safely.
 Only one worker runs at a time. TLS verification stays enabled.
 Worker failures, suspend cancellations and deadlines are shown separately in
 **CrossPoint Sync → Last sync result**; include that message when reporting a problem.
+Version 0.2.8 sends the server hostname during the TLS handshake (SNI), fixing
+connections to reverse proxies that require it to select a certificate. Without
+SNI, these connections could appear as a 10-second connect timeout even with the
+correct private CA. Private CAs still need to be added to `cacert.pem`.
+
 Version 0.2.6 removes the extra CRLF bytes Turbo appends beyond Content-Length.
 Those bytes can trigger a proxy-level HTTP 400 on larger history requests.
 The payload itself is preserved, including any legitimate trailing newlines.
@@ -73,11 +78,29 @@ must first be upgraded by opening them in a current KOReader release.
 
 ## Highlights and bookmarks
 
-Open a book and push progress to upload its annotations. Repeat for older books:
-the all-book statistics backfill does not scan unopened books for annotations.
-Use the manual sync action while a book is open to resend all its live annotations,
-including after clearing server data. No statistics database is required for
-annotation uploads.
+Open a book and push progress to upload its annotations automatically.
+
+For saved books, choose **CrossPoint Sync → Sync all highlights and bookmarks**.
+This runs in the background and scans the books listed in KOReader's saved reading
+history, without opening their documents or requiring Reading statistics. It uses
+saved metadata beside the book or in KOReader's configured metadata location.
+The open book uses its live annotations so unsaved highlights are included.
+
+The result reports annotation books checked, acknowledged changes, and skipped
+files. Unchanged annotations are not resent. If interrupted, run the action again;
+acknowledged batches are remembered. This backfill uploads additions and edits
+only: it never infers deletions from saved files. Normal open-book sync still
+uploads deletions of previously acknowledged annotations.
+
+Missing books/metadata, unreadable files, older annotation formats, and bookmarks
+without saved page numbers are skipped, leaving both reader and server data intact.
+Open an older book once in a current KOReader release to migrate its annotations.
+Books removed from KOReader's saved reading history are outside the scan; open them
+once to add them back. KOReader may limit how many history entries it retains.
+
+The **Sync all reading history now** action still backfills reading statistics and
+checks only the open book's annotations. Use it while a book is open to force a
+resend of its annotations, including after clearing server data.
 
 Highlights retain text, notes, chapter and color. They appear as clippings in the
 app. Bookmark uploads retain the KOReader location, percentage and a summary
@@ -124,15 +147,16 @@ highlight in KOReader to give it a new creation identity.
 
 New manual KOReader/KOInsight imports and plugin uploads share source records and
 are counted once. Imports made before this plugin version stored only aggregates.
-If the plugin reports that an older import cannot be reconciled, re-import the
-**original complete history file** through CrossPoint Settings first. This records
-the source events without duplicating the imported totals. Export an account backup
-before replacing imported history; a smaller history file can replace that book's
-previous imported totals. Firmware stats are kept separately.
+Version 0.2.7 skips books whose older imports cannot be reconciled and continues
+syncing the rest of the library. **Last sync result** lists skipped books; automatic
+sync does not interrupt reading with a conflict popup. The skipped book's saved
+history stays unchanged, and it is retried on later syncs rather than marked uploaded.
+Progress and available annotations still sync independently.
 
-If the complete original history is unavailable, leave that book unsynced rather
-than clearing existing stats to bypass the conflict. A failure stops the current
-sync and reports the book involved.
+No re-import is needed to sync your other books. To also sync a skipped book's
+history, optionally re-import the **original complete history file** through
+CrossPoint Settings. Export an account backup first: a smaller history file can
+replace that book's previous imported totals. Firmware stats are kept separately.
 
 ## Connection and credentials
 

@@ -55,28 +55,63 @@ export function enqueue(
   ).run(userId, connectorId, ev.document, coalesceKey, JSON.stringify(ev), now, now, now);
 }
 
+// Oldest first. A book's due position still goes before that book's highlights, since adding a
+// highlight can make a service's copy look newer; other books never hold them back. Due positions
+// are grouped by book once per drain, so a large highlight backlog costs one pass, not one per row.
+const CLAIM_READY = `WITH due_positions AS (
+         SELECT user_id, connector_id, document, MAX(next_try_at) AS at FROM connector_queue
+         WHERE status = 'pending' AND next_try_at <= ? AND kind NOT LIKE 'highlight:%'
+         GROUP BY user_id, connector_id, document
+       )
+       SELECT q.id, q.user_id, q.connector_id, q.document, q.kind, q.payload, q.attempts, q.status, q.next_try_at, q.last_error
+       FROM connector_queue q
+       LEFT JOIN due_positions d ON d.user_id = q.user_id AND d.connector_id = q.connector_id AND d.document = q.document
+       WHERE q.status = 'pending' AND q.next_try_at <= ?
+       ORDER BY CASE WHEN q.kind LIKE 'highlight:%' THEN MAX(q.next_try_at, COALESCE(d.at, 0)) ELSE q.next_try_at END,
+         q.kind LIKE 'highlight:%', q.next_try_at, q.id
+       LIMIT ?`;
+
 export function claimReady(db: DB, limit: number, now = nowSeconds()): QueueRow[] {
-  return db
-    .prepare(
-      `SELECT id, user_id, connector_id, document, kind, payload, attempts, status, next_try_at, last_error
-       FROM connector_queue
-       WHERE status = 'pending' AND next_try_at <= ?
-       ORDER BY next_try_at
-       LIMIT ?`
-    )
-    .all(now, limit) as unknown as QueueRow[];
+  return db.prepare(CLAIM_READY).all(now, now, limit) as unknown as QueueRow[];
 }
 
-/**
- * A row carries the payload it was claimed with: an event that replaced it while it was
- * being delivered is a different payload, and stays pending instead of being marked done.
- */
-export function markDone(db: DB, row: number | Pick<QueueRow, 'id' | 'payload'>, now = nowSeconds()): void {
-  if (typeof row === 'number') {
-    db.prepare(`UPDATE connector_queue SET status = 'done', updated_at = ? WHERE id = ?`).run(now, row);
-    return;
-  }
-  db.prepare(`UPDATE connector_queue SET status = 'done', updated_at = ? WHERE id = ? AND payload = ?`).run(now, row.id, row.payload);
+// Status updates match the payload that was processed: a newer event that replaced the row
+// meanwhile (say, from a pull's fan-out during the push) stays pending.
+export function markDone(db: DB, row: Pick<QueueRow, 'id' | 'payload'>, now = nowSeconds()): void {
+  db.prepare(`UPDATE connector_queue SET status = 'done', updated_at = ? WHERE id = ? AND payload = ?`)
+    .run(now, row.id, row.payload);
+}
+
+/** Whether this clipping, with the same text and note, was already delivered or is queued. */
+export function highlightQueued(
+  db: DB,
+  userId: number,
+  connectorId: string,
+  document: string,
+  kind: string,
+  h: OutboundEvent['highlight']
+): boolean {
+  const row = db.prepare(
+    `SELECT payload FROM connector_queue
+     WHERE user_id = ? AND connector_id = ? AND document = ? AND kind = ? AND status IN ('done', 'pending')`
+  ).get(userId, connectorId, document, kind) as { payload: string } | undefined;
+  if (!row) return false;
+  const prev = (JSON.parse(row.payload) as OutboundEvent).highlight;
+  return prev?.text === h?.text && (prev?.note ?? null) === (h?.note ?? null);
+}
+
+/** The row as it stands now, if it is still pending and due. */
+export function readyRow(db: DB, id: number, now = nowSeconds()): QueueRow | undefined {
+  return db.prepare(
+    `SELECT id, user_id, connector_id, document, kind, payload, attempts, status, next_try_at, last_error
+     FROM connector_queue WHERE id = ? AND status = 'pending' AND next_try_at <= ?`
+  ).get(id, now) as unknown as QueueRow | undefined;
+}
+
+/** Put a row off until `at` without counting an attempt (the service was busy, nothing was sent). */
+export function markDeferred(db: DB, row: Pick<QueueRow, 'id' | 'payload'>, at: number, now = nowSeconds()): void {
+  db.prepare(`UPDATE connector_queue SET next_try_at = ?, updated_at = ? WHERE id = ? AND payload = ? AND status = 'pending'`)
+    .run(Math.max(at, now + 1), now, row.id, row.payload);
 }
 
 /** Record a failed attempt: reschedule with backoff, or dead-letter past the cap. */
@@ -154,4 +189,4 @@ export function queueErrors(
   return rows.map((r) => ({ ...r, titles: (JSON.parse(r.titles) as string[]).sort() }));
 }
 
-export const _internals = { MAX_ATTEMPTS, BACKOFF, withTransaction };
+export const _internals = { MAX_ATTEMPTS, BACKOFF, CLAIM_READY, withTransaction };

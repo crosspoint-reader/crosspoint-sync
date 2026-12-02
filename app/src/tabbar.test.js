@@ -7,7 +7,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 vi.mock('@sosweetham/tauri-plugin-system-components-api', () => ({
   configureTabBar: vi.fn(), onTabSelected: vi.fn(), onTabBarLayoutChanged: vi.fn(),
   showTabBar: vi.fn(), hideTabBar: vi.fn(), removeTabBar: vi.fn(),
-  createComponent: vi.fn(), removeComponent: vi.fn(), onComponentEvent: vi.fn(),
+  createComponent: vi.fn(), removeComponent: vi.fn(), updateComponent: vi.fn(), onComponentEvent: vi.fn(),
 }))
 import * as native from '@sosweetham/tauri-plugin-system-components-api'
 import { invoke } from '@tauri-apps/api/core'
@@ -87,4 +87,41 @@ it('uses adaptive tabs, tracks side insets, and routes the native back button', 
   expect(unregister).toHaveBeenCalledTimes(2)
   expect(document.documentElement.style.getPropertyValue('--native-inset-right')).toBe('')
   expect(document.documentElement.classList.contains('native-adaptive')).toBe(false)
+})
+
+it('gives a native button its menu, updates it in place, and routes the chosen item', async () => {
+  vi.resetModules()
+  env.isApp = true
+  invoke.mockResolvedValue(true)
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('iPhone')
+  for (const name of ['configureTabBar', 'showTabBar', 'removeTabBar', 'createComponent', 'removeComponent', 'updateComponent']) native[name].mockResolvedValue()
+  const unregister = vi.fn()
+  native.onTabSelected.mockResolvedValue({ unregister })
+  native.onTabBarLayoutChanged.mockResolvedValue({ unregister })
+  native.onComponentEvent.mockResolvedValue({ unregister })
+  const nav = await import('./tabbar.js')
+  await nav.initializeNavigation()
+  const onClick = vi.fn()
+  const onSelect = vi.fn()
+  const share = { id: 'share', title: 'Share', sfSymbol: 'square.and.arrow.up' }
+  const remove = { id: 'remove', title: 'Remove', sfSymbol: 'trash', destructive: true }
+  const hook = renderHook(({ menu }) => nav.useNativeButton('more', { sfSymbol: 'ellipsis', anchor: 'topTrailing', label: 'More', menu }, onClick, onSelect), {
+    initialProps: { menu: [share, remove] },
+  })
+  const unmount = nav.mountTabBar([{ id: '#/', title: 'Library', sfSymbol: 'books.vertical' }], '#/')
+  await vi.waitFor(() => expect(native.createComponent).toHaveBeenCalledWith({
+    id: 'more', kind: 'button', navigation: 'trailing', props: { sfSymbol: 'ellipsis', label: 'More', menu: [share, remove] },
+  }))
+  act(() => native.onComponentEvent.mock.calls[0][0]({ id: 'more', event: 'select', detail: 'remove' }))
+  expect(onSelect).toHaveBeenCalledWith('remove')
+  expect(onClick).not.toHaveBeenCalled()
+
+  // The same items re-rendered change nothing; a different list updates the live button.
+  hook.rerender({ menu: [{ ...share }, { ...remove }] })
+  expect(native.updateComponent).not.toHaveBeenCalled()
+  hook.rerender({ menu: [remove] })
+  expect(native.updateComponent).toHaveBeenCalledWith('more', { menu: [remove] })
+  expect(native.createComponent).toHaveBeenCalledOnce()
+  hook.unmount()
+  unmount()
 })

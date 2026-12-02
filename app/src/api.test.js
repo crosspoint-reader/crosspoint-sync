@@ -7,7 +7,7 @@ const fetchMock = vi.fn()
 vi.stubGlobal('fetch', fetchMock)
 // Node's experimental localStorage can shadow jsdom's storage in Vitest.
 vi.stubGlobal('localStorage', new JSDOM('', { url: 'https://app.test' }).window.localStorage)
-const { api, cached, loadSession, login, logout, saveSession, hostedServerUrl, setShowUntitled, showUntitled } = await import('./api.js')
+const { api, cached, loadSession, login, logout, saveSession, hostedServerUrl, setShowUntitled, showUntitled, withServerCovers } = await import('./api.js')
 const session = (username, server = 'https://sync.test') => ({ server, username, key: 'key' })
 const prefix = (s) => `crosspoint-offline:v2:${s.username}@${s.server}`
 const progress = '/api/v1/progress?limit=500'
@@ -17,6 +17,20 @@ beforeEach(async () => {
   await logout()
   localStorage.clear()
   fetchMock.mockReset()
+})
+
+it('saves Kagi categories using the reader timezone', async () => {
+  const offset = vi.spyOn(Date.prototype, 'getTimezoneOffset').mockReturnValue(480)
+  try {
+    fetchMock.mockResolvedValueOnce(response({ ok: true }))
+    await api.saveCrossPaperKagi(session('reader'), ['world'])
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://sync.test/api/v1/newspaper/kagi?tz=480',
+      expect.objectContaining({ method: 'PUT' }),
+    )
+  } finally {
+    offset.mockRestore()
+  }
 })
 
 it('keeps saved goals offline and rejects a late read after removal', async () => {
@@ -35,6 +49,17 @@ it('keeps saved goals offline and rejects a late read after removal', async () =
   finish(response(original))
   await expect(oldRead).rejects.toMatchObject({ stale: true })
   expect(cached.readingGoals(s)).toEqual({ year, goals: [] })
+})
+
+it('invalidates an in-flight goal count when the CrossPaper preference changes', async () => {
+  const s = session('reader')
+  let finish
+  fetchMock.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  const pending = api.readingGoals(s)
+  fetchMock.mockResolvedValueOnce(response({ include_finished: true }))
+  await api.setCrossPaperCounts(s, true)
+  finish(response({ year: 2026, goals: [{ year: 2026, target: 12, completed: 2 }] }))
+  await expect(pending).rejects.toMatchObject({ stale: true })
 })
 
 it('keeps the newest successful goal snapshot when overlapping reads finish out of order', async () => {
@@ -108,6 +133,26 @@ it('serializes the explicit clippings recreation destination choice', async () =
   expect(fetchMock).toHaveBeenCalledWith('https://sync.test/api/v1/connectors/microblog/clipping-posts/book/recreate', expect.objectContaining({
     method: 'POST', body: '{"target":"current"}',
   }))
+})
+
+describe('library covers', () => {
+  it('makes covers served by the sync server absolute, and leaves other covers alone', () => {
+    const session = { server: 'https://sync.example/reading', username: 'u', key: 'k' }
+    const data = withServerCovers(session, {
+      items: [
+        { document: 'a', cover_url: '/api/v1/library/covers/0123456789abcdef0123456789abcdef' },
+        { document: 'b', cover_url: 'https://covers.openlibrary.org/b/id/1-L.jpg' },
+        { document: 'c', cover_url: null },
+      ],
+      url: '/api/v1/library/covers/fedcba9876543210fedcba9876543210',
+    })
+    expect(data.items.map((b) => b.cover_url)).toEqual([
+      'https://sync.example/reading/api/v1/library/covers/0123456789abcdef0123456789abcdef',
+      'https://covers.openlibrary.org/b/id/1-L.jpg',
+      null,
+    ])
+    expect(data.url).toBe('https://sync.example/reading/api/v1/library/covers/fedcba9876543210fedcba9876543210')
+  })
 })
 
 describe('prefixed server URLs', () => {
@@ -384,4 +429,9 @@ it('invalidates a looked-up cover on metadata edits and rejects a pre-edit looku
   finish(response({ url: 'https://covers.test/wrong.jpg' }))
   await expect(pending).rejects.toMatchObject({ stale: true })
   expect(cached.cover(s, 'book')).toBeNull()
+})
+
+it('surfaces connector search errors instead of returning an empty library', async () => {
+  fetchMock.mockResolvedValueOnce(response({ books: [], error: 'Readwise Reader is rate limited; try again later' }))
+  await expect(api.searchConnector(session('reader'), 'readwise-reader', 'Dawn')).rejects.toThrow('rate limited')
 })

@@ -20,6 +20,15 @@ it('keeps goal cards absent until a target is selected for the current year', ()
   expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('12')
 })
 
+it('refreshes goal progress when the CrossPaper count preference changes', async () => {
+  api.readingGoals.mockResolvedValueOnce({ year, goals: [{ year, target: 12, completed: 2 }] })
+    .mockResolvedValueOnce({ year, goals: [{ year, target: 12, completed: 1 }] })
+  render(<ReadingGoals session={session} />)
+  await screen.findByText('2 of 12 books finished')
+  fireEvent(window, new Event('crosspoint-goals-changed'))
+  await screen.findByText('1 of 12 books finished')
+})
+
 it('saves an explicit target, retains it on failed writes, and removes it', async () => {
   const { rerender } = render(<ReadingGoals session={session} />)
   const target = await screen.findByLabelText('Books to finish')

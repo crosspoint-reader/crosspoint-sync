@@ -140,7 +140,8 @@ open class ReadingWidget : AppWidgetProvider() {
             utc.add(Calendar.DATE, -1)
           }
           data.put("history_days", dates).put("history_known", true).put("current_streak", o.optInt("current_streak"))
-            .put("longest_streak", o.optInt("longest_streak")).put("snapshot_day", day())
+            .put("longest_streak", o.optInt("longest_streak")).put("finished_this_year", o.optInt("finished_this_year"))
+            .put("snapshot_day", day())
         }
         get(session, "/api/v1/account/reading-goals?tz=$tz")?.let { g ->
           loaded++
@@ -158,7 +159,9 @@ open class ReadingWidget : AppWidgetProvider() {
             .put("author", current?.takeUnless { it.isNull("author") }?.optString("author") ?: "")
             .put("percent", current?.let { ((it.optDouble("percentage", 0.0).takeIf { value -> value.isFinite() } ?: 0.0).coerceIn(0.0, 1.0) * 100).roundToInt() } ?: -1)
             .put("book_document", current?.optString("document") ?: JSONObject.NULL)
+          // A cover from the server's own library is a path on the server: resolve it like the app does.
           val url = current?.takeUnless { it.isNull("cover_url") }?.optString("cover_url")
+            ?.let { if (it.startsWith("/")) session.getString("server") + it else it }
           val old = data.takeUnless { it.isNull("cover_url") }?.optString("cover_url")
           changedCover = url != old || current?.optString("document") != oldDocument || !hasCover
           if (changedCover && url != null) cover = runCatching { coverPng(url) }.getOrNull()
@@ -279,7 +282,7 @@ open class ReadingWidget : AppWidgetProvider() {
             val recent = if (data.optInt("recent_finished_year") == year()) data.optJSONArray("recent_finished") ?: JSONArray() else JSONArray()
             val lines = (0 until minOf(4, recent.length())).map { "✓  ${recent.getJSONObject(it).optString("title")}" }
             views.setViewVisibility(R.id.widget_detail, View.VISIBLE)
-            views.setTextViewText(R.id.widget_detail, if (lines.isEmpty()) "Every finished book this year counts." else "RECENTLY FINISHED\n\n" + lines.joinToString("\n\n"))
+            views.setTextViewText(R.id.widget_detail, if (lines.isEmpty()) "Finish a book to see it here." else "RECENTLY FINISHED\n\n" + lines.joinToString("\n\n"))
           }
         }
       }

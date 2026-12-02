@@ -5,9 +5,12 @@ import { PNG } from 'pngjs';
 type Point = { x: number; y: number };
 type Rotate = { cx: number; cy: number; angle: number };
 const fonts = new Map<string, Font>();
-function fontFor(weight: 'regular' | 'semibold' | 'bold'): Font {
+/** Lora in three weights, plus a blackletter face for the CrossPaper masthead. */
+export type Weight = 'regular' | 'semibold' | 'bold' | 'masthead';
+function fontFor(weight: Weight): Font {
   if (!fonts.has(weight)) {
-    const bytes = fs.readFileSync(new URL(`../../assets/fonts/sleep-journal/lora-${weight}.woff`, import.meta.url));
+    const file = weight === 'masthead' ? 'crosspaper/masthead.woff' : `sleep-journal/lora-${weight}.woff`;
+    const bytes = fs.readFileSync(new URL(`../../assets/fonts/${file}`, import.meta.url));
     fonts.set(weight, opentype.parse(new Uint8Array(bytes).buffer));
   }
   return fonts.get(weight)!;
@@ -32,24 +35,28 @@ export class SleepGraphics {
   }
   fill(contours: Point[][], gray = 0) {
     const edges: [Point, Point][] = [];
-    let minY = this.height, maxY = 0;
+    let minY = this.height, maxY = 0, minX = this.width, maxX = 0;
     for (const points of contours) for (let i = 0; i < points.length; i++) {
       const a = points[i], b = points[(i + 1) % points.length];
       if (a.y !== b.y) edges.push([a,b]);
       minY = Math.min(minY, a.y); maxY = Math.max(maxY, a.y);
+      minX = Math.min(minX, a.x); maxX = Math.max(maxX, a.x);
     }
+    // Only the columns the shape spans: the same pixels, far less work for small shapes.
+    const x0 = Math.max(0, Math.floor(minX)), x1 = Math.min(this.width, Math.ceil(maxX) + 1);
+    if (x1 <= x0) return;
     for (let y = Math.max(0, Math.floor(minY)); y < Math.min(this.height, Math.ceil(maxY)); y++) {
-      const coverage = new Float32Array(this.width);
+      const coverage = new Float32Array(x1 - x0);
       for (const dy of [.25,.75]) {
         const scan = y + dy, xs: number[] = [];
         for (const [a,b] of edges) if ((a.y <= scan && b.y > scan) || (b.y <= scan && a.y > scan)) xs.push(a.x + (scan - a.y) * (b.x - a.x) / (b.y - a.y));
         xs.sort((a,b) => a - b);
         for (let i = 0; i + 1 < xs.length; i += 2) {
           const left = Math.max(0, xs[i]), right = Math.min(this.width, xs[i + 1]);
-          for (let x = Math.floor(left); x < Math.ceil(right); x++) if (x >= 0 && x < this.width) coverage[x] += .5 * Math.max(0, Math.min(x + 1, right) - Math.max(x, left));
+          for (let x = Math.floor(left); x < Math.ceil(right); x++) if (x >= x0 && x < x1) coverage[x - x0] += .5 * Math.max(0, Math.min(x + 1, right) - Math.max(x, left));
         }
       }
-      for (let x = 0; x < this.width; x++) if (coverage[x]) this.pixel(x, y, gray, Math.min(1, coverage[x]));
+      for (let x = x0; x < x1; x++) if (coverage[x - x0]) this.pixel(x, y, gray, Math.min(1, coverage[x - x0]));
     }
   }
   line(x1: number, y1: number, x2: number, y2: number, thickness = 1, gray = 0) {
@@ -78,7 +85,10 @@ export class SleepGraphics {
       this.roundRect(x+border,y+border,width-2*border,height-2*border,Math.max(0,radius-border),gray);
     } else this.fill([points], gray);
   }
-  text(text: string, x: number, baseline: number, size: number, options: { weight?: 'regular' | 'semibold' | 'bold'; align?: 'left' | 'center' | 'right'; maxWidth?: number; tracking?: number; gray?: number; rotate?: Rotate } = {}) {
+  measure(text: string, size: number, weight: Weight = 'regular'): number {
+    return fontFor(weight).getAdvanceWidth(text, size, { kerning: true });
+  }
+  text(text: string, x: number, baseline: number, size: number, options: { weight?: Weight; align?: 'left' | 'center' | 'right'; maxWidth?: number; tracking?: number; gray?: number; rotate?: Rotate } = {}) {
     const font = fontFor(options.weight ?? 'regular');
     const settings = { kerning: true, tracking: options.tracking ?? 0 };
     const measured = font.getAdvanceWidth(text, size, settings);

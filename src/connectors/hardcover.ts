@@ -176,12 +176,98 @@ async function accessToken(cred: Credential, http: HttpTransport): Promise<strin
   return tokens.access_token;
 }
 
+// Hardcover allows about 60 requests a minute per account and answers 429 to a burst of
+// about 10 (#158). Each token gets a small bucket: BURST requests can go at once, and one
+// more becomes free every refillMs() (50 a minute by default). A 429 empties the bucket
+// until Hardcover's reset time. HARDCOVER_REFILL_MS=0 turns this off (tests).
+//
+// The queue drain is one loop for every user and connector, so a Hardcover wait must stay
+// short: busyUntil() puts a push off unless the bucket already holds every request it can
+// make, and a request that would wait out a 429 cooldown is answered as rate limited
+// without being sent. BURST covers the longest push: a new book's two lookups and four writes.
+const BURST = 6;
+const MAX_INLINE_WAIT_MS = 5000;
+const refillMs = () => Number(process.env.HARDCOVER_REFILL_MS ?? 1200);
+
+interface Bucket { tokens: number; at: number }
+const buckets = new Map<string, Bucket>();
+
+/** The bucket filled up to `now`. `at` past `now` is a 429 cooldown: nothing refills before it. */
+function bucket(token: string, now: number): Bucket {
+  if (buckets.size > 1000) {
+    // A full bucket past its cooldown is the same as none.
+    for (const [t, x] of buckets) if (x.at <= now && x.tokens + (now - x.at) / refillMs() >= BURST) buckets.delete(t);
+  }
+  const b = buckets.get(token) ?? { tokens: BURST, at: now };
+  if (now > b.at) {
+    b.tokens = Math.min(BURST, b.tokens + (now - b.at) / refillMs());
+    b.at = now;
+  }
+  buckets.set(token, b);
+  return b;
+}
+
+/** Milliseconds until `need` requests on this token could go out without waiting. */
+export function hardcoverWaitMs(token: string, need: number, now = Date.now()): number {
+  if (refillMs() <= 0) return 0;
+  const b = bucket(token, now);
+  const short = Math.max(0, Math.min(need, BURST) - b.tokens);
+  return Math.max(0, b.at - now) + Math.ceil(short * refillMs());
+}
+
+/**
+ * Take a slot for one request; false when the wait would hold the drain too long, or with
+ * `wait` false when no slot is free right now.
+ */
+async function takeSlot(token: string, wait = true): Promise<boolean> {
+  if (refillMs() <= 0) return true;
+  for (let i = 0; i < 3; i++) {
+    const ms = hardcoverWaitMs(token, 1);
+    if (ms > (wait ? MAX_INLINE_WAIT_MS : 0)) return false;
+    if (ms > 0) await new Promise((resolve) => setTimeout(resolve, ms));
+    const b = bucket(token, Date.now());
+    if (b.tokens >= 1) {
+      b.tokens -= 1;
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Seconds Hardcover asks us to wait after a 429: ratelimit-reset or retry-after, else 30. */
+export function resetSeconds(headers?: { get(name: string): string | null }, now = Date.now()): number {
+  const raw = headers?.get('ratelimit-reset') ?? headers?.get('retry-after') ?? null;
+  let secs = NaN;
+  if (raw != null && raw.trim() !== '') {
+    const n = Number(raw);
+    if (Number.isFinite(n)) secs = n > 1e9 ? n - now / 1000 : n; // epoch seconds or a delay
+    else secs = (Date.parse(raw) - now) / 1000; // an HTTP date
+  }
+  if (!Number.isFinite(secs) || secs <= 0) secs = 30;
+  return Math.min(300, Math.ceil(secs));
+}
+
+function rateLimited(token: string, headers?: { get(name: string): string | null }): void {
+  if (refillMs() <= 0) return;
+  const now = Date.now();
+  const b = bucket(token, now);
+  b.tokens = 0;
+  b.at = Math.max(b.at, now + resetSeconds(headers, now) * 1000);
+}
+
+/** Forget every bucket (tests). */
+export function _resetHardcoverLimits(): void {
+  buckets.clear();
+}
+
 async function gql(
   http: HttpTransport,
   token: string,
   query: string,
-  variables: Record<string, unknown>
+  variables: Record<string, unknown>,
+  opts: { wait?: boolean } = {}
 ): Promise<{ data?: any; errors?: { message: string }[]; status: number }> {
+  if (!(await takeSlot(token, opts.wait ?? true))) return { status: 429, errors: [{ message: 'rate limited' }] };
   const res = await http(ENDPOINT, {
     method: 'POST',
     headers: {
@@ -190,6 +276,7 @@ async function gql(
     },
     body: JSON.stringify({ query, variables }),
   });
+  if (res.status === 429) rateLimited(token, res.headers);
   if (res.status === 401 || res.status === 403) {
     // Body: { error: "invalid_token" | "insufficient_scope" | ..., error_description, scope }
     let body: { error?: string; error_description?: string; scope?: string } = {};
@@ -253,6 +340,10 @@ async function match(
      }`,
     { q }
   );
+  // A refused lookup is not "no such book": saving that would leave the book unmatched.
+  if (r.status === 429 || r.status >= 500) {
+    throw new ConnectorOperationError(r.status === 429 ? 'rate limited' : `server ${r.status}`, true);
+  }
   if (r.errors?.length || !r.data) return null;
   const hits = extractSearchHits(r.data);
   if (hits.length === 0) return null;
@@ -383,6 +474,25 @@ function pickEdition(meUb: any, data: any): Edition | null {
     }
   }
   return null;
+}
+
+/**
+ * Put a push off unless this account's bucket already holds every request it can make, so
+ * nothing sleeps in the shared drain. A quote is one request and a progress push up to four
+ * (Ctx, status, OpenRead, the read write; duplicate-read cleanup never waits). A book with
+ * no match yet first costs up to two lookups (currently reading, Search).
+ */
+async function busyUntil(
+  cred: Credential,
+  ev: OutboundEvent,
+  http: HttpTransport,
+  matched = false
+): Promise<number | null> {
+  if (refillMs() <= 0) return null;
+  const token = await accessToken(cred, http);
+  const need = (ev.kind === 'highlight' ? 1 : 4) + (matched ? 0 : 2);
+  const wait = hardcoverWaitMs(token, need);
+  return wait > 0 ? Math.ceil((Date.now() + wait) / 1000) : null;
 }
 
 /**
@@ -618,10 +728,12 @@ async function push(
   }
   // Clean up duplicate open reads (our insert racing Hardcover's auto-create
   // left some users with two). Best effort: the write above already landed, and
-  // any survivor gets caught on the next push.
+  // any survivor gets caught on the next push, so this never waits for the budget.
   for (const dup of openReads.slice(1)) {
     if (dup?.id != null) {
-      await gql(http, token, `mutation DelRead($id: Int!) { delete_user_book_read(id: $id) { id } }`, { id: dup.id });
+      const del = await gql(http, token, `mutation DelRead($id: Int!) { delete_user_book_read(id: $id) { id } }`,
+        { id: dup.id }, { wait: false });
+      if (del.status === 429) break;
     }
   }
   return { ok: true };
@@ -630,8 +742,9 @@ async function push(
 /**
  * A clipping becomes a "quote" reading-journal entry on the book, with the
  * reader's note (if any) after it. Modeled on Billiam/hardcoverapp.koplugin.
- * ponytail: insert-only, so a retry after a lost response or an edited clipping
- * posts the quote again; look up existing entries first if that shows up.
+ * Insert-only, so a request Hardcover answered is never resent: a retry would
+ * post a copy.
+ * An edited clipping still posts a new quote.
  */
 async function pushQuote(
   http: HttpTransport,
@@ -658,8 +771,8 @@ async function pushQuote(
         entry,
         privacy_setting_id: privacySettingId,
         tags: [],
-        // Date the quote by when it was highlighted, so a backfill doesn't stamp them all today.
-        ...(h.highlightedAt ? { action_at: new Date(h.highlightedAt * 1000).toISOString().slice(0, 10) } : {}),
+        // Hardcover accepts full ISO timestamps despite declaring action_at as a date scalar.
+        ...(h.highlightedAt ? { action_at: new Date(h.highlightedAt * 1000).toISOString() } : {}),
       },
     }
   );
@@ -668,8 +781,16 @@ async function pushQuote(
   if (res.status === 403) return { ok: false, retryable: false, error: res.errors?.[0]?.message ?? 'forbidden' };
   const auth = classify(res);
   if (auth) return auth;
-  if (res.data?.insert_reading_journal?.reading_journal?.id == null) {
-    return { ok: false, retryable: true, error: 'quote write not confirmed (empty response)' };
+  // A non-2xx reply (HTML or empty body) means the write was refused, not answered.
+  if (res.status < 200 || res.status >= 300) {
+    return { ok: false, retryable: res.status === 408, error: `quote write failed (HTTP ${res.status})` };
+  }
+  // Hardcover can create the quote and still return reading_journal as null
+  // (#148). A 200 without errors may have written it, so don't retry it; only
+  // 429/5xx (above) are retried.
+  if (res.data?.insert_reading_journal == null) {
+    // Nothing at all came back, so the quote may be missing. Log it, don't resend.
+    console.warn(JSON.stringify({ msg: 'hardcover: quote write not confirmed (empty response), not retried', bookId }));
   }
   return { ok: true };
 }
@@ -680,6 +801,8 @@ export const hardcoverConnector: Connector = {
   tier: 1,
   capabilities: { read: false, write: true },
   carries: ['progress', 'finished', 'highlight'],
+  highlightsAppendOnly: true,
+  busyUntil,
   options: [
     { key: 'highlights', label: 'Post highlights as journal quotes', default: false, gates: 'highlight' },
     {

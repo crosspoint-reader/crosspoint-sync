@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import HistoryImport from './HistoryImport.jsx'
+import ReaderStats from './ReaderStats.jsx'
 import MicroblogPosting from './MicroblogPosting.jsx'
 import ReadingGoals from './ReadingGoals.jsx'
 import { openUrl } from '@tauri-apps/plugin-opener'
@@ -7,8 +8,10 @@ import { onOpenUrl } from '@tauri-apps/plugin-deep-link'
 import { ArrowLeft, ChevronRight, Copy, KeyRound, ListChecks, Loader2, LogOut, Monitor, Moon, RefreshCw, Search, Server, ShieldCheck, Sun, Trash2, UserX } from 'lucide-react'
 import SparkMD5 from 'spark-md5'
 import { api, isApp, setShowUntitled, showUntitled } from './api.js'
+import { setShowCrossPaper, showCrossPaper } from './CrossPaper.jsx'
+import { setIncludeCrossPaperInFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
 import { ActionSheet, Bone, Card, EmptyState, notify, Toggle, useLoad } from './ui.jsx'
-import { saveFile } from './shareCard.js'
+import { saveFile, savedMessage } from './shareCard.js'
 import { useNativeBack } from './tabbar.js'
 
 // Appearance: follow the system, or force light or dark.
@@ -44,8 +47,8 @@ const HINTS = {
   hardcover: 'Syncs your reading progress and shelf status to Hardcover, and your highlights if you turn them on.',
   microblog: 'Keeps your Currently reading and Finished reading bookshelves in sync. Optional clipping sync publishes one post per book and updates its generated content on later syncs, replacing edits made on Micro.blog.',
   readwise: 'Syncs your highlights to Readwise.',
-  'readwise-reader': 'Archives books in Reader when you finish them, and brings your Reader progress back.',
-  kosync: 'Mirrors your reading progress to another KOReader-compatible (KOSync) server. For Calibre-Web, use your library URL ending in /kosync.',
+  'readwise-reader': 'Syncs reading progress both ways for matched books, adds your clippings as highlights, and archives finished books. Clippings on a book that is not in Reader go to their own Readwise book. Does not import your Reader library or highlights.',
+  kosync: 'Syncs your reading progress both ways with another KOReader-compatible (KOSync) server. For Calibre-Web, use your library URL ending in /kosync.',
   bookfusion: 'Syncs reading progress with BookFusion. You approve the request on bookfusion.com.',
   audiobookshelf: 'Keeps your place between the ebook and the audiobook. Create an API key in Audiobookshelf under Settings, Users, API Keys.',
   jellyfin: 'Syncs reading progress with your Jellyfin book library (Jellyfin 12.0 or newer). Sign in with your Jellyfin username and password.',
@@ -532,7 +535,7 @@ function Service({ session, conn, onChange }) {
               onClick={() =>
                 act('sync', async () => {
                   const r = await api.syncConnector(session, conn.id)
-                  const queued = r?.queued ? `${r.queued} item${r.queued === 1 ? '' : 's'} queued` : 'No synced items to queue'
+                  const queued = r?.queued ? `${r.queued} item${r.queued === 1 ? '' : 's'} queued` : conn.id === 'readwise-reader' ? 'No eligible books to send. Sync a book from your device and check its Reader match in Connected services.' : 'No synced items to queue'
                   notify({
                     title: `Syncing to ${conn.name}`,
                     detail: r?.pulled === undefined ? queued : `${r.pulled} position${r.pulled === 1 ? '' : 's'} pulled, ${queued.toLowerCase()}`,
@@ -705,6 +708,41 @@ function UntitledBooks() {
   )
 }
 
+// Remembered on this device. CrossPaper keeps working when hidden: shared links still open it.
+function CrossPaperShown({ session }) {
+  const [on, setOn] = useState(showCrossPaper)
+  const countFinished = useIncludeCrossPaperInFinishedBooks(session)
+  const [saving, setSaving] = useState(false)
+  return (
+    <>
+      <label className="flex items-center gap-3 px-4 py-3 text-sm font-medium text-stone-800">
+        <span className="flex-1">Show CrossPaper{isApp ? ' in Browse' : ''}</span>
+        <Toggle
+          checked={on}
+          label="Show CrossPaper"
+          onChange={(next) => {
+            setShowCrossPaper(next)
+            setOn(next)
+          }}
+        />
+      </label>
+      {on && <label className="flex items-center gap-3 px-4 py-3 pl-8 text-sm font-medium text-stone-800">
+        <span className="flex-1">Count CrossPaper editions as finished books</span>
+        <Toggle checked={countFinished} label="Count CrossPaper editions as finished books" onChange={async (next) => {
+          if (saving) return
+          setSaving(true)
+          try {
+            await api.setCrossPaperCounts(session, next)
+            setIncludeCrossPaperInFinishedBooks(next, session)
+          } catch (error) {
+            notify({ error: true, title: "Couldn't save CrossPaper count setting", detail: error.message })
+          } finally { setSaving(false) }
+        }} />
+      </label>}
+    </>
+  )
+}
+
 // Pause books in progress after N days without new progress (0 = never).
 function AutoPause({ session }) {
   const [data, error, reload] = useLoad(() => api.autoPause(session), [session], `auto-pause ${session.username}@${session.server}`)
@@ -862,12 +900,7 @@ export function AccountTransfer({ session }) {
     setSaved(null)
     try {
       const data = await api.exportAccount(session)
-      const result = await saveFile(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), 'crosspoint-sync-account.json')
-      const filename = result.where.split('/').pop()
-      const ios = isApp && (/iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
-      setSaved(ios
-        ? `Saved ${filename} in the Files app: Browse → On My iPhone/iPad → CrossPoint Sync.`
-        : isApp ? `Saved ${filename} to ${result.where.startsWith('Download/CrossPoint Sync/') ? 'Downloads → CrossPoint Sync' : 'your Downloads folder'}.` : `Downloaded ${filename}. Check your browser’s downloads.`)
+      setSaved(savedMessage(await saveFile(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), 'crosspoint-sync-account.json')))
     } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
     finally { setBusy(false) }
   }
@@ -1105,9 +1138,9 @@ export default function Settings({ session, theme, onSession, onLogout, onSignIn
   const host = new URL(session.server).host
   const section = 'mt-8 font-display text-xl font-semibold text-stone-900'
   return (
-    <div className="settings-page max-w-2xl px-4 pt-2 pb-8 md:px-8 md:pt-6 lg:px-12">
+    <div className="settings-page max-w-2xl px-4 pt-2 pb-8 md:px-8 md:pt-6 lg:max-w-none lg:px-12">
       <div className="settings-header flex min-h-11 items-center gap-6">
-        <a href="#/" aria-label="Back to Library" className="native-hide grid size-11 shrink-0 place-items-center rounded-full text-brand-600 transition active:bg-stone-200/70 md:hover:bg-stone-100">
+        <a href="#/" aria-label="Back to Library" className="native-hide grid size-11 shrink-0 place-items-center rounded-full text-brand-600 transition active:bg-stone-200/70 md:hidden">
           <ArrowLeft className="size-6" strokeWidth={2} />
         </a>
         <h1 className="font-display text-3xl font-semibold tracking-tight text-stone-900 md:text-4xl">Settings</h1>
@@ -1123,47 +1156,57 @@ export default function Settings({ session, theme, onSession, onLogout, onSignIn
         </div>
       </Card>
 
-      <h2 className={section}>Library</h2>
-      <p className="mt-1 text-sm text-stone-500">Books your reader synced without a title or author are hidden. Show them to see their progress and last sync, then add the title and author so they match.</p>
-      <Card className="mt-3 divide-y divide-stone-100">
-        <UntitledBooks />
-        {isApp && <CatalogsLink />}
-      </Card>
+      {/* Wide screens: reading and account settings on the left, services and
+          data transfer on the right. Source order stays the phone order. */}
+      <div className="lg:grid lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:gap-x-12">
+        <div className="lg:col-start-1 lg:row-start-1 lg:min-w-0">
+          <h2 className={section}>Library</h2>
+          <p className="mt-1 text-sm text-stone-500">Books your reader synced without a title or author are hidden. Show them to see their progress and last sync, then add the title and author so they match.</p>
+          <Card className="mt-3 divide-y divide-stone-100">
+            <UntitledBooks />
+            <CrossPaperShown session={session} />
+            {isApp && <CatalogsLink />}
+          </Card>
 
-      <h2 className={section}>Appearance</h2>
-      <div className="mt-3">
-        <Appearance theme={theme} />
+          <h2 className={section}>Appearance</h2>
+          <div className="mt-3">
+            <Appearance theme={theme} />
+          </div>
+
+          <h2 className={section}>Reading</h2>
+          <p className="mt-1 text-sm text-stone-500">Books with no new progress for this long are marked Paused. Syncing a new position un-pauses them.</p>
+          <AutoPause session={session} />
+
+          <h2 id="reading-goals" className={section}>Reading goals</h2>
+          <ReadingGoals session={session} />
+        </div>
+        <div className="lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:min-w-0">
+          <h2 className={section}>Connected services</h2>
+          <p className="mt-1 text-sm text-stone-500">Your reading syncs out to these as you go.</p>
+          <Services session={session} />
+
+          <h2 className={section}>Account migration</h2>
+          <AccountTransfer session={session} />
+          <HistoryImport session={session} />
+          <ReaderStats session={session} />
+        </div>
+        <div className="lg:col-start-1 lg:row-start-2 lg:min-w-0">
+          <h2 className={section}>Public profile</h2>
+          <p className="mt-1 text-sm text-stone-500">A page with your reading stats and shelves to link to or embed on a website, shown under your display name (or username if blank). Turning it off and on makes a new link.</p>
+          <Profile session={session} />
+
+          <h2 className={section}>Account</h2>
+          <Account session={session} onSession={onSession} onLogout={onLogout} />
+
+          <button
+            type="button"
+            onClick={onLogout}
+            className="mt-8 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-surface text-sm font-semibold text-red-600 ring-1 ring-stone-950/10 active:bg-stone-50"
+          >
+            <LogOut className="size-4" /> Sign out
+          </button>
+        </div>
       </div>
-
-      <h2 className={section}>Reading</h2>
-      <p className="mt-1 text-sm text-stone-500">Books with no new progress for this long are marked Paused. Syncing a new position un-pauses them.</p>
-      <AutoPause session={session} />
-
-      <h2 id="reading-goals" className={section}>Reading goals</h2>
-      <ReadingGoals session={session} />
-
-      <h2 className={section}>Connected services</h2>
-      <p className="mt-1 text-sm text-stone-500">Your reading syncs out to these as you go.</p>
-      <Services session={session} />
-
-      <h2 className={section}>Account migration</h2>
-      <AccountTransfer session={session} />
-      <HistoryImport session={session} />
-
-      <h2 className={section}>Public profile</h2>
-      <p className="mt-1 text-sm text-stone-500">A page with your reading stats and shelves to link to or embed on a website, shown under your display name (or username if blank). Turning it off and on makes a new link.</p>
-      <Profile session={session} />
-
-      <h2 className={section}>Account</h2>
-      <Account session={session} onSession={onSession} onLogout={onLogout} />
-
-      <button
-        type="button"
-        onClick={onLogout}
-        className="mt-8 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-surface text-sm font-semibold text-red-600 ring-1 ring-stone-950/10 active:bg-stone-50"
-      >
-        <LogOut className="size-4" /> Sign out
-      </button>
     </div>
   )
 }
@@ -1292,12 +1335,19 @@ export function Matches({ session, id }) {
 export function Picker({ session, id, name, book, onDone }) {
   const [reading] = useLoad(() => api.candidates(session, id).catch(() => []), [session, id], `candidates ${id}`)
   const [q, setQ] = useState(book.title ?? '')
+  const [searchError, setSearchError] = useState(null)
   const [results, setResults] = useState(null)
   const [busy, setBusy] = useState(false)
   async function search(text) {
     if (!text.trim()) return
     setResults(null)
-    setResults(await api.searchConnector(session, id, text.trim()).catch(() => []))
+    setSearchError(null)
+    try {
+      setResults(await api.searchConnector(session, id, text.trim()))
+    } catch (error) {
+      setSearchError(error.message)
+      setResults([])
+    }
   }
   useEffect(() => {
     if (book.title) search(book.title)
@@ -1347,7 +1397,9 @@ export function Picker({ session, id, name, book, onDone }) {
         </>
       )}
       <p className={group}>Results</p>
-      {results === null ? (
+      {searchError ? (
+        <p role="alert" className="px-2 py-2 text-sm text-red-700">{searchError}</p>
+      ) : results === null ? (
         <Loader2 className="mx-auto my-3 size-4 animate-spin text-stone-400" />
       ) : results.length ? (
         rows(results)

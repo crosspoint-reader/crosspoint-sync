@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
@@ -19,11 +20,16 @@ import { documentRoutes } from './routes/v1/documents.js';
 import { connectorRoutes, oauthCallbackRoutes } from './routes/v1/connectors.js';
 import { profileSettingsRoutes, publicProfileRoutes } from './routes/profile.js';
 import { kindleRegisterRoutes } from './routes/v1/kindle-register.js';
+import { newspaperOpdsRoutes, newspaperRoutes } from './routes/v1/newspaper.js';
+import { catalogRoutes } from './routes/catalog.js';
+import { safeFetch } from './safe-fetch.js';
 import { createProgressRefresh } from './connectors/refresh.js';
 import type { HttpTransport } from './connectors/types.js';
+import { libraryCover } from './models/library.js';
 
 // Injected at build time via package.json; read lazily to keep this file dependency-free.
-export const VERSION = process.env.npm_package_version ?? '0.2.0';
+// package.json sits beside src/ and dist/ (and in the image); npm only sets npm_package_version under `npm run`.
+export const VERSION = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version;
 
 export interface AppOptions {
   /** Override the connector HTTP transport (tests inject a fake). */
@@ -48,6 +54,8 @@ export function createApp(db: DB, config: Config, opts: AppOptions = {}): Hono<A
   app.use('/users/*', apiCors);
   app.use('/syncs/*', apiCors);
   app.use('/api/v1/*', apiCors);
+  // Public profile is keyless (no cookie auth), so the same no-credentials CORS is safe.
+  app.use('/u/*', apiCors);
   app.use('/healthz', apiCors);
 
   app.get('/healthz', (c) => c.json({ status: 'ok', version: VERSION }));
@@ -84,6 +92,17 @@ export function createApp(db: DB, config: Config, opts: AppOptions = {}): Hono<A
 
   // Extended CrossPoint API; accepts either the web session cookie or the
   // device x-auth headers.
+  // Covers from the user's library (LIBRARY_OPDS_URL), kept here because the library's own
+  // links need its login. No login: an <img> can't send one; the address is random and unlisted.
+  app.get('/api/v1/library/covers/:id', (c) => {
+    const cover = libraryCover(db, c.req.param('id'));
+    if (!cover) return c.notFound();
+    return c.body(new Uint8Array(cover.data), 200, {
+      'Content-Type': cover.content_type,
+      'Cache-Control': 'public, max-age=31536000, immutable',
+    });
+  });
+
   const v1 = new Hono<AppEnv>();
   v1.use('*', sessionOrKeyAuth(db));
   v1.route('/', progressRoutes(db, refreshProgress));
@@ -96,11 +115,16 @@ export function createApp(db: DB, config: Config, opts: AppOptions = {}): Hono<A
   v1.route('/', connectorRoutes(db, opts.connectorTransport, config.trustProxy, basePath, config.allowHttpLocalhost));
   v1.route('/', meRoutes(db));
   v1.route('/', profileSettingsRoutes(db));
+  v1.route('/', newspaperRoutes(db, opts.connectorTransport ?? safeFetch, opts.connectorTransport ?? fetch));
   // Self-host-only Amazon device registration (off unless explicitly enabled).
   if (config.kindleServerRegistration) {
     v1.route('/', kindleRegisterRoutes(db, opts.connectorTransport, config.trustProxy));
   }
   app.route('/api/v1', v1);
+  // Operator export for an external metadata catalog (off unless a token is set).
+  if (config.catalogExportToken) app.route('/api/catalog', catalogRoutes(db, config.catalogExportToken));
+  // The daily paper as an OPDS catalog (HTTP Basic), for readers to fetch directly.
+  app.route('/', newspaperOpdsRoutes(v1, basePath));
 
   const root = new Hono<AppEnv>();
   // OS app-link discovery always happens at the domain root.

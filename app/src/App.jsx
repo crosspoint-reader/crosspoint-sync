@@ -2,14 +2,19 @@ import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link'
 import { widgetRoute } from './widgetLinks.js'
-import { ChartColumn, CloudOff, Compass, MessageSquareQuote, Eye, EyeOff, LibraryBig, Loader2, Lock, Send as SendIcon, Server, Settings as SettingsIcon, ShieldCheck, User } from 'lucide-react'
+import { watchImports } from './importQueue.js'
+import { importRoute } from './importTypes.js'
+import { listen } from '@tauri-apps/api/event'
+import { ChartColumn, CloudOff, Compass, MessageSquareQuote, Eye, EyeOff, LibraryBig, Loader2, Lock, Newspaper, Send as SendIcon, Server, Settings as SettingsIcon, ShieldCheck, User } from 'lucide-react'
 import { useTheme } from './theme.js'
 import { DEFAULT_SERVER, syncShortcutsCache, api, hostedServer, isApp, lastServer, loadSession, login, logout, offline, cached, recover, register, saveSession } from './api.js'
-import { ErrorNote, LoadCacheProvider, PageSkeleton, RefreshPill, Toaster, useLoad } from './ui.jsx'
+import { ErrorNote, LoadCacheProvider, PageSkeleton, RefreshPill, Toaster, useLoad, notify } from './ui.jsx'
 import Library from './Library.jsx'
 import Book from './Book.jsx'
 import Stats from './Stats.jsx'
 import Send from './Send.jsx'
+import CrossPaper, { useShowCrossPaper } from './CrossPaper.jsx'
+import { syncCrossPaperFinishedPreference, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
 import Settings, { Matches } from './Settings.jsx'
 import Browse from './Browse.jsx'
 import Clippings from './Clippings.jsx'
@@ -269,13 +274,20 @@ const BACK_LABELS = { stats: 'Stats', clippings: 'Clippings', browse: 'Browse', 
 const backTo = (hash) => ({ href: hash, label: BACK_LABELS[hash.replace(/^#\/?/, '').split('/')[0]] ?? 'Library' })
 
 const NAV = [
-  { href: '#/', label: 'Library', icon: LibraryBig, sf: 'books.vertical', active: (r) => !['stats', 'send', 'browse', 'clippings', 'settings'].includes(r) },
+  { href: '#/', label: 'Library', icon: LibraryBig, sf: 'books.vertical', active: (r) => !['stats', 'send', 'browse', 'clippings', 'settings', 'crosspaper'].includes(r) },
   // Browse and Send need the app (catalog access and the reader on your Wi-Fi), so the web leaves them out.
   ...(isApp ? [{ href: '#/browse', label: 'Browse', icon: Compass, sf: 'safari', active: (r) => r === 'browse' }] : []),
   { href: '#/clippings', label: 'Clippings', icon: MessageSquareQuote, sf: 'quote.bubble', active: (r) => r === 'clippings' },
   { href: '#/stats', label: 'Stats', icon: ChartColumn, sf: 'chart.bar', active: (r) => r === 'stats' },
-  ...(isApp ? [{ href: '#/send', label: 'Send', icon: SendIcon, sf: 'paperplane', active: (r) => r === 'send' }] : []),
+  // In the app CrossPaper lives inside Browse (its tab bar is full); the web gives it a place of its own.
+  ...(isApp ? [{ href: '#/send', label: 'Send', icon: SendIcon, sf: 'paperplane', active: (r) => r === 'send' }] : [{ href: '#/crosspaper', label: 'CrossPaper', icon: Newspaper, sf: 'newspaper', active: (r) => r === 'crosspaper' }]),
 ]
+
+// The navigation without CrossPaper when Settings hides it.
+function useVisibleNav(nav) {
+  const shown = useShowCrossPaper()
+  return shown ? nav : nav.filter((n) => n.href !== '#/crosspaper')
+}
 
 // Without an account: the tools that work on this device alone.
 const GUEST_NAV = [
@@ -309,6 +321,7 @@ function endRefresh() {
 
 // Phone: bottom tab bar (native on iPhone, see tabbar.js).
 function TabBar({ route, nav = NAV }) {
+  nav = useVisibleNav(nav)
   const current = nav.find((n) => n.active(route))?.href
   useEffect(() => {
     if (nativeTabBar) return mountTabBar(nav.map((n) => ({ id: n.href, title: n.label, sfSymbol: n.sf })), current)
@@ -351,8 +364,9 @@ function SettingsLink() {
 // iPad / desktop: sidebar. Fixed, not sticky: sticky rides along when the page rubber-bands.
 // Runs to the bottom and left screen edges; padding keeps its contents out of the insets.
 function Sidebar({ route, session, nav = NAV }) {
+  nav = useVisibleNav(nav)
   return (
-    <aside className="fixed top-[env(safe-area-inset-top)] bottom-0 left-0 hidden w-[calc(15rem+env(safe-area-inset-left))] flex-col border-r border-stone-200 bg-surface/60 pt-6 pr-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[calc(1rem+env(safe-area-inset-left))] md:flex lg:w-[calc(16rem+env(safe-area-inset-left))]">
+    <aside className="app-sidebar fixed top-[env(safe-area-inset-top)] bottom-0 left-0 hidden w-[calc(15rem+env(safe-area-inset-left))] flex-col border-r border-stone-200 bg-surface/60 pt-6 pr-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[calc(1rem+env(safe-area-inset-left))] md:flex lg:w-[calc(16rem+env(safe-area-inset-left))]">
       {/* 44px band at the top, matching each page's first row (back button / title). */}
       <div className="flex h-11 items-center gap-2.5 px-2">
         <img src={`${import.meta.env.BASE_URL}logo.png`} alt="" className="size-8 rounded-lg" />
@@ -392,7 +406,30 @@ function Sidebar({ route, session, nav = NAV }) {
   )
 }
 
+function useIncomingFiles() {
+  useEffect(() => {
+    if (!isApp) return
+    let lastError
+    const report = error => {
+      const detail = String(error)
+      if (detail === lastError) return
+      lastError = detail
+      notify({ error: true, title: "Couldn't import files", detail })
+    }
+    const stop = watchImports(entries => { location.hash = importRoute(entries) }, report)
+    let live = true, unlisten
+    listen('import-error', event => report(event.payload)).then(fn => { if (live) unlisten = fn; else fn() }).catch(report)
+    return () => { live = false; stop(); unlisten?.() }
+  }, [])
+}
+
 function Home({ session, onSession, onLogout, theme }) {
+  useIncomingFiles()
+  const includeCrossPaper = useIncludeCrossPaperInFinishedBooks(session)
+  useEffect(() => {
+    if (!api.crossPaperCounts) return
+    syncCrossPaperFinishedPreference(session, api.crossPaperCounts).catch(() => {})
+  }, [session])
   useEffect(() => {
     if (!isApp) return
     let live = true, stop
@@ -431,7 +468,7 @@ function Home({ session, onSession, onLogout, theme }) {
   )
   useEffect(() => {
     updateWidget({ session, books, summary, activity, goals })
-  }, [session, books, summary, activity, goals])
+  }, [session, books, summary, activity, goals, includeCrossPaper])
   useEffect(() => {
     const now = new Date(), midnight = new Date(now)
     midnight.setHours(24, 0, 0, 0)
@@ -490,7 +527,12 @@ function Home({ session, onSession, onLogout, theme }) {
   let page
   if (route === 'settings') page = id && id !== 'goals' ? <Matches session={session} id={id} /> : <Settings session={session} theme={theme} onSession={onSession} onLogout={onLogout} focusGoals={id === 'goals'} />
   else if (route === 'send' && isApp) page = <Send tab={id ?? ''} />
-  else if (route === 'browse' && isApp) page = <Browse parts={parts} />
+  else if (route === 'crosspaper' && !isApp) page = (
+    <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
+      <CrossPaper session={session} />
+    </div>
+  )
+  else if (route === 'browse' && isApp) page = <Browse parts={parts} session={session} />
   else if (error) page = <ErrorNote error={error} />
   else if (!books) page = <PageSkeleton route={route} />
   else if (route === 'clippings') page = <Clippings session={session} books={books} />
@@ -535,6 +577,7 @@ function Home({ session, onSession, onLogout, theme }) {
 }
 
 function Guest({ theme, onSignIn }) {
+  useIncomingFiles()
   const [parts] = useHash()
   const [route, id] = parts
   const page = route === 'send' ? <Send tab={id ?? ''} />

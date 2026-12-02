@@ -268,7 +268,7 @@ const LANDING = (basePath: string) => shell(basePath,
        <div class="desc">Sync reading positions both ways for books downloaded from BookFusion.</div></div></div>
        <span class="pill">ready</span></div>
      <div class="svc"><div class="lead"><img class="svc-icon" src="${basePath}/icons/kosync.png" alt="" width="34" height="34"><div><div class="name">Another KOSync server</div>
-       <div class="desc">Mirror your progress to sync.koreader.rocks or your own server, so your other KOReader devices stay in sync too.</div></div></div>
+       <div class="desc">Sync your progress both ways with sync.koreader.rocks or your own server, so your other KOReader devices stay in sync too.</div></div></div>
        <span class="pill">ready</span></div>
      <div class="svc"><div class="lead"><img class="svc-icon" src="${basePath}/icons/hardcover.png" alt="" width="34" height="34"><div><div class="name">Hardcover</div>
        <div class="desc">Keep your Hardcover shelf and reading progress up to date automatically.</div></div></div>
@@ -566,7 +566,8 @@ async function renderConnectors() {
   el.querySelectorAll('[data-sync]').forEach(b => b.onclick = async () => {
     const orig = b.textContent; b.disabled = true; b.textContent = 'Syncing…';
     const r = await jsend('${basePath}/api/v1/connectors/'+b.dataset.sync+'/sync');
-    b.textContent = r.ok ? ('Queued ' + r.data.queued + ' ✓') : 'Failed';
+    b.textContent = r.ok ? (b.dataset.sync === 'readwise-reader' && !r.data.queued
+      ? 'No eligible books — check Matches' : ('Queued ' + r.data.queued + ' ✓')) : 'Failed';
     b.classList.toggle('copied', r.ok);
     setTimeout(() => { b.textContent = orig; b.disabled = false; b.classList.remove('copied'); }, 2000);
   });
@@ -619,7 +620,7 @@ const HINTS = {
   hardcover: 'Syncs your reading progress and shelf status to Hardcover.',
   microblog: 'Connect an app token to keep your Currently reading and Finished reading bookshelves in sync. Optional clipping sync publishes one post per book and updates its generated content on later syncs, replacing edits made on Micro.blog.',
   readwise: 'Paste your Readwise access token from readwise.io/access_token. Syncs your highlights.',
-  'readwise-reader': 'Paste your Readwise access token from readwise.io/access_token. Archives books in Reader when you finish them, and brings your Reader progress back to your device.',
+  'readwise-reader': 'Paste your Readwise access token from readwise.io/access_token. Syncs reading progress both ways for matched books, adds your clippings as highlights on the matched document, and archives finished books. Clippings on a book that is not in Reader go to their own Readwise book. Sync a book from your device, then check Matches. Does not import your Reader library or highlights.',
   kosync: 'Mirror your reading progress to another KOReader-compatible (KOSync) server, so your other devices see it too.',
   bookfusion: 'Connect your BookFusion account to sync reading progress. You will approve the request on bookfusion.com.',
   audiobookshelf: 'Sync your reading position to the matching audiobook on your Audiobookshelf server. Create an API key in Audiobookshelf under Settings, Users, API Keys.',
@@ -1007,6 +1008,10 @@ async function runSearch(doc, q, isAuto) {
   const res = $('results-' + doc);
   res.innerHTML = '<div class="grp">' + (isAuto ? 'Suggestions' : 'Results') + '</div><p class="muted" style="margin:2px 0 0">Searching…</p>';
   const r = await jget('${basePath}/api/v1/connectors/' + ID + '/search?q=' + encodeURIComponent(q));
+  if (!r.ok || r.data.error) {
+    res.innerHTML = '<p role="alert">' + esc(r.data.error || r.data.message || 'Search failed. Try again.') + '</p>';
+    return;
+  }
   const rows = (r.data.books || []).map(c => optionRow(doc, c)).join('');
   res.innerHTML = '<div class="grp">' + (isAuto ? 'Suggestions' : 'Results') + '</div>' + (rows || '<p class="muted" style="margin:2px 0 0">No matches found.</p>');
   res.querySelectorAll('[data-choose]').forEach(bindChoose);
