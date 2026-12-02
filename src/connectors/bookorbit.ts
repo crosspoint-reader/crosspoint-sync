@@ -1,7 +1,7 @@
 import { decideMatch, extractTitleAuthor, type Candidate } from './matching.js';
 import { baseUrl } from './audiobookshelf.js';
 import { replaceMatchEdition } from './store.js';
-import { cachedEpub, epubPosition, epubQuoteRangeCfi, epubRangeCfi, epubRangeOffsets, epubXPath, normalizeEpubQuote, withEpubMap, type Epub } from './bookfusion-epub.js';
+import { cachedEpub, epubPosition, epubClippingCfi, epubRangeOffsets, epubXPath, normalizeEpubQuote, withEpubMap, type Epub } from './bookfusion-epub.js';
 import {
   ConnectorOperationError,
   type Connector,
@@ -403,13 +403,7 @@ const squash = normalizeEpubQuote;
  */
 async function pushHighlight(http: HttpTransport, c: OrbitCred, m: Match, file: string, h: NonNullable<OutboundEvent['highlight']>): Promise<PushResult> {
   const bookBytes = await epub(http, c, file);
-  const positioned = h.spine != null && h.startOffset != null && h.endOffset != null;
-  const { cfi, text } = positioned
-    ? await epubRangeCfi(bookBytes, h.spine!, h.startOffset!, h.endOffset!)
-    : await epubQuoteRangeCfi(bookBytes, h.text);
-  if (positioned && !squash(text).startsWith(squash(h.text).slice(0, 40))) {
-    return { ok: false, retryable: false, error: 'clipping text not found at its position in the BookOrbit copy of the book' };
-  }
+  const { cfi } = await epubClippingCfi(bookBytes, h);
   const book = encodeURIComponent(m.externalId);
   const existing = await bookorbitStatsJson(c, http, `/books/${book}/annotations`);
   if (!Array.isArray(existing)) throw new ConnectorOperationError('BookOrbit returned invalid highlights', true);

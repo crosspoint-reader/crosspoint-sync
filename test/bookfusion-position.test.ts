@@ -592,6 +592,15 @@ describe('bookorbit highlights', () => {
     expect(JSON.parse(post.body!)).toMatchObject({ cfi: 'epubcfi(/8/4!/6/4,/2/1:0,/3:5)', text: 'bold tail', note: 'old note' });
   });
 
+  it('falls back to the quote when offsets come from another edition', async () => {
+    const o = orbit();
+    const event = ev('bold tail');
+    Object.assign(event.highlight, { startOffset: 900, endOffset: 909 });
+    expect(await bookorbitConnector.push(CRED, MATCH, event, o.http)).toEqual({ ok: true });
+    const post = o.calls.find((c) => c.method === 'POST' && c.url.endsWith('/books/12/annotations'))!;
+    expect(JSON.parse(post.body!)).toMatchObject({ cfi: 'epubcfi(/8/4!/6/4,/2/1:0,/3:5)' });
+  });
+
   it('matches visible Unicode text across inline nodes and ignores whitespace and soft hyphens', async () => {
     const bytes = epub('<script>wrong</script><p>😀<b>bold</b>\u00ad  tail</p>');
     const range = await epubQuoteRangeCfi(bytes, '😀bold tail');
