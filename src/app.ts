@@ -26,8 +26,7 @@ import { safeFetch } from './safe-fetch.js';
 import { createProgressRefresh } from './connectors/refresh.js';
 import type { HttpTransport } from './connectors/types.js';
 import { libraryCover } from './models/library.js';
-import { renderCover } from './render/crosspaper-cover.js';
-import { issueTitle, PAPER_NAME } from './models/newspaper.js';
+import { storeCrossPaperCover } from './models/cover.js';
 
 // Injected at build time via package.json; read lazily to keep this file dependency-free.
 // package.json sits beside src/ and dist/ (and in the image); npm only sets npm_package_version under `npm run`.
@@ -103,7 +102,16 @@ export function createApp(db: DB, config: Config, opts: AppOptions = {}): Hono<A
       const date = paper[1];
       const parsed = new Date(`${date}T00:00:00Z`);
       if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) return c.notFound();
-      return c.body(new Uint8Array(renderCover({ name: PAPER_NAME, date })), 200, {
+      // Existing installations may hold URLs saved before covers were persisted.
+      // Render at most once for such a known edition, then serve its stored bytes.
+      const path = `/api/v1/library/covers/${id}`;
+      if (!db.prepare('SELECT 1 FROM library_covers WHERE id = ?').get(id)) {
+        if (!db.prepare('SELECT 1 FROM documents WHERE cover_url = ? LIMIT 1').get(path)) return c.notFound();
+        storeCrossPaperCover(db, date);
+      }
+      const cover = db.prepare('SELECT data FROM library_covers WHERE id = ?').get(id) as { data: Uint8Array } | undefined;
+      if (!cover) return c.notFound();
+      return c.body(new Uint8Array(cover.data), 200, {
         'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=31536000, immutable',
       });
     }

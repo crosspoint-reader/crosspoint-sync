@@ -33,8 +33,16 @@ describe('CrossPaper delivery attribution', () => {
       .get(userId, document) as { cover_url: string | null; cover_checked_at: number | null };
     expect(stored.cover_url).toBe(path);
     expect(stored.cover_checked_at).toBeGreaterThan(0);
+    const cached = db.prepare('SELECT content_type, data FROM library_covers WHERE id = ?')
+      .get('crosspaper-2026-12-01') as { content_type: string; data: Uint8Array } | undefined;
+    expect(cached?.content_type).toBe('image/jpeg');
+    expect(Buffer.from(cached!.data)).toEqual(renderCover({ name: 'CrossPaper', date: '2026-12-01' }));
+    expect((await app.request('/api/v1/library/covers/crosspaper-2026-12-02')).status).toBe(404);
+    // A URL saved by the previous server version is allowed to fill the persistent cache once.
+    db.prepare('DELETE FROM library_covers WHERE id = ?').run('crosspaper-2026-12-01');
     const cover = await app.request(path);
     expect(cover.status).toBe(200);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM library_covers WHERE id = ?').get('crosspaper-2026-12-01')!.n).toBe(1);
     expect(cover.headers.get('content-type')).toContain('image/jpeg');
     expect(Buffer.from(await cover.arrayBuffer())).toEqual(renderCover({ name: 'CrossPaper', date: '2026-12-01' }));
     expect(crossPaperCoverPath('CrossPaper Dec 1 2026', 'Someone Else')).toBeNull();

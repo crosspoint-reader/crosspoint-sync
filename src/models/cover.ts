@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { DB } from '../db/db.js';
 import type { HttpTransport } from '../connectors/types.js';
 import { fetchTransport } from '../connectors/registry.js';
@@ -11,7 +12,8 @@ import {
   type LibraryBook,
 } from './library.js';
 import { keepManual } from './manual-details.js';
-import { issueTitle } from './newspaper.js';
+import { issueTitle, PAPER_NAME } from './newspaper.js';
+import { renderCover } from '../render/crosspaper-cover.js';
 
 /** The public cover is the same deterministic image embedded in the edition EPUB. */
 export function crossPaperCoverPath(title: string | null, author: string | null): string | null {
@@ -22,6 +24,16 @@ export function crossPaperCoverPath(title: string | null, author: string | null)
   if (month < 0) return null;
   const date = new Date(Date.UTC(Number(match[3]), month, Number(match[2]))).toISOString().slice(0, 10);
   return issueTitle(date) === title ? `/api/v1/library/covers/crosspaper-${date}` : null;
+}
+
+/** Persist once per date so the public image route never repeatedly rasterizes a cover. */
+export function storeCrossPaperCover(db: DB, date: string): void {
+  const id = `crosspaper-${date}`;
+  if (db.prepare('SELECT 1 FROM library_covers WHERE id = ?').get(id)) return;
+  const data = renderCover({ name: PAPER_NAME, date });
+  db.prepare(`INSERT OR IGNORE INTO library_covers
+    (id, source, digest, content_type, data, fetched_at) VALUES (?, ?, ?, 'image/jpeg', ?, ?)`)
+    .run(id, `crosspaper:${date}`, createHash('sha256').update(data).digest('hex'), data, nowSeconds());
 }
 
 /**
@@ -354,6 +366,7 @@ export async function documentInfo(
   if (!row) return { cover: null, pages: null }; // no metadata, nothing to search on
   const paperCover = crossPaperCoverPath(row.title, row.author);
   if (paperCover && !row.cover_manual) {
+    storeCrossPaperCover(db, paperCover.slice(-10));
     db.prepare(`UPDATE documents SET cover_url = ?, cover_checked_at = ?, cover_library = 0
       WHERE user_id = ? AND document = ? AND cover_manual = 0 AND title IS ? AND author IS ?
         AND (cover_url IS NOT ? OR cover_checked_at IS NULL)`)
