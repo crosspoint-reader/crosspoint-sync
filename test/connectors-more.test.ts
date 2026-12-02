@@ -1251,7 +1251,7 @@ describe('bookorbit connector', () => {
   });
 
   it.each([
-    ['a media overlay', { mediaOverlay: true }],
+    ['a media overlay', { mediaOverlay: { available: true, durationSeconds: 36_000 } }],
     ['a .readaloud.epub name', { filename: 'Foundryside.readaloud.epub' }],
   ])('skips the read-along EPUB marked by %s', async (_label, readAlong) => {
     const fake = fakeTransport();
@@ -1266,11 +1266,27 @@ describe('bookorbit connector', () => {
     expect(m?.externalEdition).toBe('81');
   });
 
+  // BookOrbit reports an inspected EPUB without narration as `mediaOverlay: { available: false }`,
+  // not as a missing field, so the field being present does not make a file read-along.
+  it('treats an EPUB whose media overlay is unavailable as plain text', async () => {
+    const fake = fakeTransport();
+    fake.on('/auth/login', 200, LOGIN);
+    fake.on('/books/search', 200, [{ id: 12, title: 'Foundryside', authors: ['Robert Jackson Bennett'], formats: ['epub'] }]);
+    fake.on('/books/12', 200, { id: 12, files: [
+      { id: 80, format: 'epub', role: 'primary', sizeBytes: 850_000_000, filename: 'Foundryside (narrated).epub',
+        mediaOverlay: { available: true, durationSeconds: 36_000 } },
+      { id: 81, format: 'epub', role: 'content', sizeBytes: 600_000, filename: 'Foundryside.epub',
+        mediaOverlay: { available: false, durationSeconds: null } },
+    ] });
+    const m = await bookorbitConnector.match(cred('mo'), { document: 'd', title: 'Foundryside', author: 'Robert Jackson Bennett', filename: null }, fake.transport);
+    expect(m?.externalEdition).toBe('81');
+  });
+
   it('falls back to a read-along EPUB when the book has no other', async () => {
     const fake = fakeTransport();
     fake.on('/auth/login', 200, LOGIN);
     fake.on('/books/search', 200, [{ id: 12, title: 'Foundryside', authors: ['Robert Jackson Bennett'], formats: ['epub'] }]);
-    fake.on('/books/12', 200, { id: 12, files: [{ id: 80, format: 'epub', role: 'primary', mediaOverlay: true }] });
+    fake.on('/books/12', 200, { id: 12, files: [{ id: 80, format: 'epub', role: 'primary', mediaOverlay: { available: true, durationSeconds: 36_000 } }] });
     const m = await bookorbitConnector.match(cred('ro'), { document: 'd', title: 'Foundryside', author: 'Robert Jackson Bennett', filename: null }, fake.transport);
     expect(m?.externalEdition).toBe('80');
   });
