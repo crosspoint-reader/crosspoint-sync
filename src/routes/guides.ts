@@ -38,7 +38,8 @@ export const GUIDES: Guide[] = [
 <p>No plugin is needed for progress. CrossPoint Sync speaks the standard KOReader sync protocol, the same as <code>sync.koreader.rocks</code>.</p>
 <h2>2. On your phone</h2>
 <ul>
-<li><b>Read on the phone:</b> use KOReader for Android, or Readest on iPhone or Android, and set its KOReader sync server to <code>${SITE}</code> with the same login. Use the same book file on both devices.</li>
+<li><b>Read on the phone:</b> use KOReader for Android, or Readest on iPhone or Android, and set its KOReader sync server to <code>${SITE}</code> with the same login. Use the same book file on both devices. This syncs progress only.</li>
+<li><b>Already use a Readest account?</b> Link it instead: open <b>Settings</b> in ${APPS} and connect <b>Readest</b>. Progress syncs both ways with your Readest library, and highlights go to Readest too. The book must be in your Readest library.</li>
 <li><b>See where you are, without reading there:</b> sign in to ${APPS} to see every book you're reading, with progress, from any device.</li>
 </ul>
 <h2>Want highlights and stats too?</h2>
@@ -85,6 +86,24 @@ export const GUIDES: Guide[] = [
 </ul>`,
   },
   {
+    slug: 'xteink-stock-firmware-sync',
+    title: 'Sync an Xteink on stock firmware (Licorice)',
+    description: "Sync reading progress, stats, clippings and bookmarks from an Xteink X4 Pro or X4 Classic on Xteink's stock Licorice firmware to your phone with CrossPoint Sync.",
+    body: `<p>You don't need to install CrossPoint to use CrossPoint Sync on an Xteink. Xteink's stock Licorice firmware, from its November 2026 update, can use CrossPoint Sync as its sync server. It syncs reading stats, clippings and bookmarks on top of progress. Licorice runs on the X4 Pro and X4 Classic; the X3 version isn't out yet.</p>
+<h2>1. Create an account</h2>
+<p>Sign in to ${APPS} and create a username and password, or use the account you already sync KOReader or CrossPoint with.</p>
+<h2>2. On the Xteink</h2>
+<ol>
+<li>In Licorice's KOReader sync settings, enter <code>${SITE}</code> as the server, with your username and password.</li>
+<li>Open <b>CrossPoint extras</b> and set <b>Server type</b> to <b>CrossPoint Sync</b>.</li>
+<li>Turn on what you want: <b>Sync reading stats</b> (reading time, pages and daily records), <b>Upload clippings</b> (EPUB, upload only) and <b>Sync bookmarks</b> (EPUB, both ways). Choose <b>Save options</b>.</li>
+</ol>
+<h2>3. Sync a book</h2>
+<p>Progress syncs as you read. Clippings and bookmarks sync one book at a time: open the book and choose <b>KOReader progress sync</b> under <b>More</b>. Each sync uploads up to 20 clippings, so a book with more needs a few syncs.</p>
+<h2>What you get</h2>
+<p>Your Xteink's books, progress, stats and clippings show up in ${APPS}, next to any KOReader or CrossPoint devices on the same account. Linked services such as <a href="/guides/update-hardcover-from-koreader">Hardcover</a> and <a href="/guides/koreader-highlights-to-readwise">Readwise</a> get them too.</p>`,
+  },
+  {
     slug: 'update-hardcover-from-koreader',
     title: 'Update Hardcover automatically from KOReader',
     description: 'Update your Hardcover reading progress and shelf status automatically from KOReader on Kobo or Kindle, with no plugin, through CrossPoint Sync.',
@@ -95,7 +114,7 @@ export const GUIDES: Guide[] = [
 <li>Open <b>Settings</b> and connect <b>Hardcover</b>.</li>
 <li>Read as usual. Check a book's <b>Connected services</b> to see its Hardcover match.</li>
 </ol>
-<p>The same works from CrossPoint and CrossInk readers, and alongside the other services you link.</p>`,
+<p>The same works from CrossPoint, CrossInk and Xteink stock (Licorice) readers, and alongside the other services you link.</p>`,
   },
   {
     slug: 'koreader-highlights-to-readwise',
@@ -188,7 +207,7 @@ export function guidePage(slug: string, fontFaces: string, basePath = ''): strin
 export function guidesIndex(fontFaces: string, basePath = ''): string {
   const items = GUIDES.map((g) => `<li><a href="${basePath}/guides/${g.slug}">${g.title}</a><p>${g.description}</p></li>`).join('');
   return shell('/guides', 'KOReader sync guides', 'Guides for syncing KOReader progress, highlights and reading stats from Kobo, Kindle, PocketBook and Android with CrossPoint Sync.', fontFaces, basePath,
-    `<h1>KOReader sync guides</h1><p>For KOReader on Kobo, Kindle, PocketBook and Android, and for CrossPoint and CrossInk readers.</p><ul class="guide-list">${items}</ul>`);
+    `<h1>KOReader sync guides</h1><p>For KOReader on Kobo, Kindle, PocketBook and Android, and for Xteink readers on CrossPoint, CrossInk or stock Licorice firmware.</p><ul class="guide-list">${items}</ul>`);
 }
 
 export function sitemapXml(): string {
@@ -200,7 +219,7 @@ export function llmsTxt(): string {
   return [
     '# CrossPoint Sync',
     '',
-    '> Free, open-source KOReader sync server (KOSync-compatible) with an iPhone, Android and web app. Syncs reading progress, highlights, notes and reading stats from any KOReader device (Kobo, Kindle, PocketBook, Boox, Android) and from CrossPoint and CrossInk readers. Hosted at sync.crosspointreader.com or self-hosted with one Docker image (amd64 and arm64).',
+    '> Free, open-source KOReader sync server (KOSync-compatible) with an iPhone, Android and web app. Syncs reading progress, highlights, notes and reading stats from any KOReader device (Kobo, Kindle, PocketBook, Boox, Android) and from CrossPoint, CrossInk and Xteink stock (Licorice) readers, which also sync stats, clippings and bookmarks. Hosted at sync.crosspointreader.com or self-hosted with one Docker image (amd64 and arm64).',
     '',
     '- Progress: KOReader built-in Progress sync, custom server https://sync.crosspointreader.com. No plugin needed. Progress is stored per device; the newest position wins.',
     '- Highlights, notes, bookmarks and reading stats from KOReader: the CrossPoint Sync KOReader plugin (crosspoint.koplugin), uploaded after each progress sync.',

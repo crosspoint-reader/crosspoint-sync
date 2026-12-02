@@ -15,13 +15,13 @@ const STORES = `<div class="stores">
 </div>`;
 
 export const SITE_DESCRIPTION =
-  "Free KOReader sync server and app. Sync reading progress, highlights and stats from KOReader on Kobo, Kindle, PocketBook and Android, or from CrossPoint and CrossInk, to your phone, the web, Hardcover, Readwise and more.";
+  "Free KOReader sync server and app. Sync reading progress, highlights and stats from KOReader on Kobo, Kindle, PocketBook and Android, or from CrossPoint, CrossInk and Xteink's stock firmware, to your phone, the web, Hardcover, Readwise and more.";
 const TITLE = 'CrossPoint Sync: KOReader progress, highlights and stats on your phone';
 // Search engines and AI answers read this; keep it in step with the copy below.
 const SCHEMA = JSON.stringify({
   '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'CrossPoint Sync',
   url: 'https://sync.crosspointreader.com', applicationCategory: 'UtilitiesApplication', operatingSystem: 'iOS, Android, Web, Docker',
-  description: "Free, open-source KOReader-compatible (KOSync) sync server and app for reading progress, highlights and reading stats. Works with KOReader on Kobo, Kindle, PocketBook and Android, and with CrossPoint and CrossInk readers. Hosted or self-hosted.",
+  description: "Free, open-source KOReader-compatible (KOSync) sync server and app for reading progress, highlights and reading stats. Works with KOReader on Kobo, Kindle, PocketBook and Android, and with CrossPoint, CrossInk and Xteink stock (Licorice) readers. Hosted or self-hosted.",
   offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
   sameAs: [GITHUB, IOS, ANDROID],
 });
@@ -266,7 +266,7 @@ try {
   <div class="copy">
     <span class="hand eyebrow">read on every device</span>
     <h1>Your reading, in sync <span class="u">everywhere</span></h1>
-    <p class="sub">Your e-reader's progress, highlights and stats, everywhere you read. Works with KOReader on Kobo, Kindle, PocketBook or Android, plus CrossPoint and CrossInk.</p>
+    <p class="sub">Your e-reader's progress, highlights and stats, everywhere you read. Works with KOReader on Kobo, Kindle, PocketBook or Android, plus Xteink readers on CrossPoint, CrossInk or stock firmware.</p>
     ${STORES}
   </div>
   ${ringArt(basePath)}
@@ -329,6 +329,7 @@ try {
 <section class="band" id="how"><div class="wrap">
   <div class="copy"><h2>Works with any KOSync reader</h2>
     <p>KOReader on Kobo, Kindle, PocketBook, Boox and Android already speaks KOSync, and so do CrossPoint and CrossInk. Change one setting, the sync server address, and keep reading.</p>
+    <p>Staying on Xteink's stock firmware? Licorice can use CrossPoint Sync as its server too, so reading stats, clippings and bookmarks sync along with progress. <a class="textlink" href="${basePath}/guides/xteink-stock-firmware-sync">Set up Licorice →</a></p>
     <a class="textlink" style="margin-right:1.25rem" href="${basePath}/guides/sync-koreader-with-your-phone">Set up KOReader →</a>
     <a class="textlink" href="https://crosspointreader.com/docs#367-koreader-sync-quick-setup?doc=user_guide">Set up CrossPoint →</a></div>
   <ol class="steps">

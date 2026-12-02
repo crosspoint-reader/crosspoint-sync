@@ -2,7 +2,7 @@
 
 A free KOReader sync server with highlights, reading stats and a phone app. Sync reading progress,
 highlights and stats from [KOReader](https://koreader.rocks) on Kobo, Kindle, PocketBook, Boox and Android,
-or from [CrossPoint / CrossInk](https://github.com/crosspoint-reader) readers, to your phone, the web, and
+or from [CrossPoint / CrossInk](https://github.com/crosspoint-reader) and Xteink stock (Licorice) readers, to your phone, the web, and
 services such as Hardcover, Readwise, Audiobookshelf, BookFusion, Readest and Spotify. Use the hosted
 service at [sync.crosspointreader.com](https://sync.crosspointreader.com) or self-host it with one Docker image.
 
@@ -261,6 +261,7 @@ the clipping action or automatic sync. These actions publish to the linked blog.
 
 - **KOReader:** Tools → Progress sync → Custom sync server → `http://your-host:8080`
 - **CrossPoint / CrossInk:** Settings → KOReader Sync → Sync Server URL
+- **Xteink stock firmware (Licorice):** enter the server in its sync settings, then CrossPoint extras → Server type → CrossPoint Sync to also sync stats, clippings and bookmarks ([guide](https://sync.crosspointreader.com/guides/xteink-stock-firmware-sync))
 
 Create an account from the device (register via the sync settings), or:
 
