@@ -107,13 +107,15 @@ describe('newspaper', () => {
       'https://news.test/story': articlePage('Saved Story'),
     };
     const requests: string[] = [];
-    const { app } = makeTestApp({ crossPaperKagiNews: true }, { connectorTransport: async (url, init) => {
+    const { app } = makeTestApp({}, { connectorTransport: async (url, init) => {
       requests.push(url);
       return site(pages)(url, init);
     } });
     const { headers, username } = await registerUser(app);
     const root = '/api/v1/newspaper';
     const localTz = new Date().getUTCHours() < 12 ? 840 : -720;
+    expect((await (await app.request(root, { headers })).json()).kagi.categories).toEqual([]);
+    expect(requests).toEqual([]);
     const catalog = await app.request(root + '/kagi/categories', { headers });
     expect(catalog.status).toBe(200);
     expect(await catalog.json()).toEqual({ categories: [{ id: 'world', name: 'World' }] });
@@ -184,7 +186,7 @@ describe('newspaper', () => {
         })),
       });
     }
-    const { app, db } = makeTestApp({ crossPaperKagiNews: true }, { connectorTransport: site(pages) });
+    const { app, db } = makeTestApp({}, { connectorTransport: site(pages) });
     const { headers } = await registerUser(app);
     const settings = await app.request(root + '/kagi', {
       method: 'PUT', headers, body: JSON.stringify({ categories: categories.map(({ categoryId }) => categoryId) }),

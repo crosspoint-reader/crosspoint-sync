@@ -21,30 +21,28 @@ async function bodyUrl(c: Context): Promise<string> {
   return typeof body?.url === 'string' ? body.url.slice(0, 2000) : '';
 }
 
-export function newspaperRoutes(db: DB, http: HttpTransport, kagiEnabled = false, kagiHttp = http): Hono<AppEnv> {
+export function newspaperRoutes(db: DB, http: HttpTransport, kagiHttp = http): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   const kagi = kagiProvider(kagiHttp);
 
-  if (kagiEnabled) {
-    app.get('/newspaper/kagi/categories', async (c) => {
-      try {
-        const categories = await kagi.categories(await kagi.latest());
-        return c.json({ categories: categories.map(({ id, name }) => ({ id, name })) });
-      } catch {
-        return c.json({ message: 'Kagi News categories are temporarily unavailable.' }, 503);
-      }
-    });
-    app.put('/newspaper/kagi', async (c) => {
-      const body = await c.req.json().catch(() => null);
-      const userId = c.get('user').id;
-      const { today, offset } = localDay(c, kagiTimezone(db, userId));
-      if (!saveKagiSettings(db, userId, body?.categories, offset)) {
-        return c.json({ message: 'Choose up to five distinct Kagi News categories.' }, 422);
-      }
-      await assignKagiIssue(db, userId, today, kagi).catch(() => {});
-      return c.json({ ok: true });
-    });
-  }
+  app.get('/newspaper/kagi/categories', async (c) => {
+    try {
+      const categories = await kagi.categories(await kagi.latest());
+      return c.json({ categories: categories.map(({ id, name }) => ({ id, name })) });
+    } catch {
+      return c.json({ message: 'Kagi News categories are temporarily unavailable.' }, 503);
+    }
+  });
+  app.put('/newspaper/kagi', async (c) => {
+    const body = await c.req.json().catch(() => null);
+    const userId = c.get('user').id;
+    const { today, offset } = localDay(c, kagiTimezone(db, userId));
+    if (!saveKagiSettings(db, userId, body?.categories, offset)) {
+      return c.json({ message: 'Choose up to five distinct Kagi News categories.' }, 422);
+    }
+    await assignKagiIssue(db, userId, today, kagi).catch(() => {});
+    return c.json({ ok: true });
+  });
 
   // Fetching a stranger's site fails in many ways; all of them are the user's to read.
   const attempt = async <T>(c: Context, work: () => Promise<T>) => {
@@ -66,10 +64,10 @@ export function newspaperRoutes(db: DB, http: HttpTransport, kagiEnabled = false
       url: article.url, section: article.category ? `Kagi News · ${article.category}` : 'Kagi News',
     })));
     return c.json({
-      kagi: kagiEnabled ? {
+      kagi: {
         categories: kagiSettings(db, userId), lastIncluded: briefings[0]?.issue ?? null,
         missing: JSON.parse(briefings.find(({ issue }) => issue === today)?.missing ?? '[]'),
-      } : null,
+      },
       feeds: db.prepare('SELECT id, url, title FROM news_feeds WHERE user_id = ? ORDER BY title COLLATE NOCASE').all(userId),
       articles: [...db.prepare(
         `SELECT id, url, title, section, issue, created_at FROM news_articles
@@ -112,8 +110,8 @@ export function newspaperRoutes(db: DB, http: HttpTransport, kagiEnabled = false
     rollUp(db, userId, today, offset);
     const date = name === 'today' ? today : name;
     if (!DATE_RE.test(date)) return c.json({ message: 'Unknown issue.' }, 404);
-    if (date === today) await refreshFeeds(db, userId, http);
-    if (kagiEnabled && date === today) {
+    if (date === today) {
+      await refreshFeeds(db, userId, http);
       await assignKagiIssue(db, userId, today, kagi).catch(() => {});
     }
     const briefing = kagiIssues(db, userId, today).find(({ issue }) => issue === date);
