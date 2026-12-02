@@ -589,7 +589,7 @@ export default function Send({ tab = '' }) {
           ? earlierPath.split('/').pop()
           : await sendFile(file, prefs, progress, connection).catch(async (e) => {
               if (!acsm || !/already on your reader/i.test(String(e))) throw e
-              // The upload never overwrites, so the reader's copy may be another loan with
+              // The upload never overwrites, so the reader's copy may be another file with
               // the same name. Fetch it only when it is this .acsm; otherwise keep it queued.
               const name = file.name.normalize('NFC')
               const resident = await readText(connection.base, joinPath(prefs.folder, name))

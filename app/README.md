@@ -144,9 +144,9 @@ identifier `com.crosspointreader.sync.share`.
 See [mobile import checks](../docs/mobile-file-imports-testing.md) for native
 build and device verification.
 
-### Adobe `.acsm` loans
+###  `.acsm` files
 
-Add an `.acsm` from Libby/OverDrive or a store to **Send → Books**, like any other
+Add an `.acsm`  to **Send → Books**, like any other
 book, and send it. On CrossPoint firmware 2.0.0 or later, the reader then fetches
 the book itself.
 
@@ -163,6 +163,6 @@ the notification names the book. **Details** lists each step.
 If the fetch fails, the `.acsm` stays in the list; send it again to retry. If the
 reader can't fetch it (older firmware, or no plugin), the `.acsm` is still saved
 to the card and a notification says what is missing. The book stays
-DRM-protected, and loans still expire.
+protected, and is available during the time window allowed.
 
 How it works: [Protected Content](../docs/protected-content.md).

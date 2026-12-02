@@ -1,18 +1,18 @@
-# Protected Content: fetching `.acsm` loans
+# Protected Content: fetching `.acsm` files
 
-How the app turns an Adobe `.acsm` into a book on a CrossPoint reader. For the
-user-facing summary, see [the app README](../app/README.md#adobe-acsm-loans).
+How the app turns an `.acsm` into a book on a CrossPoint reader. For the
+user-facing summary, see [the app README](../app/README.md#acsm-files).
 
 An `.acsm` is a fulfillment token, not a book. The reader's **Protected Content**
-SD plugin (Plugin Hub: `protected-content`, firmware 2.0.0+) is an Adobe ADEPT
-client. It registers the job-queue action `fulfill {path}`, which:
+SD plugin (Plugin Hub: `protected-content`, firmware 2.0.0+) registers the job-queue 
+action `fulfill {path}`, which:
 
 1. reads the `.acsm` through `/download`,
 2. fetches the book with the account signed in from the plugin's own UI,
-3. writes the encrypted EPUB next to the `.acsm` and stores its key,
+3. writes the protected EPUB next to the `.acsm` and stores its key,
 4. deletes the `.acsm` and returns `{title, dest, bytes}`.
 
-Nothing removes DRM. The book stays encrypted on the card, and loans still expire.
+The book stays protected on the card, and access to the book still expires if appropriate.
 
 ## Flow
 
@@ -21,7 +21,7 @@ sequenceDiagram
     participant App as CrossPoint Sync
     participant Host as Plugin host<br/>(sandboxed frame in the app)
     participant Reader as Reader
-    App->>Reader: Upload Loan.acsm
+    App->>Reader: Upload .acsm
     App->>Reader: Queue fulfill job
     App->>Host: Start plugin host
     Host->>App: Plugin requests
@@ -77,7 +77,7 @@ each).
 - **Fetch fails:** the `.acsm` stays queued in the app. Uploads never overwrite,
   so sending it again gets "Already on your reader". The app then fetches the
   copy already on the card, but only if its bytes match the queued `.acsm`. A
-  different loan with the same name is an error, and the import stays queued.
+  different file with the same name is an error, and the import stays queued.
 - **Fetch times out:** sending again picks up the same job instead of queueing a
   second one, even after the app relaunches. If that job finished in the
   meantime, the app reports its result. If the reader no longer knows the job,
@@ -92,7 +92,7 @@ each).
 - Checked in a browser against the firmware's `RunnerPage.html` and
   `plugin-host.js` at `crosspoint-reader` `develop` `79ae14f`, with a stand-in
   `fulfill` plugin.
-- Not yet verified: the real plugin with an Adobe account, and phone, desktop
+- Not yet verified: the real plugin with an appropriate account, and phone, desktop
   or physical-reader runs.
 
 Firmware reference: `docs/sd-plugins.md` ("Surface 2: the plugin job queue") in

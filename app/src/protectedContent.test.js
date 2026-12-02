@@ -35,7 +35,7 @@ function clock() {
   return { now: () => t, sleep: async (ms) => { t += ms } }
 }
 
-const run = (opts = {}) => fulfillAcsm({ base: 'http://reader', version: '2.0.0', path: '/Books/Loan.acsm', ...clock(), ...opts })
+const run = (opts = {}) => fulfillAcsm({ base: 'http://reader', version: '2.0.0', path: '/Books/File.acsm', ...clock(), ...opts })
 
 beforeEach(() => {
   http.mockReset()
@@ -63,7 +63,7 @@ it('queues the fulfill job, keeps the runner open while it runs and returns the 
   expect(outcome).toEqual({ title: 'Gettysburg', dest: '/Books/Gettysburg.epub' })
   expect(phases).toEqual(['waiting', 'fetching'])
   const submit = calls.find((c) => c.method === 'POST')
-  expect(JSON.parse(submit.body)).toEqual({ plugin: 'protected-content', action: 'fulfill', args: { path: '/Books/Loan.acsm' } })
+  expect(JSON.parse(submit.body)).toEqual({ plugin: 'protected-content', action: 'fulfill', args: { path: '/Books/File.acsm' } })
   expect(runner.acquire).toHaveBeenCalledWith('http://reader')
   expect(runner.release).toHaveBeenCalledTimes(1)
   expect(runner.release).toHaveBeenCalledWith('http://reader')

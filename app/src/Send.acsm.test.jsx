@@ -23,7 +23,7 @@ import { readText } from './device.js'
 
 beforeEach(() => {
   localStorage.setItem('crosspoint-device', JSON.stringify({ folder: '/Library' }))
-  store.entries = [{ id: 'loan', name: 'Loan.acsm', size: 2 }]
+  store.entries = [{ id: 'file', name: 'File.acsm', size: 2 }]
   sendFile.mockReset()
   fulfillAcsm.mockReset()
   notify.mockReset()
@@ -33,17 +33,17 @@ beforeEach(() => {
 afterEach(() => { cleanup(); localStorage.clear() })
 
 it('asks the reader to fetch an uploaded .acsm and reports the fetched title', async () => {
-  sendFile.mockResolvedValue('Loan.acsm')
+  sendFile.mockResolvedValue('File.acsm')
   fulfillAcsm.mockImplementation(async ({ onPhase }) => { onPhase('fetching'); return { title: 'Gettysburg Address' } })
   render(<Send />)
   fireEvent.click(await screen.findByRole('button', { name: 'Send 1 book' }))
   await waitFor(() => expect(store.entries).toEqual([]))
   expect(notify).toHaveBeenCalledWith({ title: 'Sent to your reader', detail: 'Gettysburg Address in /Library' })
-  expect(fulfillAcsm).toHaveBeenCalledWith(expect.objectContaining({ base: 'http://reader', version: '2.0.0', path: '/Library/Loan.acsm' }))
+  expect(fulfillAcsm).toHaveBeenCalledWith(expect.objectContaining({ base: 'http://reader', version: '2.0.0', path: '/Library/File.acsm' }))
 })
 
 it('keeps the queued .acsm when the fetch fails and fetches the reader copy on retry', async () => {
-  sendFile.mockResolvedValueOnce('Loan.acsm').mockRejectedValueOnce('Already on your reader')
+  sendFile.mockResolvedValueOnce('File.acsm').mockRejectedValueOnce('Already on your reader')
   fulfillAcsm.mockRejectedValueOnce(new Error('Protected Content isn\'t signed in.')).mockResolvedValueOnce({ title: 'Book' })
   readText.mockResolvedValue('<fulfillmentToken/>')
   render(<Send />)
@@ -53,22 +53,22 @@ it('keeps the queued .acsm when the fetch fails and fetches the reader copy on r
   fireEvent.click(screen.getByRole('button', { name: 'Send 1 book' }))
   await waitFor(() => expect(store.entries).toEqual([]))
   expect(fulfillAcsm).toHaveBeenCalledTimes(2)
-  expect(fulfillAcsm).toHaveBeenLastCalledWith(expect.objectContaining({ path: '/Library/Loan.acsm' }))
+  expect(fulfillAcsm).toHaveBeenLastCalledWith(expect.objectContaining({ path: '/Library/File.acsm' }))
 })
 
 it('keeps the import queued when a different .acsm with that name is on the reader', async () => {
   sendFile.mockRejectedValue('Already on your reader')
-  readText.mockResolvedValue('<fulfillmentToken>another loan</fulfillmentToken>')
+  readText.mockResolvedValue('<fulfillmentToken>another file</fulfillmentToken>')
   render(<Send />)
   fireEvent.click(await screen.findByRole('button', { name: 'Send 1 book' }))
-  await screen.findByText(/A different Loan.acsm is already on your reader/)
-  expect(readText).toHaveBeenCalledWith('http://reader', '/Library/Loan.acsm')
+  await screen.findByText(/A different File.acsm is already on your reader/)
+  expect(readText).toHaveBeenCalledWith('http://reader', '/Library/File.acsm')
   expect(fulfillAcsm).not.toHaveBeenCalled()
   expect(store.entries).toHaveLength(1)
 })
 
 it('resumes a timed-out fetch on resend instead of uploading again', async () => {
-  sendFile.mockResolvedValueOnce('Loan.acsm')
+  sendFile.mockResolvedValueOnce('File.acsm')
   fulfillAcsm.mockRejectedValueOnce(new Error('Timed out waiting for the reader to fetch the book.')).mockResolvedValueOnce({ title: 'Book' })
   render(<Send />)
   fireEvent.click(await screen.findByRole('button', { name: 'Send 1 book' }))
@@ -76,30 +76,30 @@ it('resumes a timed-out fetch on resend instead of uploading again', async () =>
   hasOutstandingJob.mockReturnValue(true)
   fireEvent.click(screen.getByRole('button', { name: 'Send 1 book' }))
   await waitFor(() => expect(store.entries).toEqual([]))
-  expect(hasOutstandingJob).toHaveBeenCalledWith('http://reader', '/Library/Loan.acsm', 'loan')
-  expect(fulfillAcsm).toHaveBeenLastCalledWith(expect.objectContaining({ owner: 'loan' }))
+  expect(hasOutstandingJob).toHaveBeenCalledWith('http://reader', '/Library/File.acsm', 'file')
+  expect(fulfillAcsm).toHaveBeenLastCalledWith(expect.objectContaining({ owner: 'file' }))
   expect(sendFile).toHaveBeenCalledTimes(1)
-  expect(fulfillAcsm).toHaveBeenLastCalledWith(expect.objectContaining({ path: '/Library/Loan.acsm' }))
+  expect(fulfillAcsm).toHaveBeenLastCalledWith(expect.objectContaining({ path: '/Library/File.acsm' }))
 })
 
-it('reports a failed read of the reader copy as that, not as a different loan', async () => {
+it('reports a failed read of the reader copy as that, not as a different file', async () => {
   sendFile.mockRejectedValue('Already on your reader')
-  readText.mockRejectedValue(new Error("Couldn't read /Library/Loan.acsm"))
+  readText.mockRejectedValue(new Error("Couldn't read /Library/File.acsm"))
   render(<Send />)
   fireEvent.click(await screen.findByRole('button', { name: 'Send 1 book' }))
-  await screen.findByText(/Couldn't read \/Library\/Loan.acsm/)
+  await screen.findByText(/Couldn't read \/Library\/File.acsm/)
   expect(screen.queryByText(/A different/)).toBeNull()
   expect(fulfillAcsm).not.toHaveBeenCalled()
   expect(store.entries).toHaveLength(1)
 })
 
 it('saves the .acsm with guidance when the reader cannot fetch it', async () => {
-  sendFile.mockResolvedValue('Loan.acsm')
+  sendFile.mockResolvedValue('File.acsm')
   fulfillAcsm.mockResolvedValue({ skipped: NEEDS_PLUGIN })
   render(<Send />)
   fireEvent.click(await screen.findByRole('button', { name: 'Send 1 book' }))
   await waitFor(() => expect(store.entries).toEqual([]))
-  expect(notify).toHaveBeenCalledWith({ title: 'Saved Loan.acsm to your reader', detail: NEEDS_PLUGIN })
+  expect(notify).toHaveBeenCalledWith({ title: 'Saved File.acsm to your reader', detail: NEEDS_PLUGIN })
 })
 
 it('sends other books without the plugin', async () => {

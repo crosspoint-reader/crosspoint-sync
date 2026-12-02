@@ -4,12 +4,11 @@ import { acquireRunner, releaseRunner } from './pluginRunner.js'
 // Turns an .acsm already uploaded to the reader into a book, through the reader's
 // Protected Content SD plugin (Plugin Hub: `protected-content`, firmware 2.0.0+).
 //
-// The plugin is an Adobe ADEPT client that runs in a browser page served by the
-// reader. It registers the job-queue action `fulfill {path}`: it reads the .acsm
-// through /download, fetches the book with the account signed in from its own UI,
-// writes the EPUB beside the .acsm, stores the book key, deletes the .acsm and
-// returns {title, dest, bytes}. Nothing here removes DRM: the book stays encrypted
-// on the card and loans still expire.
+// The plugin runs in a browser page served by the reader. It registers the job-queue 
+// action `fulfill {path}`: it reads the .acsm through /download, fetches the book 
+// with the account signed in from its own UI, writes the EPUB beside the .acsm, stores
+// the book key, deletes the .acsm and returns {title, dest, bytes}. The book stays
+// protected on the card and access to it will still expire if appropriate.
 //
 // Jobs run only while a page hosting the plugin is open, so the app runs the
 // reader's plugin host itself (pluginRunner.js) while the job is outstanding.
@@ -112,7 +111,7 @@ function pluginError(result) {
 // submitted it), final: null until known, then the job's last {state, result} }.
 // Saved from submission on, so a timeout or a relaunch mid-fetch resumes the
 // reader's job instead of queueing another. Only the owning import may pick one
-// up: a later loan with the same file name is a different token.
+// up: a later run with the same file name is a different token.
 const JOBS_KEY = 'crosspoint-acsm-jobs'
 const UPLOADS_KEY = 'crosspoint-acsm-uploads'
 const jobKey = (base, path) => `${base}\n${path}`
@@ -209,7 +208,7 @@ function watchInBackground(base, path, id, owner, { sleep, now }) {
 }
 
 // Whether the .acsm is still on the reader. Unsure counts as yes: a duplicate job
-// fails harmlessly, but a wrong "finished" would drop the queued loan.
+// fails harmlessly, but a wrong "finished" would drop the queued fulfillment request.
 async function onReader(base, path) {
   try {
     const res = await http(`${base}/download?path=${encodeURIComponent(path)}`, { signal: AbortSignal.timeout(8000) })
