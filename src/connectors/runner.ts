@@ -1,5 +1,6 @@
 import type { DB } from '../db/db.js';
 import { nowSeconds } from '../models/sync.js';
+import { isCrossPaperEdition } from '../models/crosspaper-counts.js';
 import { getConnector, fetchTransport } from './registry.js';
 import {
   claimReady,
@@ -46,6 +47,9 @@ export async function resolveMatch(
   http: HttpTransport,
   ev?: OutboundEvent
 ): Promise<Match | null> {
+  const connector = getConnector(connectorId);
+  const meta = documentMeta(db, userId, document);
+  if (connector?.matchBy !== 'document' && isCrossPaperEdition(meta)) return null;
   const cached = getMatch(db, userId, connectorId, document);
   if (cached && cached.source === 'manual') {
     return cached.external_id
@@ -65,11 +69,9 @@ export async function resolveMatch(
     };
   }
 
-  const connector = getConnector(connectorId);
   const account = getAccount(db, userId, connectorId);
   if (!connector || !account) return null;
   const cred = decryptCredential(account, db);
-  const meta = documentMeta(db, userId, document);
 
   let match: Match | null = null;
 
