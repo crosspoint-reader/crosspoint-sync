@@ -21,8 +21,6 @@ import {
   setAccountStatus,
   setFirstPullPending,
   setMatchNote,
-  stillLinkedAs,
-  type AccountRow,
 } from './store.js';
 import { decideMatch, extractTitleAuthor } from './matching.js';
 import { scheduleMicroblogClippings } from './microblog-clippings.js';
@@ -182,7 +180,7 @@ export async function processRow(db: DB, row: QueueRow, http: HttpTransport): Pr
     if (!stillCurrent()) return;
   } catch (err) {
     if (!stillCurrent()) return;
-    failOperation(db, row, account, err, 'match failed');
+    failOperation(db, row, err, 'match failed');
     return;
   }
   const canPull = !!connector.pullProgress && connector.capabilities.read;
@@ -203,7 +201,7 @@ export async function processRow(db: DB, row: QueueRow, http: HttpTransport): Pr
       }
     } catch (err) {
       setFirstPullPending(db, row.user_id, row.connector_id, row.document, true);
-      failOperation(db, row, account, err, 'pull before first push failed');
+      failOperation(db, row, err, 'pull before first push failed');
       return;
     }
     // Unlinked, replaced or matched again while the pull ran: this push would go to the old book.
@@ -252,8 +250,6 @@ export async function processRow(db: DB, row: QueueRow, http: HttpTransport): Pr
       }
       return;
     }
-    // A refusal of a link that has since been replaced says nothing about the new one: the row goes again with it.
-    if (!stillLinkedAs(db, account)) return;
     if (result.needsReauth) {
       setAccountStatus(db, row.user_id, row.connector_id, 'needs_reauth', result.error);
     }
@@ -261,7 +257,7 @@ export async function processRow(db: DB, row: QueueRow, http: HttpTransport): Pr
     markFailed(db, row, result.error, result.retryable);
   } catch (err) {
     if (!stillCurrent()) return;
-    failOperation(db, row, account, err, 'push failed');
+    failOperation(db, row, err, 'push failed');
   }
 }
 
@@ -272,8 +268,7 @@ function unmatchedNow(db: DB, row: QueueRow, credEnc: string): boolean {
   return !!account?.enabled && account.cred_enc === credEnc && current?.source === 'none' && !current.external_id;
 }
 
-function failOperation(db: DB, row: QueueRow, account: AccountRow, err: unknown, prefix: string): void {
-  if (!stillLinkedAs(db, account)) return;
+function failOperation(db: DB, row: QueueRow, err: unknown, prefix: string): void {
   const error = `${prefix}: ${errStr(err)}`;
   const retryable = err instanceof ConnectorOperationError ? err.retryable : true;
   if (err instanceof ConnectorOperationError && err.needsReauth) {

@@ -16,7 +16,6 @@ import {
   listMatches,
   getMatch,
   setAccountStatus,
-  stillLinkedAs,
   listAllEnabledAccounts,
   setPullCursor,
   usersWithMatches,
@@ -136,7 +135,7 @@ export async function pollConnector(
         console.error(JSON.stringify({ msg: 'connector pull failed', connector: connectorId, user_id: userId,
           document: match.document, error: err instanceof Error ? err.message : 'pull failed' }));
         if (err instanceof ConnectorOperationError && err.needsReauth) {
-          if (stillLinkedAs(db, account)) setAccountStatus(db, userId, connectorId, 'needs_reauth', err.message);
+          setAccountStatus(db, userId, connectorId, 'needs_reauth', err.message);
           if (options.throwOnError) throw err;
           break;
         }
