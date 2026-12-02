@@ -118,6 +118,11 @@ export function getAccount(db: DB, userId: number, connectorId: string): Account
   );
 }
 
+/** False once the link was replaced or removed. A token the connector refreshed saves onto the row it was read from, so it still counts. */
+export function stillLinkedAs(db: DB, account: AccountRow): boolean {
+  return getAccount(db, account.user_id, account.connector_id)?.cred_enc === account.cred_enc;
+}
+
 export function listAccounts(db: DB, userId: number): AccountRow[] {
   return db
     .prepare('SELECT * FROM connector_accounts WHERE user_id = ?')

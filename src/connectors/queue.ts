@@ -146,6 +146,15 @@ export function purgeStatsQueue(db: DB, userId: number, connectorId: string): vo
   );
 }
 
+/** Forget one book's reading totals, queued and sent, when its reading is kept apart from the book it merged into. */
+export function purgeDocumentStats(db: DB, userId: number, document: string): void {
+  db.prepare(`DELETE FROM connector_queue WHERE user_id = ? AND document = ? AND kind LIKE ?`).run(
+    userId,
+    document,
+    `${STATS_QUEUE_PREFIX}%`
+  );
+}
+
 /** Drop a queued row entirely (e.g. connector unlinked). */
 export function purgeConnector(db: DB, userId: number, connectorId: string): void {
   db.prepare(`DELETE FROM connector_queue WHERE user_id = ? AND connector_id = ?`).run(
