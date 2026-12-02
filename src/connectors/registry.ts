@@ -47,9 +47,20 @@ export function getConnector(id: string): Connector | undefined {
   return connectorRegistry().get(id);
 }
 
+/** How long a service gets to start answering. Node's own limit is 300s, and a server that never answers holds a queue worker that long. */
+export const RESPONSE_TIMEOUT_MS = 20_000;
+
 /** Default transport: the platform fetch, adapted to HttpTransport. */
 export const fetchTransport: HttpTransport = async (url, init) => {
-  const res = await fetch(url, init);
+  // Only the wait for headers is capped: a large EPUB body may take longer to arrive.
+  const waiting = new AbortController();
+  const timer = setTimeout(() => waiting.abort(new Error(`no response within ${RESPONSE_TIMEOUT_MS / 1000}s`)), RESPONSE_TIMEOUT_MS);
+  let res: Response;
+  try {
+    res = await fetch(url, { ...init, signal: init.signal ? AbortSignal.any([init.signal, waiting.signal]) : waiting.signal });
+  } finally {
+    clearTimeout(timer);
+  }
   return {
     status: res.status,
     headers: res.headers,

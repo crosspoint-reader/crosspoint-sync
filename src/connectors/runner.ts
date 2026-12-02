@@ -296,19 +296,34 @@ function logPushFailure(row: QueueRow, error: string | undefined, retryable: boo
   );
 }
 
-/** Drain up to `limit` ready events. Returns the number processed. */
+/**
+ * Drain up to `limit` ready events. One user's events run in order; different users run
+ * side by side, so a user's slow or dead server never holds up everyone else's sync.
+ */
 export async function drainQueue(
   db: DB,
   http: HttpTransport = fetchTransport,
-  limit = 20,
-  now = nowSeconds()
+  limit = 50,
+  now = nowSeconds(),
+  parallel = 8
 ): Promise<number> {
   const rows = claimReady(db, limit, now);
-  for (const claimed of rows) {
-    // An earlier row's pull may have fanned out a newer event into this one.
-    const row = readyRow(db, claimed.id, now);
-    if (row) await processRow(db, row, http);
-  }
+  const byUser = new Map<number, QueueRow[]>();
+  for (const row of rows) byUser.set(row.user_id, [...(byUser.get(row.user_id) ?? []), row]);
+  const users = [...byUser.values()];
+  const work = async () => {
+    for (let mine = users.shift(); mine; mine = users.shift()) {
+      for (const claimed of mine) {
+        // An earlier row's pull may have fanned out a newer event into this one.
+        const row = readyRow(db, claimed.id, now);
+        if (row) await processRow(db, row, http);
+      }
+    }
+  };
+  // Settle every worker before reporting a failure, so the next drain never overlaps this one.
+  const failed = (await Promise.allSettled(Array.from({ length: Math.min(parallel, users.length) }, work)))
+    .find((r): r is PromiseRejectedResult => r.status === 'rejected');
+  if (failed) throw failed.reason;
   return rows.length;
 }
 
