@@ -1,7 +1,7 @@
 import { decideMatch, extractTitleAuthor, type Candidate } from './matching.js';
 import { baseUrl } from './audiobookshelf.js';
 import { replaceMatchEdition } from './store.js';
-import { cachedEpub, epubPosition, epubQuoteRangeCfi, epubRangeCfi, epubRangeOffsets, epubXPath, normalizeEpubQuote, withEpubMap, type Epub } from './bookfusion-epub.js';
+import { cachedEpub, epubPosition, epubClippingCfi, epubRangeOffsets, epubXPath, normalizeEpubQuote, withEpubMap, type Epub } from './bookfusion-epub.js';
 import {
   ConnectorOperationError,
   type Connector,
@@ -244,8 +244,11 @@ async function search(cred: Credential, query: string, http: HttpTransport): Pro
   return (await searchBooks(http, c, query)).map((b) => ({ externalId: b.externalId, title: b.title, author: b.author ?? null }));
 }
 
-/** A read-along EPUB carries its audio, often past the size we can download. */
-const isReadAlong = (f: any) => !!f.mediaOverlay || /\.readaloud\.epub$/i.test(String(f.filename ?? ''));
+/**
+ * A read-along EPUB carries its audio, often past the size we can download. BookOrbit describes
+ * every inspected EPUB's overlay, `{ available: false }` included, so only an available one counts.
+ */
+const isReadAlong = (f: any) => f.mediaOverlay?.available === true || /\.readaloud\.epub$/i.test(String(f.filename ?? ''));
 
 /**
  * The book's EPUB file id (progress is stored per file). Read-along editions only when nothing
@@ -400,13 +403,7 @@ const squash = normalizeEpubQuote;
  */
 async function pushHighlight(http: HttpTransport, c: OrbitCred, m: Match, file: string, h: NonNullable<OutboundEvent['highlight']>): Promise<PushResult> {
   const bookBytes = await epub(http, c, file);
-  const positioned = h.spine != null && h.startOffset != null && h.endOffset != null;
-  const { cfi, text } = positioned
-    ? await epubRangeCfi(bookBytes, h.spine!, h.startOffset!, h.endOffset!)
-    : await epubQuoteRangeCfi(bookBytes, h.text);
-  if (positioned && !squash(text).startsWith(squash(h.text).slice(0, 40))) {
-    return { ok: false, retryable: false, error: 'clipping text not found at its position in the BookOrbit copy of the book' };
-  }
+  const { cfi } = await epubClippingCfi(bookBytes, h);
   const book = encodeURIComponent(m.externalId);
   const existing = await bookorbitStatsJson(c, http, `/books/${book}/annotations`);
   if (!Array.isArray(existing)) throw new ConnectorOperationError('BookOrbit returned invalid highlights', true);

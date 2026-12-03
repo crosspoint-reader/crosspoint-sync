@@ -4,6 +4,7 @@ import { md5Hex } from '../auth/password.js';
 import { autoUnpause } from './pause.js';
 import { mergeMicroblogClippings, scheduleMicroblogClippings } from '../connectors/microblog-clippings.js';
 import { MANUAL_COLUMNS, mergeManualSql } from './manual-details.js';
+import { purgeDocumentStats } from '../connectors/queue.js';
 
 /**
  * Manual document merges. The kosync document key is client-computed and
@@ -192,6 +193,10 @@ export function mergeDocuments(
          isbn = COALESCE(documents.isbn, excluded.isbn),
          user_rating = COALESCE(documents.user_rating, excluded.user_rating),
          ${mergeManualSql()},
+         -- A Hardcover match set by hand on the alias replaces the kept one's: the kept details are the old
+         -- match's, so the book is looked up again.
+         hc_checked_at = CASE WHEN excluded.hc_manual AND NOT documents.hc_manual AND excluded.hc_id IS NOT documents.hc_id
+           THEN NULL ELSE documents.hc_checked_at END,
          updated_at = excluded.updated_at`
     ).run(into, now, userId, from);
     db.prepare('DELETE FROM documents WHERE user_id = ? AND document = ?').run(userId, from);
@@ -200,6 +205,7 @@ export function mergeDocuments(
     if (last.at !== null) autoUnpause(db, userId, into, last.at);
 
     mergeMicroblogClippings(db, userId, from, into);
+    if (!mergeStats) purgeDocumentStats(db, userId, from);
     // Uniquely-keyed side tables: move what fits, drop the (rare) conflicts.
     for (const table of ['bookmarks', 'clippings', 'connector_matches', 'connector_queue']) {
       db.prepare(`UPDATE OR IGNORE ${table} SET document = ? WHERE user_id = ? AND document = ?`).run(

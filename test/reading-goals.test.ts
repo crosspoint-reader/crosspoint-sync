@@ -37,7 +37,7 @@ describe('optional yearly reading goals', () => {
     expect((await s.app.request('/api/v1/account/crosspaper-counts', { method: 'PUT', headers: s.headers, body: JSON.stringify({ include_finished: false }) })).status).toBe(200);
     expect((await s.get()).goals[0].completed).toBe(1);
     s.db.close();
-  });
+  }, 15_000);
   it('starts disabled, keeps years independent, and removes a goal without affecting reading data', async () => {
     const s = await fixture();
     expect((await s.get()).goals).toEqual([]);

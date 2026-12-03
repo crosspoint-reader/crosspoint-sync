@@ -25,6 +25,8 @@ describe('catalog export', () => {
     add.run(ids[1], 'e', 'piranesi', 'susanna clarke', null, null, 0, '["Fantasy"]', null, 0, '42');
     add.run(ids[0], 'f', 'My Tax Return 2025', null, null, null, 0, null, null, 0, null);
     add.run(ids[0], 'g', 'renamed by hand', 'x', null, null, 0, null, null, 1, '43');
+    add.run(ids[0], 'h', 'My Notes', null, null, null, 0, null, null, 0, '44');
+    db.prepare("UPDATE documents SET hc_manual = 1 WHERE document = 'h'").run(); // matched by hand, not recognised
 
     expect((await app.request('/api/catalog/books')).status).toBe(401);
     expect((await app.request('/api/catalog/books', { headers: { authorization: 'Bearer nope' } })).status).toBe(401);

@@ -316,6 +316,14 @@ export function documentRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
       return typeof name === 'string' && name.length > 0 && name.length <= 200 && posOk ? [name, (pos as number | undefined) ?? null, null] : undefined;
     });
     if (o.series_position !== undefined && o.series === undefined) detailsOk = false;
+    // A Hardcover book id, with its slug for links when given, for an edition the title search can't find.
+    take('hc', o.hardcover_id, (v) => {
+      const id = typeof v === 'number' ? String(v) : v;
+      const slug = o.hardcover_slug ?? null;
+      const slugOk = slug === null || (typeof slug === 'string' && /^[a-z0-9][a-z0-9-]{0,199}$/.test(slug));
+      return typeof id === 'string' && /^[1-9][0-9]{0,11}$/.test(id) && slugOk ? [id, slug as string | null] : undefined;
+    });
+    if (o.hardcover_slug !== undefined && (o.hardcover_id === undefined || o.hardcover_id === null)) detailsOk = false;
     // A title is required once edited; an empty author means "no author".
     const titleOk = title === undefined || (typeof title === 'string' && title.length > 0);
     const authorOk = author === undefined || typeof author === 'string';
@@ -349,12 +357,14 @@ export function documentRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
       if (!details.has(d.flag)) continue;
       const values = details.get(d.flag) ?? null;
       // Set here, it sticks over Hardcover's; cleared, it is handed back: the next enrichment pass looks the
-      // book up again. Column names come from MANUAL_DETAILS, never from the request.
+      // book up again. A new Hardcover match is looked up too, so the old match's details give way.
+      // Column names come from MANUAL_DETAILS, never from the request.
+      const keepCheck = values && d.flag !== 'hc' ? 1 : 0;
       db.prepare(
         `UPDATE documents SET ${d.columns.map((c) => `${c} = ?`).join(', ')}, ${d.flag}_manual = ?,
            hc_checked_at = CASE WHEN ? THEN hc_checked_at ELSE NULL END
          WHERE user_id = ? AND document = ?`
-      ).run(...(values ?? d.columns.map(() => null)), values ? 1 : 0, values ? 1 : 0, user.id, document);
+      ).run(...(values ?? d.columns.map(() => null)), values ? 1 : 0, keepCheck, user.id, document);
     }
     if (title !== undefined || author !== undefined) {
       // New title/author: everything found with the old one is looked up again

@@ -12,6 +12,8 @@ export const MANUAL_DETAILS = [
   // the series Hardcover found.
   { flag: 'series', columns: ['series', 'series_position', 'hc_series_id'] },
   { flag: 'release_year', columns: ['release_year'] },
+  // The Hardcover book itself, for an edition the title search can't find (a translation).
+  { flag: 'hc', columns: ['hc_id', 'hc_slug'] },
 ] as const;
 
 export type ManualFlag = (typeof MANUAL_DETAILS)[number]['flag'];

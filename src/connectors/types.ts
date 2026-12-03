@@ -1,4 +1,5 @@
 import type { DB } from '../db/db.js';
+import type { BookStatsSnapshot } from '../models/stats.js';
 
 /**
  * Connector framework types. A connector adapts crosspoint-sync's canonical
@@ -15,8 +16,8 @@ export interface ConnectorContext {
   document?: string;
 }
 
-/** What data types a connector carries (progress/shelves vs highlights). */
-export type DataKind = 'progress' | 'finished' | 'highlight';
+/** What data types a connector carries (progress/shelves vs highlights vs reading stats). */
+export type DataKind = 'progress' | 'finished' | 'highlight' | 'stats';
 
 /** A per-account setting on a connector, stored in connector_accounts.options. */
 export interface ConnectorOption {
@@ -146,6 +147,24 @@ export interface OutboundEvent {
     endOffset?: number | null;
     chapter?: string | null;
   };
+  /** For stats events: one device's running totals for this book, replacing its previous snapshot. */
+  stats?: {
+    deviceId: string;
+    device: string;
+    book: BookStatsSnapshot;
+    /**
+     * The part of the total that is history (an import, a backfill, totals from before
+     * the link), not reading done now. Delivered first as the starting point, so only
+     * what `book` adds beyond it can count as new reading. `at` is when the reading
+     * beyond it began, or when the history was taken if there is none.
+     */
+    baseline?: { seconds: number; pages: number; at: number };
+    /**
+     * The source's total before this upload, when it had one. Never sent: it is what a
+     * replaced or first-time event is measured from. `at` is when that total was stored.
+     */
+    since?: { seconds: number; pages: number; at: number };
+  };
 }
 
 /** Result of a push attempt; retryable=false means don't re-queue (permanent).
@@ -247,6 +266,14 @@ export interface Connector {
 
   /** Per-account settings shown under the linked connector. */
   options?: ConnectorOption[];
+
+  /**
+   * When the service can't take this event's requests right now (say, its rate limit
+   * is spent), the time in epoch seconds to try again. The queued row waits until then
+   * without counting an attempt, so the drain moves on to other rows. Null: go ahead.
+   * `matched` is true when a cached match means the push needs no book lookup first.
+   */
+  busyUntil?(cred: Credential, ev: OutboundEvent, http: HttpTransport, matched?: boolean): Promise<number | null>;
 
   /** Return false to acknowledge an event without matching or pushing it. */
   shouldPush?(ev: OutboundEvent, canonicalPercentage?: number | null): boolean;

@@ -1,9 +1,10 @@
 # crosspoint-sync
 
-Reading progress sync, stats and highlights for any KOSync-compatible e-reader, including
-[KOReader](https://koreader.rocks) and [CrossPoint / CrossInk](https://github.com/crosspoint-reader).
-Self-hostable, with a companion app. Syncs with 3rd party connectors such as Hardcover, Spotify,
-Audiobookshelf, BookOrbit, BookFusion, Readest, and Readwise.
+A free KOReader sync server with highlights, reading stats and a phone app. Sync reading progress,
+highlights and stats from [KOReader](https://koreader.rocks) on Kobo, Kindle, PocketBook, Boox and Android,
+or from [CrossPoint / CrossInk](https://github.com/crosspoint-reader) and Xteink stock (Licorice) readers, to your phone, the web, and
+services such as Hardcover, Readwise, Audiobookshelf, BookFusion, Readest and Spotify. Use the hosted
+service at [sync.crosspointreader.com](https://sync.crosspointreader.com) or self-host it with one Docker image.
 
 Point your reader at it by changing only the sync server URL. The [companion app](app/README.md) (iOS, Android
 and web) shows your library, stats and clippings, and browses OPDS catalogs. On CrossPoint and CrossInk readers
@@ -11,6 +12,10 @@ it also sends books, fonts, sleep screens and plugins over Wi-Fi.
 
 - **100% KOSync-compatible.** Point stock KOReader or current CrossPoint firmware at it by changing
   only the sync-server URL. Same accounts, same auth, same endpoints as `sync.koreader.rocks`.
+- **Not progress-only: highlights and stats from KOReader too.** The
+  [CrossPoint Sync KOReader plugin](#koreader-reading-statistics-plugin) uploads highlights, notes,
+  bookmarks and your full reading history after each progress sync. They show up in the app
+  (pages per week, streaks, searchable highlights) and in linked services like Readwise.
 - **Better multi-device sync.** Progress is stored per device and the newest position wins, fixing
   the ping-pong you get with stock kosync servers.
 - **Server-side service connectors.** Link services such as Hardcover, Micro.blog, Audiobookshelf, Jellyfin, BookOrbit, Readwise Reader, Seekquel, and Readest once; readers continue speaking standard KOSync while the server updates external reading state.
@@ -26,7 +31,12 @@ it also sends books, fonts, sleep screens and plugins over Wi-Fi.
   service and self-hosted installs run the exact same thing. No native dependencies (uses Node's
   built-in `node:sqlite`).
 
-The full wire contract is in [docs/API.md](docs/API.md).
+The full wire contract is in [docs/API.md](docs/API.md). Step-by-step guides for KOReader users
+(phone sync, highlights, stats, Hardcover, Readwise, Audiobookshelf, Raspberry Pi) are at
+[sync.crosspointreader.com/guides](https://sync.crosspointreader.com/guides).
+
+Not to be confused with the "CrossPoint Sync" Wi-Fi file-transfer app for Xteink readers
+(crosspointsync.com), which is a separate project.
 
 ## Run it
 
@@ -159,6 +169,9 @@ DATABASE_PATH=./data/crosspoint.db PORT=8080 node dist/index.js
 
 ## Configuration
 
+For noncommercial use, add Kagi News under **CrossPaper → Feeds** and select the categories you want in your paper. The server fetches the public Kagi News API without an API key, and CrossPaper includes attributed summaries in the same EPUB as saved pages and RSS articles. Contact Kagi for commercial licensing. [Kagi News API terms](https://news.kagi.com/api-docs)
+
+
 | Env var | Default | Meaning |
 |---------|---------|---------|
 | `PORT` | `8080` | Listen port |
@@ -248,6 +261,7 @@ the clipping action or automatic sync. These actions publish to the linked blog.
 
 - **KOReader:** Tools → Progress sync → Custom sync server → `http://your-host:8080`
 - **CrossPoint / CrossInk:** Settings → KOReader Sync → Sync Server URL
+- **Xteink stock firmware (Licorice):** enter the server in its sync settings, then CrossPoint extras → Server type → CrossPoint Sync to also sync stats, clippings and bookmarks ([guide](https://sync.crosspointreader.com/guides/xteink-stock-firmware-sync))
 
 Create an account from the device (register via the sync settings), or:
 

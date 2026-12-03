@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { documentMeta, getMatchSnapshot, setMatchSnapshot } from './store.js';
 import { ConnectorOperationError, SAVE_CREDENTIAL, type SavableCredential } from './types.js';
-import { cachedEpub, epubQuoteRangeCfi, epubRangeCfi, epubRangeOffsets, epubXPath, normalizeEpubQuote, type Epub } from './bookfusion-epub.js';
+import { cachedEpub, epubClippingCfi, epubRangeOffsets, epubXPath, normalizeEpubQuote, type Epub } from './bookfusion-epub.js';
 import type {
   Connector,
   ConnectorContext,
@@ -324,13 +324,7 @@ async function pushHighlight(
   // A file Readest holds may have no library entry yet; its own hash still finds it.
   const book = (await readestBook(c, cred, m, http, ctx)) ?? { bookHash: m.externalId, metaHash: null };
   const bytes = await epub(http, c, book.bookHash);
-  const positioned = h.spine != null && h.startOffset != null && h.endOffset != null;
-  const { cfi, text } = positioned
-    ? await epubRangeCfi(bytes, h.spine!, h.startOffset!, h.endOffset!)
-    : await epubQuoteRangeCfi(bytes, h.text);
-  if (positioned && !normalizeEpubQuote(text).startsWith(normalizeEpubQuote(h.text).slice(0, 40))) {
-    return { ok: false, retryable: false, error: 'clipping text not found at its position in the Readest copy of the book' };
-  }
+  const { cfi } = await epubClippingCfi(bytes, h);
   const points = await rangeXPointers(bytes, cfi);
   const createdAt = (h.highlightedAt ?? ev.timestamp) * MS_PER_SECOND;
   const note: Record<string, unknown> = {

@@ -108,6 +108,12 @@ export function readyRow(db: DB, id: number, now = nowSeconds()): QueueRow | und
   ).get(id, now) as unknown as QueueRow | undefined;
 }
 
+/** Put a row off until `at` without counting an attempt (the service was busy, nothing was sent). */
+export function markDeferred(db: DB, row: Pick<QueueRow, 'id' | 'payload'>, at: number, now = nowSeconds()): void {
+  db.prepare(`UPDATE connector_queue SET next_try_at = ?, updated_at = ? WHERE id = ? AND payload = ? AND status = 'pending'`)
+    .run(Math.max(at, now + 1), now, row.id, row.payload);
+}
+
 /** Record a failed attempt: reschedule with backoff, or dead-letter past the cap. */
 export function markFailed(
   db: DB,
@@ -127,6 +133,26 @@ export function markFailed(
   db.prepare(
     `UPDATE connector_queue SET attempts = ?, last_error = ?, next_try_at = ?, updated_at = ? WHERE id = ? AND payload = ?`
   ).run(attempts, error.slice(0, 500), now + backoff, now, row.id, row.payload);
+}
+
+export const STATS_QUEUE_PREFIX = 'stats:';
+
+/** Forget what was sent as reading time to a connector, so a different account starts from nothing. */
+export function purgeStatsQueue(db: DB, userId: number, connectorId: string): void {
+  db.prepare(`DELETE FROM connector_queue WHERE user_id = ? AND connector_id = ? AND kind LIKE ?`).run(
+    userId,
+    connectorId,
+    `${STATS_QUEUE_PREFIX}%`
+  );
+}
+
+/** Forget one book's reading totals, queued and sent, when its reading is kept apart from the book it merged into. */
+export function purgeDocumentStats(db: DB, userId: number, document: string): void {
+  db.prepare(`DELETE FROM connector_queue WHERE user_id = ? AND document = ? AND kind LIKE ?`).run(
+    userId,
+    document,
+    `${STATS_QUEUE_PREFIX}%`
+  );
 }
 
 /** Drop a queued row entirely (e.g. connector unlinked). */
