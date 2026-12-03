@@ -110,15 +110,17 @@ export async function uploadTo(base, path, data) {
   if (!res.ok) throw new Error((await res.text()).trim() || `Couldn't upload ${name}`)
 }
 
-// Raw bytes, for comparing a file on the reader with a local one exactly.
-export async function readBytes(base, path) {
+async function downloadFile(base, path) {
   const res = await http(`${base}/download?path=${encodeURIComponent(path)}`, { signal: AbortSignal.timeout(8000) })
   if (!res.ok) throw Object.assign(new Error(`Couldn't read ${path}`), { status: res.status })
-  return new Uint8Array(await res.arrayBuffer())
+  return res
+}
+
+export async function readBytes(base, path) {
+  return new Uint8Array(await (await downloadFile(base, path)).arrayBuffer())
 }
 
 export async function readText(base, path) {
-  const res = await http(`${base}/download?path=${encodeURIComponent(path)}`, { signal: AbortSignal.timeout(8000) })
-  if (!res.ok) throw Object.assign(new Error(`Couldn't read ${path}`), { status: res.status })
+  const res = await downloadFile(base, path)
   return res.text()
 }

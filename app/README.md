@@ -144,25 +144,10 @@ identifier `com.crosspointreader.sync.share`.
 See [mobile import checks](../docs/mobile-file-imports-testing.md) for native
 build and device verification.
 
-### `.acsm` files
+### Sending an ACSM loan
 
-Add an `.acsm`  to **Send → Books**, like any other
-book, and send it. On CrossPoint firmware 2.0.0 or later, the reader then fetches
-the book itself.
-
-Before the first one:
-
-1. Turn on **Settings → Connectivity → Plugins** on the reader.
-2. Install Protected Content from **Send → Plugins**.
-3. Sign in once from the Protected Content card on the reader's web page.
-
-While it sends, the row shows **Step 1 of 2** (upload) and then **Step 2 of 2**
-with a running timer while the reader fetches the book. Keep the app open until
-the notification names the book. **Details** lists each step.
-
-If the fetch fails, the `.acsm` stays in the list; send it again to retry. If the
-reader can't fetch it (older firmware, or no plugin), the `.acsm` is still saved
-to the card and a notification says what is missing. The book stays
-protected, and is available during the time window allowed.
-
-How it works: [Protected Content](../docs/protected-content.md).
+On reader firmware 2.0.0 or later, enable **Settings → Connectivity → Plugins**,
+install **Protected Content** from **Send → Plugins**, and sign in on the reader’s
+web page. Send the `.acsm` from **Send → Books** and keep the app open while the
+reader fetches the EPUB. If the fetch fails, send the queued loan again. Older
+readers and readers without the plugin save the `.acsm` to the card.

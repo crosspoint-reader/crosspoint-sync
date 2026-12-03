@@ -4,8 +4,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 vi.hoisted(() => { window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) })
 vi.mock('./api.js', () => ({ isApp: true }))
 vi.mock('./tabbar.js', () => ({ useSheet() {} }))
-vi.mock('./catalogs.js', () => ({ downloads: async () => [], sendFile: vi.fn(), sendDownload: vi.fn(), removeDownload: vi.fn() }))
-vi.mock('./device.js', async original => ({ ...await original(), connect: async () => ({ base: 'http://reader', status: {} }), folders: async () => [], listFiles: async () => [] }))
+vi.mock('./catalogs.js', () => ({
+  downloads: async () => [], sendFile: vi.fn(), sendDownload: vi.fn(), removeDownload: vi.fn(),
+  readerConnection: async () => ({ base: 'http://reader', host: 'reader', status: { version: '2.0.0' } }),
+  sendConnectedFile: vi.fn(),
+}))
+vi.mock('./device.js', async original => ({ ...await original(), connect: async () => ({ base: 'http://reader', status: {} }), folders: async () => [], listFiles: async () => [], readBytes: vi.fn() }))
 const store = vi.hoisted(() => ({ entries: [] }))
 vi.mock('./importQueue.js', () => ({
   listImports: async () => store.entries.map(e => ({ ...e })),
@@ -13,8 +17,11 @@ vi.mock('./importQueue.js', () => ({
   removeImport: async id => { store.entries = store.entries.filter(e => e.id !== id) },
   addImport: vi.fn(),
 }))
+vi.mock('./protectedContent.js', async original => ({ ...await original(), fulfillAcsm: vi.fn() }))
+import { fulfillAcsm } from './protectedContent.js'
+import { readBytes } from './device.js'
 import Send from './Send.jsx'
-import { sendFile } from './catalogs.js'
+import { sendConnectedFile, sendFile } from './catalogs.js'
 import * as queue from './importQueue.js'
 beforeEach(() => {
   store.entries = [{ id: 'first', name: 'Shared.epub', size: 4 }, { id: 'second', name: 'Shared.epub', size: 5 }]
@@ -92,4 +99,19 @@ it('reloads a stale snapshot so another source incoming during removal is still 
  resolve([{id:'new',name:'Incoming.epub',size:4}])
  await screen.findByText('Incoming.epub')
  expect(screen.queryByText('Shared.epub')).toBeNull()
+})
+
+it('keeps a conflicting ACSM queued and fetches the matching copy on retry', async () => {
+  store.entries = [{ id: 'loan', name: 'Loan.acsm', size: 4 }]
+  sendConnectedFile.mockRejectedValue('Already on your reader')
+  readBytes.mockResolvedValueOnce(new Uint8Array([0])).mockResolvedValueOnce(new TextEncoder().encode('book'))
+  fulfillAcsm.mockResolvedValue({ title: 'Borrowed Book' })
+  render(<Send />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Send 1 book' }))
+  await screen.findByText(/A different Loan.acsm/)
+  expect(fulfillAcsm).not.toHaveBeenCalled()
+  expect(store.entries).toHaveLength(1)
+  fireEvent.click(screen.getByRole('button', { name: 'Send 1 book' }))
+  await waitFor(() => expect(store.entries).toEqual([]))
+  expect(fulfillAcsm).toHaveBeenCalledWith(expect.objectContaining({ owner: 'loan', path: '/Loan.acsm', reader: 'reader' }))
 })

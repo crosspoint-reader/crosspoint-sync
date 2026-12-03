@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import { isApp } from './api.js'
 import { DEFAULT_HOST, connect, deleteFiles, folders, isBook, joinPath, listFiles, loadDevicePrefs, makeFolder, readBytes, renameFile, saveDevicePrefs } from './device.js'
-import { downloads as listDownloads, readerConnection, removeDownload, sendDownload, sendFile } from './catalogs.js'
+import { downloads as listDownloads, readerConnection, removeDownload, sendConnectedFile, sendDownload, sendFile } from './catalogs.js'
 import { ActionSheet, EmptyState, filesOnly, folderLabel, notify, Tabs, Toggle } from './ui.jsx'
 import ConversionLog from './ConversionLog.jsx'
 import { importKind } from './importTypes.js'
@@ -24,7 +24,7 @@ import Plugins from './Plugins.jsx'
 import ReaderFonts from './ReaderFonts.jsx'
 import Wallpaper from './Wallpaper.jsx'
 import { transferProgress } from './epub/log.js'
-import { forgetImport, fulfillAcsm, hasOutstandingJob, isAcsm, jobElsewhere, readerKey, reconcileImports, rememberUpload, uploadedPath } from './protectedContent.js'
+import { forgetImport, fulfillAcsm, previousJob, readerKey, reconcileImports } from './protectedContent.js'
 
 const size = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`)
 // Shared progress from the WebView optimizer and native transfers.
@@ -431,7 +431,54 @@ function ReaderFiles({ base, onFoldersChanged }) {
 
 const activeImports = new Set()
 
-const sameBytes = (a, b) => a.length === b.length && a.every((byte, i) => byte === b[i])
+async function sendAcsm(file, owner, prefs, progress) {
+  const connection = await readerConnection(prefs)
+  const { base, host, status } = connection
+  const reader = readerKey(host)
+  const previous = previousJob(owner)
+  if (previous && previous.reader !== reader) {
+    throw new Error(`The reader at ${previous.reader} may still be fetching this book. Connect to that reader and send again, or remove the .acsm from the queue to stop waiting for it.`)
+  }
+
+  let path = previous?.path
+  const verifyCopy = async (path) => {
+    const resident = await readBytes(base, path)
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    if (resident.length !== bytes.length || !bytes.every((byte, i) => byte === resident[i])) {
+      throw new Error(`A different ${file.name} is already on your reader. Rename or delete it there, then send again.`)
+    }
+  }
+  if (!previous) {
+    try {
+      path = joinPath(prefs.folder, await sendConnectedFile(file, prefs, connection, progress))
+    } catch (e) {
+      if (!/already on your reader/i.test(String(e))) throw e
+      path = joinPath(prefs.folder, file.name.normalize('NFC'))
+      await verifyCopy(path)
+    }
+  } else if (!previous.final) {
+    // The plugin removes the token on success. A missing file still needs a job status check.
+    try {
+      await verifyCopy(path)
+    } catch (e) {
+      if (e.status !== 404) throw e
+    }
+  }
+
+  const since = Date.now()
+  const log = (message, tag = 'ACSM') => progress({ log: { elapsed: (Date.now() - since) / 1000, tag, message } })
+  try {
+    const outcome = await fulfillAcsm({
+      base, reader, path, owner, version: status?.version, onLog: log,
+      onPhase: phase => progress({ stage: 'fulfilling', phase, since }),
+    })
+    if (outcome.skipped) log(outcome.skipped)
+    return { ...outcome, name: path.split('/').pop() }
+  } catch (e) {
+    log(e.message, 'ERROR')
+    throw new Error(`Sent the .acsm, but the reader couldn't fetch the book: ${e.message}`)
+  }
+}
 
 const TABS = [
   ['', 'Books'],
@@ -486,8 +533,6 @@ export default function Send({ tab = '' }) {
         const all = await listImports()
         if (!live || request !== latest) return
         if (revision !== queueRevision.current) { schedule(0); return }
-        // Imports removed without forgetImport (the app closed in between, or
-        // another screen removed them) must not keep their fetch jobs owned.
         reconcileImports(all.map(entry => entry.id))
         reported = false
         const entries = all.filter(isBook)
@@ -545,29 +590,6 @@ export default function Send({ tab = '' }) {
     }
   }
 
-  // Hands an uploaded .acsm to the reader's Protected Content plugin.
-  async function fetchProtected({ base, host, status }, path, owner, progress) {
-    const start = Date.now()
-    const log = (message, tag = 'ACSM') => progress({ log: { elapsed: (Date.now() - start) / 1000, tag, message } })
-    progress({ stage: 'fulfilling', phase: 'waiting', since: start })
-    try {
-      const outcome = await fulfillAcsm({
-        base,
-        reader: readerKey(host),
-        version: status?.version,
-        path,
-        owner,
-        onLog: log,
-        onPhase: (phase) => progress({ stage: 'fulfilling', phase, since: start }),
-      })
-      if (outcome.skipped) log(outcome.skipped)
-      return outcome
-    } catch (e) {
-      log(e.message, 'ERROR')
-      throw new Error(`Sent the .acsm, but the reader couldn't fetch the book: ${e.message}`)
-    }
-  }
-
   async function sendAll() {
     const batch = files.filter(item => item.state !== 'done' && !activeImports.has(item.id))
     if (!batch.length) return
@@ -581,57 +603,18 @@ export default function Send({ tab = '' }) {
       const progress = (event) => setFiles((cur) => cur.map((f) => f.file === item.file ? transferProgress(f, event) : f))
       try {
         const file = await readImport({ ...item.file, id: item.id })
-        const acsm = isAcsm(file.name)
-        // One connection for the upload and the fetch, so both reach the reader that took the file.
-        const connection = acsm ? await readerConnection(prefs) : undefined
-        // A resend after a timed-out fetch, even after a relaunch, picks up that job
-        // instead of uploading again.
-        const earlierPath = acsm ? uploadedPath(item.id) : null
-        const reader = acsm ? readerKey(connection.host) : null
-        // A job on another reader may still fetch this loan, or already did: sending
-        // it here too would fetch it twice.
-        const elsewhere = acsm ? jobElsewhere(reader, item.id) : null
-        if (elsewhere) {
-          throw new Error(
-            `The reader at ${elsewhere} may still be fetching this book. Connect to that reader and send again, or remove the .acsm from the queue to stop waiting for it.`,
-          )
-        }
-        const resumed = !!earlierPath && hasOutstandingJob(reader, earlierPath, item.id)
-        // The queued .acsm stays until the reader has the book, so a failed fetch can
-        // be sent again. The plugin deletes the reader's copy only once it succeeds,
-        // so a resend that finds it there fetches that copy.
-        const used = resumed
-          ? earlierPath.split('/').pop()
-          : await sendFile(file, prefs, progress, connection).catch(async (e) => {
-              if (!acsm || !/already on your reader/i.test(String(e))) throw e
-              // The upload never overwrites, so the reader's copy may be another file with
-              // the same name. Fetch it only when it is this .acsm; otherwise keep it queued.
-              const name = file.name.normalize('NFC')
-              const resident = await readBytes(connection.base, joinPath(prefs.folder, name))
-              if (!sameBytes(resident, new Uint8Array(await file.arrayBuffer()))) {
-                throw new Error(`A different ${name} is already on your reader. Rename or delete it there, then send again.`)
-              }
-              progress({ log: { elapsed: 0, tag: 'ACSM', message: `${name} is already on the reader; fetching that copy` } })
-              return name
-            })
-        let outcome = null
-        if (acsm) {
-          const path = resumed ? earlierPath : joinPath(prefs.folder, used)
-          rememberUpload(item.id, path)
-          outcome = await fetchProtected(connection, path, item.id, progress)
-        }
+        const outcome = /\.acsm$/i.test(file.name) ? await sendAcsm(file, item.id, prefs, progress) : null
+        const used = outcome?.name ?? await sendFile(file, prefs, progress)
         await removeImport(item.id)
         forgetImport(item.id)
         queueRevision.current += 1
         if (outcome?.skipped) {
           update({ state: 'done', saved: true })
           notify({ title: `Saved ${used} to your reader`, detail: outcome.skipped })
-        } else if (outcome) {
-          update({ state: 'done', fetched: outcome.title ?? used })
-          sent.push(outcome.title ?? used)
         } else {
-          update({ state: 'done', sentAs: used !== item.file.name ? used : null })
-          sent.push(used)
+          const fetched = outcome && (outcome.title ?? used)
+          update({ state: 'done', fetched, sentAs: used !== item.file.name ? used : null })
+          sent.push(fetched ?? used)
         }
       } catch (e) {
         update({ state: 'error', error: String(e) })

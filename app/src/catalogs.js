@@ -152,7 +152,7 @@ export async function sendDownload(name, prefs, progress = () => {}) {
 }
 
 // Both send paths optimize in the WebView, then pass bytes to Rust for renaming/upload.
-async function sendConnectedFile(file, prefs, { base, status }, progress) {
+export async function sendConnectedFile(file, prefs, { base, status }, progress) {
   let repaired = false
   if (shouldOptimize(file.name, prefs)) {
     // Repair first, so the optimizer fits the new cover to the reader's screen.
@@ -170,7 +170,6 @@ async function sendConnectedFile(file, prefs, { base, status }, progress) {
   return invoke('send_bytes', await ipcBytes(file), { headers })
 }
 
-// Pass `connection` to keep later requests on the reader that took the file.
-export async function sendFile(file, prefs, progress = () => {}, connection) {
-  return sendConnectedFile(file, prefs, connection ?? (await readerConnection(prefs)), progress)
+export async function sendFile(file, prefs, progress = () => {}) {
+  return sendConnectedFile(file, prefs, await readerConnection(prefs), progress)
 }
