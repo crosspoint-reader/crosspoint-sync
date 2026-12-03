@@ -39,7 +39,7 @@ export const NEEDS_FIRMWARE =
 const NOT_SIGNED_IN =
   "Protected Content isn't signed in. Open the reader's web page in a browser, sign in on the Protected Content card, then send the .acsm again."
 const GONE =
-  "The reader no longer knows the earlier fetch job, and the .acsm is gone from the card, so the app can't tell whether the book arrived. If it isn't in the reader's library, send again to upload the .acsm and fetch it again; otherwise remove it from this list."
+  "The app can no longer check on an earlier fetch job, and the .acsm is gone from the card, so it can't tell whether the book arrived. If it isn't in the reader's library, send again to upload the .acsm and fetch it again; otherwise remove it from this list."
 const TIMED_OUT = 'Timed out waiting for the reader to fetch the book. It may still finish: send again to check on it.'
 const BUSY =
   'Another queued copy of this .acsm is still being fetched. Send this one again once that copy finishes.'
@@ -126,7 +126,10 @@ export const readerKey = (host) =>
 // still live when its import is removed stays as an orphan (owner null, `orphaned`
 // set) until the reader ends it, and the next import of that .acsm on that reader
 // adopts it: the job fetches whatever .acsm is at the path, which by then is that
-// import's own.
+// import's own. A submission the reader may have taken without the app learning its
+// id (the response was lost, or the app was killed) is saved first as a marker with
+// id null and `lostSubmit` set; the flag stays on the job that replaces it, since
+// the lost job may fetch the book first.
 const JOBS_KEY = 'crosspoint-acsm-jobs'
 const UPLOADS_KEY = 'crosspoint-acsm-uploads'
 const jobKey = (reader, path, owner) => `${reader}\n${path}\n${owner ?? ''}`
@@ -156,7 +159,7 @@ function store(key, value) {
 const jobs = new Map(
   Object.entries(load(JOBS_KEY)).filter(
     ([, e]) =>
-      Number.isInteger(e?.id) &&
+      (Number.isInteger(e?.id) || (e?.id === null && e.lostSubmit)) &&
       (e.orphaned ? !e.final && Date.now() - e.orphaned < ORPHAN_MS : !e.final || e.final.state === 'done'),
   ),
 )
@@ -190,7 +193,8 @@ export function forgetImport(importId) {
     jobs.delete(key)
     changed = true
     // Removing the import doesn't stop the reader's job: keep it until it ends.
-    if (entry.final === null && importId !== null) {
+    // (A lost submission has no id to watch or adopt.)
+    if (entry.final === null && entry.id !== null && importId !== null) {
       entry.owner = null
       entry.orphaned = Date.now()
       jobs.set(jobKey(entry.reader, entry.path, null), entry)
@@ -298,7 +302,10 @@ export async function fulfillAcsm({ base, reader = base, version, path, owner = 
     throw new Error('The reader path is too long for Protected Content. Use a shorter folder or file name.')
   }
   const key = jobKey(reader, path, owner)
-  const entry = (id, final = null) => ({ id, owner, reader, path, final })
+  // Whether an earlier submission for this import may have queued a job whose id
+  // the app never got.
+  let lostSubmit = !!jobs.get(key)?.lostSubmit
+  const entry = (id, final = null) => ({ id, owner, reader, path, final, ...(lostSubmit && { lostSubmit }) })
   // A finished job is kept for its import until the import is removed; without an
   // import nothing would remove it.
   const finish = (id, result) => {
@@ -311,11 +318,19 @@ export async function fulfillAcsm({ base, reader = base, version, path, owner = 
   // queue a second fetch of the same file.
   const orphan = jobs.get(jobKey(reader, path, null))
   if (!earlier && owner !== null && orphan?.orphaned && orphan.final === null) {
-    jobs.delete(jobKey(reader, path, null))
-    orphan.owner = owner
-    delete orphan.orphaned
-    setJob(key, orphan)
-    earlier = orphan
+    // Only while it hasn't finished: until then the plugin hasn't deleted its .acsm,
+    // so the file at the path is still the one it fetches. A finished one fetched a
+    // file that is gone, and its result isn't this import's.
+    const { state } = await jobStatus(base, orphan.id)
+    if (state === 'pending' || state === 'running') {
+      jobs.delete(jobKey(reader, path, null))
+      orphan.owner = owner
+      delete orphan.orphaned
+      setJob(key, orphan)
+      earlier = orphan
+    } else {
+      dropJob(jobKey(reader, path, null), orphan.id)
+    }
   }
   if (earlier?.final?.state === 'done') return finish(earlier.id, earlier.final.result)
   const submit = async () => {
@@ -324,20 +339,38 @@ export async function fulfillAcsm({ base, reader = base, version, path, owner = 
     // copy's job may still run, a second job would fetch the same book twice.
     if (liveJobOfAnother(reader, path, owner)) throw new Error(BUSY)
     if (!hasProtectedContent(await listPlugins(base))) return { skipped: NEEDS_PLUGIN }
+    // Marked before sending: if the reply never arrives, the reader may still have
+    // queued the job, and a resend must not take that for a clean start.
+    const before = lostSubmit
+    lostSubmit = true
+    setJob(key, entry(null))
     try {
       const queued = await submitJob(base, args)
+      lostSubmit = before
       // Saved before waiting, so a relaunch mid-wait still finds this job.
       setJob(key, entry(queued))
       onLog(`Queued ${PLUGIN}/${ACTION} job ${queued} for ${path}`)
       return { id: queued }
     } catch (e) {
+      // An HTTP error means the reader refused it: nothing was queued.
+      if (e instanceof HttpError) {
+        lostSubmit = before
+        if (before) setJob(key, entry(null))
+        else dropJob(key)
+      }
       if (e.status === 403) return { skipped: NEEDS_PLUGINS_ENABLED }
       throw e
     }
   }
   let id
   // A job from before a timeout or a relaunch: the reader may still be running it.
-  let resumed = !!earlier && !earlier.final
+  let resumed = !!earlier && !earlier.final && earlier.id !== null
+  if (!resumed && lostSubmit && !(await onReader(base, path))) {
+    // A job the app lost track of may have fetched the book (the plugin deletes the
+    // .acsm once it is saved): nothing confirms it, so don't fetch again.
+    dropJob(key)
+    throw new Error(GONE)
+  }
   if (resumed) {
     id = earlier.id
     onLog(`Resuming job ${id} for ${path}`)
@@ -381,6 +414,11 @@ export async function fulfillAcsm({ base, reader = base, version, path, owner = 
         return finish(id, result)
       } else if (state === 'error') {
         mayBeRunning = false
+        // A lost job may have fetched the book first, leaving this one without its .acsm.
+        if (lostSubmit && !(await onReader(base, path))) {
+          lostSubmit = false
+          throw new Error(GONE)
+        }
         throw new Error(pluginError(result))
       } else if (resumed && !started) {
         // The reader no longer knows the earlier job (its slot was recycled, or the
@@ -415,8 +453,12 @@ export async function fulfillAcsm({ base, reader = base, version, path, owner = 
   } finally {
     if (mayBeRunning) watchInBackground(base, key, entry(id), { sleep, now })
     else {
-      // Keep a finished job's result; drop one that failed or vanished.
-      if (jobs.get(key)?.final?.state !== 'done') dropJob(key, id)
+      // Keep a finished job's result; drop one that failed or vanished, but keep
+      // the mark of a lost submission that may still fetch the book.
+      if (jobs.get(key)?.final?.state !== 'done') {
+        if (lostSubmit) setJob(key, entry(null))
+        else dropJob(key, id)
+      }
       releaseRunner(base)
     }
   }

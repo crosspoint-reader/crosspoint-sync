@@ -207,7 +207,7 @@ function controlled() {
     const { pathname } = new URL(url)
     if (pathname === '/api/plugins') return json([{ name: 'protected-content' }])
     if (pathname === '/api/plugin-jobs') return posts.push(init.body), json({ id: posts.length === 1 ? 4 : 5 })
-    if (pathname === '/api/plugin-jobs/status') return json(state.now)
+    if (pathname === '/api/plugin-jobs/status') return json(typeof state.now === 'function' ? state.now() : state.now)
     if (pathname === '/download') return state.acsm ? new Response('<fulfillmentToken/>') : new Response('missing', { status: 404 })
     return new Response('not found', { status: 404 })
   })
@@ -226,7 +226,7 @@ it('keeps a job the background watch sees vanish, so a retry checks for its .acs
   await vi.waitFor(() => expect(runner.release).toHaveBeenCalledTimes(1))
   expect(hasOutstandingJob('http://reader', PATH, 'a')).toBe(true)
   state.acsm = false
-  await expect(send()).rejects.toThrow(/no longer knows/)
+  await expect(send()).rejects.toThrow(/can no longer check/)
   expect(posts).toHaveLength(1)
 })
 
@@ -237,9 +237,24 @@ it('lets the next import of that .acsm adopt the job of a removed import', async
   await expect(send('a')).rejects.toThrow(/didn't start/)
   forgetImport('a')
   expect(Object.values(saved())).toEqual([expect.objectContaining({ id: 4, owner: null, orphaned: expect.any(Number) })])
-  state.now = { state: 'done', result: { title: 'Book' } }
+  // Still running when the new import is sent; done once it has taken the job over.
+  const adopted = () => Object.values(saved()).some((e) => e.owner === 'b')
+  state.now = () => (adopted() ? { state: 'done', result: { title: 'Book' } } : { state: 'running' })
   expect(await send('b')).toEqual({ title: 'Book', dest: undefined })
   expect(posts).toHaveLength(1)
+})
+
+it("doesn't hand a removed import's finished job to the next import", async () => {
+  const { state, posts, clock } = controlled()
+  const { fulfillAcsm, forgetImport } = await relaunched()
+  const send = (owner) => fulfillAcsm({ base: 'http://reader', version: '2.0.0', path: PATH, owner, ...clock })
+  await expect(send('a')).rejects.toThrow(/didn't start/)
+  forgetImport('a')
+  // The old job finished while nothing saved it, and a new .acsm was uploaded.
+  state.now = { state: 'done', result: { title: 'Old book' } }
+  await send('b')
+  expect(posts).toHaveLength(2)
+  expect(Object.values(saved())).toEqual([expect.objectContaining({ id: 5, owner: 'b' })])
 })
 
 it('drops a removed import\'s job once the reader finishes it', async () => {
@@ -267,4 +282,82 @@ it("finds an import's job on another reader", async () => {
   expect(jobElsewhere('reader-a', 'a')).toBeNull()
   expect(jobElsewhere('reader-b', 'b')).toBeNull()
   expect(jobElsewhere('reader-b', null)).toBeNull()
+})
+
+// A reader that may take the job POST without the app getting its reply.
+function lossy({ acsm = true, next = { state: 'done', result: { title: 'Book' } } } = {}) {
+  const reader = { posts: 0, lose: true, acsm, next }
+  http.mockImplementation(async (url) => {
+    const { pathname } = new URL(url)
+    if (pathname === '/api/plugins') return json([{ name: 'protected-content' }])
+    if (pathname === '/api/plugin-jobs') {
+      reader.posts += 1
+      if (reader.lose) throw new TypeError('The network connection was lost.')
+      return json({ id: 5 })
+    }
+    if (pathname === '/api/plugin-jobs/status') return json(reader.next)
+    if (pathname === '/download') return reader.acsm ? new Response('<fulfillmentToken/>') : new Response('missing', { status: 404 })
+    return new Response('not found', { status: 404 })
+  })
+  return reader
+}
+const send = (fulfillAcsm) => fulfillAcsm({ base: 'http://reader', version: '2.0.0', path: PATH, owner: 'a', now: () => 0, sleep: async () => {} })
+
+it('remembers a submission whose reply was lost, and checks the card before sending another', async () => {
+  const reader = lossy()
+  const first = await relaunched()
+  await expect(send(first.fulfillAcsm)).rejects.toThrow(/connection was lost/)
+  expect(Object.values(saved())).toEqual([expect.objectContaining({ id: null, owner: 'a', lostSubmit: true })])
+
+  // After a relaunch the resend finds the mark; the lost job took the .acsm.
+  const { fulfillAcsm, hasOutstandingJob } = await relaunched()
+  expect(hasOutstandingJob('http://reader', PATH, 'a')).toBe(true)
+  reader.acsm = false
+  await expect(send(fulfillAcsm)).rejects.toThrow(/can no longer check/)
+  expect(reader.posts).toBe(1)
+  expect(saved()).toEqual({})
+})
+
+it('sends a replacement for a lost submission while the .acsm is still there', async () => {
+  const reader = lossy()
+  const { fulfillAcsm } = await relaunched()
+  await expect(send(fulfillAcsm)).rejects.toThrow(/connection was lost/)
+  reader.lose = false
+  expect(await send(fulfillAcsm)).toEqual({ title: 'Book', dest: undefined })
+  expect(reader.posts).toBe(2)
+})
+
+it("reports a replacement that fails because the lost job took the .acsm as unconfirmed", async () => {
+  const reader = lossy({ next: { state: 'error', result: { error: 'no such file' } } })
+  const { fulfillAcsm } = await relaunched()
+  await expect(send(fulfillAcsm)).rejects.toThrow(/connection was lost/)
+  reader.lose = false
+  // Sent while the .acsm was there; the lost job then ran first and removed it.
+  let checks = 0
+  const download = http.getMockImplementation()
+  http.mockImplementation(async (url, init) =>
+    new URL(url).pathname === '/download' && checks++ > 0 ? new Response('missing', { status: 404 }) : download(url, init))
+  await expect(send(fulfillAcsm)).rejects.toThrow(/can no longer check/)
+  expect(reader.posts).toBe(2)
+})
+
+it('keeps the mark of a lost submission when its replacement fails for another reason', async () => {
+  const reader = lossy({ next: { state: 'error', result: { error: 'device not activated' } } })
+  const { fulfillAcsm, hasOutstandingJob } = await relaunched()
+  await expect(send(fulfillAcsm)).rejects.toThrow(/connection was lost/)
+  reader.lose = false
+  await expect(send(fulfillAcsm)).rejects.toThrow(/isn't signed in/)
+  expect(hasOutstandingJob('http://reader', PATH, 'a')).toBe(true)
+  expect(Object.values(saved())).toEqual([expect.objectContaining({ id: null, lostSubmit: true })])
+})
+
+it("doesn't mark a submission the reader refused", async () => {
+  http.mockImplementation(async (url) => {
+    const { pathname } = new URL(url)
+    if (pathname === '/api/plugins') return json([{ name: 'protected-content' }])
+    return json({ error: 'job queue full' }, 503)
+  })
+  const { fulfillAcsm } = await relaunched()
+  await expect(send(fulfillAcsm)).rejects.toThrow(/job queue full/)
+  expect(saved()).toEqual({})
 })

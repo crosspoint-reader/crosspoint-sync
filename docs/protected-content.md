@@ -97,8 +97,16 @@ each).
   Otherwise both would fetch the same book.
 - **Removed while its job may still run:** removing the import doesn't stop the
   reader's job, so the app keeps watching it. If that `.acsm` is imported and
-  sent again, the new import takes over the job instead of queueing a second one.
-  A job the reader never reports on is forgotten after a day.
+  sent again while the job hasn't finished, the new import takes over the job
+  instead of queueing a second one. A job that already finished fetched a file
+  that is gone, so the new import gets a job of its own. A job the reader never
+  reports on is forgotten after a day.
+- **Reply to the job request lost:** if the app never learns whether the reader
+  queued the job (the connection dropped, or the app was closed), it remembers
+  that before sending. The next send checks the card: if the `.acsm` is gone, an
+  unseen job may have fetched the book, so the app asks you to check the
+  library instead of fetching it again. If a replacement job fails and the
+  `.acsm` is gone, the app says the same thing.
 - **Switching readers mid-fetch:** while one reader may still be fetching an
   import, or has fetched it, sending that import to another reader fails with a
   note to reconnect to the first. Removing the import gives up on that fetch.
