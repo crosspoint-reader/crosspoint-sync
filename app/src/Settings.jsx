@@ -647,7 +647,7 @@ function Options({ conn, save }) {
     save({ [key]: v })
   }
   return (
-    <div className="mt-3 space-y-3 pl-12">
+    <div className="mt-3 space-y-3">
       {conn.options.map((o) => (
         <label key={o.key} className="flex items-center justify-between gap-3 text-sm text-stone-700">
           {o.label}
@@ -666,7 +666,8 @@ function Options({ conn, save }) {
   )
 }
 
-function Services({ session }) {
+function Services({ session, sub }) {
+  const [more, setMore] = useState(null) // the unlinked list, once opened or closed by hand
   const [data, error, reload, loading] = useLoad(() => api.connectors(session), [session], `connectors ${session.username}@${session.server}`)
   const reloadRef = useRef(reload)
   reloadRef.current = reload
@@ -681,13 +682,35 @@ function Services({ session }) {
   if (data.encryption === 'disabled') {
     return <p className="py-4 text-sm text-stone-500">This server can&apos;t store service logins (no TOKEN_ENC_KEY is set).</p>
   }
-  const list = [...data.connectors].sort((a, b) => Number(b.linked) - Number(a.linked))
-  return (
-    <Card className="mt-3 divide-y divide-stone-100">
+  // Linked services first and always in view; the rest wait behind one row, open only
+  // while nothing is linked yet.
+  const linked = data.connectors.filter((c) => c.linked)
+  const rest = data.connectors.filter((c) => !c.linked)
+  const cards = (list) => (
+    <Card className="mt-2 divide-y divide-stone-100">
       {list.map((conn) => (
         <Service key={conn.id} session={session} conn={conn} onChange={reload} />
       ))}
     </Card>
+  )
+  return (
+    <>
+      {linked.length > 0 && (
+        <>
+          <h3 className={sub}>Connected</h3>
+          {cards(linked)}
+        </>
+      )}
+      {rest.length > 0 && (
+        <details className="group" open={more ?? linked.length === 0} onToggle={(e) => setMore(e.currentTarget.open)}>
+          <summary className={`${sub} flex min-h-11 cursor-pointer list-none items-center gap-1 [&::-webkit-details-marker]:hidden`}>
+            <span className="flex-1">{linked.length ? 'Add a service' : 'Services'} ({rest.length})</span>
+            <ChevronRight className="size-4 transition-transform group-open:rotate-90" />
+          </summary>
+          {cards(rest)}
+        </details>
+      )}
+    </>
   )
 }
 
@@ -727,9 +750,9 @@ function CrossPaperShown({ session }) {
           }}
         />
       </label>
-      {on && <label className="flex items-center gap-3 px-4 py-3 pl-8 text-sm font-medium text-stone-800">
-        <span className="flex-1">Count CrossPaper editions as finished books</span>
-        <Toggle checked={countFinished} label="Count CrossPaper editions as finished books" onChange={async (next) => {
+      {on && <label className="flex items-center gap-3 px-4 py-3 text-sm font-medium text-stone-800">
+        <span className="flex-1">Count CrossPaper editions as books</span>
+        <Toggle checked={countFinished} label="Count CrossPaper editions as books" onChange={async (next) => {
           if (saving) return
           setSaving(true)
           try {
@@ -983,7 +1006,7 @@ function RecoveryToken({ session }) {
       <p className="flex items-center gap-3 text-sm font-medium text-stone-800">
         <ShieldCheck className="size-4 text-stone-400" /> Recovery token
       </p>
-      <p className="text-xs/5 text-stone-500">Forgot your password? Use this on the sign-in screen under Recover account to set a new one. Keep it somewhere safe.</p>
+      <p className="text-xs/5 text-stone-500">Resets a forgotten password, under Recover account on the sign-in screen. Keep it safe.</p>
       {token === undefined ? (
         <Loader2 className="size-4 animate-spin text-stone-400" />
       ) : token ? (
@@ -1138,6 +1161,8 @@ export default function Settings({ session, theme, onSession, onLogout, onSignIn
   if (!session) return <GuestSettings theme={theme} onSignIn={onSignIn} />
   const host = new URL(session.server).host
   const section = 'mt-8 font-display text-xl font-semibold text-stone-900'
+  const sub = 'mt-5 text-xs font-semibold tracking-wide text-stone-500 uppercase'
+  const note = 'mt-2 px-1 text-xs/5 text-stone-500'
   return (
     <div className="settings-page max-w-2xl px-4 pt-2 pb-8 md:px-8 md:pt-6 lg:max-w-none lg:px-12">
       <div className="settings-header flex min-h-11 items-center gap-6">
@@ -1157,51 +1182,43 @@ export default function Settings({ session, theme, onSession, onLogout, onSignIn
         </div>
       </Card>
 
-      {/* Wide screens: reading and account settings on the left, services and
-          data transfer on the right. Source order stays the phone order. */}
-      <div className="lg:grid lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:gap-x-12">
-        <div className="lg:col-start-1 lg:row-start-1 lg:min-w-0">
-          <h2 className={section}>Library</h2>
-          <p className="mt-1 text-sm text-stone-500">Books your reader synced without a title or author are hidden. Show them to see their progress and last sync, then add the title and author so they match.</p>
+      {/* Four groups: Profile, Preferences, Sync, Account. Wide screens put the first two on
+          the left and the last two on the right; source order is the phone order. */}
+      <div className="lg:grid lg:grid-cols-2 lg:gap-x-12">
+        <div className="lg:min-w-0">
+          <h2 className={section}>Profile</h2>
+          <Profile session={session} />
+          <p className={note}>A public page with your reading stats and shelves. Turning it off and on makes a new link.</p>
+
+          <h2 className={section}>Preferences</h2>
           <Card className="mt-3 divide-y divide-stone-100">
             <UntitledBooks />
             <CrossPaperShown session={session} />
             {isApp && <CatalogsLink />}
           </Card>
-
-          <h2 className={section}>CrossPoint OPDS</h2>
-          <p className="mt-1 text-sm text-stone-500">Combines all your catalogs into one OPDS feed you can access anywhere via CrossPoint Sync. Catalog logins are stored on the server, encrypted.</p>
-          <CrossPointOpds session={session} />
-
-          <h2 className={section}>Appearance</h2>
-          <div className="mt-3">
+          <h3 className={sub}>Appearance</h3>
+          <div className="mt-2">
             <Appearance theme={theme} />
           </div>
-
-          <h2 className={section}>Reading</h2>
-          <p className="mt-1 text-sm text-stone-500">Books with no new progress for this long are marked Paused. Syncing a new position un-pauses them.</p>
+          <h3 className={sub}>Idle books</h3>
           <AutoPause session={session} />
-
-          <h2 id="reading-goals" className={section}>Reading goals</h2>
+          <p className={note}>Books with no progress for this long are marked Paused.</p>
+          <h3 id="reading-goals" className={sub}>Goals</h3>
           <ReadingGoals session={session} />
         </div>
-        <div className="lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:min-w-0">
-          <h2 className={section}>Connected services</h2>
-          <p className="mt-1 text-sm text-stone-500">Your reading syncs out to these as you go.</p>
-          <Services session={session} />
-
-          <h2 className={section}>Account migration</h2>
-          <AccountTransfer session={session} />
-          <HistoryImport session={session} />
-          <ReaderStats session={session} />
-        </div>
-        <div className="lg:col-start-1 lg:row-start-2 lg:min-w-0">
-          <h2 className={section}>Public profile</h2>
-          <p className="mt-1 text-sm text-stone-500">A page with your reading stats and shelves to link to or embed on a website, shown under your display name (or username if blank). Turning it off and on makes a new link.</p>
-          <Profile session={session} />
+        <div className="lg:min-w-0">
+          <h2 className={section}>Sync</h2>
+          <Services session={session} sub={sub} />
+          <h3 className={sub}>CrossPoint OPDS</h3>
+          <CrossPointOpds session={session} />
+          <p className={note}>Combines all your catalogs into one OPDS feed you can access anywhere via CrossPoint Sync. Catalog logins are stored encrypted.</p>
 
           <h2 className={section}>Account</h2>
           <Account session={session} onSession={onSession} onLogout={onLogout} />
+          <h3 className={sub}>Import and export</h3>
+          <Fold title="Move to another server"><AccountTransfer session={session} /></Fold>
+          <Fold title="Import reading history"><HistoryImport session={session} /></Fold>
+          <Fold title="Reading history on your reader"><ReaderStats session={session} /></Fold>
 
           <button
             type="button"
@@ -1250,11 +1267,10 @@ function CrossPointOpds({ session }) {
       </label>
       {data.enabled && (
         <p className="px-4 py-3 text-sm text-stone-500">
-          On your reader, add one OPDS server and sign in with your sync username and password{isApp ? '. It shows the catalogs you add in Browse.' : ':'}
+          On your reader, add this OPDS server and sign in with your sync login:
           <span className="mt-1 block font-mono text-xs break-all text-stone-800">{session.server}/opds</span>
         </p>
       )}
-      {!data.enabled && <p className="px-4 py-3 text-sm text-stone-500">{isApp ? 'Off: your catalogs stay on this device only.' : 'Off: nothing is kept on your account.'}</p>}
       {data.enabled && !isApp && data.sources.map((source) => (
         <div key={source.id} className="flex items-center gap-3 py-2 pr-2 pl-4">
           <div className="min-w-0 flex-1">
@@ -1285,6 +1301,19 @@ function CrossPointOpds({ session }) {
         </button>
       )}
     </Card>
+  )
+}
+
+// A long, rarely used card behind its title. The card's own heading repeats the title, so it is hidden.
+function Fold({ title, children }) {
+  return (
+    <details className="group mt-3">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 rounded-xl bg-surface px-4 text-sm font-medium text-stone-800 ring-1 ring-stone-950/5 [&::-webkit-details-marker]:hidden">
+        <span className="flex-1">{title}</span>
+        <ChevronRight className="size-4 text-stone-400 transition-transform group-open:rotate-90" />
+      </summary>
+      <div className="[&_h3]:hidden">{children}</div>
+    </details>
   )
 }
 

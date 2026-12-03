@@ -45,18 +45,18 @@ it('only offers the finished CrossPaper count while CrossPaper is shown, default
   const props = { session: { ...session, username: 'reader' }, theme: ['system', vi.fn()], onSession: vi.fn(), onLogout: vi.fn() }
   const { unmount } = render(<Settings {...props} />)
   const show = screen.getByRole('switch', { name: 'Show CrossPaper' })
-  const count = screen.getByRole('switch', { name: 'Count CrossPaper editions as finished books' })
+  const count = screen.getByRole('switch', { name: 'Count CrossPaper editions as books' })
   expect(count.getAttribute('aria-checked')).toBe('false')
   fireEvent.click(count)
   await waitFor(() => expect(count.getAttribute('aria-checked')).toBe('true'))
   expect(api.setCrossPaperCounts).toHaveBeenCalledWith(props.session, true)
   fireEvent.click(show)
-  expect(screen.queryByRole('switch', { name: 'Count CrossPaper editions as finished books' })).toBeNull()
+  expect(screen.queryByRole('switch', { name: 'Count CrossPaper editions as books' })).toBeNull()
   fireEvent.click(show)
-  expect(screen.getByRole('switch', { name: 'Count CrossPaper editions as finished books' }).getAttribute('aria-checked')).toBe('true')
+  expect(screen.getByRole('switch', { name: 'Count CrossPaper editions as books' }).getAttribute('aria-checked')).toBe('true')
   unmount()
   render(<Settings {...props} />)
-  expect(screen.getByRole('switch', { name: 'Count CrossPaper editions as finished books' }).getAttribute('aria-checked')).toBe('true')
+  expect(screen.getByRole('switch', { name: 'Count CrossPaper editions as books' }).getAttribute('aria-checked')).toBe('true')
 })
 
 describe('LinkForm', () => {

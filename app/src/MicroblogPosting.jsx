@@ -22,7 +22,7 @@ export default function MicroblogPosting({ session, onChange }) {
     finally { pending.current = false; setBusy(false) }
   }
   return (
-    <div className="mt-3 space-y-2 pl-12 text-sm text-stone-700">
+    <div className="mt-3 space-y-2 text-sm text-stone-700">
       <label className="flex flex-wrap items-center justify-between gap-2">
         Post clippings to
         <select aria-label="Post clippings to" disabled={busy || !data} value={value} onChange={(e) => change(e.target.value)} className="h-10 max-w-full rounded-lg bg-stone-50 px-2 text-sm text-stone-900 ring-1 ring-stone-950/10 disabled:opacity-50">
