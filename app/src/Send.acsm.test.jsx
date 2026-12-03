@@ -7,7 +7,7 @@ vi.mock('./tabbar.js', () => ({ useSheet() {} }))
 vi.mock('./catalogs.js', () => ({ downloads: async () => [], readerConnection: async () => ({ host: 'CrossPoint.local', base: 'http://reader', status: { version: '2.0.0' } }), sendFile: vi.fn(), sendDownload: vi.fn(), removeDownload: vi.fn() }))
 vi.mock('./device.js', async original => ({ ...await original(), connect: async () => ({ base: 'http://reader', status: { version: '2.0.0' } }), folders: async () => ['Library'], listFiles: async () => [], readBytes: vi.fn() }))
 vi.mock('./ui.jsx', async original => ({ ...await original(), notify: vi.fn() }))
-vi.mock('./protectedContent.js', async original => ({ ...await original(), fulfillAcsm: vi.fn(), hasOutstandingJob: vi.fn() }))
+vi.mock('./protectedContent.js', async original => ({ ...await original(), fulfillAcsm: vi.fn(), hasOutstandingJob: vi.fn(), jobElsewhere: vi.fn() }))
 const store = vi.hoisted(() => ({ entries: [] }))
 vi.mock('./importQueue.js', () => ({
   listImports: async () => store.entries.map(e => ({ ...e })),
@@ -17,7 +17,7 @@ vi.mock('./importQueue.js', () => ({
 }))
 import Send from './Send.jsx'
 import { sendFile } from './catalogs.js'
-import { fulfillAcsm, hasOutstandingJob, NEEDS_PLUGIN } from './protectedContent.js'
+import { fulfillAcsm, hasOutstandingJob, jobElsewhere, NEEDS_PLUGIN } from './protectedContent.js'
 import { notify } from './ui.jsx'
 import { readBytes } from './device.js'
 
@@ -29,6 +29,7 @@ beforeEach(() => {
   notify.mockReset()
   readBytes.mockReset()
   hasOutstandingJob.mockReset().mockReturnValue(false)
+  jobElsewhere.mockReset().mockReturnValue(null)
 })
 afterEach(() => { cleanup(); localStorage.clear() })
 
@@ -120,4 +121,15 @@ it('sends other books without the plugin', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Send 1 book' }))
   await waitFor(() => expect(store.entries).toEqual([]))
   expect(fulfillAcsm).not.toHaveBeenCalled()
+})
+
+it("won't send an .acsm to this reader while another reader may still fetch it", async () => {
+  jobElsewhere.mockReturnValue('reader-a.local')
+  render(<Send />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Send 1 book' }))
+  await screen.findByText(/The reader at reader-a.local may still be fetching this book/)
+  expect(jobElsewhere).toHaveBeenCalledWith('crosspoint.local', 'file')
+  expect(sendFile).not.toHaveBeenCalled()
+  expect(fulfillAcsm).not.toHaveBeenCalled()
+  expect(store.entries).toHaveLength(1)
 })

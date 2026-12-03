@@ -24,7 +24,7 @@ import Plugins from './Plugins.jsx'
 import ReaderFonts from './ReaderFonts.jsx'
 import Wallpaper from './Wallpaper.jsx'
 import { transferProgress } from './epub/log.js'
-import { forgetImport, fulfillAcsm, hasOutstandingJob, isAcsm, readerKey, rememberUpload, uploadedPath } from './protectedContent.js'
+import { forgetImport, fulfillAcsm, hasOutstandingJob, isAcsm, jobElsewhere, readerKey, rememberUpload, uploadedPath } from './protectedContent.js'
 
 const size = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`)
 // Shared progress from the WebView optimizer and native transfers.
@@ -584,7 +584,16 @@ export default function Send({ tab = '' }) {
         // A resend after a timed-out fetch, even after a relaunch, picks up that job
         // instead of uploading again.
         const earlierPath = acsm ? uploadedPath(item.id) : null
-        const resumed = !!earlierPath && hasOutstandingJob(readerKey(connection.host), earlierPath, item.id)
+        const reader = acsm ? readerKey(connection.host) : null
+        // A job on another reader may still fetch this loan, or already did: sending
+        // it here too would fetch it twice.
+        const elsewhere = acsm ? jobElsewhere(reader, item.id) : null
+        if (elsewhere) {
+          throw new Error(
+            `The reader at ${elsewhere} may still be fetching this book. Connect to that reader and send again, or remove the .acsm from the queue to stop waiting for it.`,
+          )
+        }
+        const resumed = !!earlierPath && hasOutstandingJob(reader, earlierPath, item.id)
         // The queued .acsm stays until the reader has the book, so a failed fetch can
         // be sent again. The plugin deletes the reader's copy only once it succeeds,
         // so a resend that finds it there fetches that copy.

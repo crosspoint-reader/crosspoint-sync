@@ -196,3 +196,75 @@ it("keeps a finished job's result until its import is removed", async () => {
   forgetImport('import-1')
   expect(saved()).toEqual({})
 })
+
+// A reader whose job 4 reports whatever `state.now` holds, with a clock that
+// advances 2 s a poll; the foreground gives up at the start deadline and leaves
+// job 4 to the background watch.
+function controlled() {
+  const state = { now: { state: 'pending' }, acsm: true }
+  const posts = []
+  http.mockImplementation(async (url, init = {}) => {
+    const { pathname } = new URL(url)
+    if (pathname === '/api/plugins') return json([{ name: 'protected-content' }])
+    if (pathname === '/api/plugin-jobs') return posts.push(init.body), json({ id: posts.length === 1 ? 4 : 5 })
+    if (pathname === '/api/plugin-jobs/status') return json(state.now)
+    if (pathname === '/download') return state.acsm ? new Response('<fulfillmentToken/>') : new Response('missing', { status: 404 })
+    return new Response('not found', { status: 404 })
+  })
+  let t = 0
+  const clock = { now: () => t, sleep: async (ms) => { t += ms; await Promise.resolve() } }
+  return { state, posts, clock }
+}
+
+it('keeps a job the background watch sees vanish, so a retry checks for its .acsm', async () => {
+  const { state, posts, clock } = controlled()
+  const { fulfillAcsm, hasOutstandingJob } = await relaunched()
+  const send = () => fulfillAcsm({ base: 'http://reader', version: '2.0.0', path: PATH, owner: 'a', ...clock })
+  await expect(send()).rejects.toThrow(/didn't start/)
+  // The reader restarts; then the book turns out to have arrived (the .acsm is gone).
+  state.now = { state: 'unknown' }
+  await vi.waitFor(() => expect(runner.release).toHaveBeenCalledTimes(1))
+  expect(hasOutstandingJob('http://reader', PATH, 'a')).toBe(true)
+  state.acsm = false
+  await expect(send()).rejects.toThrow(/no longer knows/)
+  expect(posts).toHaveLength(1)
+})
+
+it('lets the next import of that .acsm adopt the job of a removed import', async () => {
+  const { state, posts, clock } = controlled()
+  const { fulfillAcsm, forgetImport } = await relaunched()
+  const send = (owner) => fulfillAcsm({ base: 'http://reader', version: '2.0.0', path: PATH, owner, ...clock })
+  await expect(send('a')).rejects.toThrow(/didn't start/)
+  forgetImport('a')
+  expect(Object.values(saved())).toEqual([expect.objectContaining({ id: 4, owner: null, orphaned: expect.any(Number) })])
+  state.now = { state: 'done', result: { title: 'Book' } }
+  expect(await send('b')).toEqual({ title: 'Book', dest: undefined })
+  expect(posts).toHaveLength(1)
+})
+
+it('drops a removed import\'s job once the reader finishes it', async () => {
+  const { state, clock } = controlled()
+  const { fulfillAcsm, forgetImport } = await relaunched()
+  await expect(fulfillAcsm({ base: 'http://reader', version: '2.0.0', path: PATH, owner: 'a', ...clock })).rejects.toThrow(/didn't start/)
+  forgetImport('a')
+  state.now = { state: 'done', result: { title: 'Book' } }
+  await vi.waitFor(() => expect(runner.release).toHaveBeenCalledTimes(1))
+  expect(saved()).toEqual({})
+})
+
+it("drops a removed import's job the reader never reported on after a day", async () => {
+  const orphan = (age) => ({ [`http://reader\n${PATH}\n`]: { id: 4, owner: null, reader: 'http://reader', path: PATH, final: null, orphaned: Date.now() - age } })
+  save(orphan(60_000))
+  expect((await relaunched()).hasOutstandingJob('http://reader', PATH)).toBe(true)
+  save(orphan(25 * 60 * 60_000))
+  expect((await relaunched()).hasOutstandingJob('http://reader', PATH)).toBe(false)
+})
+
+it("finds an import's job on another reader", async () => {
+  save(job(4, { owner: 'a', reader: 'reader-a' }), job(6, { owner: 'b', reader: 'reader-a', final: { state: 'error' } }))
+  const { jobElsewhere } = await relaunched()
+  expect(jobElsewhere('reader-b', 'a')).toBe('reader-a')
+  expect(jobElsewhere('reader-a', 'a')).toBeNull()
+  expect(jobElsewhere('reader-b', 'b')).toBeNull()
+  expect(jobElsewhere('reader-b', null)).toBeNull()
+})

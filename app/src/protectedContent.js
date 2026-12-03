@@ -122,11 +122,18 @@ export const readerKey = (host) =>
 // relaunch mid-fetch resumes the reader's job instead of queueing another, and a
 // finished one is kept until its import is removed (forgetImport), so a retry after
 // a failed removal doesn't fetch the book twice. Only the owning import may pick a
-// job up: another import with the same file name may be a different token.
+// job up: another import with the same file name may be a different token. A job
+// still live when its import is removed stays as an orphan (owner null, `orphaned`
+// set) until the reader ends it, and the next import of that .acsm on that reader
+// adopts it: the job fetches whatever .acsm is at the path, which by then is that
+// import's own.
 const JOBS_KEY = 'crosspoint-acsm-jobs'
 const UPLOADS_KEY = 'crosspoint-acsm-uploads'
 const jobKey = (reader, path, owner) => `${reader}\n${path}\n${owner ?? ''}`
 const sameOwner = (entry, owner) => (entry.owner ?? null) === (owner ?? null)
+// An orphan the reader never reports on (it restarted while nothing watched) is
+// dropped after a day, so it can't hold up a later import.
+const ORPHAN_MS = 24 * 60 * 60_000
 
 function load(key) {
   try {
@@ -147,7 +154,11 @@ function store(key, value) {
 
 // Only jobs that may still finish or finished unread are worth keeping.
 const jobs = new Map(
-  Object.entries(load(JOBS_KEY)).filter(([, e]) => Number.isInteger(e?.id) && (!e.final || e.final.state === 'done')),
+  Object.entries(load(JOBS_KEY)).filter(
+    ([, e]) =>
+      Number.isInteger(e?.id) &&
+      (e.orphaned ? !e.final && Date.now() - e.orphaned < ORPHAN_MS : !e.final || e.final.state === 'done'),
+  ),
 )
 const saveJobs = () => store(JOBS_KEY, Object.fromEntries(jobs))
 function setJob(key, entry) {
@@ -158,6 +169,7 @@ function dropJob(key, id) {
   if (id !== undefined && jobs.get(key)?.id !== id) return
   if (jobs.delete(key)) saveJobs()
 }
+const keyOf = (entry) => [...jobs].find(([, e]) => e === entry)?.[0]
 
 // Where each queued .acsm import was uploaded, by import id, so a resend after a
 // relaunch can find its job.
@@ -173,8 +185,30 @@ export function forgetImport(importId) {
     store(UPLOADS_KEY, uploads)
   }
   let changed = false
-  for (const [key, entry] of jobs) if (sameOwner(entry, importId)) changed = jobs.delete(key) || changed
+  for (const [key, entry] of [...jobs]) {
+    if (!sameOwner(entry, importId)) continue
+    jobs.delete(key)
+    changed = true
+    // Removing the import doesn't stop the reader's job: keep it until it ends.
+    if (entry.final === null && importId !== null) {
+      entry.owner = null
+      entry.orphaned = Date.now()
+      jobs.set(jobKey(entry.reader, entry.path, null), entry)
+    }
+  }
   if (changed) saveJobs()
+}
+
+/**
+ * The reader (readerKey) of another reader's job for this import that may still
+ * run or already fetched the book, or null. Sending the import to a different
+ * reader then would fetch the same loan twice.
+ */
+export function jobElsewhere(reader, owner) {
+  const entry = [...jobs.values()].find(
+    (e) => e.owner != null && sameOwner(e, owner) && e.reader !== reader && (e.final === null || e.final.state === 'done'),
+  )
+  return entry?.reader ?? null
 }
 
 /** True while this import's fetch job for the .acsm may still finish, or finished unread. */
@@ -185,7 +219,9 @@ export function hasOutstandingJob(reader, path, owner = null) {
 
 // Another import's job for the same .acsm on the same reader that may still be running.
 const liveJobOfAnother = (reader, path, owner) =>
-  [...jobs.values()].some((e) => e.reader === reader && e.path === path && !sameOwner(e, owner) && e.final === null)
+  [...jobs.values()].some(
+    (e) => e.reader === reader && e.path === path && !sameOwner(e, owner) && !e.orphaned && e.final === null,
+  )
 
 // A timed-out job may still be waiting for Protected Content to load (the host
 // loads plugins one at a time, 30 s each) or be mid-fetch; closing its runner
@@ -193,12 +229,19 @@ const liveJobOfAnother = (reader, path, owner) =>
 // job pending or running, up to the claim lease, and keep how it ended so a
 // retry picks that up instead of submitting a second job. A job still going when
 // the watch ends stays outstanding: the reader may yet run it, so a retry resumes it.
+// So does one the reader no longer knows: only a retry in the foreground can check
+// whether its .acsm is gone. The entry may be orphaned or adopted while watched.
 function watchInBackground(base, key, entry, { sleep, now }) {
   setJob(key, entry)
   const id = entry.id
   const settle = (final) => {
-    entry.final = final
-    if (jobs.get(key) === entry) saveJobs()
+    const at = keyOf(entry)
+    if (at === undefined) return
+    if (entry.orphaned) dropJob(at, id)
+    else {
+      entry.final = final
+      saveJobs()
+    }
   }
   const until = now() + LEASE_MS
   ;(async () => {
@@ -207,10 +250,11 @@ function watchInBackground(base, key, entry, { sleep, now }) {
         await sleep(POLL_MS)
         try {
           const status = await jobStatus(base, id)
-          if (status.state !== 'pending' && status.state !== 'running') {
+          if (status.state === 'done' || status.state === 'error') {
             settle(status)
             return
           }
+          if (status.state !== 'pending' && status.state !== 'running') return
         } catch (e) {
           if (!transient(e)) return
         }
@@ -262,7 +306,17 @@ export async function fulfillAcsm({ base, reader = base, version, path, owner = 
     else setJob(key, entry(id, { state: 'done', result }))
     return done(id, result, onLog)
   }
-  const earlier = jobs.get(key)
+  let earlier = jobs.get(key)
+  // A removed import's job for this .acsm that may still run: adopt it rather than
+  // queue a second fetch of the same file.
+  const orphan = jobs.get(jobKey(reader, path, null))
+  if (!earlier && owner !== null && orphan?.orphaned && orphan.final === null) {
+    jobs.delete(jobKey(reader, path, null))
+    orphan.owner = owner
+    delete orphan.orphaned
+    setJob(key, orphan)
+    earlier = orphan
+  }
   if (earlier?.final?.state === 'done') return finish(earlier.id, earlier.final.result)
   const submit = async () => {
     dropJob(key)

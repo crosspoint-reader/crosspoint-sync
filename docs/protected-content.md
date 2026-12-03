@@ -90,9 +90,18 @@ each).
   job, so time spent waiting for Protected Content to load doesn't count. A job
   still pending or running when the 10-minute background watch ends stays
   resumable: the next send checks on it again rather than queueing a second one.
+  So does a job the background watch sees vanish: only the next send can check
+  whether its `.acsm` is still on the card.
 - **Two queued copies of one `.acsm`:** while the first copy's job may still run,
   sending the second fails with a note to send it again once the first finishes.
   Otherwise both would fetch the same book.
+- **Removed while its job may still run:** removing the import doesn't stop the
+  reader's job, so the app keeps watching it. If that `.acsm` is imported and
+  sent again, the new import takes over the job instead of queueing a second one.
+  A job the reader never reports on is forgotten after a day.
+- **Switching readers mid-fetch:** while one reader may still be fetching an
+  import, or has fetched it, sending that import to another reader fails with a
+  note to reconnect to the first. Removing the import gives up on that fetch.
 - **Finished, but the import wasn't removed:** the result is kept until the queued
   import is removed, so a resend reports the book instead of fetching it again.
 - **Plugin not signed in:** the error is "device not activated". The app asks
