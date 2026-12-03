@@ -144,7 +144,7 @@ identifier `com.crosspointreader.sync.share`.
 See [mobile import checks](../docs/mobile-file-imports-testing.md) for native
 build and device verification.
 
-###  `.acsm` files
+### `.acsm` files
 
 Add an `.acsm`  to **Send → Books**, like any other
 book, and send it. On CrossPoint firmware 2.0.0 or later, the reader then fetches

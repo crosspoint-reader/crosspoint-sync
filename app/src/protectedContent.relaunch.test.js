@@ -11,11 +11,11 @@ const KEY = 'http://reader\n/Books/File.acsm'
 
 // A reader whose saved job 4 reports `status` and whose next job (5) reports
 // `next`, with the .acsm present or not.
-function reader({ status, next = { state: 'done', result: { title: 'New job' } }, acsm = true }) {
+function reader({ status, next = { state: 'done', result: { title: 'New job' } }, acsm = true, plugins = true }) {
   const posts = []
   http.mockImplementation(async (url, init = {}) => {
     const { pathname } = new URL(url)
-    if (pathname === '/api/plugins') return json([{ name: 'protected-content' }])
+    if (pathname === '/api/plugins') return plugins ? json([{ name: 'protected-content' }]) : json({ error: 'busy' }, 500)
     if (pathname === '/api/plugin-jobs') return posts.push(init.body), json({ id: 5 })
     if (pathname === '/api/plugin-jobs/status') return json(url.endsWith('id=5') ? next : status)
     if (pathname === '/download') return acsm ? new Response('<fulfillmentToken/>') : new Response('missing', { status: 404 })
@@ -38,6 +38,7 @@ const run = (fulfillAcsm) => {
 beforeEach(() => {
   localStorage.clear()
   http.mockReset()
+  runner.release.mockClear()
 })
 
 it('remembers a timed-out job and where its .acsm went across a relaunch', async () => {
@@ -96,6 +97,18 @@ it('queues a new job when the reader forgot the old one and still has the .acsm'
   const { fulfillAcsm } = await relaunched()
   expect(await run(fulfillAcsm)).toEqual({ title: 'New job', dest: undefined })
   expect(posts).toHaveLength(1)
+})
+
+it("stops tracking a lost job when queueing its replacement fails", async () => {
+  localStorage.setItem('crosspoint-acsm-jobs', JSON.stringify({ [KEY]: { id: 4, final: null } }))
+  const posts = reader({ status: { state: 'unknown' }, plugins: false })
+  const { fulfillAcsm, hasOutstandingJob } = await relaunched()
+  await expect(run(fulfillAcsm)).rejects.toThrow(/Couldn't list the reader's plugins/)
+  expect(posts).toHaveLength(0)
+  // No background watch re-saves job 4, and the runner closes at once.
+  expect(hasOutstandingJob('http://reader', '/Books/File.acsm')).toBe(false)
+  expect(JSON.parse(localStorage.getItem('crosspoint-acsm-jobs'))).toEqual({})
+  expect(runner.release).toHaveBeenCalledTimes(1)
 })
 
 it('drops saved jobs that ended in an error', async () => {

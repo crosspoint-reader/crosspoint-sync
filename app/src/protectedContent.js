@@ -326,12 +326,13 @@ export async function fulfillAcsm({ base, reader = base, version, path, owner = 
           onLog(`Job ${id} is gone and ${path} is no longer on the reader`)
           throw new Error(GONE)
         }
+        // Until a new job is queued there is nothing to watch: if submitting
+        // fails, the lost job must not be handed to the background watch.
+        mayBeRunning = false
         const queued = await submit()
-        if (queued.skipped) {
-          mayBeRunning = false
-          return queued
-        }
+        if (queued.skipped) return queued
         id = queued.id
+        mayBeRunning = true
         since = now()
       } else {
         // The firmware recycles finished slots and a restart drops every job, so a
