@@ -121,6 +121,12 @@ it('resumes a timed-out job on retry instead of queueing another', async () => {
   expect(hasOutstandingJob('http://reader', '/Books/Slow.acsm')).toBe(false)
 })
 
+it('starts the fetch window when the job starts, not while it waits to be claimed', async () => {
+  // 40 s pending, then 5 min 40 s running: over 6 min in all, under 6 min running.
+  reader({ statuses: [...Array(20).fill({ state: 'pending' }), ...Array(170).fill({ state: 'running' }), { state: 'done', result: { title: 'Long Book' } }] })
+  expect(await run()).toEqual({ title: 'Long Book', dest: undefined })
+})
+
 it('reports a job the reader lost', async () => {
   reader({ statuses: [{ state: 'unknown' }] })
   await expect(run()).rejects.toThrow(/lost the fetch job/)

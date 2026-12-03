@@ -86,6 +86,15 @@ each).
   too, nothing confirms the book arrived, so the import stays queued with a note
   to check the reader's library. Another send uploads the `.acsm` and fetches the
   book anew.
+- **Slow fetches:** the six-minute fetch window starts when the reader starts the
+  job, so time spent waiting for Protected Content to load doesn't count. A job
+  still pending or running when the 10-minute background watch ends stays
+  resumable: the next send checks on it again rather than queueing a second one.
+- **Two queued copies of one `.acsm`:** while the first copy's job may still run,
+  sending the second fails with a note to send it again once the first finishes.
+  Otherwise both would fetch the same book.
+- **Finished, but the import wasn't removed:** the result is kept until the queued
+  import is removed, so a resend reports the book instead of fetching it again.
 - **Plugin not signed in:** the error is "device not activated". The app asks
   the user to sign in once from the reader's web page.
 

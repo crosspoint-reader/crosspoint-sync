@@ -41,6 +41,8 @@ const NOT_SIGNED_IN =
 const GONE =
   "The reader no longer knows the earlier fetch job, and the .acsm is gone from the card, so the app can't tell whether the book arrived. If it isn't in the reader's library, send again to upload the .acsm and fetch it again; otherwise remove it from this list."
 const TIMED_OUT = 'Timed out waiting for the reader to fetch the book. It may still finish: send again to check on it.'
+const BUSY =
+  'Another queued copy of this .acsm is still being fetched. Send this one again once that copy finishes.'
 const NOT_STARTED = "The reader didn't start fetching the book. Check that Protected Content loads on the reader's web page."
 
 class HttpError extends Error {
@@ -114,14 +116,16 @@ function pluginError(result) {
 export const readerKey = (host) =>
   String(host ?? '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '') || 'crosspoint.local'
 
-// Fetch jobs by reader (readerKey) and .acsm path: { id, owner (the queued import that
-// submitted it), final: null until known, then the job's last {state, result} }.
-// Saved from submission on, so a timeout or a relaunch mid-fetch resumes the
-// reader's job instead of queueing another. Only the owning import may pick one
-// up: a later run with the same file name is a different token.
+// Fetch jobs by reader (readerKey), .acsm path and owner (the queued import that
+// submitted it): { id, owner, reader, path, final: null until the reader reports
+// how it ended, then {state, result} }. Saved from submission on, so a timeout or a
+// relaunch mid-fetch resumes the reader's job instead of queueing another, and a
+// finished one is kept until its import is removed (forgetImport), so a retry after
+// a failed removal doesn't fetch the book twice. Only the owning import may pick a
+// job up: another import with the same file name may be a different token.
 const JOBS_KEY = 'crosspoint-acsm-jobs'
 const UPLOADS_KEY = 'crosspoint-acsm-uploads'
-const jobKey = (reader, path) => `${reader}\n${path}`
+const jobKey = (reader, path, owner) => `${reader}\n${path}\n${owner ?? ''}`
 const sameOwner = (entry, owner) => (entry.owner ?? null) === (owner ?? null)
 
 function load(key) {
@@ -175,18 +179,23 @@ export function forgetImport(importId) {
 
 /** True while this import's fetch job for the .acsm may still finish, or finished unread. */
 export function hasOutstandingJob(reader, path, owner = null) {
-  const entry = jobs.get(jobKey(reader, path))
-  return !!entry && sameOwner(entry, owner) && (entry.final === null || entry.final?.state === 'done')
+  const entry = jobs.get(jobKey(reader, path, owner))
+  return !!entry && (entry.final === null || entry.final?.state === 'done')
 }
+
+// Another import's job for the same .acsm on the same reader that may still be running.
+const liveJobOfAnother = (reader, path, owner) =>
+  [...jobs.values()].some((e) => e.reader === reader && e.path === path && !sameOwner(e, owner) && e.final === null)
 
 // A timed-out job may still be waiting for Protected Content to load (the host
 // loads plugins one at a time, 30 s each) or be mid-fetch; closing its runner
 // would strand or interrupt it. Keep the runner open while the reader reports the
 // job pending or running, up to the claim lease, and keep how it ended so a
-// retry picks that up instead of submitting a second job.
-function watchInBackground(base, key, id, owner, { sleep, now }) {
-  const entry = { id, owner, final: null }
+// retry picks that up instead of submitting a second job. A job still going when
+// the watch ends stays outstanding: the reader may yet run it, so a retry resumes it.
+function watchInBackground(base, key, entry, { sleep, now }) {
   setJob(key, entry)
+  const id = entry.id
   const settle = (final) => {
     entry.final = final
     if (jobs.get(key) === entry) saveJobs()
@@ -207,7 +216,6 @@ function watchInBackground(base, key, id, owner, { sleep, now }) {
         }
       }
     } finally {
-      if (!entry.final) settle({ state: 'unknown', result: null })
       releaseRunner(base)
     }
   })()
@@ -245,24 +253,27 @@ export async function fulfillAcsm({ base, reader = base, version, path, owner = 
   if (utf8Bytes(JSON.stringify(args)) > ARGS_MAX_BYTES) {
     throw new Error('The reader path is too long for Protected Content. Use a shorter folder or file name.')
   }
-  const key = jobKey(reader, path)
-  let earlier = jobs.get(key)
-  // Another import's job at this path belongs to a different token.
-  if (earlier && !sameOwner(earlier, owner)) {
-    dropJob(key)
-    earlier = undefined
+  const key = jobKey(reader, path, owner)
+  const entry = (id, final = null) => ({ id, owner, reader, path, final })
+  // A finished job is kept for its import until the import is removed; without an
+  // import nothing would remove it.
+  const finish = (id, result) => {
+    if (owner === null) dropJob(key, id)
+    else setJob(key, entry(id, { state: 'done', result }))
+    return done(id, result, onLog)
   }
-  if (earlier?.final?.state === 'done') {
-    dropJob(key)
-    return done(earlier.id, earlier.final.result, onLog)
-  }
+  const earlier = jobs.get(key)
+  if (earlier?.final?.state === 'done') return finish(earlier.id, earlier.final.result)
   const submit = async () => {
     dropJob(key)
+    // Two queued copies of one .acsm share its path on the reader. While the other
+    // copy's job may still run, a second job would fetch the same book twice.
+    if (liveJobOfAnother(reader, path, owner)) throw new Error(BUSY)
     if (!hasProtectedContent(await listPlugins(base))) return { skipped: NEEDS_PLUGIN }
     try {
       const queued = await submitJob(base, args)
       // Saved before waiting, so a relaunch mid-wait still finds this job.
-      setJob(key, { id: queued, owner, final: null })
+      setJob(key, entry(queued))
       onLog(`Queued ${PLUGIN}/${ACTION} job ${queued} for ${path}`)
       return { id: queued }
     } catch (e) {
@@ -305,13 +316,15 @@ export async function fulfillAcsm({ base, reader = base, version, path, owner = 
       } else if (state === 'running') {
         if (!started) {
           started = true
+          // The fetch window starts now: time spent pending doesn't count against it.
+          since = now()
           onLog(`Job ${id} started on the reader`)
           onPhase('fetching')
         }
-        if (elapsed > TIMEOUT_MS) throw new Error(TIMED_OUT)
+        if (now() - since > TIMEOUT_MS) throw new Error(TIMED_OUT)
       } else if (state === 'done') {
         mayBeRunning = false
-        return done(id, result, onLog)
+        return finish(id, result)
       } else if (state === 'error') {
         mayBeRunning = false
         throw new Error(pluginError(result))
@@ -346,9 +359,10 @@ export async function fulfillAcsm({ base, reader = base, version, path, owner = 
       }
     }
   } finally {
-    if (mayBeRunning) watchInBackground(base, key, id, owner, { sleep, now })
+    if (mayBeRunning) watchInBackground(base, key, entry(id), { sleep, now })
     else {
-      dropJob(key, id)
+      // Keep a finished job's result; drop one that failed or vanished.
+      if (jobs.get(key)?.final?.state !== 'done') dropJob(key, id)
       releaseRunner(base)
     }
   }
