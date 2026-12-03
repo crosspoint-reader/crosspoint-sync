@@ -8,6 +8,7 @@ import { onOpenUrl } from '@tauri-apps/plugin-deep-link'
 import { ArrowLeft, ChevronRight, Copy, KeyRound, ListChecks, Loader2, LogOut, Monitor, Moon, RefreshCw, Search, Server, ShieldCheck, Sun, Trash2, UserX } from 'lucide-react'
 import SparkMD5 from 'spark-md5'
 import { api, isApp, setShowUntitled, showUntitled } from './api.js'
+import { pullCatalogs } from './catalogs.js'
 import { setShowCrossPaper, showCrossPaper } from './CrossPaper.jsx'
 import { setIncludeCrossPaperInFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
 import { ActionSheet, Bone, Card, EmptyState, notify, Toggle, useLoad } from './ui.jsx'
@@ -1168,6 +1169,10 @@ export default function Settings({ session, theme, onSession, onLogout, onSignIn
             {isApp && <CatalogsLink />}
           </Card>
 
+          <h2 className={section}>CrossPoint OPDS</h2>
+          <p className="mt-1 text-sm text-stone-500">Combines all your catalogs into one OPDS feed you can access anywhere via CrossPoint Sync. Catalog logins are stored on the server, encrypted.</p>
+          <CrossPointOpds session={session} />
+
           <h2 className={section}>Appearance</h2>
           <div className="mt-3">
             <Appearance theme={theme} />
@@ -1208,6 +1213,78 @@ export default function Settings({ session, theme, onSession, onLogout, onSignIn
         </div>
       </div>
     </div>
+  )
+}
+
+// The switch for CrossPoint OPDS and, on the web, the account's catalogs (the app manages
+// the same list in Browse).
+function CrossPointOpds({ session }) {
+  const [data, error, reload] = useLoad(() => api.opdsSources(session), [session], `opds-sources ${session.username}@${session.server}`)
+  const [v, setV] = useState(null) // the form while adding
+  const [busy, setBusy] = useState(false)
+  if (error && !data) return <p className="py-4 text-sm text-stone-500">Couldn&apos;t load your catalogs ({error.message}).</p>
+  if (!data) return <Loader2 className="mx-auto my-6 size-5 animate-spin text-stone-400" />
+  const run = async (work) => {
+    setBusy(true)
+    try {
+      await work()
+      setV(null)
+      reload()
+    } catch (e) {
+      notify({ error: true, title: "That didn't work", detail: e.message })
+    } finally {
+      setBusy(false)
+    }
+  }
+  const set = (key) => (e) => setV({ ...v, [key]: e.target.value })
+  const turn = (on) => run(async () => {
+    await api.setOpds(session, on)
+    // Turning it on in the app puts this device's catalogs on the account straight away.
+    if (on && isApp) await pullCatalogs(session)
+  })
+  return (
+    <Card className="mt-3 divide-y divide-stone-100">
+      <label className="flex items-center gap-3 px-4 py-3 text-sm font-medium text-stone-800">
+        <span className="flex-1">Enable CrossPoint OPDS</span>
+        {busy && !v ? <Loader2 className="size-5 animate-spin text-stone-400" /> : <Toggle checked={data.enabled} label="Enable CrossPoint OPDS" onChange={turn} />}
+      </label>
+      {data.enabled && (
+        <p className="px-4 py-3 text-sm text-stone-500">
+          On your reader, add one OPDS server and sign in with your sync username and password{isApp ? '. It shows the catalogs you add in Browse.' : ':'}
+          <span className="mt-1 block font-mono text-xs break-all text-stone-800">{session.server}/opds</span>
+        </p>
+      )}
+      {!data.enabled && <p className="px-4 py-3 text-sm text-stone-500">{isApp ? 'Off: your catalogs stay on this device only.' : 'Off: nothing is kept on your account.'}</p>}
+      {data.enabled && !isApp && data.sources.map((source) => (
+        <div key={source.id} className="flex items-center gap-3 py-2 pr-2 pl-4">
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium text-stone-800">{source.name}</p>
+            <p className="truncate font-mono text-xs text-stone-500">{source.url}</p>
+          </div>
+          <button type="button" disabled={busy} aria-label={`Remove ${source.name}`} onClick={() => run(() => api.removeOpdsSource(session, source.id))} className="grid size-11 shrink-0 place-items-center rounded-full text-stone-500 active:bg-stone-100 disabled:opacity-50">
+            <Trash2 className="size-4" />
+          </button>
+        </div>
+      ))}
+      {!data.enabled || isApp ? null : v ? (
+        <form className="space-y-3 p-4" onSubmit={(e) => { e.preventDefault(); run(() => api.addOpdsSource(session, { ...v, url: v.url.trim() })) }}>
+          <input className={`${field} font-mono`} aria-label="Catalog address" placeholder="https://library.example.com/opds" value={v.url} onChange={set('url')} inputMode="url" autoCapitalize="none" autoComplete="off" required />
+          <input className={field} aria-label="Catalog username" placeholder="Username (if the catalog needs one)" value={v.username} onChange={set('username')} autoCapitalize="none" autoComplete="off" />
+          <input className={field} aria-label="Catalog password" type="password" placeholder="Password" value={v.password} onChange={set('password')} autoComplete="off" />
+          <div className="flex items-center gap-3">
+            <button type="submit" disabled={busy} className="flex h-11 flex-1 items-center justify-center rounded-xl bg-brand-500 text-sm font-semibold text-white transition active:scale-[0.98] disabled:opacity-50">
+              {busy ? <Loader2 className="size-4 animate-spin" /> : 'Add catalog'}
+            </button>
+            <button type="button" disabled={busy} onClick={() => setV(null)} className="h-11 px-3 text-sm font-medium text-stone-600">Cancel</button>
+          </div>
+        </form>
+      ) : (
+        <button type="button" onClick={() => setV({ url: '', username: '', password: '' })} className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-medium text-brand-600 active:bg-stone-50">
+          <Server className="size-5" strokeWidth={1.75} />
+          Add a catalog
+        </button>
+      )}
+    </Card>
   )
 }
 

@@ -2,6 +2,7 @@ import dns from 'node:dns';
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
+import { Readable } from 'node:stream';
 import zlib from 'node:zlib';
 import type { HttpTransport } from './connectors/types.js';
 
@@ -73,6 +74,33 @@ function once(url: URL, signal: AbortSignal): Promise<{ status: number; headers:
     req.on('error', reject);
   });
 }
+
+/**
+ * GET for the OPDS proxy: the caller's headers, the body as a stream (a book can be large),
+ * and no redirect following, so the caller checks every hop. Private addresses are refused
+ * as above unless `allowPrivate` (a self-hosted server whose catalogs are on its own network).
+ */
+export const streamingGet = (allowPrivate: boolean): HttpTransport => (target, init) =>
+  new Promise((resolve, reject) => {
+    const url = new URL(target);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return reject(new Error('Only http and https URLs are supported'));
+    const host = url.hostname.replace(/^\[|\]$/g, '');
+    if (!allowPrivate && net.isIP(host) && !isPublicAddress(host)) return reject(new Error('Address not allowed'));
+    const req = (url.protocol === 'https:' ? https : http).get(url, {
+      ...(allowPrivate ? {} : { lookup: safeLookup }),
+      headers: init.headers,
+      signal: init.signal,
+      timeout: 30_000, // idle time, not total: a slow reader may take minutes over a book
+    }, (res) => {
+      const headers = new Headers();
+      for (const [name, value] of Object.entries(res.headers)) if (typeof value === 'string') headers.set(name, value);
+      const body = Readable.toWeb(res) as unknown as ReadableStream<Uint8Array>;
+      const text = () => new Response(body).text();
+      resolve({ status: res.statusCode ?? 0, headers, body, text, json: async () => JSON.parse(await text()) });
+    });
+    req.on('timeout', () => req.destroy(new Error('Timed out')));
+    req.on('error', reject);
+  });
 
 function decode(body: Buffer, contentType = ''): string {
   const charset = /charset=["']?([\w-]+)/i.exec(contentType)?.[1] ?? 'utf-8';

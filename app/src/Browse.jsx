@@ -3,7 +3,7 @@ import { impactFeedback, selectionFeedback } from '@tauri-apps/plugin-haptics'
 import { ArrowLeft, BookOpen, ChevronRight, Download, GripVertical, LibraryBig, Loader2, Newspaper, Pencil, Plus, Search, Send as SendIcon, Server, Trash2 } from 'lucide-react'
 import { isApp } from './api.js'
 import { loadDevicePrefs } from './device.js'
-import { download, feed as fetchFeed, image, loadCatalogs, moveCatalog, navRows, needsAuthedImage, readable, saveCatalogs, search, sendDownload } from './catalogs.js'
+import { download, feed as fetchFeed, image, loadCatalogs, moveCatalog, navRows, needsAuthedImage, pullCatalogs, pushCatalogs, readable, saveCatalogs, search, sendDownload } from './catalogs.js'
 import { progressLabel } from './Send.jsx'
 import ConversionLog from './ConversionLog.jsx'
 import CrossPaper, { useShowCrossPaper } from './CrossPaper.jsx'
@@ -988,7 +988,15 @@ export default function Browse({ parts, session }) {
   const setCatalogs = (list) => {
     setState(list)
     saveCatalogs(list)
+    if (session) pushCatalogs(session, list).then((saved) => saved && setState(saved))
   }
+  // Signed in, the catalogs are the account's: the same on every device and on the reader.
+  useEffect(() => {
+    if (!isApp || !session) return
+    let live = true
+    pullCatalogs(session).then((list) => live && list && setState(list))
+    return () => { live = false }
+  }, [session?.server, session?.username])
   if (!isApp) {
     return (
       <div className="px-4 pt-6">
