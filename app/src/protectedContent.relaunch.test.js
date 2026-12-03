@@ -237,11 +237,28 @@ it('lets the next import of that .acsm adopt the job of a removed import', async
   await expect(send('a')).rejects.toThrow(/didn't start/)
   forgetImport('a')
   expect(Object.values(saved())).toEqual([expect.objectContaining({ id: 4, owner: null, orphaned: expect.any(Number) })])
-  // Still running when the new import is sent; done once it has taken the job over.
+  // Still waiting for a host when the new import is sent; done once it has taken the job over.
   const adopted = () => Object.values(saved()).some((e) => e.owner === 'b')
-  state.now = () => (adopted() ? { state: 'done', result: { title: 'Book' } } : { state: 'running' })
+  state.now = () => (adopted() ? { state: 'done', result: { title: 'Book' } } : { state: 'pending' })
   expect(await send('b')).toEqual({ title: 'Book', dest: undefined })
   expect(posts).toHaveLength(1)
+})
+
+it("makes the next import wait while a removed import's job is running", async () => {
+  const { state, posts, clock } = controlled()
+  const { fulfillAcsm, forgetImport } = await relaunched()
+  const send = (owner) => fulfillAcsm({ base: 'http://reader', version: '2.0.0', path: PATH, owner, ...clock })
+  await expect(send('a')).rejects.toThrow(/didn't start/)
+  forgetImport('a')
+  // The plugin may already have deleted a's .acsm, and b's upload taken its place.
+  state.now = { state: 'running' }
+  await expect(send('b')).rejects.toThrow(/still being fetched/)
+  expect(posts).toHaveLength(1)
+  expect(Object.values(saved())).toEqual([expect.objectContaining({ id: 4, owner: null, orphaned: expect.any(Number) })])
+  // Once it ends, b gets a job of its own.
+  state.now = { state: 'done', result: { title: 'Book' } }
+  await send('b')
+  expect(posts).toHaveLength(2)
 })
 
 it("doesn't hand a removed import's finished job to the next import", async () => {
@@ -349,6 +366,19 @@ it('keeps the mark of a lost submission when its replacement fails for another r
   await expect(send(fulfillAcsm)).rejects.toThrow(/isn't signed in/)
   expect(hasOutstandingJob('http://reader', PATH, 'a')).toBe(true)
   expect(Object.values(saved())).toEqual([expect.objectContaining({ id: null, lostSubmit: true })])
+})
+
+it('keeps the mark of a lost submission when the plugin check fails before the resend', async () => {
+  const reader = lossy()
+  const { fulfillAcsm, hasOutstandingJob } = await relaunched()
+  await expect(send(fulfillAcsm)).rejects.toThrow(/connection was lost/)
+  const lossyReader = http.getMockImplementation()
+  http.mockImplementation(async (url, init) =>
+    new URL(url).pathname === '/api/plugins' ? json({ error: 'busy' }, 503) : lossyReader(url, init))
+  await expect(send(fulfillAcsm)).rejects.toThrow(/plugins/)
+  expect(hasOutstandingJob('http://reader', PATH, 'a')).toBe(true)
+  expect(Object.values(saved())).toEqual([expect.objectContaining({ id: null, lostSubmit: true })])
+  expect(reader.posts).toBe(1)
 })
 
 it("doesn't mark a submission the reader refused", async () => {

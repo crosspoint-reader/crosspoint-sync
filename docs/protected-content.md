@@ -97,9 +97,11 @@ each).
   Otherwise both would fetch the same book.
 - **Removed while its job may still run:** removing the import doesn't stop the
   reader's job, so the app keeps watching it. If that `.acsm` is imported and
-  sent again while the job hasn't finished, the new import takes over the job
-  instead of queueing a second one. A job that already finished fetched a file
-  that is gone, so the new import gets a job of its own. A job the reader never
+  sent again while the job is still waiting for the reader to start it, the new
+  import takes over the job instead of queueing a second one. While it is
+  running, the plugin may already have deleted the old `.acsm`, so the new
+  import waits, with a note to send it again later. A job that already finished
+  fetched a file that is gone, so the new import gets a job of its own. A job the reader never
   reports on is forgotten after a day.
 - **Reply to the job request lost:** if the app never learns whether the reader
   queued the job (the connection dropped, or the app was closed), it remembers

@@ -318,11 +318,14 @@ export async function fulfillAcsm({ base, reader = base, version, path, owner = 
   // queue a second fetch of the same file.
   const orphan = jobs.get(jobKey(reader, path, null))
   if (!earlier && owner !== null && orphan?.orphaned && orphan.final === null) {
-    // Only while it hasn't finished: until then the plugin hasn't deleted its .acsm,
-    // so the file at the path is still the one it fetches. A finished one fetched a
-    // file that is gone, and its result isn't this import's.
+    // Only while no host has claimed it: the plugin hasn't touched its .acsm, so
+    // the file at the path is still the one it will fetch. A running job may
+    // already have deleted its .acsm and let this import's upload take the path,
+    // so this import waits until it ends. A finished one fetched a file that is
+    // gone, and its result isn't this import's.
     const { state } = await jobStatus(base, orphan.id)
-    if (state === 'pending' || state === 'running') {
+    if (state === 'running') throw new Error(BUSY)
+    if (state === 'pending') {
       jobs.delete(jobKey(reader, path, null))
       orphan.owner = owner
       delete orphan.orphaned
@@ -333,8 +336,9 @@ export async function fulfillAcsm({ base, reader = base, version, path, owner = 
     }
   }
   if (earlier?.final?.state === 'done') return finish(earlier.id, earlier.final.result)
+  // Leaves this import's saved entry as it is until the marker below replaces it:
+  // if a check fails first, a lost submission's mark must survive it.
   const submit = async () => {
-    dropJob(key)
     // Two queued copies of one .acsm share its path on the reader. While the other
     // copy's job may still run, a second job would fetch the same book twice.
     if (liveJobOfAnother(reader, path, owner)) throw new Error(BUSY)
