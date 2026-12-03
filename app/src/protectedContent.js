@@ -204,6 +204,17 @@ export function forgetImport(importId) {
 }
 
 /**
+ * Forgets every import not in `importIds` (the whole queue), as forgetImport would
+ * have when it was removed: its live jobs become orphans, the rest are dropped.
+ */
+export function reconcileImports(importIds) {
+  const present = new Set(importIds)
+  const owners = new Set([...jobs.values()].map((e) => e.owner).filter((o) => o != null && !present.has(o)))
+  for (const owner of Object.keys(load(UPLOADS_KEY))) if (!present.has(owner)) owners.add(owner)
+  for (const owner of owners) forgetImport(owner)
+}
+
+/**
  * The reader (readerKey) of another reader's job for this import that may still
  * run or already fetched the book, or null. Sending the import to a different
  * reader then would fetch the same loan twice.

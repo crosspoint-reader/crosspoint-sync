@@ -24,7 +24,7 @@ import Plugins from './Plugins.jsx'
 import ReaderFonts from './ReaderFonts.jsx'
 import Wallpaper from './Wallpaper.jsx'
 import { transferProgress } from './epub/log.js'
-import { forgetImport, fulfillAcsm, hasOutstandingJob, isAcsm, jobElsewhere, readerKey, rememberUpload, uploadedPath } from './protectedContent.js'
+import { forgetImport, fulfillAcsm, hasOutstandingJob, isAcsm, jobElsewhere, readerKey, reconcileImports, rememberUpload, uploadedPath } from './protectedContent.js'
 
 const size = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`)
 // Shared progress from the WebView optimizer and native transfers.
@@ -486,6 +486,9 @@ export default function Send({ tab = '' }) {
         const all = await listImports()
         if (!live || request !== latest) return
         if (revision !== queueRevision.current) { schedule(0); return }
+        // Imports removed without forgetImport (the app closed in between, or
+        // another screen removed them) must not keep their fetch jobs owned.
+        reconcileImports(all.map(entry => entry.id))
         reported = false
         const entries = all.filter(isBook)
         setImportCounts(all.reduce((counts, entry) => {

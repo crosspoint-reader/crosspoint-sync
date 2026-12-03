@@ -391,3 +391,18 @@ it("doesn't mark a submission the reader refused", async () => {
   await expect(send(fulfillAcsm)).rejects.toThrow(/job queue full/)
   expect(saved()).toEqual({})
 })
+
+it('releases the jobs of imports removed without forgetImport', async () => {
+  // The app closed between removing import a and forgetting it.
+  save(job(4, { owner: 'a' }), job(6, { owner: 'gone', final: { state: 'done', result: {} } }), job(8, { owner: 'kept' }))
+  localStorage.setItem('crosspoint-acsm-uploads', JSON.stringify({ a: PATH, kept: PATH }))
+  const { reconcileImports, uploadedPath } = await relaunched()
+  reconcileImports(['kept', 'other'])
+  const entries = Object.values(saved()).sort((x, y) => x.id - y.id)
+  expect(entries).toEqual([
+    expect.objectContaining({ id: 4, owner: null, orphaned: expect.any(Number) }),
+    expect.objectContaining({ id: 8, owner: 'kept' }),
+  ])
+  expect(uploadedPath('a')).toBeNull()
+  expect(uploadedPath('kept')).toBe(PATH)
+})

@@ -7,7 +7,7 @@ vi.mock('./tabbar.js', () => ({ useSheet() {} }))
 vi.mock('./catalogs.js', () => ({ downloads: async () => [], readerConnection: async () => ({ host: 'CrossPoint.local', base: 'http://reader', status: { version: '2.0.0' } }), sendFile: vi.fn(), sendDownload: vi.fn(), removeDownload: vi.fn() }))
 vi.mock('./device.js', async original => ({ ...await original(), connect: async () => ({ base: 'http://reader', status: { version: '2.0.0' } }), folders: async () => ['Library'], listFiles: async () => [], readBytes: vi.fn() }))
 vi.mock('./ui.jsx', async original => ({ ...await original(), notify: vi.fn() }))
-vi.mock('./protectedContent.js', async original => ({ ...await original(), fulfillAcsm: vi.fn(), hasOutstandingJob: vi.fn(), jobElsewhere: vi.fn() }))
+vi.mock('./protectedContent.js', async original => ({ ...await original(), fulfillAcsm: vi.fn(), hasOutstandingJob: vi.fn(), jobElsewhere: vi.fn(), reconcileImports: vi.fn() }))
 const store = vi.hoisted(() => ({ entries: [] }))
 vi.mock('./importQueue.js', () => ({
   listImports: async () => store.entries.map(e => ({ ...e })),
@@ -132,4 +132,11 @@ it("won't send an .acsm to this reader while another reader may still fetch it",
   expect(sendFile).not.toHaveBeenCalled()
   expect(fulfillAcsm).not.toHaveBeenCalled()
   expect(store.entries).toHaveLength(1)
+})
+
+it('releases fetch jobs of imports no longer in the queue when it loads', async () => {
+  const { reconcileImports } = await import('./protectedContent.js')
+  render(<Send />)
+  await screen.findByRole('button', { name: 'Send 1 book' })
+  expect(reconcileImports).toHaveBeenCalledWith(['file'])
 })

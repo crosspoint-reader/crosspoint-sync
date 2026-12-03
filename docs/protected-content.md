@@ -109,6 +109,9 @@ each).
   unseen job may have fetched the book, so the app asks you to check the
   library instead of fetching it again. If a replacement job fails and the
   `.acsm` is gone, the app says the same thing.
+- **Removed while the app was closing:** when the Send list loads, jobs of
+  imports no longer in the queue are released as if those imports had just
+  been removed, so they can't block a later import of that `.acsm`.
 - **Switching readers mid-fetch:** while one reader may still be fetching an
   import, or has fetched it, sending that import to another reader fails with a
   note to reconnect to the first. Removing the import gives up on that fetch.
@@ -116,6 +119,24 @@ each).
   import is removed, so a resend reports the book instead of fetching it again.
 - **Plugin not signed in:** the error is "device not activated". The app asks
   the user to sign in once from the reader's web page.
+
+### Known limits
+
+The reader's job API has no client-supplied job key and no way to look up a job
+by its plugin or arguments. Once the app loses a job's id, it can't find that
+job again. The app tracks what it can, and these windows remain:
+
+- A job request whose reply was lost, then the import removed and the same
+  `.acsm` imported again: the new import may queue a second job. If the unseen
+  first job runs first, it redeems the loan, and the second job fails with an
+  error even though the book is on the reader. The loan is not fetched twice.
+- A running job whose plugin deleted the `.acsm` but never reported back: after
+  the reader's 10-minute claim lease, the job goes back to pending. A later
+  import of the same file could take it over and be marked done without its own
+  `.acsm` being fetched.
+
+A job key in `POST /api/plugin-jobs`, with status lookup by that key, would close
+both and let the app drop its orphan and lost-submission tracking.
 
 ## Testing
 
