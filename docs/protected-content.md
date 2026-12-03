@@ -79,10 +79,13 @@ each).
   copy already on the card, but only if its bytes match the queued `.acsm`. A
   different file with the same name is an error, and the import stays queued.
 - **Fetch times out:** sending again picks up the same job instead of queueing a
-  second one, even after the app relaunches. If that job finished in the
-  meantime, the app reports its result. If the reader no longer knows the job,
-  a missing `.acsm` means it finished (the plugin deletes the `.acsm` only after
-  saving the book); otherwise the app queues a new job.
+  second one, even after the app relaunches or the reader gets a new IP address
+  (jobs are tracked by the reader address you entered). If that job finished in
+  the meantime, the app reports its result. If the reader no longer knows the
+  job and still has the `.acsm`, the app queues a new job. If the `.acsm` is gone
+  too, nothing confirms the book arrived, so the import stays queued with a note
+  to check the reader's library. Sending again uploads the `.acsm` and fetches it
+  again.
 - **Plugin not signed in:** the error is "device not activated". The app asks
   the user to sign in once from the reader's web page.
 

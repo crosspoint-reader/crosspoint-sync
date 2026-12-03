@@ -4,8 +4,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 vi.hoisted(() => { window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) })
 vi.mock('./api.js', () => ({ isApp: true }))
 vi.mock('./tabbar.js', () => ({ useSheet() {} }))
-vi.mock('./catalogs.js', () => ({ downloads: async () => [], readerConnection: async () => ({ base: 'http://reader', status: { version: '2.0.0' } }), sendFile: vi.fn(), sendDownload: vi.fn(), removeDownload: vi.fn() }))
-vi.mock('./device.js', async original => ({ ...await original(), connect: async () => ({ base: 'http://reader', status: { version: '2.0.0' } }), folders: async () => ['Library'], listFiles: async () => [], readText: vi.fn() }))
+vi.mock('./catalogs.js', () => ({ downloads: async () => [], readerConnection: async () => ({ host: 'CrossPoint.local', base: 'http://reader', status: { version: '2.0.0' } }), sendFile: vi.fn(), sendDownload: vi.fn(), removeDownload: vi.fn() }))
+vi.mock('./device.js', async original => ({ ...await original(), connect: async () => ({ base: 'http://reader', status: { version: '2.0.0' } }), folders: async () => ['Library'], listFiles: async () => [], readBytes: vi.fn() }))
 vi.mock('./ui.jsx', async original => ({ ...await original(), notify: vi.fn() }))
 vi.mock('./protectedContent.js', async original => ({ ...await original(), fulfillAcsm: vi.fn(), hasOutstandingJob: vi.fn() }))
 const store = vi.hoisted(() => ({ entries: [] }))
@@ -19,7 +19,7 @@ import Send from './Send.jsx'
 import { sendFile } from './catalogs.js'
 import { fulfillAcsm, hasOutstandingJob, NEEDS_PLUGIN } from './protectedContent.js'
 import { notify } from './ui.jsx'
-import { readText } from './device.js'
+import { readBytes } from './device.js'
 
 beforeEach(() => {
   localStorage.setItem('crosspoint-device', JSON.stringify({ folder: '/Library' }))
@@ -27,7 +27,7 @@ beforeEach(() => {
   sendFile.mockReset()
   fulfillAcsm.mockReset()
   notify.mockReset()
-  readText.mockReset()
+  readBytes.mockReset()
   hasOutstandingJob.mockReset().mockReturnValue(false)
 })
 afterEach(() => { cleanup(); localStorage.clear() })
@@ -39,13 +39,13 @@ it('asks the reader to fetch an uploaded .acsm and reports the fetched title', a
   fireEvent.click(await screen.findByRole('button', { name: 'Send 1 book' }))
   await waitFor(() => expect(store.entries).toEqual([]))
   expect(notify).toHaveBeenCalledWith({ title: 'Sent to your reader', detail: 'Gettysburg Address in /Library' })
-  expect(fulfillAcsm).toHaveBeenCalledWith(expect.objectContaining({ base: 'http://reader', version: '2.0.0', path: '/Library/File.acsm' }))
+  expect(fulfillAcsm).toHaveBeenCalledWith(expect.objectContaining({ base: 'http://reader', reader: 'crosspoint.local', version: '2.0.0', path: '/Library/File.acsm' }))
 })
 
 it('keeps the queued .acsm when the fetch fails and fetches the reader copy on retry', async () => {
   sendFile.mockResolvedValueOnce('File.acsm').mockRejectedValueOnce('Already on your reader')
   fulfillAcsm.mockRejectedValueOnce(new Error('Protected Content isn\'t signed in.')).mockResolvedValueOnce({ title: 'Book' })
-  readText.mockResolvedValue('<fulfillmentToken/>')
+  readBytes.mockResolvedValue(new TextEncoder().encode('<fulfillmentToken/>'))
   render(<Send />)
   fireEvent.click(await screen.findByRole('button', { name: 'Send 1 book' }))
   await screen.findByText(/couldn't fetch the book: Protected Content isn't signed in/)
@@ -58,11 +58,22 @@ it('keeps the queued .acsm when the fetch fails and fetches the reader copy on r
 
 it('keeps the import queued when a different .acsm with that name is on the reader', async () => {
   sendFile.mockRejectedValue('Already on your reader')
-  readText.mockResolvedValue('<fulfillmentToken>another file</fulfillmentToken>')
+  readBytes.mockResolvedValue(new TextEncoder().encode('<fulfillmentToken>another file</fulfillmentToken>'))
   render(<Send />)
   fireEvent.click(await screen.findByRole('button', { name: 'Send 1 book' }))
   await screen.findByText(/A different File.acsm is already on your reader/)
-  expect(readText).toHaveBeenCalledWith('http://reader', '/Library/File.acsm')
+  expect(readBytes).toHaveBeenCalledWith('http://reader', '/Library/File.acsm')
+  expect(fulfillAcsm).not.toHaveBeenCalled()
+  expect(store.entries).toHaveLength(1)
+})
+
+it('treats a reader copy whose bytes differ as a different file, even if the text matches', async () => {
+  sendFile.mockRejectedValue('Already on your reader')
+  // A UTF-8 byte order mark decodes away as text, but it is a different file.
+  readBytes.mockResolvedValue(new Uint8Array([0xef, 0xbb, 0xbf, ...new TextEncoder().encode('<fulfillmentToken/>')]))
+  render(<Send />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Send 1 book' }))
+  await screen.findByText(/A different File.acsm is already on your reader/)
   expect(fulfillAcsm).not.toHaveBeenCalled()
   expect(store.entries).toHaveLength(1)
 })
@@ -76,7 +87,7 @@ it('resumes a timed-out fetch on resend instead of uploading again', async () =>
   hasOutstandingJob.mockReturnValue(true)
   fireEvent.click(screen.getByRole('button', { name: 'Send 1 book' }))
   await waitFor(() => expect(store.entries).toEqual([]))
-  expect(hasOutstandingJob).toHaveBeenCalledWith('http://reader', '/Library/File.acsm', 'file')
+  expect(hasOutstandingJob).toHaveBeenCalledWith('crosspoint.local', '/Library/File.acsm', 'file')
   expect(fulfillAcsm).toHaveBeenLastCalledWith(expect.objectContaining({ owner: 'file' }))
   expect(sendFile).toHaveBeenCalledTimes(1)
   expect(fulfillAcsm).toHaveBeenLastCalledWith(expect.objectContaining({ path: '/Library/File.acsm' }))
@@ -84,7 +95,7 @@ it('resumes a timed-out fetch on resend instead of uploading again', async () =>
 
 it('reports a failed read of the reader copy as that, not as a different file', async () => {
   sendFile.mockRejectedValue('Already on your reader')
-  readText.mockRejectedValue(new Error("Couldn't read /Library/File.acsm"))
+  readBytes.mockRejectedValue(new Error("Couldn't read /Library/File.acsm"))
   render(<Send />)
   fireEvent.click(await screen.findByRole('button', { name: 'Send 1 book' }))
   await screen.findByText(/Couldn't read \/Library\/File.acsm/)

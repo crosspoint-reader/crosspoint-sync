@@ -38,6 +38,8 @@ export const NEEDS_FIRMWARE =
   'Saved the .acsm. Reader firmware 2.0.0 or later with the Protected Content plugin can fetch the book.'
 const NOT_SIGNED_IN =
   "Protected Content isn't signed in. Open the reader's web page in a browser, sign in on the Protected Content card, then send the .acsm again."
+const GONE =
+  "The reader no longer knows the earlier fetch job, and the .acsm is gone from the card, so the app can't tell whether the book arrived. If it isn't in the reader's library, send again to upload the .acsm and fetch it again; otherwise remove it from this list."
 const TIMED_OUT = 'Timed out waiting for the reader to fetch the book. It may still finish: send again to check on it.'
 const NOT_STARTED = "The reader didn't start fetching the book. Check that Protected Content loads on the reader's web page."
 
@@ -49,7 +51,7 @@ class HttpError extends Error {
 }
 
 export function supportsPluginJobs(version) {
-  const m = /(\d+)\.(\d+)\.(\d+)/.exec(version ?? '')
+  const m = String(version ?? '').match(/(\d+)\.(\d+)\.(\d+)/)
   return !!m && Number(m[1]) >= 2
 }
 
@@ -107,14 +109,19 @@ function pluginError(result) {
   return /not activated|sign in/i.test(raw) ? NOT_SIGNED_IN : raw
 }
 
-// Fetch jobs by reader and .acsm path: { id, owner (the queued import that
+// A stable identity for the reader: the address the user entered, not the IP it
+// resolved to, which can change (DHCP, mDNS) while a job is outstanding.
+export const readerKey = (host) =>
+  String(host ?? '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '') || 'crosspoint.local'
+
+// Fetch jobs by reader (readerKey) and .acsm path: { id, owner (the queued import that
 // submitted it), final: null until known, then the job's last {state, result} }.
 // Saved from submission on, so a timeout or a relaunch mid-fetch resumes the
 // reader's job instead of queueing another. Only the owning import may pick one
 // up: a later run with the same file name is a different token.
 const JOBS_KEY = 'crosspoint-acsm-jobs'
 const UPLOADS_KEY = 'crosspoint-acsm-uploads'
-const jobKey = (base, path) => `${base}\n${path}`
+const jobKey = (reader, path) => `${reader}\n${path}`
 const sameOwner = (entry, owner) => (entry.owner ?? null) === (owner ?? null)
 
 function load(key) {
@@ -167,8 +174,8 @@ export function forgetImport(importId) {
 }
 
 /** True while this import's fetch job for the .acsm may still finish, or finished unread. */
-export function hasOutstandingJob(base, path, owner = null) {
-  const entry = jobs.get(jobKey(base, path))
+export function hasOutstandingJob(reader, path, owner = null) {
+  const entry = jobs.get(jobKey(reader, path))
   return !!entry && sameOwner(entry, owner) && (entry.final === null || entry.final?.state === 'done')
 }
 
@@ -177,8 +184,7 @@ export function hasOutstandingJob(base, path, owner = null) {
 // would strand or interrupt it. Keep the runner open while the reader reports the
 // job pending or running, up to the claim lease, and keep how it ended so a
 // retry picks that up instead of submitting a second job.
-function watchInBackground(base, path, id, owner, { sleep, now }) {
-  const key = jobKey(base, path)
+function watchInBackground(base, key, id, owner, { sleep, now }) {
   const entry = { id, owner, final: null }
   setJob(key, entry)
   const settle = (final) => {
@@ -208,7 +214,7 @@ function watchInBackground(base, path, id, owner, { sleep, now }) {
 }
 
 // Whether the .acsm is still on the reader. Unsure counts as yes: a duplicate job
-// fails harmlessly, but a wrong "finished" would drop the queued fulfillment request.
+// fails harmlessly.
 async function onReader(base, path) {
   try {
     const res = await http(`${base}/download?path=${encodeURIComponent(path)}`, { signal: AbortSignal.timeout(8000) })
@@ -227,17 +233,19 @@ function done(id, result, onLog) {
 
 /**
  * Asks the reader to fetch the book for the .acsm at `path` (an absolute SD path).
+ * `reader` identifies the reader across address changes (readerKey of the host the
+ * user entered); `base` is where to reach it now.
  * Resolves {title?, dest?} when the book is on the reader, or {skipped: guidance}
  * when this reader can't do it (old firmware, no plugin, plugins off). Throws when
  * the fetch fails.
  */
-export async function fulfillAcsm({ base, version, path, owner = null, onPhase = () => {}, onLog = () => {}, sleep = wait, now = Date.now }) {
+export async function fulfillAcsm({ base, reader = base, version, path, owner = null, onPhase = () => {}, onLog = () => {}, sleep = wait, now = Date.now }) {
   if (!supportsPluginJobs(version)) return { skipped: NEEDS_FIRMWARE }
   const args = { path }
   if (utf8Bytes(JSON.stringify(args)) > ARGS_MAX_BYTES) {
     throw new Error('The reader path is too long for Protected Content. Use a shorter folder or file name.')
   }
-  const key = jobKey(base, path)
+  const key = jobKey(reader, path)
   let earlier = jobs.get(key)
   // Another import's job at this path belongs to a different token.
   if (earlier && !sameOwner(earlier, owner)) {
@@ -309,13 +317,14 @@ export async function fulfillAcsm({ base, version, path, owner = null, onPhase =
         throw new Error(pluginError(result))
       } else if (resumed && !started) {
         // The reader no longer knows the earlier job (its slot was recycled, or the
-        // reader restarted). The plugin deletes the .acsm only once the book is
-        // saved, so a missing .acsm means that job finished; otherwise queue anew.
+        // reader restarted). With the .acsm still there, queue anew. Without it the
+        // book probably arrived (the plugin deletes the .acsm after saving it), but
+        // nothing confirms that, so keep the import queued and say so.
         resumed = false
         if (!(await onReader(base, path))) {
           mayBeRunning = false
-          onLog(`Job ${id} is gone and ${path} is no longer on the reader, so the earlier fetch finished`)
-          return { title: undefined, dest: undefined }
+          onLog(`Job ${id} is gone and ${path} is no longer on the reader`)
+          throw new Error(GONE)
         }
         const queued = await submit()
         if (queued.skipped) {
@@ -336,7 +345,7 @@ export async function fulfillAcsm({ base, version, path, owner = null, onPhase =
       }
     }
   } finally {
-    if (mayBeRunning) watchInBackground(base, path, id, owner, { sleep, now })
+    if (mayBeRunning) watchInBackground(base, key, id, owner, { sleep, now })
     else {
       dropJob(key, id)
       releaseRunner(base)
