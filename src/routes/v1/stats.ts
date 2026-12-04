@@ -126,12 +126,44 @@ export function statsRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
     const imported = readBookorbitStats(db, userId);
     if (imported.global.sessions) snapshots.push(imported.global);
     const summary = combineGlobalStats(snapshots);
-    const daily = new Map<string, number>();
-    for (const d of [...db.prepare(
-      'SELECT date, SUM(seconds) AS seconds FROM stats_device_day WHERE user_id = ? GROUP BY date ORDER BY date'
-    ).all(userId) as { date: string; seconds: number }[], ...imported.daily]) {
-      daily.set(d.date, (daily.get(d.date) ?? 0) + d.seconds);
+    // Measured sessions and cumulative snapshots can describe the same reading.
+    // Reconcile per device, not across the account: independent readers must add up.
+    const deviceSnapshots = new Map(rows.map((r, i) => [r.device_id, snapshots[i]]));
+    const deviceDays = new Map<string, Map<string, number>>();
+    const daysFor = (deviceId: string) => {
+      let days = deviceDays.get(deviceId);
+      if (!days) deviceDays.set(deviceId, days = new Map());
+      return days;
+    };
+    for (const d of db.prepare(
+      'SELECT device_id, date, seconds FROM stats_device_day WHERE user_id = ?'
+    ).all(userId) as { device_id: string; date: string; seconds: number }[]) {
+      daysFor(d.device_id).set(d.date, d.seconds);
     }
+    const measured = new Map<string, { seconds: number; sessions: number }>();
+    for (const d of db.prepare(`
+      SELECT device_id, date(started_at + utc_offset_minutes * 60, 'unixepoch') AS date,
+             SUM(seconds) AS seconds, COUNT(*) AS sessions
+      FROM reading_sessions WHERE user_id = ? GROUP BY device_id, date
+    `).all(userId) as { device_id: string; date: string; seconds: number; sessions: number }[]) {
+      const total = measured.get(d.device_id) ?? { seconds: 0, sessions: 0 };
+      total.seconds += d.seconds;
+      total.sessions += d.sessions;
+      measured.set(d.device_id, total);
+      const days = daysFor(d.device_id);
+      days.set(d.date, Math.max(days.get(d.date) ?? 0, d.seconds));
+    }
+    for (const [id, total] of measured) {
+      const snapshot = deviceSnapshots.get(id);
+      summary.seconds += Math.max(0, total.seconds - (snapshot?.seconds ?? 0));
+      summary.sessions += Math.max(0, total.sessions - (snapshot?.sessions ?? 0));
+    }
+    const daily = new Map<string, number>();
+    for (const days of deviceDays.values()) {
+      for (const [date, seconds] of days) daily.set(date, (daily.get(date) ?? 0) + seconds);
+    }
+    // Imported sessions already exclude verified exports from this account.
+    for (const d of imported.daily) daily.set(d.date, (daily.get(d.date) ?? 0) + d.seconds);
     return { rows, imported, summary, daily };
   }
 
