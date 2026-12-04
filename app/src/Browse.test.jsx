@@ -1,21 +1,40 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { JSDOM } from 'jsdom'
 vi.hoisted(() => {
   window.matchMedia = vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
 })
 vi.mock('./api.js', () => ({ isApp: true, api: {} }))
 vi.mock('./tabbar.js', () => ({ useNativeBack() {}, useNativeButton() {}, useSheet() {} }))
-vi.mock('./catalogs.js', async (orig) => ({ ...await orig(), loadCatalogs: vi.fn(), search: vi.fn(), download: vi.fn(), downloads: vi.fn(), sendBook: vi.fn() }))
+vi.mock('./catalogs.js', async (orig) => ({ ...await orig(), loadCatalogs: vi.fn(), feed: vi.fn(), search: vi.fn(), download: vi.fn(), downloads: vi.fn(), sendBook: vi.fn() }))
 import Browse from './Browse.jsx'
-import { download, downloads, loadCatalogs, search, sendBook } from './catalogs.js'
+import { download, downloads, feed as fetchFeed, loadCatalogs, search, sendBook } from './catalogs.js'
 // Node's experimental storage can shadow jsdom's localStorage.
 vi.stubGlobal('localStorage', new JSDOM('', { url: 'https://app.test' }).window.localStorage)
 const catalogs = [{ id: 'a', name: 'First catalog', url: 'https://first.example/opds' }, { id: 'b', name: 'Second catalog', url: 'https://second.example/opds' }]
 const entry = (title) => ({ id: 'shared-id', title, authors: ['Author'], thumbnail: '/cover.jpg', navigation: [], acquisitions: [] })
 const feed = (entries = [], extra = {}) => ({ entries, groups: [], navigation: [], facets: [], ...extra })
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.restoreAllMocks(); localStorage.clear(); location.hash = '' })
+
+it('shows By series on the storefront instead of By publisher while keeping publisher on the server page', async () => {
+  loadCatalogs.mockReturnValue([catalogs[0]])
+  const titles = ['By title', 'By author', 'By newest', 'By publisher', 'By tag', 'By rating', 'By series']
+  const navigation = titles.map((title, i) => ({ title, href: `https://first.example/opds/${i}`, rel: 'subsection', mime: 'application/atom+xml' }))
+  fetchFeed.mockImplementation((_, url) => Promise.resolve(url ? feed([entry(`Book from ${url}`)]) : feed([], { title: 'First catalog', navigation })))
+
+  render(<Browse parts={['browse']} />)
+  await waitFor(() => {
+    const series = screen.getByRole('heading', { name: 'By series' })
+    expect(within(series.closest('section')).getByRole('link', { name: 'See all' }).getAttribute('href'))
+      .toBe('#/browse/a/f/https%3A%2F%2Ffirst.example%2Fopds%2F6')
+  })
+  expect(screen.queryByRole('heading', { name: 'By publisher' })).toBeNull()
+
+  cleanup()
+  render(<Browse parts={['browse', 'a']} />)
+  expect(await screen.findByRole('link', { name: 'By publisher' })).toBeTruthy()
+})
 
 it('removes only the confirmed catalog without using the WebView confirm dialog, and keeps it removed after reopening', () => {
   localStorage.setItem('crosspoint-catalogs', JSON.stringify(catalogs))

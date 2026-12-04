@@ -477,7 +477,14 @@ function CatalogBlock({ cat }) {
   } else {
     // OPDS 2 groups arrive with their books; nav sections load their own rails.
     const lanes = root.groups.filter((g) => g.entries.length)
-    const sections = navRows(root.navigation).filter((l) => !lanes.some((g) => g.href === l.href))
+    let sections = navRows(root.navigation).filter((l) => !lanes.some((g) => g.href === l.href))
+    const seriesIndex = sections.findIndex((l) => /^by series$/i.test(l.title?.trim() ?? ''))
+    const publisherIndex = sections.findIndex((l) => /^by publisher$/i.test(l.title?.trim() ?? ''))
+    if (seriesIndex !== -1 && publisherIndex !== -1) {
+      const series = sections[seriesIndex]
+      sections = sections.filter((_, i) => i !== seriesIndex && i !== publisherIndex)
+      sections.splice(Math.min(seriesIndex, publisherIndex), 0, series)
+    }
     body = (
       <>
         {lanes.slice(0, MAX_RAILS).map((g, i) => (
