@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import jpeg from 'jpeg-js';
 import yauzl from 'yauzl';
+import { inflateSync } from 'node:zlib';
 import type { HttpTransport } from '../src/connectors/types.js';
 import { buildEpub, extractArticle } from '../src/models/newspaper.js';
 import { renderCover } from '../src/render/crosspaper-cover.js';
@@ -77,6 +78,7 @@ describe('newspaper', () => {
     db.exec('UPDATE news_feeds SET fetched_at = 0');
     const again = await entries(Buffer.from(await (await app.request('/api/v1/newspaper/issue/today.epub', { headers })).arrayBuffer()));
     expect(Object.keys(again).filter((n) => /a\d+\.xhtml/.test(n))).toHaveLength(4);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM crosspaper_deliveries').get()!.n).toBe(2);
 
     // Removing a feed takes its articles along; other users see nothing.
     const { feeds } = await (await app.request('/api/v1/newspaper', { headers })).json();
@@ -107,7 +109,7 @@ describe('newspaper', () => {
       'https://news.test/story': articlePage('Saved Story'),
     };
     const requests: string[] = [];
-    const { app } = makeTestApp({}, { connectorTransport: async (url, init) => {
+    const { app, db } = makeTestApp({}, { connectorTransport: async (url, init) => {
       requests.push(url);
       return site(pages)(url, init);
     } });
@@ -130,6 +132,10 @@ describe('newspaper', () => {
     const kagiOnly = await app.request(root + `/issue/today.epub?tz=${localTz}`, { headers });
     expect(kagiOnly.status).toBe(200);
     expect((await entries(Buffer.from(await kagiOnly.arrayBuffer())))['OEBPS/nav.xhtml']).toContain('Ports &amp; tides');
+    const delivered = db.prepare('SELECT articles FROM crosspaper_deliveries').get()!;
+    expect(JSON.parse(inflateSync(delivered.articles as Buffer).toString())).toEqual([
+      expect.objectContaining({ title: 'Ports & tides', kind: 'kagi', feed: 'Kagi News', category: 'World', url: 'https://news.kagi.com/' }),
+    ]);
     const authorization = 'Basic ' + Buffer.from(username + ':' + headers['x-auth-key']).toString('base64');
     const opdsOnly = await app.request('/opds/crosspaper/today.epub', { headers: { authorization } });
     expect(opdsOnly.status).toBe(200);
@@ -310,7 +316,7 @@ describe('newspaper', () => {
   });
 
   it('serves the paper over OPDS with the sync username and password', async () => {
-    const { app } = makeTestApp({}, { connectorTransport: site({ 'https://news.test/story': articlePage('Saved Story') }) });
+    const { app, db } = makeTestApp({}, { connectorTransport: site({ 'https://news.test/story': articlePage('Saved Story') }) });
     const password = 'correct horse battery staple';
     const { username, headers } = await registerUser(app, password);
     await app.request('/api/v1/newspaper/articles', post(headers, 'https://news.test/story'));
@@ -323,6 +329,7 @@ describe('newspaper', () => {
     expect(await feed.text()).toContain('href="/opds/crosspaper/today.epub"');
     const epub = await app.request('/opds/crosspaper/today.epub', { headers: basic(password) });
     expect(epub.headers.get('content-type')).toBe('application/epub+zip');
+    expect(db.prepare('SELECT COUNT(*) AS n FROM crosspaper_deliveries').get()!.n).toBe(1);
   });
 
   it('draws a baseline JPEG cover in the panel\'s four native greys', () => {

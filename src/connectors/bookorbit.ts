@@ -1,4 +1,5 @@
 import { decideMatch, extractTitleAuthor, type Candidate } from './matching.js';
+import { limitedCrossPaperCredit } from '../models/crosspaper-attribution.js';
 import { baseUrl } from './audiobookshelf.js';
 import { replaceMatchEdition } from './store.js';
 import { cachedEpub, epubPosition, epubClippingCfi, epubRangeOffsets, epubXPath, normalizeEpubQuote, withEpubMap, type Epub } from './bookfusion-epub.js';
@@ -420,12 +421,16 @@ async function pushHighlight(http: HttpTransport, c: OrbitCred, m: Match, file: 
     }
   }
   if (same) {
-    if ((same.note ?? null) === (h.note ?? null)) return { ok: true };
-    return result(await call(http, c, 'PATCH', `/books/${book}/annotations/${encodeURIComponent(same.id)}`, { note: h.note ?? null }));
+    const changes: Record<string, unknown> = {};
+    if ((same.note ?? null) !== (h.note ?? null)) changes.note = h.note ?? null;
+    if (h.source && same.chapterTitle !== limitedCrossPaperCredit(h.source, 500)) changes.chapterTitle = limitedCrossPaperCredit(h.source, 500);
+    if (!Object.keys(changes).length) return { ok: true };
+    return result(await call(http, c, 'PATCH', `/books/${book}/annotations/${encodeURIComponent(same.id)}`, changes));
   }
   const body: Record<string, unknown> = { cfi, bookFileId: Number(file), text: h.text };
   if (h.note) body.note = h.note;
-  if (h.chapter) body.chapterTitle = h.chapter.slice(0, 500);
+  if (h.source) body.chapterTitle = limitedCrossPaperCredit(h.source, 500);
+  else if (h.chapter) body.chapterTitle = h.chapter.slice(0, 500);
   return result(await call(http, c, 'POST', `/books/${book}/annotations`, body));
 }
 

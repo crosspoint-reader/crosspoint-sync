@@ -675,6 +675,18 @@ describe('bookorbit highlights', () => {
     expect(JSON.parse(patch.body!)).toEqual({ note: 'later' });
   });
 
+  it('adds source credit to an existing annotation without duplicating it', async () => {
+    const o = orbit([{ id: 5, cfi: 'epubcfi(/8/4!/6/4,/2/1:0,/3:5)', note: 'personal', chapterTitle: 'Two' }]);
+    const highlight = { ...ev('bold tail', 'personal'), highlight: {
+      ...ev('bold tail', 'personal').highlight,
+      source: { kind: 'article' as const, title: 'Harbour watch', feed: 'Harbour Journal' },
+    } };
+    expect((await bookorbitConnector.push(CRED, MATCH, highlight, o.http)).ok).toBe(true);
+    expect(o.calls.some((c) => c.method === 'POST' && c.url.includes('/annotations'))).toBe(false);
+    const patch = o.calls.find((c) => c.method === 'PATCH')!;
+    expect(JSON.parse(patch.body!)).toEqual({ chapterTitle: 'Harbour watch — Harbour Journal · via CrossPaper' });
+  });
+
   it('refuses a position that does not hold the clipping text', async () => {
     const o = orbit();
     const r = await bookorbitConnector.push(CRED, MATCH, ev('something else'), o.http);

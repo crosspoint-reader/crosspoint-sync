@@ -21,6 +21,25 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
+it('credits CrossPaper in Markdown while leaving book clipping export unchanged', async () => {
+  const copy = vi.fn().mockResolvedValue()
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: copy } })
+  const clipping = { id: 'one', document: 'book', text: 'A passage', created_at: 1 }
+  api.allClippings.mockResolvedValue([clipping])
+  const view = render(<Clippings session={session} books={books} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Copy Markdown' }))
+  await waitFor(() => expect(copy).toHaveBeenCalledOnce())
+  const ordinary = copy.mock.calls[0][0]
+  expect(ordinary).not.toContain('via CrossPaper')
+  view.unmount()
+  copy.mockClear()
+  api.allClippings.mockResolvedValue([{ ...clipping, source: { kind: 'article', title: 'Harbour watch', feed: 'Harbour Journal' } }])
+  render(<Clippings session={session} books={books} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Copy Markdown' }))
+  await waitFor(() => expect(copy).toHaveBeenCalledOnce())
+  expect(copy.mock.calls[0][0]).toContain('Harbour watch — Harbour Journal · via CrossPaper')
+})
+
 it('shows the action on both daily and book clippings with configured Micro.blog', async () => {
   render(<Clippings session={session} books={books} />)
   expect(await screen.findAllByRole('button', { name: 'Add clipping to Micro.blog' })).toHaveLength(2)

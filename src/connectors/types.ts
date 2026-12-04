@@ -1,4 +1,5 @@
 import type { DB } from '../db/db.js';
+import type { CrossPaperSource } from '../models/crosspaper-attribution.js';
 import type { BookStatsSnapshot } from '../models/stats.js';
 
 /**
@@ -146,6 +147,7 @@ export interface OutboundEvent {
     startOffset?: number | null;
     endOffset?: number | null;
     chapter?: string | null;
+    source?: CrossPaperSource;
   };
   /** For stats events: one device's running totals for this book, replacing its previous snapshot. */
   stats?: {

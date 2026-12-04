@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, CalendarDays, MoreHorizontal, PenLine, Split, Trash2, Image as ImageIcon, Loader2, Merge, Quote, Search, Star, X } from 'lucide-react'
 import { api, isApp, untitled } from './api.js'
 import { renderCard, renderProgressCard } from './shareCard.js'
+import { crossPaperCredit } from './crossPaperAttribution.js'
 import { isPace, moodEmoji } from './moods.js'
 import ShareSheet from './ShareSheet.jsx'
 import { useNativeBack, useNativeButton } from './tabbar.js'
@@ -100,7 +101,7 @@ function Stats({ session, doc, aliases, activity: a, wide = false, revision = 0 
 
 // A clipping's share card: the quote with its book's cover, title and author.
 export function ClipShare({ session, book, clip, onClose }) {
-  const meta = { quote: clip.text, title: book.title || book.filename || 'Untitled book', author: book.author, chapter: clip.chapter }
+  const meta = { quote: clip.text, title: book.title || book.filename || 'Untitled book', author: book.author, chapter: clip.chapter, ...(clip.source ? { source: clip.source } : {}) }
   return (
     <ShareSheet
       heading="Share clipping"
@@ -286,6 +287,7 @@ function Clippings({ session, book, revision = 0 }) {
                   {c.text}
                 </blockquote>
                 {c.note && <p className="mt-3 font-hand text-lg/6 text-brand-700">{c.note}</p>}
+                {c.source && <p className="mt-2 text-xs text-stone-500">{crossPaperCredit(c.source)}</p>}
                 <div className="mt-2 flex items-center justify-between">
                   <button
                     onClick={() => setSharing(c)}

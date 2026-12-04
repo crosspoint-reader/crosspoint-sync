@@ -1,4 +1,5 @@
 import { ConnectorOperationError } from './types.js';
+import { noteWithCrossPaperCredit } from '../models/crosspaper-attribution.js';
 import { decideMatch, extractTitleAuthor, normalizeText, type Candidate } from './matching.js';
 import { postHighlight } from './readwise.js';
 import { getMatchSnapshot, setMatchSnapshot } from './store.js';
@@ -245,7 +246,7 @@ async function pushHighlight(token: string, m: Match, ev: OutboundEvent, http: H
       parent_id: m.externalId,
       content: h.text,
       saved_using: 'crosspoint',
-      ...(h.note ? { notes: h.note } : {}),
+      ...(h.source ? { notes: noteWithCrossPaperCredit(h.note, h.source) } : h.note ? { notes: h.note } : {}),
     }),
   });
   noteRateLimit(token, res.status);

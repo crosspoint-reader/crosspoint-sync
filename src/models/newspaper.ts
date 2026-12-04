@@ -376,6 +376,7 @@ export function refreshFeeds(db: DB, userId: number, http: HttpTransport): Promi
 // ---- The paper ---------------------------------------------------------------
 
 export interface IssueArticle { title: string; byline: string; section: string; url: string; content: string; category?: string; provider?: string; language?: string }
+export interface AttributedIssueArticle extends IssueArticle { sourceKey: string; sourceKind: 'article' | 'kagi'; feed: string }
 
 /**
  * Close out past days: anything still waiting that was added before today joins
@@ -391,7 +392,7 @@ export function rollUp(db: DB, userId: number, today: string, offset: number): v
 }
 
 /** Articles in an issue. For today's date, waiting articles join it first (saved pages before feed items). */
-export function issueArticles(db: DB, userId: number, date: string, claim: boolean): IssueArticle[] {
+export function issueArticles(db: DB, userId: number, date: string, claim: boolean): AttributedIssueArticle[] {
   if (claim) {
     const have = db.prepare("SELECT COUNT(*) AS n FROM news_articles WHERE user_id = ? AND issue = ? AND content != ''").get(userId, date) as { n: number };
     db.prepare(
@@ -400,10 +401,11 @@ export function issueArticles(db: DB, userId: number, date: string, claim: boole
          ORDER BY feed_id IS NOT NULL, created_at, id LIMIT ?)`
     ).run(date, userId, Math.max(0, ISSUE_MAX - have.n));
   }
-  return db.prepare(
-    `SELECT title, byline, section, url, content FROM news_articles
+  const rows = db.prepare(
+    `SELECT id, title, byline, section, url, content FROM news_articles
      WHERE user_id = ? AND issue = ? AND content != '' ORDER BY feed_id IS NOT NULL, section, created_at, id`
-  ).all(userId, date) as unknown as IssueArticle[];
+  ).all(userId, date) as unknown as (IssueArticle & { id: number })[];
+  return rows.map(({ id, ...article }) => ({ ...article, sourceKey: `article:${id}`, sourceKind: 'article', feed: article.section }));
 }
 
 /** "6 min read", at an unhurried 230 words a minute. */

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { withTransaction, type DB } from '../db/db.js';
 import { clippingDocuments, mergedClippingsCte, resolveDocument } from '../models/merge.js';
+import { crossPaperCredit, sourceFromClipping } from '../models/crosspaper-attribution.js';
 import { decryptCredential, documentMeta, getAccount, getMatch } from './store.js';
 import { enqueue } from './queue.js';
 import { nowSeconds } from '../models/sync.js';
@@ -23,6 +24,7 @@ interface Passage {
   spine_index: number; start_offset: number | null; created_at: number;
   // Older published snapshots predate these fallback coordinates.
   paragraph_index?: number | null; start_page?: number; start_word?: number;
+  source_json?: string | null;
 }
 
 function automatic(db: DB, userId: number): boolean {
@@ -33,7 +35,7 @@ function automatic(db: DB, userId: number): boolean {
 
 function liveClippings(db: DB, userId: number, document: string): Passage[] {
   const docs = clippingDocuments(db, userId, document);
-  return db.prepare(`${mergedClippingsCte(docs.length)} SELECT id,text,note,chapter_title,spine_index,start_offset,paragraph_index,start_page,start_word,created_at
+  return db.prepare(`${mergedClippingsCte(docs.length)} SELECT id,text,note,chapter_title,spine_index,start_offset,paragraph_index,start_page,start_word,created_at,source_json
     FROM merged WHERE document=? AND deleted=0`).all(userId, ...docs, document) as unknown as Passage[];
 }
 
@@ -55,11 +57,23 @@ export function selectMicroblogClipping(db: DB, userId: number, document: string
 function passages(db: DB, userId: number, document: string): Passage[] {
   const live = liveClippings(db, userId, document);
   const enabled = automatic(db, userId);
+  const published = !!db.prepare('SELECT 1 FROM microblog_clipping_posts WHERE user_id=? AND document=? AND url IS NOT NULL')
+    .get(userId, document);
   const selections = db.prepare('SELECT clipping_id,manual,published_snapshot FROM microblog_clipping_selections WHERE user_id=? AND document=?')
     .all(userId, document) as { clipping_id: string; manual: number; published_snapshot: string | null }[];
   const selected = selections.flatMap((s) => {
     const current = live.find((c) => c.id === s.clipping_id);
-    if ((enabled || s.manual) && current) return [current];
+    if ((enabled || s.manual) && current) {
+      if (published && s.published_snapshot && current.source_json) {
+        const previous = JSON.parse(s.published_snapshot) as Passage;
+        const fields: (keyof Passage)[] = ['id', 'text', 'note', 'chapter_title', 'spine_index', 'start_offset',
+          'paragraph_index', 'start_page', 'start_word', 'created_at'];
+        if (!previous.source_json && fields.every((key) => (previous[key] ?? null) === (current[key] ?? null))) {
+          return [previous];
+        }
+      }
+      return [current];
+    }
     return s.published_snapshot ? [JSON.parse(s.published_snapshot) as Passage] : [];
   });
   const coordinates = ['start_offset', 'paragraph_index', 'start_page', 'start_word'] as const;
@@ -92,7 +106,10 @@ export function microblogClippingsContent(db: DB, userId: number, document: stri
   const title = `📚 Clippings from ${meta.title || meta.filename || 'Untitled book'}`;
   const post = clippingsPost(db, userId, document);
   const content = [`<p><a href="${escapeHtml(bookUrl)}">${escapeHtml(meta.title || 'View book on Micro.blog')}</a>${meta.author ? ` by ${escapeHtml(meta.author)}` : ''}</p>`,
-    ...selected.map((c) => `<blockquote><p>${paragraph(c.text)}</p></blockquote>${c.note ? `<p>${paragraph(c.note)}</p>` : ''}${c.chapter_title ? `<p><em>${paragraph(c.chapter_title)}</em></p>` : ''}`),
+    ...selected.map((c) => {
+      const source = sourceFromClipping(c);
+      return `<blockquote><p>${paragraph(c.text)}</p></blockquote>${c.note ? `<p>${paragraph(c.note)}</p>` : ''}${c.chapter_title ? `<p><em>${paragraph(c.chapter_title)}</em></p>` : ''}${source ? `<p>${paragraph(crossPaperCredit(source))}</p>` : ''}`;
+    }),
     `<!-- crosspoint-sync:${post.identity} -->`].join('\n\n');
   return { title, content, fingerprint: createHash('sha256').update(JSON.stringify([title, content])).digest('hex') };
 }

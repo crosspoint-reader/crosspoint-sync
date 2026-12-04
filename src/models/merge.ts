@@ -206,6 +206,27 @@ export function mergeDocuments(
 
     mergeMicroblogClippings(db, userId, from, into);
     if (!mergeStats) purgeDocumentStats(db, userId, from);
+    // A duplicate clipping ID can represent the same highlight under two reader
+    // hashes. Keep verified attribution only when the surviving book is still
+    // CrossPaper and both copies contain the exact same passage.
+    const sourceTransfers = db.prepare(`SELECT kept.id, old.source_document, old.source_json FROM clippings AS kept
+      JOIN documents AS book ON book.user_id = kept.user_id AND book.document = kept.document
+      JOIN clippings AS old ON old.user_id = kept.user_id AND old.document = ? AND old.id = kept.id
+      WHERE kept.user_id = ? AND kept.document = ? AND kept.deleted = 0 AND kept.source_json IS NULL
+        AND book.title GLOB 'CrossPaper *' AND book.author = 'CrossPoint'
+        AND old.deleted = 0 AND old.text = kept.text AND old.source_json IS NOT NULL
+      ORDER BY kept.id`).all(from, userId, into) as unknown as {
+        id: string; source_document: string | null; source_json: string;
+      }[];
+    const bumpClippingRevision = db.prepare('UPDATE clipping_sync_clock SET revision = revision + 1 WHERE id = 1');
+    const copyClippingSource = db.prepare(`UPDATE clippings SET source_document = ?, source_json = ?,
+      revision = (SELECT revision FROM clipping_sync_clock WHERE id = 1),
+      updated_at = MAX(updated_at + 1, ?)
+      WHERE user_id = ? AND document = ? AND id = ? AND deleted = 0 AND source_json IS NULL`);
+    for (const clipping of sourceTransfers) {
+      bumpClippingRevision.run();
+      copyClippingSource.run(clipping.source_document, clipping.source_json, now, userId, into, clipping.id);
+    }
     // Uniquely-keyed side tables: move what fits, drop the (rare) conflicts.
     for (const table of ['bookmarks', 'clippings', 'connector_matches', 'connector_queue']) {
       db.prepare(`UPDATE OR IGNORE ${table} SET document = ? WHERE user_id = ? AND document = ?`).run(
@@ -287,7 +308,8 @@ export function mergedClippingsCte(documentCount = 0, byId = false): string {
   SELECT canonical_document AS document, id, spine_index, start_page, end_page, page_count,
     start_word, end_word, word_count, paragraph_index, chapter_title, text,
     saved_note AS note, saved_color AS color, created_at, deleted,
-    sync_updated_at AS updated_at, sync_revision AS revision, layout_signature, start_offset, end_offset
+    sync_updated_at AS updated_at, sync_revision AS revision, layout_signature, start_offset, end_offset,
+    source_document, source_json
   FROM candidates WHERE row_rank = 1
 )`;
 }

@@ -1,7 +1,7 @@
 import type { HttpTransport } from '../connectors/types.js';
 import { escapeXml } from '../connectors/kindle-fiona.js';
 import { withTransaction, type DB } from '../db/db.js';
-import type { IssueArticle } from './newspaper.js';
+import type { AttributedIssueArticle, IssueArticle } from './newspaper.js';
 
 const BASE = 'https://news.kagi.com/api/batches';
 const KAGI = 'https://news.kagi.com/';
@@ -186,8 +186,14 @@ export function kagiIssues(db: DB, userId: number, today: string): Snapshot[] {
     .all(userId) as unknown as Snapshot[];
 }
 
-export function kagiArticles(snapshot?: Snapshot): IssueArticle[] {
-  return snapshot ? JSON.parse(snapshot.articles) : [];
+export function kagiArticles(snapshot?: Snapshot): AttributedIssueArticle[] {
+  if (!snapshot) return [];
+  return (JSON.parse(snapshot.articles) as IssueArticle[]).map((article, index) => ({
+    ...article,
+    sourceKey: `kagi:${snapshot.issue}:${index}`,
+    sourceKind: 'kagi',
+    feed: 'Kagi News',
+  }));
 }
 
 function toArticle(story: Story, category: Category, batch: Batch): IssueArticle {

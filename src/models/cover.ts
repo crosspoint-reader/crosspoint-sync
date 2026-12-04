@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { DB } from '../db/db.js';
 import type { HttpTransport } from '../connectors/types.js';
 import { fetchTransport } from '../connectors/registry.js';
@@ -11,6 +12,29 @@ import {
   type LibraryBook,
 } from './library.js';
 import { keepManual } from './manual-details.js';
+import { issueTitle, PAPER_NAME } from './newspaper.js';
+import { renderCover } from '../render/crosspaper-cover.js';
+
+/** The public cover is the same deterministic image embedded in the edition EPUB. */
+export function crossPaperCoverPath(title: string | null, author: string | null): string | null {
+  if (author !== 'CrossPoint' || !title) return null;
+  const match = /^CrossPaper ([A-Z][a-z]{2}) (\d{1,2}) (\d{4})$/.exec(title);
+  if (!match) return null;
+  const month = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].indexOf(match[1]);
+  if (month < 0) return null;
+  const date = new Date(Date.UTC(Number(match[3]), month, Number(match[2]))).toISOString().slice(0, 10);
+  return issueTitle(date) === title ? `/api/v1/library/covers/crosspaper-${date}` : null;
+}
+
+/** Persist once per date so the public image route never repeatedly rasterizes a cover. */
+export function storeCrossPaperCover(db: DB, date: string): void {
+  const id = `crosspaper-${date}`;
+  if (db.prepare('SELECT 1 FROM library_covers WHERE id = ?').get(id)) return;
+  const data = renderCover({ name: PAPER_NAME, date });
+  db.prepare(`INSERT OR IGNORE INTO library_covers
+    (id, source, digest, content_type, data, fetched_at) VALUES (?, ?, ?, 'image/jpeg', ?, ?)`)
+    .run(id, `crosspaper:${date}`, createHash('sha256').update(data).digest('hex'), data, nowSeconds());
+}
 
 /**
  * Cover art and print page count from title/author. Covers use the same
@@ -320,11 +344,13 @@ export async function documentInfo(
 ): Promise<BookInfo> {
   const row = db
     .prepare(
-      `SELECT cover_url, cover_manual, cover_library, page_count, cover_checked_at, hc_checked_at, hc_id, hc_manual, library_checked_at,
+      `SELECT title, author, cover_url, cover_manual, cover_library, page_count, cover_checked_at, hc_checked_at, hc_id, hc_manual, library_checked_at,
          library_match FROM documents WHERE user_id = ? AND document = ?`
     )
     .get(userId, document) as
     | {
+        title: string | null;
+        author: string | null;
         cover_url: string | null;
         cover_manual: number;
         cover_library: number;
@@ -338,6 +364,15 @@ export async function documentInfo(
       }
     | undefined;
   if (!row) return { cover: null, pages: null }; // no metadata, nothing to search on
+  const paperCover = crossPaperCoverPath(row.title, row.author);
+  if (paperCover && !row.cover_manual) {
+    storeCrossPaperCover(db, paperCover.slice(-10));
+    db.prepare(`UPDATE documents SET cover_url = ?, cover_checked_at = ?, cover_library = 0
+      WHERE user_id = ? AND document = ? AND cover_manual = 0 AND title IS ? AND author IS ?
+        AND (cover_url IS NOT ? OR cover_checked_at IS NULL)`)
+      .run(paperCover, nowSeconds(), userId, document, row.title, row.author, paperCover);
+    return { cover: paperCover, pages: row.page_count };
+  }
   if (row.cover_library && !row.cover_manual && isLibraryCoverPath(row.cover_url) && !hasLibraryCover(db, row.cover_url)) {
     // A library cover this server doesn't hold (an account restored from another server): treat it as none.
     db.prepare('UPDATE documents SET cover_url = NULL, cover_library = 0, cover_checked_at = NULL WHERE user_id = ? AND document = ? AND cover_url = ?')
@@ -499,7 +534,10 @@ export function enrichSoon(db: DB, userId: number, http: HttpTransport = fetchTr
          AND (hc_checked_at IS NULL
               OR (? AND (library_checked_at IS NULL
                          OR library_checked_at < CASE WHEN library_match = 1 THEN ? ELSE ? END)))
-         AND (title IS NOT NULL OR filename IS NOT NULL) ORDER BY updated_at DESC LIMIT ?`
+         AND (title IS NOT NULL OR filename IS NOT NULL)
+         -- CrossPaper has its own cover; leave limited external lookups for ordinary books.
+         AND NOT (title GLOB 'CrossPaper *' AND author = 'CrossPoint')
+         ORDER BY updated_at DESC LIMIT ?`
     )
     .all(userId, library ? 1 : 0, nowSeconds() - LIBRARY_HIT_TTL, nowSeconds() - LIBRARY_MISS_RETRY, limit) as { document: string }[];
   if (!docs.length) return;

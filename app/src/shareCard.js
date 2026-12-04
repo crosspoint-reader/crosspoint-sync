@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { http, ipcBytes, isApp } from './api.js'
+import { crossPaperCredit } from './crossPaperAttribution.js'
 
 // Clipping share cards: a 1080x1350 image (the portrait size feeds prefer) drawn
 // on a canvas with the app's own fonts and colours, then handed to the native
@@ -75,7 +76,7 @@ function coverPlaceholder(ctx, x, y, w, h, title) {
     .forEach((l, i) => ctx.fillText(l, x + 14, y + 38 + i * 28))
 }
 
-export async function renderCard({ quote, title, author, chapter, coverUrl }) {
+export async function renderCard({ quote, title, author, chapter, coverUrl, source }) {
   await Promise.all(
     ['italic 400 48px Lora', '600 48px Lora', '500 34px "Inter Variable"', '500 40px Caveat', '400 24px "Geist Mono"'].map((f) =>
       document.fonts.load(f)
@@ -153,16 +154,25 @@ export async function renderCard({ quote, title, author, chapter, coverUrl }) {
   const titleLines = wrap(ctx, title, tw).slice(0, 2)
   titleLines.forEach((l, i) => ctx.fillText(l, tx, cy + 44 + i * 56))
   let y = cy + 44 + titleLines.length * 56
-  if (author) {
+  if (author && !source) {
     ctx.fillStyle = C.soft
     ctx.font = '500 32px "Inter Variable"'
     ctx.fillText(author, tx, y + 4)
     y += 50
   }
-  if (chapter) {
+  if (chapter && !source) {
     ctx.fillStyle = C.faint
     ctx.font = '400 24px "Geist Mono"'
     ctx.fillText(chapter.toUpperCase().slice(0, 40), tx, y + 8)
+  }
+  if (source) {
+    ctx.fillStyle = C.soft
+    ctx.font = '500 22px "Inter Variable"'
+    const titleCredit = wrap(ctx, source.title, tw)
+    ctx.fillText(titleCredit[0] + (titleCredit.length > 1 ? '…' : ''), tx, y + 8)
+    const origin = source.kind === 'kagi'
+      ? `Kagi News${source.category ? ` · ${source.category}` : ''}` : source.feed
+    ctx.fillText(wrap(ctx, `via CrossPaper · ${origin}`, tw)[0], tx, y + 35)
   }
 
   // Maker's mark.
@@ -191,13 +201,20 @@ const toBase64 = (blob) =>
     r.readAsDataURL(blob)
   })
 
-const byline = ({ title, author }) => `${title}${author ? `, ${author}` : ''}`
+const byline = ({ title, author, source }) => source ? crossPaperCredit(source) : `${title}${author ? `, ${author}` : ''}`
+
+const limitedSourceByline = (source, limit) => {
+  const credit = crossPaperCredit(source)
+  if (credit.length <= limit) return credit
+  const suffix = ' · via CrossPaper'
+  return `${credit.slice(0, Math.max(0, limit - suffix.length - 1)).trimEnd()}…${suffix}`
+}
 
 /** "quote" — Title, Author, trimming the quote so the whole post fits `limit` characters. */
 export function shareText(meta, limit = Infinity) {
   // Stats and other non-quote cards bring their own text.
   if (meta.text) return meta.text.length > limit ? `${meta.text.slice(0, limit - 1).replace(/\s+\S*$/, '')}\u2026` : meta.text
-  const tail = `\u201D\n\u2014 ${byline(meta)}`
+  const tail = `\u201D\n\u2014 ${meta.source && Number.isFinite(limit) ? limitedSourceByline(meta.source, Math.max(0, limit - 6)) : byline(meta)}`
   const room = limit - tail.length - 1
   const quote = meta.quote.length > room ? `${meta.quote.slice(0, Math.max(0, room - 1)).replace(/\s+\S*$/, '')}\u2026` : meta.quote
   return `\u201C${quote}${tail}`

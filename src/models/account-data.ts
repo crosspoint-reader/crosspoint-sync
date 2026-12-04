@@ -113,7 +113,7 @@ export function importAccountData(db: DB, userId: number, input: unknown, replac
     const existing = ACCOUNT_TABLES.some(table => db.prepare(`SELECT 1 FROM ${table} WHERE user_id = ? LIMIT 1`).get(userId));
     if (existing && !replace) throw new AccountImportError('This account already has reading data. Export a backup, then choose Replace existing data to continue.', 409);
     // Clear work tied to the old library; credentials stay on the destination.
-    for (const table of ['connector_queue', 'connector_matches', 'epub_maps', ...ACCOUNT_TABLES.slice().reverse()]) {
+    for (const table of ['connector_queue', 'connector_matches', 'epub_maps', 'crosspaper_deliveries', ...ACCOUNT_TABLES.slice().reverse()]) {
       db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(userId);
     }
     try {

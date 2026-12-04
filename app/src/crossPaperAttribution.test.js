@@ -1,0 +1,54 @@
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from 'vitest'
+import { crossPaperCredit } from './crossPaperAttribution.js'
+import { renderCard, shareText } from './shareCard.js'
+
+describe('CrossPaper clipping credit', () => {
+  const article = { kind: 'article', title: 'Harbour watch', feed: 'Harbour Journal' }
+  const kagi = { kind: 'kagi', title: 'Morning briefing', feed: 'Kagi News', category: 'Technology' }
+
+  it('credits the article and its feed', () => {
+    expect(crossPaperCredit(article)).toBe('Harbour watch — Harbour Journal · via CrossPaper')
+  })
+
+  it('credits Kagi News and its category', () => {
+    expect(crossPaperCredit(kagi)).toBe('Morning briefing — Kagi News · Technology · via CrossPaper')
+  })
+
+  it('adds source to shared text while preserving ordinary book text exactly', () => {
+    const meta = { quote: 'A passage', title: 'CrossPaper Dec 1 2026', author: 'CrossPoint' }
+    expect(shareText({ ...meta, source: article })).toContain('Harbour watch — Harbour Journal · via CrossPaper')
+    expect(shareText(meta)).toBe('“A passage”\n— CrossPaper Dec 1 2026, CrossPoint')
+  })
+
+  it('keeps long sourced share text within the post limit and retains the marker', () => {
+    const long = { kind: 'article', title: 'T'.repeat(300), feed: 'F'.repeat(200) }
+    const text = shareText({ quote: 'A passage '.repeat(50), title: 'CrossPaper Dec 1 2026', author: 'CrossPoint', source: long }, 280)
+    expect(text.length).toBeLessThanOrEqual(280)
+    expect(text).toContain('via CrossPaper')
+    expect(text).toContain('“')
+  })
+
+  it('prints Kagi News on a sourced share card', async () => {
+    const drawn = []
+    const ctx = {
+      fillRect() {}, save() {}, translate() {}, rotate() {}, restore() {}, beginPath() {},
+      roundRect() {}, fill() {}, clip() {}, drawImage() {},
+      fillText(text) { drawn.push(text) },
+      measureText(text) { return { width: text.length * 12 } },
+    }
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((done) => done(new Blob()))
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('No logo in test')))
+    Object.defineProperty(document, 'fonts', { configurable: true, value: { load: async () => [] } })
+    try {
+      await renderCard({ quote: 'A substantial Kagi summary passage', title: 'CrossPaper Dec 1 2026',
+        author: 'CrossPoint', chapter: 'Morning briefing', source: kagi })
+      expect(drawn).toContain('via CrossPaper · Kagi News · Technology')
+      expect(drawn).not.toContain('CrossPoint')
+    } finally {
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+    }
+  })
+})

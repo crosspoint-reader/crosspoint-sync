@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { noteWithCrossPaperCredit } from '../models/crosspaper-attribution.js';
 import { documentMeta, getMatchSnapshot, setMatchSnapshot } from './store.js';
 import { ConnectorOperationError, SAVE_CREDENTIAL, type SavableCredential } from './types.js';
 import { cachedEpub, epubClippingCfi, epubRangeOffsets, epubXPath, normalizeEpubQuote, type Epub } from './bookfusion-epub.js';
@@ -335,7 +336,7 @@ async function pushHighlight(
     cfi,
     ...(points ? { xpointer0: points[0], xpointer1: points[1] } : {}),
     text: h.text,
-    ...(h.note ? { note: h.note } : {}),
+    ...(h.source ? { note: noteWithCrossPaperCredit(h.note, h.source) } : h.note ? { note: h.note } : {}),
     style: 'highlight',
     color: 'yellow',
     createdAt,
