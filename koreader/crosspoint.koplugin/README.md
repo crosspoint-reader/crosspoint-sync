@@ -29,6 +29,11 @@ highlight connectors and microblog posting settings.
    first sync. Later uploads skip books whose history has already been acknowledged.
    A first sync can take a while for a large library.
 
+Books you mark Finished in KOReader are marked Finished on the server, dated by
+the day KOReader saved the mark. Automatic syncs send the open book's mark; **Sync
+all reading history now** sends the marks of every book in KOReader's history. A
+status you set in the app after that day, or a re-read synced since, takes precedence.
+
 Configure Progress sync with the same server URL and account as this plugin.
 Automatic stats sync only follows matching uploads; it does not send history to
 an unrelated KOSync server. It never reconnects Wi-Fi after suspend/disconnect.

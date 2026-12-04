@@ -66,8 +66,16 @@ assert(#changes == 0, "Missing annotations must not become deletions")
 -- PDF bookmark locations need no document renderer.
 local pdf = Annotations.fromSaved(hash, {{page=10}}, 40, digest)
 assert(select(2,next(pdf.bookmarks)).percentage == .25)
+-- Status comes from each sidecar's summary; broken files are skipped, not fatal.
+fixture("finished.epub", 'return {partial_md5_checksum="' .. string.rep("C", 32) .. '",summary={status="complete",modified="2026-10-31"}}')
+write("history.lua", 'return {' .. table.concat(history, ',') .. ',{file="' .. root .. '/finished.epub"}}')
+local Sync = dofile("koreader/crosspoint.koplugin/sync.lua")
+local statuses = Library.summaries(Sync.summary)
+assert(statuses[string.rep("c", 32)].status == "complete" and not statuses[hash])
+assert(exists(root .. '/valid.epub'))
 os.remove(root .. '/history.lua')
 Library.each(nil, digest, function() error("No history to scan") end, {})
+assert(next(Library.summaries(Sync.summary)) == nil)
 for _, name in ipairs(files) do os.remove(root .. '/' .. name) end
 assert(os.execute('rmdir "' .. root .. '"'))
 print("Saved annotation checks passed: EPUB/PDF, stable IDs, current-book precedence, duplicate hashes, corrupt/missing/legacy files and read-only loading.")

@@ -87,6 +87,66 @@ describe('KOReader stats sync', () => {
     expect(s.db.prepare('SELECT title, status FROM documents').get()).toEqual({ title: 'My title', status: 'finished' });
   });
 
+  describe("KOReader's Finished mark", () => {
+    const marked = (modified = '2025-11-05') => ({ ...payload(), summary: { status: 'complete', modified } });
+    const progress = (s: Awaited<ReturnType<typeof fixture>>, percentage: number) =>
+      s.app.request('/syncs/progress', { method: 'PUT', headers: s.headers,
+        body: JSON.stringify({ document: DOC, device_id: 'reader', progress: '/body/p[2]', percentage }) });
+    const status = (s: Awaited<ReturnType<typeof fixture>>) =>
+      s.db.prepare('SELECT status, finished_date, pause_reason FROM documents').get();
+
+    it('finishes a history-only book that KOReader marked Finished, with its date', async () => {
+      const s = await fixture();
+      expect((await s.upload(marked())).status).toBe(200);
+      expect(status(s)).toEqual({ status: 'finished', finished_date: at('2025-11-05T00:00:00Z'), pause_reason: null });
+      expect(s.stored().completed).toBe(1);
+      const list = await (await s.app.request('/api/v1/progress?include_history=1', { headers: s.headers })).json();
+      expect(list.items[0].status).toBe('finished');
+    });
+
+    it('replaces an automatic pause, keeps the first finish and ignores other statuses', async () => {
+      const s = await fixture();
+      await s.upload({ ...payload(), summary: { status: 'reading', modified: '2025-11-05' } });
+      expect(status(s)).toMatchObject({ status: 'paused' });
+      s.db.prepare("UPDATE documents SET pause_reason = 'auto', status_at = ?").run(at('2026-01-01T00:00:00Z'));
+      await s.upload(marked());
+      expect(status(s)).toMatchObject({ status: 'finished', finished_date: at('2025-11-05T00:00:00Z') });
+      await s.upload(marked('2025-12-01'));
+      expect(status(s)).toMatchObject({ finished_date: at('2025-11-05T00:00:00Z') });
+    });
+
+    it('keeps a status the user set in Sync after the mark, and takes a newer mark', async () => {
+      const s = await fixture();
+      await s.upload(payload());
+      await s.app.request(`/api/v1/documents/${DOC}/status`, { method: 'PUT', headers: s.headers, body: JSON.stringify({ status: 'paused' }) });
+      await s.upload(marked());
+      expect(status(s)).toMatchObject({ status: 'paused', pause_reason: 'manual' });
+      s.db.prepare('UPDATE documents SET status_at = ?').run(at('2025-11-03T00:00:00Z'));
+      await s.upload(marked());
+      expect(status(s)).toMatchObject({ status: 'finished' });
+    });
+
+    it('does not finish a book a device has moved back since the mark (a re-read)', async () => {
+      const s = await fixture();
+      await progress(s, 1);
+      await progress(s, 0.1);
+      await s.upload(marked());
+      expect(status(s)).toMatchObject({ status: 'reading' });
+      // Reading logged before the mark's day ended isn't a re-read.
+      const t = await fixture();
+      t.db.prepare('INSERT INTO progress_log (user_id, document, device_id, percentage, at) VALUES (?, ?, ?, ?, ?)')
+        .run(t.id, DOC, 'reader', 0.5, at('2025-11-05T20:00:00Z'));
+      await t.upload(marked());
+      expect(status(t)).toMatchObject({ status: 'finished' });
+    });
+
+    it('never dates a finish before the first recorded page', async () => {
+      const s = await fixture();
+      expect((await s.upload(marked('2025-10-01'))).status).toBe(200);
+      expect(status(s)).toMatchObject({ status: 'finished', finished_date: at('2025-11-01T00:00:00Z') });
+    });
+  });
+
   it('deduplicates aliases and retains its event ledger through account restore and deletion', async () => {
     const s = await fixture();
     const alias = 'b'.repeat(32);
@@ -126,6 +186,9 @@ describe('KOReader stats sync', () => {
     { ...payload(), book: { ...payload().book, md5: '../bad' } },
     { ...payload(), book: { ...payload().book, title: {} } },
     { ...payload(), version: 2 },
+    { ...payload(), summary: { status: 'complete', modified: '2025-02-30' } },
+    { ...payload(), summary: { status: 'complete' } },
+    { ...payload(), summary: null },
     null,
   ])('rejects invalid uploads atomically', async body => {
     const s = await fixture();

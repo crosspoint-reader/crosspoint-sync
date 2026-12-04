@@ -9,7 +9,7 @@ local Transport = dofile(plugin_dir .. "/transport.lua")
 local Annotations = dofile(plugin_dir .. "/annotations.lua")
 
 -- This function runs only in a child process; it never accesses UI or reader objects.
-return function(settings, sent, annotation_sent, snapshot, automatic, checkpoint, all_annotations)
+return function(settings, sent, annotation_sent, snapshot, automatic, checkpoint, all_annotations, current)
     local conn, looper, ok_result, error_result
     local synced = 0
     local skipped, annotation_skipped = {}, {}
@@ -72,6 +72,13 @@ return function(settings, sent, annotation_sent, snapshot, automatic, checkpoint
                 local books = Sync.books(conn)
                 conn:close()
                 conn = nil
+                -- Automatic syncs read only the open book's status; a full sync reads every sidecar.
+                local summaries, all_known = {}, false
+                if not automatic then
+                    local scanned, found = pcall(function() return dofile(plugin_dir .. "/library_annotations.lua").summaries(Sync.summary) end)
+                    if scanned then summaries, all_known = found, true end
+                end
+                if current then summaries[current.document] = current.summary end
                 if #books == 0 then
                     if automatic or snapshot then return end
                     error("No recorded reading history to sync.", 0)
@@ -84,8 +91,9 @@ return function(settings, sent, annotation_sent, snapshot, automatic, checkpoint
                     conn:close()
                     conn = nil
                     if #payload.pages == 0 then error("Reading history changed during sync. Retry Sync now.", 0) end
+                    local fingerprint = Sync.fingerprint(md5(JSON.encode(payload)), summaries[book.md5], sent[book.md5], all_known)
+                    payload.summary = summaries[book.md5]
                     local body = JSON.encode(payload)
-                    local fingerprint = md5(body)
                     if not automatic or sent[book.md5] ~= fingerprint then
                         local response = coroutine.yield(client:fetch(settings.server .. "/api/v1/stats/koreader", {
                             method = "POST", body = body,

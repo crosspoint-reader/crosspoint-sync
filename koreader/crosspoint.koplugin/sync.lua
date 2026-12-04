@@ -47,6 +47,32 @@ function Sync.payload(conn, book, timezone)
     return { version = 1, book = book, timezone = timezone, pages = pages }
 end
 
+-- KOReader keeps a book's Reading, On hold or Finished status in its sidecar summary.
+function Sync.summary(value)
+    if type(value) ~= "table" or type(value.modified) ~= "string" or not value.modified:match("^20%d%d%-%d%d%-%d%d$") then return end
+    if value.status ~= "complete" and value.status ~= "reading" and value.status ~= "abandoned" then return end
+    return { status = value.status, modified = value.modified }
+end
+
+-- The open book's status, read from memory: KOReader may not have saved it yet.
+function Sync.current(ui)
+    local settings = ui and ui.doc_settings
+    if not settings then return end
+    local document = settings:readSetting("partial_md5_checksum")
+    local summary = Sync.summary(settings:readSetting("summary"))
+    if summary and type(document) == "string" and #document == 32 and document:match("^%x+$") then
+        return { document = document:lower(), summary = summary }
+    end
+end
+
+-- Old fingerprints stay valid for books with no status, so an update doesn't resend the library.
+function Sync.fingerprint(pages_fingerprint, summary, previous, all_known)
+    local status = ""
+    if summary then status = summary.status .. " " .. summary.modified
+    elseif not all_known and type(previous) == "string" then status = previous:match("|(.*)$") or "" end
+    return status == "" and pages_fingerprint or (pages_fingerprint .. "|" .. status)
+end
+
 function Sync.acknowledged(response, payload)
     return type(response) == "table" and response.version == 1
         and response.document == payload.book.md5 and response.accepted == #payload.pages

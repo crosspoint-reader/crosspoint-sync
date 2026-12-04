@@ -50,4 +50,27 @@ function Library.each(current, hash, upload, skipped)
     end
 end
 
+-- Book status by checksum from every saved sidecar in reading history.
+function Library.summaries(summary)
+    local found = {}
+    local history_path = DataStorage:getDataDir() .. "/history.lua"
+    if not lfs.attributes(history_path, "mode") then return found end
+    for _, entry in ipairs(readTable(history_path)) do
+        local path = entry.file
+        if type(path) == "string" then
+            pcall(function()
+                if lfs.attributes(path, "mode") ~= "file" then return end
+                local sidecar = DocSettings:findSidecarFile(path)
+                if not sidecar then return end
+                local data = readTable(sidecar)
+                local document, status = data.partial_md5_checksum, summary(data.summary)
+                if status and type(document) == "string" and #document == 32 and document:match("^%x+$") then
+                    found[document:lower()] = status
+                end
+            end)
+        end
+    end
+    return found
+end
+
 return Library

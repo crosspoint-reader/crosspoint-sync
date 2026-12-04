@@ -38,7 +38,7 @@ end
 
 function CrossPoint:onReaderReady()
     self.reader_closed = false
-    self.annotation_snapshot, self.annotation_error = nil, nil
+    self.annotation_snapshot, self.annotation_error, self.current_summary = nil, nil, nil
     self:hookProgressSync()
 end
 
@@ -47,6 +47,8 @@ function CrossPoint:onCloseDocument()
     local ok, snapshot = pcall(Annotations.snapshot, self.ui, md5)
     self.annotation_snapshot = ok and snapshot or nil
     self.annotation_error = not ok and snapshot or nil
+    local read, current = pcall(Sync.current, self.ui)
+    self.current_summary = read and current or nil
     self.reader_closed = true
 end
 
@@ -64,7 +66,7 @@ function CrossPoint:addToMainMenu(menu_items)
                 UIManager:show(InfoMessage:new{ text = LuaSettings:open(DataStorage:getSettingsDir() .. "/crosspoint.lua"):readSetting("last_sync", _("No sync yet.")) })
               end },
             { text = _("About CrossPoint Sync"), callback = function()
-                UIManager:show(InfoMessage:new{ text = _("Automatically uploads changed reading history after a successful Progress sync to the same server and account. Use Sync all reading history now for a full backfill. Repeated uploads are deduplicated. Also uploads highlights, notes and bookmarks for the open book, including edits and deletions. Use Sync all highlights and bookmarks to backfill saved annotations from books in KOReader reading history. Annotations are uploaded only; they are not downloaded to KOReader. Keep using Progress sync for your place in each book.\n\nHistory deleted on your reader is kept on the server. Sessions are estimated from gaps between page records.") })
+                UIManager:show(InfoMessage:new{ text = _("Automatically uploads changed reading history after a successful Progress sync to the same server and account. Use Sync all reading history now for a full backfill. Repeated uploads are deduplicated. Books marked Finished in KOReader are marked Finished on the server; Sync all reading history now sends the marks of every book. Also uploads highlights, notes and bookmarks for the open book, including edits and deletions. Use Sync all highlights and bookmarks to backfill saved annotations from books in KOReader reading history. Annotations are uploaded only; they are not downloaded to KOReader. Keep using Progress sync for your place in each book.\n\nHistory deleted on your reader is kept on the server. Sessions are estimated from gaps between page records.") })
               end },
         },
     }
@@ -139,10 +141,15 @@ function CrossPoint:sync(automatic, all_annotations)
         UIManager:show(InfoMessage:new{ text = tostring(snapshot), timeout = automatic and 5 or nil })
         return
     end
+    local current = self.current_summary
+    if not self.reader_closed then
+        local read, summary = pcall(Sync.current, self.ui)
+        current = read and summary or nil
+    end
     self.busy = true
     local settings = self.settings
     local started, start_error = Background.start(function(checkpoint)
-        return Worker(settings, self.sent, self.annotation_sent, snapshot, automatic, checkpoint, all_annotations)
+        return Worker(settings, self.sent, self.annotation_sent, snapshot, automatic, checkpoint, all_annotations, current)
     end, function(result)
         self.busy = false
         local config = LuaSettings:open(DataStorage:getSettingsDir() .. "/crosspoint.lua")
