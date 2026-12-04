@@ -359,10 +359,10 @@ need to open its menu for everyday syncing. Duplicate uploads are counted once.
 
 1. Update your CrossPoint Sync server to a version with the
    `/api/v1/stats/koreader` endpoint. Installing the plugin does not update the server.
-2. Download `crosspoint-koreader.zip` from a **KOReader plugin** release on the
-   [GitHub releases page](https://github.com/crosspoint-reader/crosspoint-sync/releases).
-   To build from this checkout instead, run `npm ci && npm run build:koreader`;
-   the ZIP is written to `dist/crosspoint-koreader.zip`.
+2. Download [`crosspoint-koreader.zip`](https://github.com/crosspoint-reader/crosspoint-koreader-plugin/releases/latest/download/crosspoint-koreader.zip),
+   the latest release of the plugin. Its source, older releases and build
+   instructions are in the
+   [crosspoint-koreader-plugin](https://github.com/crosspoint-reader/crosspoint-koreader-plugin) repository.
 3. Extract the ZIP into KOReader's `plugins` folder so the resulting path is
    `koreader/plugins/crosspoint.koplugin/main.lua`. Restart KOReader and enable
    **CrossPoint Sync** in plugin management if needed.
@@ -396,26 +396,16 @@ KOReader. Highlights appear in the app and use any configured highlight connecto
 Bookmark locations are available through the authenticated server API for future
 firmware support; firmware integration is not included here.
 
-Use the **CrossPoint Sync for KOReader 0.2.9** release for annotation sync, with server **v0.2.0**
-or newer. The original `koreader-v0.1.0` release contains statistics sync only.
+Annotation sync needs plugin 0.2.9 or newer, with server **v0.2.0** or newer.
+Books marked Finished in KOReader carry over from plugin 0.2.13 with a server newer than v0.4.0.
 
-See the [plugin guide](koreader/crosspoint.koplugin/README.md) for history-import
+See the [plugin guide](https://github.com/crosspoint-reader/crosspoint-koreader-plugin/blob/main/crosspoint.koplugin/README.md) for history-import
 migration, limits, HTTPS, and credential storage. Manual database imports remain
 available under app Settings → Import reading history.
 
-### Publish a plugin release
+### Plugin releases
 
-Install Node dependencies, Lua (or provide `lua` on PATH), and the
-[GitHub CLI](https://cli.github.com/), then sign in with `gh auth login`.
-Commit and push the intended release commit first; the working tree must be clean.
-
-```sh
-npm run release:koreader -- koreader-v0.1.0
-```
-
-Use a new `koreader-vMAJOR.MINOR.PATCH` tag each time. The script checks that the
-commit is on GitHub and the tag is unused, runs the plugin tests, builds the ZIP,
-then **creates the tag and publishes a GitHub release with the ZIP attached**.
-It targets the repository selected by `gh` for this checkout. Plugin releases do
-not replace the server release marked Latest. This command publishes immediately;
-use `npm run build:koreader` when you only want a local ZIP.
+Plugin releases are published from the
+[crosspoint-koreader-plugin](https://github.com/crosspoint-reader/crosspoint-koreader-plugin)
+repository. Versions up to 0.2.12 were previously released here as `koreader-v*`
+and are mirrored there with identical ZIPs.
