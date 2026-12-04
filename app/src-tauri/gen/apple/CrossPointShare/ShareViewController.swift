@@ -80,7 +80,7 @@ final class ShareViewController: UIViewController {
             }
             return
         }
-        let supported = ["org.idpf.epub-container", "com.crosspointreader.acsm", "net.daringfireball.markdown", UTType.plainText.identifier, "public.truetype-ttf-font", "public.opentype-font", "com.crosspointreader.cpfont", "public.image"]
+        let supported = ["org.idpf.epub-container", "com.adobe.adept.acsm", "net.daringfireball.markdown", UTType.plainText.identifier, "public.truetype-ttf-font", "public.opentype-font", "com.crosspointreader.cpfont", "public.image"]
         guard let type = supported.first(where: { provider.hasItemConformingToTypeIdentifier($0) }) else {
             finish(ImportFailure.unsupported); return
         }

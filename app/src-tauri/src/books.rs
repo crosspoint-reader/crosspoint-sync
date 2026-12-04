@@ -340,7 +340,7 @@ fn ext_from_href(href: &str) -> Option<String> {
 fn ext_from_mime(mime: &str) -> Option<&'static str> {
   match mime.split(';').next().unwrap_or("").trim().to_ascii_lowercase().as_str() {
     "application/epub+zip" => Some("epub"),
-    "application/acsm" => Some("acsm"),
+    "application/acsm" | "application/vnd.adobe.adept+xml" => Some("acsm"),
     "application/pdf" => Some("pdf"),
     "application/x-mobipocket-ebook" => Some("mobi"),
     "application/vnd.amazon.ebook" => Some("azw3"),
@@ -418,7 +418,7 @@ mod tests {
 
   #[test]
   fn keeps_acsm_downloads_recognizable() {
-    let mime = Some("application/acsm; charset=utf-8");
+    let mime = Some("application/vnd.adobe.adept+xml; charset=utf-8");
     let meta = BookMeta { title: "Book".into(), ..BookMeta::default() };
     assert_eq!(download_name("/fulfill", mime, None, None, &meta), "Book.acsm");
     assert_eq!(download_name("/fulfill.php", None, mime, Some("attachment; filename=book"), &meta), "book.acsm");

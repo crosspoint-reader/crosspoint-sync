@@ -118,6 +118,7 @@ const FORMATS = [
   ['text/markdown', 'Markdown'],
   ['text/plain', 'Text'],
   ['application/acsm', 'ACSM'],
+  ['application/vnd.adobe.adept+xml', 'ACSM'],
 ]
 export function readable(entry) {
   return entry.acquisitions

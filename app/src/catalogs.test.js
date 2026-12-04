@@ -153,7 +153,9 @@ it.each(['import', 'shelf'])('checks the resident ACSM file before fetching it f
 })
 
 it('recognizes an ACSM link without a filename extension', () => {
-  expect(readable({ acquisitions: [{ href: '/fulfill', mime: 'application/acsm; charset=utf-8' }] })[0].label).toBe('ACSM')
+  for (const mime of ['application/acsm', 'application/vnd.adobe.adept+xml']) {
+    expect(readable({ acquisitions: [{ href: '/fulfill', mime: mime + '; charset=utf-8' }] })[0].label).toBe('ACSM')
+  }
 })
 
 it('checks the original reader path after a failed fetch even when Save to changed', async () => {

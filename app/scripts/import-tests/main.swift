@@ -8,7 +8,7 @@ let info = try PropertyListSerialization.propertyList(from: data, format: nil) a
 let ext = info["NSExtension"] as! [String: Any]
 let attrs = ext["NSExtensionAttributes"] as! [String: Any]
 let rule = NSPredicate(format: attrs["NSExtensionActivationRule"] as! String)
-for type in ["com.crosspointreader.cpfont", "public.png", "public.jpeg", "public.truetype-ttf-font", "public.opentype-font"] {
+for type in ["com.adobe.adept.acsm", "com.crosspointreader.cpfont", "public.png", "public.jpeg", "public.truetype-ttf-font", "public.opentype-font"] {
     let input: [String: Any] = ["extensionItems": [["attachments": [["registeredTypeIdentifiers": [type]]]]]]
     if !rule.evaluate(with: input) {
         fputs("Share extension must accept \(type)\n", stderr)
