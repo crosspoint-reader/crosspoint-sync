@@ -3,7 +3,7 @@ import { impactFeedback, selectionFeedback } from '@tauri-apps/plugin-haptics'
 import { ArrowLeft, BookOpen, ChevronRight, Download, GripVertical, LibraryBig, Loader2, Newspaper, Pencil, Plus, Search, Send as SendIcon, Server, Trash2 } from 'lucide-react'
 import { isApp } from './api.js'
 import { loadDevicePrefs } from './device.js'
-import { download, feed as fetchFeed, image, loadCatalogs, moveCatalog, navRows, needsAuthedImage, pullCatalogs, pushCatalogs, readable, saveCatalogs, search, sendBook } from './catalogs.js'
+import { download, downloads, feed as fetchFeed, image, loadCatalogs, moveCatalog, navRows, needsAuthedImage, pullCatalogs, pushCatalogs, readable, saveCatalogs, search, sendBook } from './catalogs.js'
 import { bookSentNotice, progressLabel } from './Send.jsx'
 import ConversionLog from './ConversionLog.jsx'
 import CrossPaper, { useShowCrossPaper } from './CrossPaper.jsx'
@@ -218,6 +218,9 @@ function BookPage({ cat, entryKey }) {
   const [resolving, setResolving] = useState(false)
   const [format, setFormat] = useState(null)
   const [job, setJob] = useState(null) // { state, progress, error, sent }
+  // The copy a failed send left on the shelf, so sending again uses it instead of a new
+  // "(1)" copy, which an .acsm loan's resume and same-name checks wouldn't recognize.
+  const unsent = useRef(null) // { href, name }
 
   useEffect(() => {
     const listed = opened.get(entryKey)
@@ -266,9 +269,14 @@ function BookPage({ cat, entryKey }) {
   async function run(alsoSend) {
     setJob({ state: 'working', progress: null, logs: [] })
     try {
-      const book = await download(cat, entry, chosen, (progress) => setJob((j) => ({ ...j, progress })))
+      const kept = unsent.current?.href === chosen.href && unsent.current.name
+      const onShelf = kept && (await downloads().catch(() => [])).some((d) => d.name === kept)
+      const book = onShelf ? { name: kept } : await download(cat, entry, chosen, (progress) => setJob((j) => ({ ...j, progress })))
+      unsent.current = null
       const prefs = loadDevicePrefs()
+      if (alsoSend) unsent.current = { href: chosen.href, name: book.name }
       const result = alsoSend ? await sendBook(book.name, prefs, (event) => setJob((j) => transferProgress(j, event))) : null
+      unsent.current = null
       setJob((j) => ({ ...j, state: 'done', sent: alsoSend, skipped: result?.skipped }))
       notify(
         alsoSend
