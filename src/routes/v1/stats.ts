@@ -6,7 +6,6 @@ import { nowSeconds } from '../../models/sync.js';
 import { SESSIONS_EXPORT_PURPOSE, signSession } from '../../auth/session.js';
 import {
   combineBookStats,
-  combineGlobalStats,
   parseBookStats,
   parseGlobalStats,
   parseDailyReading,
@@ -15,6 +14,7 @@ import {
   type DailyReading,
   type GlobalStatsSnapshot,
 } from '../../models/stats.js';
+import { accountStats } from '../../models/account-stats.js';
 import { bookActivity, readingActivity } from '../../models/activity.js';
 import { documentInfo } from '../../models/cover.js';
 import { resolveDocument, statsAliases, statsDocuments } from '../../models/merge.js';
@@ -114,26 +114,6 @@ function deviceIdFrom(o: Record<string, unknown>): string | null {
 
 export function statsRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
-
-  // Device snapshots combined across devices, plus seconds per day.
-  function summaryFor(userId: number) {
-    const rows = db
-      .prepare(
-        'SELECT device_id, device, payload, updated_at FROM stats_device_global WHERE user_id = ?'
-      )
-      .all(userId) as { device_id: string; device: string; payload: string; updated_at: number }[];
-    const snapshots = rows.map((r) => JSON.parse(r.payload) as GlobalStatsSnapshot);
-    const imported = readBookorbitStats(db, userId);
-    if (imported.global.sessions) snapshots.push(imported.global);
-    const summary = combineGlobalStats(snapshots);
-    const daily = new Map<string, number>();
-    for (const d of [...db.prepare(
-      'SELECT date, SUM(seconds) AS seconds FROM stats_device_day WHERE user_id = ? GROUP BY date ORDER BY date'
-    ).all(userId) as { date: string; seconds: number }[], ...imported.daily]) {
-      daily.set(d.date, (daily.get(d.date) ?? 0) + d.seconds);
-    }
-    return { rows, imported, summary, daily };
-  }
 
   async function activityFor(userId: number, tz: number) {
     // Books never looked up yet get their page count now (bounded per request).
@@ -355,7 +335,22 @@ export function statsRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
 
   app.get('/stats/summary', (c) => {
     const user = c.get('user');
-    const { rows, imported, summary, daily } = summaryFor(user.id);
+    const { rows, imported, summary, daily } = accountStats(db, user.id);
+    // Session-only readers contribute time even without a global snapshot.
+    // Keep their real device IDs and use the latest known name from progress.
+    const sessionDevices = db.prepare(`
+      SELECT s.device_id,
+        COALESCE((SELECT p.device FROM progress p
+          WHERE p.user_id = s.user_id AND p.device_id = s.device_id AND p.device <> ''
+          ORDER BY p.updated_at DESC, p.document LIMIT 1), '') AS device,
+        MAX(s.created_at) AS updated_at
+      FROM reading_sessions s
+      WHERE s.user_id = ? AND NOT EXISTS (
+        SELECT 1 FROM stats_device_global g WHERE g.user_id = s.user_id AND g.device_id = s.device_id
+      )
+      GROUP BY s.device_id
+      ORDER BY s.device_id
+    `).all(user.id) as { device_id: string; device: string; updated_at: number }[];
     return c.json({
       ...summary,
       daily: [...daily].sort(([a], [b]) => a.localeCompare(b)).map(([date, seconds]) => ({ date, seconds, minutes: seconds / 60 })),
@@ -364,7 +359,7 @@ export function statsRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
         device_id: r.device_id,
         device: r.device,
         updated_at: r.updated_at,
-      })), ...(imported.global.sessions ? [{ device_id: 'connector:bookorbit', device: 'BookOrbit', updated_at: imported.updated_at }] : [])],
+      })), ...sessionDevices, ...(imported.global.sessions ? [{ device_id: 'connector:bookorbit', device: 'BookOrbit', updated_at: imported.updated_at }] : [])],
     });
   });
 
@@ -579,7 +574,7 @@ export function statsRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
 
     // The whole account: device snapshots and daily totals count too, not only per-book data.
     const account = () => {
-      const { summary, daily } = summaryFor(user.id);
+      const { summary, daily } = accountStats(db, user.id);
       const read = new Set<number>();
       for (const d of activity.reading_days) read.add(dayNumber(d));
       for (const [d, seconds] of daily) if (seconds > 0) read.add(dayNumber(d));

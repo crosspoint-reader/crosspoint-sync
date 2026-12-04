@@ -3,6 +3,41 @@ import { DOC, makeTestApp, registerUser } from './helpers.js';
 import { acceptsJson, syncStreak } from '../src/routes/profile.js';
 
 describe('public profile', () => {
+  it('shows reconciled measured hours in both public representations, with or without snapshots', async () => {
+    const { app } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const { slug } = await (await app.request('/api/v1/profile', { method: 'PUT', headers,
+      body: JSON.stringify({ enabled: true }) })).json();
+    const yesterday = new Date(Date.now() - 86400000);
+    const started_at = yesterday.setUTCHours(12, 0, 0, 0) / 1000;
+    const put = async (path: string, body: unknown) => {
+      const res = await app.request('/api/v1/stats/' + path, { method: 'PUT', headers, body: JSON.stringify(body) });
+      expect(res.status).toBe(200);
+    };
+    const verify = async (seconds: number) => {
+      const summary = await (await app.request('/api/v1/stats/summary', { headers })).json();
+      expect(summary.seconds).toBe(seconds);
+      const hours = Math.round(seconds / 3600);
+      const json = await (await app.request('/u/' + slug, { headers: { accept: 'application/json' } })).json();
+      expect(json.stats.hours).toBe(hours);
+      expect(await (await app.request('/u/' + slug)).text()).toContain('<b>' + hours + '</b><span>hours read</span>');
+    };
+    await put('sessions', { device_id: 'stock', items: [{ session_id: 'measured', document: DOC,
+      started_at, ended_at: started_at + 7200, seconds: 7200, utc_offset_minutes: 0 }] });
+    await verify(7200);
+    await put('global', { device_id: 'stock', device: 'Reader', v: 5, seconds: 3600, sessions: 1,
+      daily: [{ date: new Date(started_at * 1000).toISOString().slice(0, 10), seconds: 3600 }],
+      pages: 0, completed: 0, tod: [0, 0, 0, 0], dow: [0, 0, 0, 0, 0, 0, 0],
+      anchor_day: 0, history_b64: '', streak: 0 });
+    await verify(7200);
+    const other = await registerUser(app);
+    const otherProfile = await (await app.request('/api/v1/profile', { method: 'PUT', headers: other.headers,
+      body: JSON.stringify({ enabled: true }) })).json();
+    const otherJson = await (await app.request('/u/' + otherProfile.slug, { headers: { accept: 'application/json' } })).json();
+    expect(otherJson.stats.hours).toBe(0);
+    expect(await (await app.request('/u/' + otherProfile.slug)).text()).not.toContain('hours read');
+  });
+
   it('keeps CrossPaper on the shelf while excluding it from the finished count by default', async () => {
     const { app } = makeTestApp();
     const { headers } = await registerUser(app);

@@ -587,8 +587,18 @@ CrossInk keeps session capture in RAM and writes it at existing reader save poin
 additional per-minute session timer or extra book/global counter snapshots.
 Stable IDs still allow cumulative updates at successive save points.
 
-Sessions do **not** add to device totals, book totals, daily counters, or streaks:
-those existing snapshots remain authoritative. Linked, enabled BookOrbit accounts
+Session uploads do not modify stored cumulative counters. Account-wide summary
+and unfiltered overview reconcile measured seconds and session counts with
+cumulative totals per device, taking the larger value rather than adding
+overlapping totals. Public profiles use the same reconciled reading time.
+Daily seconds use the larger value per device and local date, using the
+session's recorded offset. Sessions spanning midnight are split across local
+dates before reconciliation; measured seconds are allocated in proportion to
+the elapsed span, with cumulative rounding preserving the total. All-time
+seconds use the greater of the cumulative snapshot and the sum of those
+reconciled daily totals for each device. Measured local dates also contribute to activity reading days and streaks.
+Other snapshot fields remain unchanged.
+Linked, enabled BookOrbit accounts
 export measured sessions for matched books in bounded background passes. A stable
 provider ID makes timeout retries and later checkpoints update the same session.
 Old aggregate history remains intact; it is not converted into invented sessions.
@@ -660,7 +670,10 @@ The answer counts them as `accepted_daily`.
 
 Server-side aggregate across all of the user's devices:
 
-- scalars and `tod`/`dow` are summed;
+- seconds and session counts are reconciled per device with measured sessions before summing;
+- other scalars and `tod`/`dow` are summed;
+- `devices` includes snapshot-reporting and session-only readers, using the latest known progress
+  device name for readers without a snapshot (empty if unknown);
 - history bitmaps are **OR-ed after re-anchoring** to the newest `anchor_day` (each device's bits
   shift by its anchor delta; days older than the 730-day window drop);
 - `streak` = max(longest run in the combined bitmap, any device-reported streak);

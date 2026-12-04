@@ -2,8 +2,8 @@ import crypto from 'node:crypto';
 import { Hono } from 'hono';
 import type { DB } from '../db/db.js';
 import type { AppEnv } from '../auth/middleware.js';
-import { combineGlobalStats, completedBookStatsSql, type GlobalStatsSnapshot } from '../models/stats.js';
-import { readBookorbitStats } from '../models/bookorbit-stats.js';
+import { completedBookStatsSql } from '../models/stats.js';
+import { accountStats } from '../models/account-stats.js';
 import { readingActivity } from '../models/activity.js';
 import { fontFaces } from './web.js';
 import { isLibraryCoverPath } from '../models/library.js';
@@ -101,12 +101,7 @@ export function publicProfileRoutes(db: DB, basePath: string): Hono<AppEnv> {
       | undefined;
     if (!user) return c.notFound();
 
-    const snapshots = (
-      db.prepare('SELECT payload FROM stats_device_global WHERE user_id = ?').all(user.id) as { payload: string }[]
-    ).map((r) => JSON.parse(r.payload) as GlobalStatsSnapshot);
-    const imported = readBookorbitStats(db, user.id);
-    if (imported.global.sessions) snapshots.push(imported.global);
-    const stats = combineGlobalStats(snapshots);
+    const { summary: stats } = accountStats(db, user.id);
 
     // Newest progress per book (SQLite returns the MAX row's other columns), status as in GET /progress.
     const books = db

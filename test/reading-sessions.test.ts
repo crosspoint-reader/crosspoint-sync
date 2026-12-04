@@ -153,6 +153,8 @@ describe('BookOrbit session export round trips',()=>{
     expect(f.posts).toHaveLength(1);
     expect(f.remote).toHaveLength(2);
     expect(readBookorbitStats(f.db,f.id)).toMatchObject({global:{seconds:300},excluded_sessions:1,excluded_seconds:600});
+    const summary=await (await f.app.request('/api/v1/stats/summary',{headers:f.user.headers})).json();
+    expect(summary).toMatchObject({seconds:900,sessions:2,daily:[{date:'2021-01-01',seconds:900}]});
     await importBookorbitStats(f.db,f.id,f.http);
     expect(f.posts).toHaveLength(1);
     deleteAccount(f.db,f.id,'bookorbit'); upsertAccount(f.db,f.id,'bookorbit',cred,'reader');

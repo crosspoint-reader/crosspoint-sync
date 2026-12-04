@@ -1,0 +1,156 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DOC, makeTestApp, registerUser } from './helpers.js';
+import { hasReadingTime, readingStreak, longestReadingStreak } from '../app/src/readingHistory.js';
+
+afterEach(() => vi.useRealTimers());
+
+describe('account-wide measured reading sessions', () => {
+  async function fixture() {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-24T18:00:00Z'));
+    const { app } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const get = async (path: string) => {
+      const res = await app.request('/api/v1/stats/' + path, { headers });
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+    const put = async (path: string, body: unknown) => {
+      const res = await app.request('/api/v1/stats/' + path, {
+        method: 'PUT', headers, body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+    const session = (id: string, date: string, seconds: number, offset = 0) => {
+      const started_at = Date.parse(date) / 1000;
+      return { session_id: id, document: DOC, started_at, ended_at: started_at + seconds,
+        seconds, utc_offset_minutes: offset };
+    };
+    const snapshot = (device_id: string, seconds: number, sessions: number, daily: { date: string; seconds: number }[]) =>
+      put('global', { device_id, device: 'Reader', v: 5, seconds, sessions, daily, pages: 0, completed: 0,
+        tod: [0, 0, 0, 0], dow: [0, 0, 0, 0, 0, 0, 0], anchor_day: 0, history_b64: '', streak: 0 });
+    return { app, headers, get, put, session, snapshot };
+  }
+
+  it('counts stock firmware uploads without snapshots, including retries and local dates', async () => {
+    const f = await fixture();
+    const items = [f.session('a', '2026-10-24T01:00:00Z', 1800, -300),
+      f.session('b', '2026-10-24T12:00:00Z', 2700)];
+    const body = { device_id: 'reader', items };
+    expect(await f.put('sessions', body)).toMatchObject({ accepted_session_ids: ['a', 'b'], refused: [] });
+    await f.put('sessions', body);
+    const summary = await f.get('summary');
+    expect(hasReadingTime(summary)).toBe(true);
+    expect(summary.devices).toEqual([{ device_id: 'reader', device: '', updated_at: Date.now() / 1000 }]);
+    expect(summary).toMatchObject({ seconds: 4500, sessions: 2, daily: [
+      { date: '2026-10-23', seconds: 1800 }, { date: '2026-10-24', seconds: 2700 },
+    ] });
+    expect(await f.get('overview')).toMatchObject({ seconds: 4500, sessions: 2, today_seconds: 2700,
+      week_seconds: 4500, reading_days: 2, current_streak: 2, longest_streak: 2 });
+    const activity = await f.get('activity');
+    expect(activity.reading_days).toEqual(['2026-10-23', '2026-10-24']);
+    expect(readingStreak(summary, activity)).toBe(2);
+    expect(longestReadingStreak(summary, activity)).toBe(2);
+    expect(await f.get('streak')).toMatchObject({ current_streak: 2, streak: 2 });
+    const other = await registerUser(f.app);
+    expect(await (await f.app.request('/api/v1/stats/summary', { headers: other.headers })).json())
+      .toMatchObject({ seconds: 0, sessions: 0, daily: [], devices: [] });
+  });
+
+  it('uses the latest named progress for a session-only device, scoped to the account', async () => {
+    const f = await fixture();
+    const progress = async (headers: Record<string, string>, document: string, device: string, device_id: string) => {
+      const res = await f.app.request('/syncs/progress', { method: 'PUT', headers,
+        body: JSON.stringify({ document, device, device_id, percentage: 0.2, progress: '1' }) });
+      expect(res.status).toBe(200);
+    };
+    await progress(f.headers, DOC, 'Old name', 'reader');
+    vi.setSystemTime(new Date('2026-10-24T18:01:00Z'));
+    await progress(f.headers, 'b'.repeat(32), 'CrossPoint', 'reader');
+    const other = await registerUser(f.app);
+    vi.setSystemTime(new Date('2026-10-24T18:02:00Z'));
+    await progress(other.headers, DOC, 'Other account', 'reader');
+    await f.put('sessions', { device_id: 'reader', items: [f.session('s', '2026-10-24T12:00:00Z', 120)] });
+    await f.put('sessions', { device_id: 'unnamed', items: [f.session('u', '2026-10-24T13:00:00Z', 120)] });
+    const summary = await f.get('summary');
+    expect(summary.devices).toHaveLength(2);
+    expect(summary.devices).toEqual(expect.arrayContaining([
+      { device_id: 'reader', device: 'CrossPoint', updated_at: Date.now() / 1000 },
+      { device_id: 'unnamed', device: '', updated_at: Date.now() / 1000 },
+    ]));
+    expect(hasReadingTime(summary)).toBe(true);
+  });
+  it('preserves non-overlapping dated time without exceeding all-history seconds', async () => {
+    const f = await fixture();
+    await f.snapshot('mixed', 3600, 1, [{ date: '2026-10-23', seconds: 3600 }]);
+    await f.put('sessions', { device_id: 'mixed', items: [
+      f.session('a', '2026-10-23T12:00:00Z', 1800),
+      f.session('b', '2026-10-24T12:00:00Z', 2400),
+    ] });
+    const summary = await f.get('summary');
+    expect(summary).toMatchObject({ seconds: 6000, sessions: 2, daily: [
+      { date: '2026-10-23', seconds: 3600 }, { date: '2026-10-24', seconds: 2400 },
+    ] });
+    const overview = await f.get('overview');
+    expect(overview).toMatchObject({ seconds: 6000, week_seconds: 6000, today_seconds: 2400 });
+    expect(overview.week_seconds).toBeLessThanOrEqual(overview.seconds);
+  });
+  it('reconciles a midnight-crossing session with both local day counters', async () => {
+    const f = await fixture();
+    await f.snapshot('mixed', 1600, 1, [
+      { date: '2026-10-23', seconds: 1000 }, { date: '2026-10-24', seconds: 600 },
+    ]);
+    // UTC-05:00: 23:43:20 local, exactly 1000 seconds before midnight.
+    const items = [f.session('midnight', '2026-10-24T04:43:20Z', 1600, -300)];
+    await f.put('sessions', { device_id: 'mixed', items });
+    await f.put('sessions', { device_id: 'mixed', items });
+    expect(await f.get('summary')).toMatchObject({ seconds: 1600, sessions: 1, daily: [
+      { date: '2026-10-23', seconds: 1000 }, { date: '2026-10-24', seconds: 600 },
+    ] });
+    expect(await f.get('overview')).toMatchObject({ seconds: 1600, sessions: 1,
+      today_seconds: 600, week_seconds: 1600, reading_days: 2, current_streak: 2 });
+    expect((await f.get('activity')).reading_days).toEqual(['2026-10-23', '2026-10-24']);
+  });
+
+  it('conserves measured time and session counts across multiple local dates with pauses', async () => {
+    const f = await fixture();
+    // Local 23:59:59 through 00:00:01 on the second following date (UTC+05:30).
+    // Cumulative rounding distributes 86401 measured seconds over 86402 elapsed.
+    const start = Date.parse('2026-10-22T18:29:59Z') / 1000;
+    const item = { ...f.session('long', '2026-10-22T18:29:59Z', 86401, 330),
+      ended_at: start + 86402 };
+    await f.put('sessions', { device_id: 'stock', items: [item] });
+    const summary = await f.get('summary');
+    expect(summary).toMatchObject({ seconds: 86401, sessions: 1, daily: [
+      { date: '2026-10-22', seconds: 1 },
+      { date: '2026-10-23', seconds: 86399 },
+      { date: '2026-10-24', seconds: 1 },
+    ] });
+    expect((await f.get('activity')).reading_days).toEqual(['2026-10-22', '2026-10-23', '2026-10-24']);
+    expect(await f.get('overview')).toMatchObject({ seconds: 86401, sessions: 1, today_seconds: 1,
+      week_seconds: 86401, reading_days: 3, current_streak: 3 });
+  });
+
+  it('preserves independent devices and historical snapshots without adding overlapping totals twice', async () => {
+    const f = await fixture();
+    const date = '2026-10-24';
+    await f.snapshot('legacy', 7200, 4, [{ date, seconds: 7200 }]);
+    await f.snapshot('mixed', 3600, 2, [{ date, seconds: 3600 }]);
+    await f.put('sessions', { device_id: 'mixed', items: [f.session('m', date + 'T10:00:00Z', 1800)] });
+    await f.put('sessions', { device_id: 'stock', items: [f.session('s', date + 'T12:00:00Z', 2700)] });
+    expect(await f.get('summary')).toMatchObject({ seconds: 13500, sessions: 7, daily: [{ date, seconds: 13500 }] });
+    await f.put('sessions', { device_id: 'mixed', items: [
+      f.session('m2', date + 'T11:00:00Z', 2400), f.session('m3', date + 'T12:00:00Z', 600),
+    ] });
+    const summary = await f.get('summary');
+    expect(summary).toMatchObject({ seconds: 14700, sessions: 8, daily: [{ date, seconds: 14700 }] });
+    expect(summary.devices).toHaveLength(3);
+    expect(summary.devices).toEqual(expect.arrayContaining([
+      expect.objectContaining({ device_id: 'legacy', device: 'Reader' }),
+      expect.objectContaining({ device_id: 'mixed', device: 'Reader' }),
+      expect.objectContaining({ device_id: 'stock', device: '' }),
+    ]));
+    expect(await f.get('overview')).toMatchObject({ seconds: 14700, sessions: 8, today_seconds: 14700 });
+  });
+});

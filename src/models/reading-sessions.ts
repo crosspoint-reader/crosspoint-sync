@@ -12,6 +12,28 @@ export interface ReadingSession {
   utc_offset_minutes: number;
 }
 
+export type MeasuredSession = Pick<ReadingSession, 'started_at' | 'ended_at' | 'seconds' | 'utc_offset_minutes'>;
+
+/** Split measured duration at recorded local midnights, conserving every second.
+ * Pauses are not timestamped, so allocate proportionally over the wall-clock
+ * span (as for BookOrbit imports). Cumulative rounding avoids losing seconds.
+ */
+export function* sessionDays(session: MeasuredSession): Generator<{ date: string; seconds: number }> {
+  const { started_at, ended_at, seconds, utc_offset_minutes } = session;
+  const offset = utc_offset_minutes * 60;
+  const start = started_at + offset;
+  const end = ended_at + offset;
+  let allocated = 0;
+  for (let at = start; at < end;) {
+    const next = Math.min(end, (Math.floor(at / 86400) + 1) * 86400);
+    const cumulative = Math.round(seconds * (next - start) / (end - start));
+    const part = cumulative - allocated;
+    if (part > 0) yield { date: new Date(at * 1000).toISOString().slice(0, 10), seconds: part };
+    allocated = cumulative;
+    at = next;
+  }
+}
+
 // Time zone offset of the per-day sessions in GET /stats/sessions/export. No real zone is UTC+00:01, so a
 // reader that uploads a seeded log back is recognized and its seeds are not stored twice.
 export const SEED_UTC_OFFSET = 1;
