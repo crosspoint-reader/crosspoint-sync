@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 vi.hoisted(() => { window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) })
 vi.mock('./api.js', () => ({ isApp: true }))
 vi.mock('./tabbar.js', () => ({ useSheet() {} }))
-vi.mock('./catalogs.js', () => ({ downloads: async () => [], sendFile: vi.fn(), sendDownload: vi.fn(), removeDownload: vi.fn() }))
+vi.mock('./catalogs.js', () => ({ downloads: async () => [], sendBook: vi.fn(), removeDownload: vi.fn() }))
 vi.mock('./device.js', async original => ({ ...await original(), connect: async () => ({ base: 'http://reader', status: {} }), folders: async () => [], listFiles: async () => [] }))
 const store = vi.hoisted(() => ({ entries: [] }))
 vi.mock('./importQueue.js', () => ({
@@ -14,11 +14,11 @@ vi.mock('./importQueue.js', () => ({
   addImport: vi.fn(),
 }))
 import Send from './Send.jsx'
-import { sendFile } from './catalogs.js'
+import { sendBook } from './catalogs.js'
 import * as queue from './importQueue.js'
 beforeEach(() => {
   store.entries = [{ id: 'first', name: 'Shared.epub', size: 4 }, { id: 'second', name: 'Shared.epub', size: 5 }]
-  sendFile.mockReset()
+  sendBook.mockReset()
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 it('restores same-name imports after leaving the tab and removes only the chosen entry', async () => {
@@ -33,7 +33,7 @@ it('restores same-name imports after leaving the tab and removes only the chosen
 })
 it('retains a failed send across remount and removes a successful send from durable storage', async () => {
   store.entries = store.entries.slice(0, 1)
-  sendFile.mockRejectedValueOnce(new Error('Reader disconnected')).mockResolvedValueOnce('Shared.epub')
+  sendBook.mockRejectedValueOnce(new Error('Reader disconnected')).mockResolvedValueOnce({ name: 'Shared.epub' })
   const view = render(<Send />)
   fireEvent.click(await screen.findByRole('button', { name: 'Send 1 book' }))
   await screen.findByText(/Reader disconnected/)
@@ -48,7 +48,7 @@ it('retains a failed send across remount and removes a successful send from dura
 it('does not send a file twice when the tab remounts during transmission', async () => {
   store.entries = store.entries.slice(0, 1)
   let finish
-  sendFile.mockImplementation(() => new Promise(resolve => { finish = resolve }))
+  sendBook.mockImplementation(() => new Promise(resolve => { finish = resolve }))
   const view = render(<Send />)
   fireEvent.click(await screen.findByRole('button', { name: 'Send 1 book' }))
   await waitFor(() => expect(finish).toBeTypeOf('function'))
@@ -56,7 +56,7 @@ it('does not send a file twice when the tab remounts during transmission', async
   render(<Send />)
   const send = await screen.findByRole('button', { name: 'Send 1 book' })
   expect(send.disabled).toBe(true)
-  finish('Shared.epub')
+  finish({ name: 'Shared.epub' })
   await waitFor(() => expect(store.entries).toEqual([]))
 })
 

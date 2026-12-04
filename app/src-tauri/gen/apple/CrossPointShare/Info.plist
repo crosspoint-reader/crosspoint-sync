@@ -53,7 +53,7 @@
 			<key>UTTypeIdentifier</key>
 			<string>com.adobe.adept.acsm</string>
 			<key>UTTypeDescription</key>
-			<string>Adobe Content Server Message</string>
+			<string>ACSM file</string>
 			<key>UTTypeConformsTo</key>
 			<array>
 				<string>public.xml</string>
@@ -63,7 +63,10 @@
 				<key>public.filename-extension</key>
 				<string>acsm</string>
 				<key>public.mime-type</key>
-				<string>application/vnd.adobe.adept+xml</string>
+				<array>
+					<string>application/vnd.adobe.adept+xml</string>
+					<string>application/acsm</string>
+				</array>
 			</dict>
 		</dict>
 		<dict>

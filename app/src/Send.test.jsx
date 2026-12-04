@@ -7,7 +7,7 @@ vi.hoisted(() => {
 })
 vi.mock('./api.js', () => ({ isApp: true, api: {} }))
 vi.mock('./tabbar.js', () => ({ useSheet() {} }))
-vi.mock('./catalogs.js', () => ({ downloads: vi.fn(async () => []), removeDownload: vi.fn(), sendDownload: vi.fn(), sendFile: vi.fn() }))
+vi.mock('./catalogs.js', () => ({ downloads: vi.fn(async () => []), removeDownload: vi.fn(), sendBook: vi.fn() }))
 vi.mock('./device.js', async (original) => ({
   ...await original(),
   connect: vi.fn(), folders: vi.fn(), listFiles: vi.fn(), deleteFiles: vi.fn(), renameFile: vi.fn(), makeFolder: vi.fn(),

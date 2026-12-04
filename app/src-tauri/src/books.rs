@@ -106,19 +106,9 @@ pub async fn download_book(
   .await
   .map_err(err)?;
 
-  let ext = ext_from_href(&url)
-    .or_else(|| mime.as_deref().and_then(ext_from_mime).map(String::from))
-    .or_else(|| ct.as_deref().and_then(ext_from_mime).map(String::from))
-    .unwrap_or_else(|| "bin".into());
-  let base = match meta.author.as_deref() {
-    Some(a) if !a.is_empty() => format!("{} - {}", meta.title, a),
-    _ => meta.title.clone(),
-  };
-  // Keep the server's filename when it sends one: kosync's filename hash
-  // only matches other devices if the name is identical.
-  let server_name = cd.as_deref().and_then(disposition_filename).and_then(|n| safe_name(&n).ok());
+  let name = download_name(&url, mime.as_deref(), ct.as_deref(), cd.as_deref(), &meta);
   let dir = books_dir(&app)?;
-  let name = unique_name(&dir, &server_name.unwrap_or_else(|| format!("{}.{}", sanitize_filename::sanitize(&base), ext)));
+  let name = unique_name(&dir, &name);
   fs::write(dir.join(&name), &bytes).map_err(err)?;
   let mut index = read_index(&dir);
   index.insert(name.clone(), meta.clone());
@@ -320,6 +310,26 @@ fn unique_name(dir: &PathBuf, name: &str) -> String {
     .unwrap()
 }
 
+fn download_name(url: &str, mime: Option<&str>, content_type: Option<&str>, disposition: Option<&str>, meta: &BookMeta) -> String {
+  let format = mime.and_then(ext_from_mime);
+  let response_format = content_type.and_then(ext_from_mime);
+  let url_ext = ext_from_href(url);
+  let acsm = [format, response_format, url_ext.as_deref()].contains(&Some("acsm"));
+  // Preserve server names for kosync matching, including an existing uppercase suffix.
+  if let Some(name) = disposition.and_then(disposition_filename).and_then(|n| safe_name(&n).ok()) {
+    if acsm && !name.to_ascii_lowercase().ends_with(".acsm") {
+      return format!("{name}.acsm");
+    }
+    return name;
+  }
+  let ext = if acsm { "acsm" } else { url_ext.as_deref().or(format).or(response_format).unwrap_or("bin") };
+  let base = match meta.author.as_deref() {
+    Some(a) if !a.is_empty() => format!("{} - {}", meta.title, a),
+    _ => meta.title.clone(),
+  };
+  format!("{}.{ext}", sanitize_filename::sanitize(&base))
+}
+
 fn ext_from_href(href: &str) -> Option<String> {
   let path = href.split(['?', '#']).next().unwrap_or(href);
   let ext = path.rsplit('/').next()?.rsplit_once('.')?.1;
@@ -328,8 +338,9 @@ fn ext_from_href(href: &str) -> Option<String> {
 }
 
 fn ext_from_mime(mime: &str) -> Option<&'static str> {
-  match mime.split(';').next().unwrap_or("").trim() {
+  match mime.split(';').next().unwrap_or("").trim().to_ascii_lowercase().as_str() {
     "application/epub+zip" => Some("epub"),
+    "application/acsm" | "application/vnd.adobe.adept+xml" => Some("acsm"),
     "application/pdf" => Some("pdf"),
     "application/x-mobipocket-ebook" => Some("mobi"),
     "application/vnd.amazon.ebook" => Some("azw3"),
@@ -403,6 +414,15 @@ mod tests {
         assert_eq!(upload_filename(input, &[], rename), expected);
       }
     }
+  }
+
+  #[test]
+  fn keeps_acsm_downloads_recognizable() {
+    let mime = Some("application/vnd.adobe.adept+xml; charset=utf-8");
+    let meta = BookMeta { title: "Book".into(), ..BookMeta::default() };
+    assert_eq!(download_name("/fulfill", mime, None, None, &meta), "Book.acsm");
+    assert_eq!(download_name("/fulfill.php", None, mime, Some("attachment; filename=book"), &meta), "book.acsm");
+    assert_eq!(download_name("/file.acsm", None, None, Some("attachment; filename=Book.ACSM"), &meta), "Book.ACSM");
   }
 
   #[test]

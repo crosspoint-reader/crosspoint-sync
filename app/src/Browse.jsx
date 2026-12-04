@@ -3,12 +3,12 @@ import { impactFeedback, selectionFeedback } from '@tauri-apps/plugin-haptics'
 import { ArrowLeft, BookOpen, ChevronRight, Download, GripVertical, LibraryBig, Loader2, Newspaper, Pencil, Plus, Search, Send as SendIcon, Server, Trash2 } from 'lucide-react'
 import { isApp } from './api.js'
 import { loadDevicePrefs } from './device.js'
-import { download, feed as fetchFeed, image, loadCatalogs, moveCatalog, navRows, needsAuthedImage, pullCatalogs, pushCatalogs, readable, saveCatalogs, search, sendDownload } from './catalogs.js'
-import { progressLabel } from './Send.jsx'
+import { browseRetryKey, download, downloads, feed as fetchFeed, image, loadCatalogs, moveCatalog, navRows, needsAuthedImage, pendingBrowseCopy, pullCatalogs, pushCatalogs, readable, rememberBrowseCopy, saveCatalogs, search, sendBook } from './catalogs.js'
+import { bookSentNotice, progressLabel } from './Send.jsx'
 import ConversionLog from './ConversionLog.jsx'
 import CrossPaper, { useShowCrossPaper } from './CrossPaper.jsx'
 import { transferProgress } from './epub/log.js'
-import { Card, EmptyAction, EmptyState, Eyebrow, Sheet, Spinner, folderLabel, notify } from './ui.jsx'
+import { Card, EmptyAction, EmptyState, Eyebrow, Sheet, Spinner, notify } from './ui.jsx'
 import { useNativeBack, useNativeButton } from './tabbar.js'
 
 // Hash routes:
@@ -218,7 +218,6 @@ function BookPage({ cat, entryKey }) {
   const [resolving, setResolving] = useState(false)
   const [format, setFormat] = useState(null)
   const [job, setJob] = useState(null) // { state, progress, error, sent }
-
   useEffect(() => {
     const listed = opened.get(entryKey)
     const detail = listed && detailLink(listed)
@@ -266,13 +265,18 @@ function BookPage({ cat, entryKey }) {
   async function run(alsoSend) {
     setJob({ state: 'working', progress: null, logs: [] })
     try {
-      const book = await download(cat, entry, chosen, (progress) => setJob((j) => ({ ...j, progress })))
+      const retryKey = browseRetryKey(cat.id, entryKey, chosen.href)
+      const kept = pendingBrowseCopy(retryKey)
+      const onShelf = kept && (await downloads()).some(d => d.name === kept)
+      if (kept && !onShelf) rememberBrowseCopy(kept, null)
+      const book = onShelf ? { name: kept } : await download(cat, entry, chosen, (progress) => setJob((j) => ({ ...j, progress })))
       const prefs = loadDevicePrefs()
-      const used = alsoSend ? await sendDownload(book.name, prefs, (event) => setJob((j) => transferProgress(j, event))) : null
-      setJob((j) => ({ ...j, state: 'done', sent: alsoSend }))
+      if (alsoSend || !onShelf) rememberBrowseCopy(book.name, alsoSend ? retryKey : null)
+      const result = alsoSend ? await sendBook(book.name, prefs, (event) => setJob((j) => transferProgress(j, event))) : null
+      setJob((j) => ({ ...j, state: 'done', sent: alsoSend, skipped: result?.skipped }))
       notify(
         alsoSend
-          ? { title: 'Sent to your reader', detail: `${used} in ${folderLabel(prefs.folder)}` }
+          ? bookSentNotice(result, prefs.folder)
           : { title: 'Downloaded', detail: `${entry.title} is on your shelf in Send` }
       )
     } catch (e) {
@@ -304,7 +308,7 @@ function BookPage({ cat, entryKey }) {
             <Spinner />
           ) : formats.length === 0 ? (
             <Card className="mt-6 p-4 text-sm/6 text-stone-600">
-              This catalog doesn&apos;t offer this book as EPUB, Markdown or text, which is what your reader opens.
+              This catalog doesn&apos;t offer this book as EPUB, Markdown, text or ACSM.
             </Card>
           ) : (
             <div className="mt-6">
@@ -346,7 +350,7 @@ function BookPage({ cat, entryKey }) {
                         ? progressLabel(job.progress)
                         : job.state === 'done'
                           ? job.sent
-                            ? 'On your reader.'
+                            ? job.skipped || 'On your reader.'
                             : 'Downloaded. Send it any time from the Send tab.'
                           : job.error}
                     </span>

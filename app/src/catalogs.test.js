@@ -1,14 +1,16 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest'
-import { image, moveCatalog, needsAuthedImage, sendDownload, sendFile, storedCover } from './catalogs.js'
+import { image, moveCatalog, needsAuthedImage, readable, sendBook, sendDownload, sendFile, storedCover } from './catalogs.js'
 import { invoke } from '@tauri-apps/api/core'
-import { connect } from './device.js'
+import { connect, readBytes as residentBytes } from './device.js'
+import { forgetImport, fulfillAcsm, previousJob } from './protectedContent.js'
 import { optimizeEpub } from './epub/optimize.js'
 import { repairEpub } from './epub/repair.js'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), Channel: class {} }))
-vi.mock('./device.js', () => ({ connect: vi.fn() }))
-vi.mock('./epub/optimize.js', () => ({ optimizeEpub: vi.fn() }))
+vi.mock('./device.js', async original => ({ ...await original(), connect: vi.fn(), readBytes: vi.fn() }))
+vi.mock('./protectedContent.js', async original => ({ ...await original(), previousJob: vi.fn(), forgetImport: vi.fn(), fulfillAcsm: vi.fn() }))
+vi.mock('./epub/optimize.js', () => ({ optimizeEpub: vi.fn(), DEFAULT_QUALITY: 85 }))
 vi.mock('./epub/repair.js', () => ({ repairEpub: vi.fn() }))
 vi.mock('./api.js', () => ({ ipcBytes: async (file) => new Uint8Array(await readBytes(file)) }))
 
@@ -25,6 +27,7 @@ let attempt = 0
 let prefs
 beforeEach(() => {
   vi.clearAllMocks()
+  previousJob.mockReset()
   prefs = { host: `reader-${attempt++}.local`, folder: '/Books', optimize: true, quality: 85, renameFromMetadata: true }
   connect.mockResolvedValue({ base: 'http://192.0.2.1', status: { device: 'X3' } })
   invoke.mockResolvedValue('Title - Author.epub')
@@ -129,4 +132,76 @@ it('sends the original, under its own name, when the repair gives up or optimizi
   expect(invoke.mock.calls[0][2].headers['x-rename']).toBeUndefined()
   await sendFile(file, { ...prefs, optimize: false, fixMetadata: true })
   expect(repairEpub).toHaveBeenCalledTimes(1)
+})
+
+it.each(['import', 'shelf'])('checks the resident ACSM file before fetching it from the %s', async source => {
+  const token = new TextEncoder().encode('acsm')
+  invoke.mockImplementation(async command => {
+    if (command === 'read_download') return token
+    throw new Error('Already on your reader')
+  })
+  residentBytes.mockResolvedValueOnce(new Uint8Array([0])).mockResolvedValueOnce(token)
+  fulfillAcsm.mockResolvedValue({ title: 'Fetched Book' })
+  const name = 'Book.ACSM'
+  const book = source === 'shelf' ? name : new File([token], name)
+  const send = () => sendBook(book, prefs, vi.fn(), source === 'import' ? 'import-id' : undefined)
+  await expect(send()).rejects.toThrow(/different Book.ACSM/)
+  expect(fulfillAcsm).not.toHaveBeenCalled()
+  expect(await send()).toMatchObject({ name, fetched: 'Fetched Book' })
+  expect(fulfillAcsm).toHaveBeenCalledWith(expect.objectContaining({ path: '/Books/Book.ACSM', reader: prefs.host }))
+  expect(readable({ acquisitions: [{ href: `https://catalog/${name}?item=1` }] })[0].label).toBe('ACSM')
+})
+
+it('recognizes an ACSM link without a filename extension', () => {
+  for (const mime of ['application/acsm', 'application/vnd.adobe.adept+xml']) {
+    expect(readable({ acquisitions: [{ href: '/fulfill', mime: mime + '; charset=utf-8' }] })[0].label).toBe('ACSM')
+  }
+})
+
+it('checks the original reader path after a failed fetch even when Save to changed', async () => {
+  const bytes = new Uint8Array([1, 2])
+  const file = new File([bytes], 'Book.acsm')
+  previousJob.mockReturnValue({ reader: prefs.host, path: '/Original/Book.acsm', final: { state: 'error' } })
+  residentBytes.mockResolvedValueOnce(bytes)
+  fulfillAcsm.mockResolvedValue({ title: 'Book' })
+  await sendBook(file, prefs, vi.fn(), 'import-id')
+  expect(residentBytes).toHaveBeenCalledWith('http://192.0.2.1', '/Original/Book.acsm')
+  expect(invoke).not.toHaveBeenCalled()
+  expect(fulfillAcsm).toHaveBeenCalledWith(expect.objectContaining({ path: '/Original/Book.acsm' }))
+})
+
+it('refuses to resume a pending path-only job after the reader copy was replaced', async () => {
+  previousJob.mockReturnValue({ reader: prefs.host, path: '/Original/Book.acsm', id: 7, final: null })
+  residentBytes.mockResolvedValueOnce(new Uint8Array([2]))
+  await expect(sendBook(new File([new Uint8Array([1])], 'Book.acsm'), prefs, vi.fn(), 'import-id')).rejects.toThrow(/different Book.acsm/)
+  expect(fulfillAcsm).not.toHaveBeenCalled()
+})
+
+it('reuses a shelf completion only while the downloaded bytes match', async () => {
+  const name = 'Book.acsm'
+  let bytes = new Uint8Array([1])
+  invoke.mockImplementation(async command => command === 'read_download' ? bytes : name)
+  fulfillAcsm.mockResolvedValue({ title: 'Book' })
+  await sendBook(name, prefs)
+  const first = fulfillAcsm.mock.calls[0][0]
+  previousJob.mockReturnValue({ ...first, id: 5, final: { state: 'done' } })
+  await sendBook(name, prefs)
+  expect(invoke.mock.calls.filter(([command]) => command === 'send_bytes')).toHaveLength(1)
+  bytes = new Uint8Array([2])
+  await sendBook(name, prefs)
+  expect(invoke.mock.calls.filter(([command]) => command === 'send_bytes')).toHaveLength(2)
+  expect(fulfillAcsm.mock.calls[2][0].fingerprint).not.toBe(first.fingerprint)
+  expect(forgetImport).toHaveBeenCalledWith(first.owner)
+})
+
+it('recovers a pending Browse download after relaunch and forgets a removed shelf file', async () => {
+  const first = await import('./catalogs.js')
+  const key = first.browseRetryKey('catalog', 'entry', '/fulfill?ticket=example')
+  first.rememberBrowseCopy('Book.acsm', key)
+  vi.resetModules()
+  const reopened = await import('./catalogs.js')
+  expect(reopened.pendingBrowseCopy(key)).toBe('Book.acsm')
+  await reopened.removeDownload('Book.acsm')
+  vi.resetModules()
+  expect((await import('./catalogs.js')).pendingBrowseCopy(key)).toBeUndefined()
 })

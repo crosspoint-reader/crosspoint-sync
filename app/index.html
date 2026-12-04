@@ -2,6 +2,8 @@
 <html lang="en" class="antialiased" style="background:#faf8f3">
   <head>
     <meta charset="utf-8" />
+    <!-- The plugin runner uses srcdoc. Its frame must never load a network document. -->
+    <meta http-equiv="Content-Security-Policy" content="frame-src 'none'" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#faf8f3" />
     <title>CrossPoint Sync</title>

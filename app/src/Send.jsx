@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import { isApp } from './api.js'
 import { DEFAULT_HOST, connect, deleteFiles, folders, isBook, joinPath, listFiles, loadDevicePrefs, makeFolder, renameFile, saveDevicePrefs } from './device.js'
-import { downloads as listDownloads, removeDownload, sendDownload, sendFile } from './catalogs.js'
+import { downloads as listDownloads, removeDownload, sendBook } from './catalogs.js'
 import { ActionSheet, EmptyState, filesOnly, folderLabel, notify, Tabs, Toggle } from './ui.jsx'
 import ConversionLog from './ConversionLog.jsx'
 import { importKind } from './importTypes.js'
@@ -24,15 +24,35 @@ import Plugins from './Plugins.jsx'
 import ReaderFonts from './ReaderFonts.jsx'
 import Wallpaper from './Wallpaper.jsx'
 import { transferProgress } from './epub/log.js'
+import { forgetImport, reconcileImports } from './protectedContent.js'
 
 const size = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`)
+export function bookSentNotice(result, folder) {
+  return result.skipped
+    ? { title: `Saved ${result.name} to your reader`, detail: result.skipped }
+    : { title: 'Sent to your reader', detail: `${result.fetched ?? result.name} in ${folderLabel(folder)}` }
+}
+
 // Shared progress from the WebView optimizer and native transfers.
 export function progressLabel(p) {
   if (!p) return 'Sending…'
   if (p.stage === 'downloading') return p.total ? `Downloading ${Math.round((p.done / p.total) * 100)}%` : `Downloading ${size(p.done)}`
   if (p.stage === 'repairing') return 'Fixing cover and details…'
   if (p.stage === 'optimizing') return p.total ? `Optimizing EPUB ${Math.round(p.done / p.total * 100)}%` : 'Optimizing EPUB…'
+  if (p.stage === 'fulfilling') return p.phase === 'fetching' ? 'Step 2 of 2 · Reader is fetching the book…' : 'Step 2 of 2 · Waiting for the reader…'
   return 'Sending to reader…'
+}
+
+const clock = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`
+
+// Protected Content reports no byte counts, so the fetch shows how long it has run.
+function Elapsed({ since }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  return <> · {clock(Math.max(0, now - since))}</>
 }
 
 const settingRow = 'flex min-h-12 items-center gap-3 py-2'
@@ -169,8 +189,16 @@ function Device({ prefs, setPrefs, device, onRetry, books }) {
   )
 }
 
-function Status({ state, error, progress, sentAs }) {
-  if (state === 'sending') return <span className="text-stone-500">{progressLabel(progress)}</span>
+function Status({ state, error, progress, sentAs, fetched, saved }) {
+  if (state === 'sending')
+    return (
+      <span className="text-stone-500">
+        {progressLabel(progress)}
+        {progress?.since && <Elapsed since={progress.since} />}
+      </span>
+    )
+  if (state === 'done' && fetched) return <span className="text-brand-600">Fetched {fetched}</span>
+  if (state === 'done' && saved) return <span className="text-amber-700">Saved the .acsm · see Details</span>
   if (state === 'done') return <span className="text-brand-600">{sentAs ? `Sent as ${sentAs}` : 'Sent'}</span>
   if (state === 'error') return <span className="text-red-600">{error}</span>
   return null
@@ -197,9 +225,9 @@ function Shelf({ prefs, ready }) {
     const set = (patch) => setJobs((j) => ({ ...j, [name]: { ...j[name], ...patch } }))
     set({ state: 'sending', error: null, progress: null, logs: [] })
     try {
-      const used = await sendDownload(name, prefs, (event) => setJobs((jobs) => ({ ...jobs, [name]: transferProgress(jobs[name], event) })))
-      set({ state: 'done', sentAs: used !== name ? used : null })
-      notify({ title: 'Sent to your reader', detail: `${used} in ${folderLabel(prefs.folder)}` })
+      const result = await sendBook(name, prefs, (event) => setJobs((jobs) => ({ ...jobs, [name]: transferProgress(jobs[name], event) })))
+      set({ state: 'done', fetched: result.fetched, saved: result.skipped, sentAs: result.name !== name ? result.name : null })
+      notify(bookSentNotice(result, prefs.folder))
     } catch (e) {
       set({ state: 'error', error: String(e) })
       notify({ error: true, title: "Couldn't send that book", detail: String(e) })
@@ -462,6 +490,7 @@ export default function Send({ tab = '' }) {
         const all = await listImports()
         if (!live || request !== latest) return
         if (revision !== queueRevision.current) { schedule(0); return }
+        reconcileImports(all.map(entry => entry.id))
         reported = false
         const entries = all.filter(isBook)
         setImportCounts(all.reduce((counts, entry) => {
@@ -509,6 +538,7 @@ export default function Send({ tab = '' }) {
   async function remove(item) {
     try {
       await removeImport(item.id)
+      forgetImport(item.id)
       queueRevision.current += 1
       setFiles(cur => cur.filter(f => f.id !== item.id))
       window.dispatchEvent(new Event('crosspoint-imports-changed'))
@@ -526,14 +556,21 @@ export default function Send({ tab = '' }) {
     const failed = []
     for (const item of batch) {
       const update = (patch) => setFiles((cur) => cur.map((f) => (f.file === item.file ? { ...f, ...patch } : f)))
-      update({ state: 'sending', error: null, progress: null, logs: [] })
+      update({ state: 'sending', error: null, progress: null, logs: [], fetched: null, saved: null })
+      const progress = (event) => setFiles((cur) => cur.map((f) => f.file === item.file ? transferProgress(f, event) : f))
       try {
         const file = await readImport({ ...item.file, id: item.id })
-        const used = await sendFile(file, prefs, (event) => setFiles((cur) => cur.map((f) => f.file === item.file ? transferProgress(f, event) : f)))
+        const result = await sendBook(file, prefs, progress, item.id)
         await removeImport(item.id)
+        forgetImport(item.id)
         queueRevision.current += 1
-        update({ state: 'done', sentAs: used !== item.file.name ? used : null })
-        sent.push(used)
+        if (result.skipped) {
+          update({ state: 'done', saved: true })
+          notify(bookSentNotice(result, prefs.folder))
+        } else {
+          update({ state: 'done', fetched: result.fetched, sentAs: result.name !== item.file.name ? result.name : null })
+          sent.push(result.fetched ?? result.name)
+        }
       } catch (e) {
         update({ state: 'error', error: String(e) })
         failed.push(String(e))
@@ -623,7 +660,7 @@ export default function Send({ tab = '' }) {
 
                   {files.length > 0 && (
                     <div className="mt-2 divide-y divide-stone-200">
-                      {files.map(({ id, file, state, error, sentAs, progress, logs }) => (
+                      {files.map(({ id, file, state, error, sentAs, fetched, saved, progress, logs }) => (
                         <div key={id} className="py-3">
                           <ConversionLog entries={logs}>
                             {(details) => (
@@ -633,7 +670,7 @@ export default function Send({ tab = '' }) {
                                   <p className="truncate text-sm font-medium text-stone-900">{file.name}</p>
                                   <p className="flex min-w-0 items-center text-xs text-stone-500">
                                     <span className="truncate">
-                                      {state === 'queued' ? size(file.size) : <Status state={state} error={error} sentAs={sentAs} progress={progress} />}
+                                      {state === 'queued' ? size(file.size) : <Status state={state} error={error} sentAs={sentAs} fetched={fetched} saved={saved} progress={progress} />}
                                     </span>
                                     {details}
                                   </p>

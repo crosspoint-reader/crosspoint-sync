@@ -70,12 +70,14 @@ targets:
             public.filename-extension: epub
             public.mime-type: application/epub+zip
         - UTTypeIdentifier: com.adobe.adept.acsm
-          UTTypeDescription: Adobe Content Server Message
+          UTTypeDescription: ACSM file
           UTTypeConformsTo:
           - public.xml
           UTTypeTagSpecification:
             public.filename-extension: acsm
-            public.mime-type: application/vnd.adobe.adept+xml
+            public.mime-type:
+              - application/vnd.adobe.adept+xml
+              - application/acsm
         - UTTypeIdentifier: net.daringfireball.markdown
           UTTypeDescription: Markdown document
           UTTypeConformsTo:
@@ -239,12 +241,14 @@ targets:
             public.filename-extension: epub
             public.mime-type: application/epub+zip
         - UTTypeIdentifier: com.adobe.adept.acsm
-          UTTypeDescription: Adobe Content Server Message
+          UTTypeDescription: ACSM file
           UTTypeConformsTo:
           - public.xml
           UTTypeTagSpecification:
             public.filename-extension: acsm
-            public.mime-type: application/vnd.adobe.adept+xml
+            public.mime-type:
+              - application/vnd.adobe.adept+xml
+              - application/acsm
         - UTTypeIdentifier: net.daringfireball.markdown
           UTTypeDescription: Markdown document
           UTTypeConformsTo:
