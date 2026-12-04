@@ -8,7 +8,7 @@ import { STYLE, metaTags } from './landing.js';
 
 export const SITE = 'https://sync.crosspointreader.com';
 const GITHUB = 'https://github.com/crosspoint-reader/crosspoint-sync';
-const PLUGIN = `${GITHUB}/releases`;
+const PLUGIN = 'https://github.com/crosspoint-reader/crosspoint-koreader-plugin/releases/latest/download/crosspoint-koreader.zip';
 const IOS = 'https://apps.apple.com/us/app/crosspoint-sync-stats/id6824581923';
 const ANDROID = 'https://play.google.com/store/apps/details?id=com.crosspointreader.sync';
 
@@ -19,7 +19,7 @@ const PROGRESS_SETUP = `<ol>
 <li>Set <b>Document matching method</b> to <b>Binary</b> on every device, and turn on automatic sync.</li>
 </ol>`;
 const PLUGIN_SETUP = `<ol>
-<li>Download <code>crosspoint-koreader.zip</code> from the latest <b>CrossPoint Sync for KOReader</b> release on <a href="${PLUGIN}">GitHub</a>.</li>
+<li>Download <a href="${PLUGIN}"><code>crosspoint-koreader.zip</code></a>, the latest <b>CrossPoint Sync for KOReader</b> release.</li>
 <li>Extract it into KOReader's <code>plugins</code> folder, so you have <code>koreader/plugins/crosspoint.koplugin/main.lua</code>. Restart KOReader.</li>
 <li>Open <b>CrossPoint Sync → Set up server and account</b> and enter the same server, username and password as Progress sync, plus your time zone.</li>
 <li>Keep using <b>Progress sync → Push progress</b> as normal. After each successful push, the plugin uploads your highlights, notes, bookmarks and reading history in the background. <b>Sync all highlights and bookmarks</b> backfills books you've already read.</li>
