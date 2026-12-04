@@ -282,7 +282,8 @@ async function withChapter<T>(
 
 /** Resolve the device's XPath in the actual EPUB, including absolute sibling indices. */
 export async function epubPosition(bytes: Epub, xpath: string): Promise<BookFusionPosition> {
-  const match = /^\/body\/DocFragment(?:\[(\d+)\])?\/body(?:\/(.*))?$/.exec(xpath);
+  // Newer KOReader writes the first sibling as body[1], so accept both spellings.
+  const match = /^\/body(?:\[1\])?\/DocFragment(?:\[(\d+)\])?\/body(?:\[1\])?(?:\/(.*))?$/.exec(xpath);
   if (!match || xpath.length > 4096) invalid('expected a KOReader XPath');
   return withChapter(bytes, () => Number(match[1] ?? 1) - 1, ({ opf, spine, spineItems, index, html, body }) => {
     const steps = [2 * (elements(html).indexOf(body) + 1)];

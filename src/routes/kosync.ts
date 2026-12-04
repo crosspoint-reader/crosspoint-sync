@@ -13,6 +13,7 @@ import {
 import { hashKey, looksLikeMd5, md5Hex } from '../auth/password.js';
 import { claimMasterAccount } from './auth.js';
 import { parsePosition } from '../models/position.js';
+import { compareXPointers } from '../models/xpointer.js';
 import { adoptFilenameTwin, resolveDocument } from '../models/merge.js';
 import { nowSeconds } from '../models/sync.js';
 import { nextChangeSeq } from '../models/changes.js';
@@ -432,11 +433,11 @@ export function writeDeviceProgress(db: DB, record: ProgressUpsert): { document:
   record.document = adoptFilenameTwin(db, record.userId, clientDocument, record.metadata?.filename ?? null, record.updatedAt);
   const current = db
     .prepare(
-      `SELECT percentage, device_id FROM progress WHERE user_id = ? AND document = ?
+      `SELECT percentage, progress, device_id FROM progress WHERE user_id = ? AND document = ?
        ORDER BY updated_at DESC, device_id LIMIT 1`
     )
-    .get(record.userId, record.document) as { percentage: number; device_id: string } | undefined;
-  if (current && record.percentage < current.percentage && !isReread(current, record.deviceId)) {
+    .get(record.userId, record.document) as { percentage: number; progress: string; device_id: string } | undefined;
+  if (current && isBehind(record, current) && !isReread(current, record.deviceId)) {
     return { document: clientDocument, stored: false };
   }
   upsertProgress(db, record);
@@ -452,6 +453,28 @@ export function writeDeviceProgress(db: DB, record: ProgressUpsert): { document:
     record.updatedAt
   );
   return { document: clientDocument, stored: true };
+}
+
+/** Whether a write sits earlier in the book than the newest stored row. Two
+ *  EPUB positions are compared by XPointer, since each reader computes its
+ *  percentage its own way. Two nodes in one spine item that can't be ordered
+ *  without the book go to the newest write. Percentages decide only when a
+ *  side isn't an XPointer, such as a connector's `audiobookshelf:405000`. */
+function isBehind(record: ProgressUpsert, current: { percentage: number; progress: string }): boolean {
+  const order = compareXPointers(record.progress, current.progress);
+  if (order !== null) return order < 0;
+  if (sameSpineItem(record.progress, current.progress)) return false;
+  return record.percentage < current.percentage;
+}
+
+function sameSpineItem(a: string, b: string): boolean {
+  // DocFragment with no index is DocFragment[1], as in compareXPointers.
+  const fragment = (xp: string) => {
+    const m = /^\/body(?:\[1\])?\/DocFragment(?:\[(\d+)\])?(?=[/.]|$)/.exec(xp);
+    return m ? Number(m[1] ?? 1) : null;
+  };
+  const fa = fragment(a);
+  return fa !== null && fa === fragment(b);
 }
 
 /** The device that finished a book starting it again. A per-reader CrossInk id
