@@ -65,7 +65,9 @@ function Library.summaries(summary)
                 local data = readTable(sidecar)
                 local document, status = data.partial_md5_checksum, summary(data.summary)
                 if status and type(document) == "string" and #document == 32 and document:match("^%x+$") then
-                    found[document:lower()] = status
+                    -- Copies of one book share a checksum; keep the newest status.
+                    local key = document:lower()
+                    if not found[key] or status.modified > found[key].modified then found[key] = status end
                 end
             end)
         end

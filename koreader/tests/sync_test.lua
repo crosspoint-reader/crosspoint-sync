@@ -26,6 +26,10 @@ assert(not pcall(Sync.payload, conn, { md5 = "'; DROP TABLE book;--" }, "UTC"))
 local done = { status = "complete", modified = "2026-10-31" }
 assert(Sync.summary({ status = "complete", modified = "2026-10-31", note = "x" }).note == nil)
 assert(not Sync.summary({ status = "complete" }) and not Sync.summary({ status = "finished", modified = "2026-10-31" }))
+for _, bad in ipairs({ "2026-13-01", "2026-00-10", "2025-02-29", "2026-04-31", "2026-01-00" }) do
+    assert(not Sync.summary({ status = "complete", modified = bad }), bad)
+end
+assert(Sync.summary({ status = "complete", modified = "2024-02-29" }) and Sync.summary({ status = "complete", modified = "2026-12-31" }))
 assert(Sync.fingerprint("f", nil, nil, false) == "f", "Books without a status keep their old fingerprint")
 assert(Sync.fingerprint("f", done, "f", false) == "f|complete 2026-10-31")
 assert(Sync.fingerprint("f", nil, "f|complete 2026-10-31", false) == "f|complete 2026-10-31")

@@ -68,7 +68,9 @@ local pdf = Annotations.fromSaved(hash, {{page=10}}, 40, digest)
 assert(select(2,next(pdf.bookmarks)).percentage == .25)
 -- Status comes from each sidecar's summary; broken files are skipped, not fatal.
 fixture("finished.epub", 'return {partial_md5_checksum="' .. string.rep("C", 32) .. '",summary={status="complete",modified="2026-10-31"}}')
-write("history.lua", 'return {' .. table.concat(history, ',') .. ',{file="' .. root .. '/finished.epub"}}')
+-- An older copy of the same book later in history must not replace the newer status.
+fixture("old-copy.epub", 'return {partial_md5_checksum="' .. string.rep("c", 32) .. '",summary={status="reading",modified="2026-09-01"}}')
+write("history.lua", 'return {' .. table.concat(history, ',') .. ',{file="' .. root .. '/finished.epub"},{file="' .. root .. '/old-copy.epub"}}')
 local Sync = dofile("koreader/crosspoint.koplugin/sync.lua")
 local statuses = Library.summaries(Sync.summary)
 assert(statuses[string.rep("c", 32)].status == "complete" and not statuses[hash])

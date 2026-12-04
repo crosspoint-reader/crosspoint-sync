@@ -47,9 +47,19 @@ function Sync.payload(conn, book, timezone)
     return { version = 1, book = book, timezone = timezone, pages = pages }
 end
 
+local function isDate(value)
+    local year, month, day = tostring(value):match("^(20%d%d)%-(%d%d)%-(%d%d)$")
+    year, month, day = tonumber(year), tonumber(month), tonumber(day)
+    if not year or month < 1 or month > 12 or day < 1 then return false end
+    local leap = year % 4 == 0 and (year % 100 ~= 0 or year % 400 == 0)
+    local days = ({ 31, leap and 29 or 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 })[month]
+    return day <= days
+end
+
 -- KOReader keeps a book's Reading, On hold or Finished status in its sidecar summary.
+-- A bad date is dropped here, because the server rejects the whole book for it.
 function Sync.summary(value)
-    if type(value) ~= "table" or type(value.modified) ~= "string" or not value.modified:match("^20%d%d%-%d%d%-%d%d$") then return end
+    if type(value) ~= "table" or type(value.modified) ~= "string" or not isDate(value.modified) then return end
     if value.status ~= "complete" and value.status ~= "reading" and value.status ~= "abandoned" then return end
     return { status = value.status, modified = value.modified }
 end
