@@ -214,6 +214,25 @@ pub async fn send_bytes(request: Request<'_>) -> Res<String> {
   send(&base, &folder, &name, bytes, rename, None).await
 }
 
+#[tauri::command]
+pub fn open_microblog(_app: AppHandle, text: String) -> Res<()> {
+  #[cfg(target_os = "ios")]
+  {
+    use std::ffi::{c_char, CString};
+    extern "C" {
+      fn crosspoint_open_microblog(text: *const c_char);
+    }
+
+    let text = CString::new(text.replace('\0', "")).map_err(err)?;
+    _app.run_on_main_thread(move || unsafe {
+      crosspoint_open_microblog(text.as_ptr());
+    }).map_err(err)?;
+  }
+  #[cfg(not(target_os = "ios"))]
+  let _ = text;
+  Ok(())
+}
+
 /// Save a generated file (share card PNG, clippings Markdown) to Downloads.
 /// Body = raw bytes; x-name header = file name.
 #[tauri::command]

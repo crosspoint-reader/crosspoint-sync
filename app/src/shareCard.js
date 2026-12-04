@@ -203,24 +203,39 @@ export function shareText(meta, limit = Infinity) {
   return `\u201C${quote}${tail}`
 }
 
+export function clippingMarkdown(meta) {
+  const quote = meta.quote.trim().split(/\r\n?|\n/).map((line) => line ? `> ${line}` : '>').join('\n')
+  return `${quote}\n\n— ${byline(meta).replace(/\s+/g, ' ')}`
+}
+
+export const canShareMarkdown = (text) =>
+  Boolean(window.CrossPointShare?.shareText || (navigator.share && (navigator.canShare?.({ text }) ?? true)))
+
+export async function shareMarkdown(text, title) {
+  if (window.CrossPointShare?.shareText) return window.CrossPointShare.shareText(text, title)
+  await navigator.share({ text })
+}
+
 const file = (blob) => new File([blob], 'clipping.png', { type: 'image/png' })
 
 /** A native share sheet exists: Android's bridge, or Web Share with files (iOS, some desktops). */
 export const canShareNatively = (blob) => Boolean(window.CrossPointShare || navigator.canShare?.({ files: [file(blob)] }))
 
-export async function shareNatively(blob, meta) {
-  const text = shareText(meta)
+export async function shareNatively(blob, meta, { imageOnly = false } = {}) {
+  const text = imageOnly ? '' : shareText(meta)
   if (window.CrossPointShare) return window.CrossPointShare.share(text, await toBase64(blob), meta.title)
-  await navigator.share({ files: [file(blob)], text })
+  await navigator.share({ files: [file(blob)], ...(text ? { text } : {}) })
 }
 
 /** Put the card on the clipboard (with the quote as text where supported). Returns false if unsupported. */
-export async function copyImage(blob, meta) {
+export async function copyImage(blob, meta, { imageOnly = false } = {}) {
   if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') return false
-  for (const parts of [
-    { 'image/png': blob, 'text/plain': new Blob([shareText(meta)], { type: 'text/plain' }) },
-    { 'image/png': blob },
-  ]) {
+  const image = { 'image/png': blob }
+  const formats = imageOnly ? [image] : [
+    { ...image, 'text/plain': new Blob([shareText(meta)], { type: 'text/plain' }) },
+    image,
+  ]
+  for (const parts of formats) {
     try {
       await navigator.clipboard.write([new ClipboardItem(parts)])
       return true
@@ -282,12 +297,38 @@ export const PLATFORMS = [
   },
 ]
 
+export const CLIPPING_PLATFORMS = [
+  { id: 'mastodon', name: 'Mastodon', limit: 500, url: (text) => `https://share.joinmastodon.org/#text=${encodeURIComponent(text)}` },
+  { id: 'microblog', name: 'Micro.blog', url: (text) => `https://micro.blog/post?bookmarklet=true&text=${encodeURIComponent(text)}` },
+]
+
+function openPost(url) {
+  if (isApp) return openUrl(url)
+  window.open(url, '_blank', 'noopener')
+}
+
+export function postMarkdown(platform, text, meta) {
+  return openPost(platform.url(text, meta))
+}
+
+export function postMicroblogInApp(text) {
+  return invoke('open_microblog', { text })
+}
+
 export async function postTo(platform, blob, meta) {
   const copied = await copyImage(blob, meta)
-  const url = platform.url(shareText(meta, platform.limit), meta)
-  if (isApp) await openUrl(url)
-  else window.open(url, '_blank', 'noopener')
+  await openPost(platform.url(shareText(meta, platform.limit), meta))
   return copied
+}
+
+export async function copyImageAltText(meta) {
+  try {
+    if (!navigator.clipboard?.writeText) return false
+    await navigator.clipboard.writeText(shareText(meta))
+    return true
+  } catch {
+    return false
+  }
 }
 
 // Reading stats card: headline numbers, recently finished covers, and a 12-week
