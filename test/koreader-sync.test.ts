@@ -132,10 +132,10 @@ describe('KOReader stats sync', () => {
       await progress(s, 0.1);
       await s.upload(marked());
       expect(status(s)).toMatchObject({ status: 'reading' });
-      // Reading logged before the mark's day ended isn't a re-read.
+      // Reading logged before the mark's local day ended (10 PM in New York) isn't a re-read.
       const t = await fixture();
       t.db.prepare('INSERT INTO progress_log (user_id, document, device_id, percentage, at) VALUES (?, ?, ?, ?, ?)')
-        .run(t.id, DOC, 'reader', 0.5, at('2025-11-05T20:00:00Z'));
+        .run(t.id, DOC, 'reader', 0.5, at('2025-11-06T03:00:00Z'));
       await t.upload(marked());
       expect(status(t)).toMatchObject({ status: 'finished' });
     });

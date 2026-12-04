@@ -17,11 +17,23 @@ const midnight = (date: string) => Date.parse(`${date}T00:00:00Z`) / 1000;
 const isDate = (v: unknown): v is string => typeof v === 'string' && /^20\d{2}-\d{2}-\d{2}$/.test(v)
   && Number.isFinite(midnight(v)) && new Date(midnight(v) * 1000).toISOString().startsWith(v);
 
-/** KOReader's Finished mark from the book's sidecar, dated by its local day. It finishes
- *  the book unless the user set a status after that day, or a device has since moved the
+/** When the calendar day starting at `day` (UTC midnight) begins in `timezone`. */
+function localMidnight(day: number, timezone: string): number {
+  const format = new Intl.DateTimeFormat('en-US', { timeZone: timezone, hourCycle: 'h23', year: 'numeric', month: 'numeric',
+    day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+  const offset = (at: number) => {
+    const p = Object.fromEntries(format.formatToParts(at * 1000).map(x => [x.type, Number(x.value)]));
+    return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) / 1000 - at;
+  };
+  // A second pass settles days where the offset changes (DST).
+  return day - offset(day - offset(day));
+}
+
+/** KOReader's Finished mark from the book's sidecar, dated by the reader's local day. It
+ *  finishes the book unless the user set a status after that day, or a device has since moved the
  *  book back from the end (a re-read). Auto and history pauses aren't the user's choice. */
-function koreaderFinish(db: DB, userId: number, document: string, marked: string): string | null {
-  const after = midnight(marked) + 86400;
+function koreaderFinish(db: DB, userId: number, document: string, marked: string, timezone: string): string | null {
+  const after = localMidnight(midnight(marked) + 86400, timezone);
   const stored = db.prepare('SELECT status, status_at, pause_reason FROM documents WHERE user_id = ? AND document = ?')
     .get(userId, document) as { status: string | null; status_at: number | null; pause_reason: string | null } | undefined;
   if (stored?.status === 'finished') return null;
@@ -109,7 +121,7 @@ export function koreaderRoutes(db: DB): Hono<AppEnv> {
         const b = prepared[0];
         b.existing_history = false;
         // A finish can't predate the book's first recorded day.
-        let finish = summary?.status === 'complete' ? koreaderFinish(db, userId, document, summary.modified) : null;
+        let finish = summary?.status === 'complete' ? koreaderFinish(db, userId, document, summary.modified, body.timezone) : null;
         if (finish && b.start_date && finish < b.start_date) finish = b.start_date;
         importHistory(db, userId, prepared, { [document]: finish ?? (b.status === 'finished' ? b.finished_date : null) });
         if (finish) {
