@@ -209,6 +209,32 @@ describe('kosync protocol compatibility', () => {
     expect((await (await app.request(`/syncs/progress/${DOC}`, { headers })).json()).percentage).toBe(1);
   });
 
+  it('orders EPUB positions by XPointer, not by each reader\'s percentage (#185)', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const put = (progress: string, percentage: number, device_id: string) =>
+      app.request('/syncs/progress', {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ document: DOC, progress, percentage, device: device_id, device_id }),
+      });
+    const current = async () => (await (await app.request(`/syncs/progress/${DOC}`, { headers })).json()).progress;
+    const backdate = () => db.prepare('UPDATE progress SET updated_at = updated_at - 100').run();
+    // CrossPoint calls this spot 20%; KOReader reads on to a later spot it calls 18%.
+    await put('/body/DocFragment[7]/body/p[10]/text().0', 0.2, 'crosspoint');
+    backdate();
+    await put('/body/DocFragment[8]/body/p[2]/text().0', 0.18, 'koreader');
+    expect(await current()).toBe('/body/DocFragment[8]/body/p[2]/text().0');
+    // Opening the book at its cover is still behind, whatever its percentage says.
+    backdate();
+    await put('/body/DocFragment[1]/body', 0.3, 'crosspoint');
+    expect(await current()).toBe('/body/DocFragment[8]/body/p[2]/text().0');
+    // Same spine item, nodes that can't be ordered without the book: the newest wins.
+    backdate();
+    await put('/body/DocFragment[8]/body/h2/text().0', 0.17, 'crosspoint');
+    expect(await current()).toBe('/body/DocFragment[8]/body/h2/text().0');
+  });
+
   it('the device that finished a book can start it again (a re-read)', async () => {
     const { app, db } = makeTestApp();
     const { headers } = await registerUser(app);
