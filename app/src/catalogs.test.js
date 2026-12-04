@@ -1,14 +1,16 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest'
-import { image, moveCatalog, needsAuthedImage, sendDownload, sendFile, storedCover } from './catalogs.js'
+import { image, moveCatalog, needsAuthedImage, readable, sendBook, sendDownload, sendFile, storedCover } from './catalogs.js'
 import { invoke } from '@tauri-apps/api/core'
-import { connect } from './device.js'
+import { connect, readBytes as residentBytes } from './device.js'
+import { fulfillAcsm } from './protectedContent.js'
 import { optimizeEpub } from './epub/optimize.js'
 import { repairEpub } from './epub/repair.js'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), Channel: class {} }))
-vi.mock('./device.js', () => ({ connect: vi.fn() }))
-vi.mock('./epub/optimize.js', () => ({ optimizeEpub: vi.fn() }))
+vi.mock('./device.js', async original => ({ ...await original(), connect: vi.fn(), readBytes: vi.fn() }))
+vi.mock('./protectedContent.js', async original => ({ ...await original(), fulfillAcsm: vi.fn() }))
+vi.mock('./epub/optimize.js', () => ({ optimizeEpub: vi.fn(), DEFAULT_QUALITY: 85 }))
 vi.mock('./epub/repair.js', () => ({ repairEpub: vi.fn() }))
 vi.mock('./api.js', () => ({ ipcBytes: async (file) => new Uint8Array(await readBytes(file)) }))
 
@@ -129,4 +131,22 @@ it('sends the original, under its own name, when the repair gives up or optimizi
   expect(invoke.mock.calls[0][2].headers['x-rename']).toBeUndefined()
   await sendFile(file, { ...prefs, optimize: false, fixMetadata: true })
   expect(repairEpub).toHaveBeenCalledTimes(1)
+})
+
+it.each(['import', 'shelf'])('checks the resident loan before fetching it from the %s', async source => {
+  const token = new TextEncoder().encode('loan')
+  invoke.mockImplementation(async command => {
+    if (command === 'read_download') return token
+    throw new Error('Already on your reader')
+  })
+  residentBytes.mockResolvedValueOnce(new Uint8Array([0])).mockResolvedValueOnce(token)
+  fulfillAcsm.mockResolvedValue({ title: 'Borrowed Book' })
+  const name = 'Loan.ACSM'
+  const book = source === 'shelf' ? name : new File([token], name)
+  const send = () => sendBook(book, prefs, vi.fn(), source === 'import' ? 'import-id' : undefined)
+  await expect(send()).rejects.toThrow(/different Loan.ACSM/)
+  expect(fulfillAcsm).not.toHaveBeenCalled()
+  expect(await send()).toMatchObject({ name, fetched: 'Borrowed Book' })
+  expect(fulfillAcsm).toHaveBeenCalledWith(expect.objectContaining({ path: '/Books/Loan.ACSM', reader: prefs.host }))
+  expect(readable({ acquisitions: [{ href: `https://catalog/${name}?loan=1` }] })[0].label).toBe('ACSM')
 })

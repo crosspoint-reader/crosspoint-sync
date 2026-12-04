@@ -106,8 +106,10 @@ pub async fn download_book(
   .await
   .map_err(err)?;
 
-  let ext = ext_from_href(&url)
-    .or_else(|| mime.as_deref().and_then(ext_from_mime).map(String::from))
+  let format = mime.as_deref().and_then(ext_from_mime);
+  let ext = format.filter(|ext| *ext == "acsm").map(String::from)
+    .or_else(|| ext_from_href(&url))
+    .or_else(|| format.map(String::from))
     .or_else(|| ct.as_deref().and_then(ext_from_mime).map(String::from))
     .unwrap_or_else(|| "bin".into());
   let base = match meta.author.as_deref() {
@@ -330,6 +332,7 @@ fn ext_from_href(href: &str) -> Option<String> {
 fn ext_from_mime(mime: &str) -> Option<&'static str> {
   match mime.split(';').next().unwrap_or("").trim() {
     "application/epub+zip" => Some("epub"),
+    "application/acsm" => Some("acsm"),
     "application/pdf" => Some("pdf"),
     "application/x-mobipocket-ebook" => Some("mobi"),
     "application/vnd.amazon.ebook" => Some("azw3"),

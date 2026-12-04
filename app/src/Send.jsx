@@ -14,8 +14,8 @@ import {
   X,
 } from 'lucide-react'
 import { isApp } from './api.js'
-import { DEFAULT_HOST, connect, deleteFiles, folders, isBook, joinPath, listFiles, loadDevicePrefs, makeFolder, readBytes, renameFile, saveDevicePrefs } from './device.js'
-import { downloads as listDownloads, readerConnection, removeDownload, sendConnectedFile, sendDownload, sendFile } from './catalogs.js'
+import { DEFAULT_HOST, connect, deleteFiles, folders, isBook, joinPath, listFiles, loadDevicePrefs, makeFolder, renameFile, saveDevicePrefs } from './device.js'
+import { downloads as listDownloads, removeDownload, sendBook } from './catalogs.js'
 import { ActionSheet, EmptyState, filesOnly, folderLabel, notify, Tabs, Toggle } from './ui.jsx'
 import ConversionLog from './ConversionLog.jsx'
 import { importKind } from './importTypes.js'
@@ -24,9 +24,15 @@ import Plugins from './Plugins.jsx'
 import ReaderFonts from './ReaderFonts.jsx'
 import Wallpaper from './Wallpaper.jsx'
 import { transferProgress } from './epub/log.js'
-import { forgetImport, fulfillAcsm, previousJob, readerKey, reconcileImports } from './protectedContent.js'
+import { forgetImport, reconcileImports } from './protectedContent.js'
 
 const size = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`)
+export function bookSentNotice(result, folder) {
+  return result.skipped
+    ? { title: `Saved ${result.name} to your reader`, detail: result.skipped }
+    : { title: 'Sent to your reader', detail: `${result.fetched ?? result.name} in ${folderLabel(folder)}` }
+}
+
 // Shared progress from the WebView optimizer and native transfers.
 export function progressLabel(p) {
   if (!p) return 'Sending…'
@@ -219,9 +225,9 @@ function Shelf({ prefs, ready }) {
     const set = (patch) => setJobs((j) => ({ ...j, [name]: { ...j[name], ...patch } }))
     set({ state: 'sending', error: null, progress: null, logs: [] })
     try {
-      const used = await sendDownload(name, prefs, (event) => setJobs((jobs) => ({ ...jobs, [name]: transferProgress(jobs[name], event) })))
-      set({ state: 'done', sentAs: used !== name ? used : null })
-      notify({ title: 'Sent to your reader', detail: `${used} in ${folderLabel(prefs.folder)}` })
+      const result = await sendBook(name, prefs, (event) => setJobs((jobs) => ({ ...jobs, [name]: transferProgress(jobs[name], event) })))
+      set({ state: 'done', fetched: result.fetched, saved: result.skipped, sentAs: result.name !== name ? result.name : null })
+      notify(bookSentNotice(result, prefs.folder))
     } catch (e) {
       set({ state: 'error', error: String(e) })
       notify({ error: true, title: "Couldn't send that book", detail: String(e) })
@@ -431,55 +437,6 @@ function ReaderFiles({ base, onFoldersChanged }) {
 
 const activeImports = new Set()
 
-async function sendAcsm(file, owner, prefs, progress) {
-  const connection = await readerConnection(prefs)
-  const { base, host, status } = connection
-  const reader = readerKey(host)
-  const previous = previousJob(owner)
-  if (previous && previous.reader !== reader) {
-    throw new Error(`The reader at ${previous.reader} may still be fetching this book. Connect to that reader and send again, or remove the .acsm from the queue to stop waiting for it.`)
-  }
-
-  let path = previous?.path
-  const verifyCopy = async (path) => {
-    const resident = await readBytes(base, path)
-    const bytes = new Uint8Array(await file.arrayBuffer())
-    if (resident.length !== bytes.length || !bytes.every((byte, i) => byte === resident[i])) {
-      throw new Error(`A different ${file.name} is already on your reader. Rename or delete it there, then send again.`)
-    }
-  }
-  if (!previous) {
-    try {
-      path = joinPath(prefs.folder, await sendConnectedFile(file, prefs, connection, progress))
-    } catch (e) {
-      if (!/already on your reader/i.test(String(e))) throw e
-      path = joinPath(prefs.folder, file.name.normalize('NFC'))
-      await verifyCopy(path)
-    }
-  } else if (!previous.final) {
-    // The plugin removes the token on success. A missing file still needs a job status check.
-    try {
-      await verifyCopy(path)
-    } catch (e) {
-      if (e.status !== 404) throw e
-    }
-  }
-
-  const since = Date.now()
-  const log = (message, tag = 'ACSM') => progress({ log: { elapsed: (Date.now() - since) / 1000, tag, message } })
-  try {
-    const outcome = await fulfillAcsm({
-      base, reader, path, owner, version: status?.version, onLog: log,
-      onPhase: phase => progress({ stage: 'fulfilling', phase, since }),
-    })
-    if (outcome.skipped) log(outcome.skipped)
-    return { ...outcome, name: path.split('/').pop() }
-  } catch (e) {
-    log(e.message, 'ERROR')
-    throw new Error(`Sent the .acsm, but the reader couldn't fetch the book: ${e.message}`)
-  }
-}
-
 const TABS = [
   ['', 'Books'],
   ['fonts', 'Fonts'],
@@ -603,18 +560,16 @@ export default function Send({ tab = '' }) {
       const progress = (event) => setFiles((cur) => cur.map((f) => f.file === item.file ? transferProgress(f, event) : f))
       try {
         const file = await readImport({ ...item.file, id: item.id })
-        const outcome = /\.acsm$/i.test(file.name) ? await sendAcsm(file, item.id, prefs, progress) : null
-        const used = outcome?.name ?? await sendFile(file, prefs, progress)
+        const result = await sendBook(file, prefs, progress, item.id)
         await removeImport(item.id)
         forgetImport(item.id)
         queueRevision.current += 1
-        if (outcome?.skipped) {
+        if (result.skipped) {
           update({ state: 'done', saved: true })
-          notify({ title: `Saved ${used} to your reader`, detail: outcome.skipped })
+          notify(bookSentNotice(result, prefs.folder))
         } else {
-          const fetched = outcome && (outcome.title ?? used)
-          update({ state: 'done', fetched, sentAs: used !== item.file.name ? used : null })
-          sent.push(fetched ?? used)
+          update({ state: 'done', fetched: result.fetched, sentAs: result.name !== item.file.name ? result.name : null })
+          sent.push(result.fetched ?? result.name)
         }
       } catch (e) {
         update({ state: 'error', error: String(e) })

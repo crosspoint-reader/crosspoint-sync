@@ -148,6 +148,6 @@ build and device verification.
 
 On reader firmware 2.0.0 or later, enable **Settings → Connectivity → Plugins**,
 install **Protected Content** from **Send → Plugins**, and sign in on the reader’s
-web page. Send the `.acsm` from **Send → Books** and keep the app open while the
-reader fetches the EPUB. If the fetch fails, send the queued loan again. Older
+web page. Send the `.acsm` from **Send → Books** or **Browse** and keep the app open
+while the reader fetches the EPUB. If the fetch fails, retry the send. Older
 readers and readers without the plugin save the `.acsm` to the card.

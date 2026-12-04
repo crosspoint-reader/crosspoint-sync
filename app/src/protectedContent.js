@@ -136,7 +136,7 @@ export function forgetImport(importId) {
 export function reconcileImports(importIds) {
   const present = new Set(importIds)
   for (const job of jobs.values()) {
-    if (job.owner != null && !present.has(job.owner)) forgetImport(job.owner)
+    if (job.owner != null && !String(job.owner).startsWith('download:') && !present.has(job.owner)) forgetImport(job.owner)
   }
 }
 
