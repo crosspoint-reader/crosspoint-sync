@@ -92,6 +92,12 @@ describe('BookFusion XPath conversion', () => {
     expect(position.page_position_in_book).toBeCloseTo((1 + 19 / 23) / 2, 12);
   });
 
+  it('reads the body[1] spelling newer KOReader writes', async () => {
+    const indexed = XPATH.replace(/^\/body\//, '/body[1]/').replace(/\]\/body\//, ']/body[1]/');
+    expect(indexed).not.toBe(XPATH);
+    expect(await epubPosition(epub(), indexed)).toEqual(await epubPosition(epub(), XPATH));
+  });
+
   it('converts codepoint offsets to UTF-16 without splitting a surrogate pair', async () => {
     const position = await epubPosition(epub(), '/body/DocFragment[2]/body/p/text().4');
     expect(position.cfi).toBe('epubcfi(/8/4!/6/4/1:5)');
