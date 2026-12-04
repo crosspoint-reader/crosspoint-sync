@@ -1,3 +1,5 @@
+import parseTweet from 'twitter-text/dist/parseTweet.js'
+import tweetConfigs from 'twitter-text/dist/configs.js'
 import { invoke } from '@tauri-apps/api/core'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { http, ipcBytes, isApp } from './api.js'
@@ -205,9 +207,36 @@ export function shareText(meta, limit = Infinity) {
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 
-export function clippingMarkdown(meta, limit = Infinity) {
+function xPrefix(text, limit) {
+  const normalized = text.normalize()
+  const result = parseTweet(normalized, { ...tweetConfigs.defaults, maxWeightedTweetLength: limit })
+  if (result.weightedLength <= limit) return normalized
+
+  // The parser's valid range accounts for whole URLs and emoji sequences.
+  const end = result.validRangeEnd + 1
+  const last = graphemes.segment(normalized).containing(end - 1)
+  return normalized.slice(0, end === last.index + last.segment.length ? end : last.index)
+}
+
+function clippingMarkdownForX(quote, attribution, limit) {
+  const full = quote + attribution
+  if (parseTweet(full).weightedLength <= limit) return full
+
+  const ellipsis = parseTweet('…').weightedLength
+  const credit = parseTweet(attribution).weightedLength
+  if (credit > limit - ellipsis - 2) {
+    const prefix = '> …'
+    const excerpt = xPrefix(attribution, limit - parseTweet(prefix).weightedLength - ellipsis)
+    return `${prefix}${excerpt.trimEnd()}…`
+  }
+  const excerpt = xPrefix(quote, limit - credit - ellipsis).replace(/\n> ?$/, '').trimEnd()
+  return `${excerpt === '>' ? '> ' : excerpt}…${attribution}`
+}
+
+export function clippingMarkdown(meta, limit = Infinity, platformId) {
   const quote = meta.quote.trim().split(/\r\n?|\n/).map((line) => line ? `> ${line}` : '>').join('\n')
   const attribution = `\n\n— ${byline(meta).replace(/\s+/g, ' ')}`
+  if (platformId === 'x') return clippingMarkdownForX(quote, attribution, limit)
   const full = quote + attribution
   if (full.length <= limit) return full
 
@@ -319,7 +348,7 @@ function openPost(url) {
 }
 
 export async function postMarkdown(platform, meta, copy) {
-  const url = platform.url(clippingMarkdown(meta, platform.limit), meta)
+  const url = platform.url(clippingMarkdown(meta, platform.limit, platform.id), meta)
   if (!copy) return openPost(url)
 
   const copying = copy()

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import parseTweet from 'twitter-text/dist/parseTweet.js'
 import ShareSheet from './ShareSheet.jsx'
 
 afterEach(() => {
@@ -107,6 +108,30 @@ it('fits Bluesky drafts within 300 graphemes and keeps the full clipboard text',
   const [[url]] = open.mock.calls
   const draft = `> ${emoji.repeat(300 - attribution.length - 3)}…${attribution}`
   expect(new URL(url).searchParams.get('text')).toBe(draft)
+})
+
+it('counts X draft text with weighted CJK, emoji, and URLs', async () => {
+  const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+  const link = `https://example.com/${'a'.repeat(70)}`
+  const quote = `🧑🏽‍🚀 ${link} ${'本'.repeat(140)}`
+  const view = render(
+    <ShareSheet
+      clipping
+      heading="Share clipping"
+      meta={{ quote, title: 'The Book', author: 'The Author' }}
+      render={() => new Promise(() => {})}
+      renderKey="clip"
+      onClose={() => {}}
+    />,
+  )
+
+  fireEvent.click(view.getByRole('button', { name: 'Text' }))
+  fireEvent.click(view.getByRole('button', { name: 'X', exact: true }))
+  const [[url]] = open.mock.calls
+  const draft = new URL(url).searchParams.get('text')
+  expect(draft).toContain(`🧑🏽‍🚀 ${link} `)
+  expect(draft.endsWith('…\n\n— The Book, The Author')).toBe(true)
+  expect(parseTweet(draft).weightedLength).toBeLessThanOrEqual(280)
 })
 
 it('shares only the image file from the mobile image preview', async () => {
