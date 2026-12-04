@@ -62,18 +62,14 @@ function logAuthFailure(username: string, key: string, reason: string): void {
   );
 }
 
-export function authMiddleware(db: DB): MiddlewareHandler<AppEnv> {
+/** The sync account a username and key (MD5 or raw password) belong to, or null. */
+export function keyVerifier(db: DB): (username: string, key: string) => AuthedUser | null {
   const getUsers = db.prepare(USERS_BY_NAME_SQL);
-  return async (c, next) => {
-    const username = c.req.header('x-auth-user');
-    const key = c.req.header('x-auth-key');
-    if (!username || !key) {
-      return kosyncError(c, 401, 2001, 'Unauthorized');
-    }
+  return (username, key) => {
     const rows = getUsers.all(username, username) as { id: number; username: string; key_hash: string }[];
     if (rows.length === 0) {
       logAuthFailure(username, key, 'no such user');
-      return kosyncError(c, 401, 2001, 'Unauthorized');
+      return null;
     }
     // Stock kosync clients send x-auth-key as MD5(password); some third-party
     // clients (e.g. BookOrbit) send the raw password. Stored hashes are always
@@ -83,7 +79,7 @@ export function authMiddleware(db: DB): MiddlewareHandler<AppEnv> {
     );
     if (!row) {
       logAuthFailure(username, key, 'wrong key');
-      return kosyncError(c, 401, 2001, 'Unauthorized');
+      return null;
     }
     if (verifiedCache.get(row.username) !== key) {
       if (verifiedCache.size >= VERIFIED_CACHE_MAX) {
@@ -91,7 +87,18 @@ export function authMiddleware(db: DB): MiddlewareHandler<AppEnv> {
       }
       verifiedCache.set(row.username, key);
     }
-    c.set('user', { id: row.id, username: row.username });
+    return { id: row.id, username: row.username };
+  };
+}
+
+export function authMiddleware(db: DB): MiddlewareHandler<AppEnv> {
+  const verify = keyVerifier(db);
+  return async (c, next) => {
+    const username = c.req.header('x-auth-user');
+    const key = c.req.header('x-auth-key');
+    const user = username && key ? verify(username, key) : null;
+    if (!user) return kosyncError(c, 401, 2001, 'Unauthorized');
+    c.set('user', user);
     await next();
   };
 }

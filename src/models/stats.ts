@@ -6,6 +6,8 @@
  */
 
 export const HISTORY_BYTES = 92;
+/** The device id the imported KOReader history is stored under. */
+export const HISTORY_DEVICE = 'import:koinsight';
 export const HISTORY_DAYS = 730;
 export const LEGACY_COUNTER_ID = '00000000000000000000000000000000';
 

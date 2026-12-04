@@ -1021,6 +1021,46 @@ finished-book counts in the overview, reading goals, sleep screen, public profil
 CrossPaper editions remain in the library and Finished shelf either way. Account exports
 preserve this preference; older archives restore it as off.
 
+### CrossPoint OPDS
+
+Off until the user turns it on. Then their OPDS catalogs are one list on the account: the app browses them
+itself on every device, and a reader browses them through this server as one catalog with one login.
+
+`PUT /api/v1/opds` with `{ "enabled": true | false }` turns it on or off and returns the same. Turning it
+off deletes the account's catalogs and their logins (the app keeps its own copy on the device). While off,
+`PUT` and `POST /api/v1/opds/sources` answer 409 and `/opds` answers 404; `/opds/crosspaper` is not affected.
+
+`GET /api/v1/opds/sources` returns `{ "enabled": true, "sources": [{ "id": 1, "name": "Home Library", "url": "https://books.example/opds", "login": true }] }`,
+in the user's order. With `?auth=1` each also has its login as the app keeps it, `"auth": { "kind": "none" }`,
+`{ "kind": "basic", "username", "password" }` or `{ "kind": "bearer", "token" }`: the app fetches catalogs
+directly (one on the phone's own network is out of the server's reach), so it needs them back.
+
+`PUT /api/v1/opds/sources` with `{ "sources": [{ "id"?, "name", "url", "auth"? }] }` replaces the whole list
+(up to 20), in that order, and returns it as `?auth=1` does. An `id` the account already has is updated in
+place, so a reader's saved `/opds/{id}` link keeps working; any other entry is added under a new id; catalogs
+left out are removed. Leaving `auth` out keeps the saved login, unless the address moved to another host.
+Nothing is fetched or checked.
+
+`POST /api/v1/opds/sources` with `{ "url", "name"?, "username"?, "password"? }` adds one to the end and
+returns it; `name` defaults to the catalog's own title. Here the catalog is fetched once before it is saved:
+422 with a `message` when it can't be reached, rejects the login, is not an OPDS 1.x (Atom) catalog, or is
+on a private network address and the server has `OPDS_ALLOW_PRIVATE` off (the default on Railway).
+`DELETE /api/v1/opds/sources/{id}` removes one.
+
+Logins are stored encrypted. Saving one needs `TOKEN_ENC_KEY` and HTTPS, as connector credentials do (400
+otherwise, and for `PUT` nothing is saved).
+
+`GET /opds` is the catalog for the reader: HTTP Basic with the sync username and password, like
+`/opds/crosspaper`. It is a navigation feed with one entry per saved catalog, then CrossPaper. A catalog the server can't
+reach or read (one on the phone's home network when the server is elsewhere, an OPDS 2.0 catalog) is still
+listed and answers 502 when opened.
+`GET /opds/{id}` is that catalog's first page, fetched by the server with the catalog's saved login.
+Every link in a feed served this way points back at the server as `/opds/{id}?u={the catalog's link}`
+(a search link as `/opds/{id}?q={searchTerms}&u=...`), feeds, books and covers alike, so the reader only
+ever talks to this server and sends its login nowhere else. Books are streamed through (`Range` is
+passed on; 413 past 200 MB). The catalog's login is sent only to the catalog's own address, never to
+another host its feeds link or redirect to. 502 with a plain-text reason when the catalog fails.
+
 ### Public profile
 
 `GET /api/v1/profile` returns `{ "slug": null }` while off. `PUT /api/v1/profile` with

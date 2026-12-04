@@ -1,6 +1,6 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { connect } from './device.js'
-import { ipcBytes } from './api.js'
+import { api, ipcBytes } from './api.js'
 import { optimizeEpub } from './epub/optimize.js'
 import { repairEpub } from './epub/repair.js'
 
@@ -30,6 +30,56 @@ export function saveCatalogs(list) {
     localStorage.setItem(KEY, JSON.stringify(list))
   } catch {
     // stays in memory for this session
+  }
+}
+
+// With CrossPoint OPDS turned on (Settings), the list lives on the account, so every device
+// (and the reader, at the server's /opds) has the same one; the copy above is what shows
+// until it loads, and offline. Turned off, the copy above is all there is.
+// ponytail: last save wins and a change made offline is replaced on the next load; merge per catalog if people edit on two devices at once.
+const fromAccount = (s) => ({ id: String(s.id), name: s.name, url: s.url, auth: s.auth ?? { kind: 'none' } })
+let saves = 0
+let onAccount = false
+
+// The account's list, or null when there is none to use (turned off, or out of reach): the
+// device's own copy stays. An empty account takes this device's list; one that has catalogs
+// gets this device's own added to it, the first time only.
+export async function pullCatalogs(session) {
+  const seen = `${KEY}-account ${session.username}@${session.server}`
+  const started = saves
+  try {
+    let { enabled, sources } = await api.opdsSources(session, true)
+    onAccount = !!enabled
+    if (!enabled) return null
+    let first = false
+    try { first = !localStorage.getItem(seen) } catch { /* treated as not first: nothing is added */ }
+    // A new install only has the starter list, which is never added to a list that exists.
+    const mine = !sources.length ? loadCatalogs()
+      : first && localStorage.getItem(KEY) ? loadCatalogs().filter((c) => !sources.some((s) => s.url === c.url)) : []
+    if (mine.length) ({ sources } = await api.saveOpdsSources(session, [...sources, ...mine]))
+    if (first) localStorage.setItem(seen, '1')
+    if (started !== saves) return null // saved meanwhile: that save's answer is the newer list
+    const list = sources.map(fromAccount)
+    saveCatalogs(list)
+    return list
+  } catch {
+    return null
+  }
+}
+
+// Saves the list to the account. Resolves to it with the account's ids, or null when a
+// newer save is under way or the account couldn't take it (the device's copy still has it).
+export async function pushCatalogs(session, list) {
+  if (!onAccount) return null
+  const mine = ++saves
+  try {
+    const { sources } = await api.saveOpdsSources(session, list)
+    if (mine !== saves) return null
+    const saved = sources.map(fromAccount)
+    saveCatalogs(saved)
+    return saved
+  } catch {
+    return null
   }
 }
 

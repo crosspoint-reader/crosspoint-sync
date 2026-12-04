@@ -22,7 +22,8 @@ import { profileSettingsRoutes, publicProfileRoutes } from './routes/profile.js'
 import { kindleRegisterRoutes } from './routes/v1/kindle-register.js';
 import { newspaperOpdsRoutes, newspaperRoutes } from './routes/v1/newspaper.js';
 import { catalogRoutes } from './routes/catalog.js';
-import { safeFetch } from './safe-fetch.js';
+import { opdsRoutes } from './routes/opds.js';
+import { safeFetch, streamingGet } from './safe-fetch.js';
 import { createProgressRefresh } from './connectors/refresh.js';
 import type { HttpTransport } from './connectors/types.js';
 import { libraryCover } from './models/library.js';
@@ -136,6 +137,9 @@ export function createApp(db: DB, config: Config, opts: AppOptions = {}): Hono<A
   v1.route('/', meRoutes(db));
   v1.route('/', profileSettingsRoutes(db));
   v1.route('/', newspaperRoutes(db, opts.connectorTransport ?? safeFetch, opts.connectorTransport ?? fetch));
+  // The user's OPDS catalogs, served as one at /opds.
+  const opds = opdsRoutes(db, config, opts.connectorTransport ?? streamingGet(!!config.opdsAllowPrivate));
+  v1.route('/', opds.api);
   // Self-host-only Amazon device registration (off unless explicitly enabled).
   if (config.kindleServerRegistration) {
     v1.route('/', kindleRegisterRoutes(db, opts.connectorTransport, config.trustProxy));
@@ -145,6 +149,7 @@ export function createApp(db: DB, config: Config, opts: AppOptions = {}): Hono<A
   if (config.catalogExportToken) app.route('/api/catalog', catalogRoutes(db, config.catalogExportToken));
   // The daily paper as an OPDS catalog (HTTP Basic), for readers to fetch directly.
   app.route('/', newspaperOpdsRoutes(v1, basePath));
+  app.route('/', opds.feeds);
 
   const root = new Hono<AppEnv>();
   // OS app-link discovery always happens at the domain root.

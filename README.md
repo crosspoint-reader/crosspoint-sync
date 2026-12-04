@@ -1,9 +1,10 @@
 # crosspoint-sync
 
-Reading progress sync, stats and highlights for any KOSync-compatible e-reader, including
-[KOReader](https://koreader.rocks) and [CrossPoint / CrossInk](https://github.com/crosspoint-reader).
-Self-hostable, with a companion app. Syncs with 3rd party connectors such as Hardcover, Spotify,
-Audiobookshelf, BookOrbit, BookFusion, Readest, and Readwise.
+A free KOReader sync server with highlights, reading stats and a phone app. Sync reading progress,
+highlights and stats from [KOReader](https://koreader.rocks) on Kobo, Kindle, PocketBook, Boox and Android,
+or from [CrossPoint / CrossInk](https://github.com/crosspoint-reader) and Xteink stock (Licorice) readers, to your phone, the web, and
+services such as Hardcover, Readwise, Audiobookshelf, BookFusion, Readest and Spotify. Use the hosted
+service at [sync.crosspointreader.com](https://sync.crosspointreader.com) or self-host it with one Docker image.
 
 Point your reader at it by changing only the sync server URL. The [companion app](app/README.md) (iOS, Android
 and web) shows your library, stats and clippings, and browses OPDS catalogs. On CrossPoint and CrossInk readers
@@ -11,6 +12,10 @@ it also sends books, fonts, sleep screens and plugins over Wi-Fi.
 
 - **100% KOSync-compatible.** Point stock KOReader or current CrossPoint firmware at it by changing
   only the sync-server URL. Same accounts, same auth, same endpoints as `sync.koreader.rocks`.
+- **Not progress-only: highlights and stats from KOReader too.** The
+  [CrossPoint Sync KOReader plugin](#koreader-reading-statistics-plugin) uploads highlights, notes,
+  bookmarks and your full reading history after each progress sync. They show up in the app
+  (pages per week, streaks, searchable highlights) and in linked services like Readwise.
 - **Better multi-device sync.** Progress is stored per device and the newest position wins, fixing
   the ping-pong you get with stock kosync servers.
 - **Server-side service connectors.** Link services such as Hardcover, Micro.blog, Audiobookshelf, Jellyfin, BookOrbit, Readwise Reader, Seekquel, and Readest once; readers continue speaking standard KOSync while the server updates external reading state.
@@ -26,7 +31,12 @@ it also sends books, fonts, sleep screens and plugins over Wi-Fi.
   service and self-hosted installs run the exact same thing. No native dependencies (uses Node's
   built-in `node:sqlite`).
 
-The full wire contract is in [docs/API.md](docs/API.md).
+The full wire contract is in [docs/API.md](docs/API.md). Step-by-step guides for KOReader users
+(phone sync, highlights, stats, Hardcover, Readwise, Audiobookshelf, Raspberry Pi) are at
+[sync.crosspointreader.com/guides](https://sync.crosspointreader.com/guides).
+
+Not to be confused with the "CrossPoint Sync" Wi-Fi file-transfer app for Xteink readers
+(crosspointsync.com), which is a separate project.
 
 ## Run it
 
@@ -179,6 +189,7 @@ For noncommercial use, add Kagi News under **CrossPaper → Feeds** and select t
 | `METADATA_API_KEY` | _(unset)_ | Optional. An API key for `METADATA_API_URL`, sent as a bearer token with each lookup so that API can tell this server's requests apart. Lookups work without one. |
 | `LIBRARY_OPDS_URL` | _(unset)_ | Optional. Your own library's OPDS catalog (Calibre's content server, Calibre-Web, Calibre-Web-Automated, Kavita, Komga …), e.g. `http://calibre:8083/opds`. It is asked first for every book: a book found there with the same title and author gets the library's cover, description, tags, series and year, and the other sources only fill what it lacks (and only when they found the same book). The cover is fetched once with the library's login and served by this server (only from the library's own address; a cover the catalog links on another host is shown as it is), and replaces covers the other sources found (not one picked by hand). Books the library doesn't have are looked up as before, and asked for again a day later. |
 | `LIBRARY_OPDS_USERNAME` / `LIBRARY_OPDS_PASSWORD` | _(unset)_ | Optional. HTTP Basic login for `LIBRARY_OPDS_URL`. A read-only account is enough. |
+| `OPDS_ALLOW_PRIVATE` | `true` (`false` on Railway) | A user who turns on **CrossPoint OPDS** in Settings has their OPDS catalogs kept on their account: added in the app's Browse tab or in Settings on the web, they show in the app on every device and can all be browsed from the reader at `/opds`, signed in with the sync username and password; the server fetches the catalogs with their own saved logins (a login needs `TOKEN_ENC_KEY`). Catalogs may be on the server's own network (`localhost`, `192.168.x.x`, a Docker service name …), e.g. Calibre-Web beside it. Set `false` on a server strangers can register on: otherwise any account can read HTTP services on the server's network through `/opds`. |
 | `CATALOG_EXPORT_TOKEN` | _(unset)_ | Optional. Enables `GET /api/catalog/books`, a bearer-token export of the published books this server knows (catalog fields only, no user data) for a book-metadata API to pull from. |
 | `HARDCOVER_API_KEY` | _(unset)_ | Optional. A Hardcover API key (`read:catalog` is enough) for book details from Hardcover's catalog: moods, genres, content warnings, rating, series, release year, and page counts/covers where other sources miss. One lookup per distinct book, cached for all users, throttled under Hardcover's free-plan limits. |
 | `ISBNDB_API_KEY` | _(unset)_ | Optional, paid ([isbndb.com](https://isbndb.com)). Page counts, covers, descriptions, genres and release years from ISBNdb: one title and author search per distinct book, cached for all users, only the title and author are sent. Fills whatever Hardcover or `METADATA_API_URL` lacks, or works alone without them (ISBNdb has no moods, content warnings, ratings or series). |
@@ -251,6 +262,7 @@ the clipping action or automatic sync. These actions publish to the linked blog.
 
 - **KOReader:** Tools → Progress sync → Custom sync server → `http://your-host:8080`
 - **CrossPoint / CrossInk:** Settings → KOReader Sync → Sync Server URL
+- **Xteink stock firmware (Licorice):** enter the server in its sync settings, then CrossPoint extras → Server type → CrossPoint Sync to also sync stats, clippings and bookmarks ([guide](https://sync.crosspointreader.com/guides/xteink-stock-firmware-sync))
 
 Create an account from the device (register via the sync settings), or:
 

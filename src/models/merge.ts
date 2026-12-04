@@ -4,6 +4,7 @@ import { md5Hex } from '../auth/password.js';
 import { autoUnpause } from './pause.js';
 import { mergeMicroblogClippings, scheduleMicroblogClippings } from '../connectors/microblog-clippings.js';
 import { MANUAL_COLUMNS, mergeManualSql } from './manual-details.js';
+import { purgeDocumentStats } from '../connectors/queue.js';
 
 /**
  * Manual document merges. The kosync document key is client-computed and
@@ -204,6 +205,7 @@ export function mergeDocuments(
     if (last.at !== null) autoUnpause(db, userId, into, last.at);
 
     mergeMicroblogClippings(db, userId, from, into);
+    if (!mergeStats) purgeDocumentStats(db, userId, from);
     // A duplicate clipping ID can represent the same highlight under two reader
     // hashes. Keep verified attribution only when the surviving book is still
     // CrossPaper and both copies contain the exact same passage.

@@ -15,7 +15,16 @@ const STORES = `<div class="stores">
 </div>`;
 
 export const SITE_DESCRIPTION =
-  "Sync your e-reader's progress, highlights and reading stats to your phone, the web, Hardcover, Readwise and more. Works with CrossPoint, CrossInk and KOReader.";
+  "Free KOReader sync server and app. Sync reading progress, highlights and stats from KOReader on Kobo, Kindle, PocketBook and Android, or from CrossPoint, CrossInk and Xteink's stock firmware, to your phone, the web, Hardcover, Readwise and more.";
+const TITLE = 'CrossPoint Sync: KOReader progress, highlights and stats on your phone';
+// Search engines and AI answers read this; keep it in step with the copy below.
+const SCHEMA = JSON.stringify({
+  '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'CrossPoint Sync',
+  url: 'https://sync.crosspointreader.com', applicationCategory: 'UtilitiesApplication', operatingSystem: 'iOS, Android, Web, Docker',
+  description: "Free, open-source KOReader-compatible (KOSync) sync server and app for reading progress, highlights and reading stats. Works with KOReader on Kobo, Kindle, PocketBook and Android, and with CrossPoint, CrossInk and Xteink stock (Licorice) readers. Hosted or self-hosted.",
+  offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+  sameAs: [GITHUB, IOS, ANDROID],
+});
 // Link previews need an absolute image URL. It's brand art, so self-hosted
 // servers point at the hosted copy too.
 const OG_IMAGE = 'https://sync.crosspointreader.com/og.jpg';
@@ -54,7 +63,7 @@ const ringArt = (basePath: string) => `<div class="ring" role="img" aria-label="
   <ul>${SERVICES.map(([icon], i) => `<li style="left:${ringAt[i][0]}%;top:${ringAt[i][1]}%;--i:${i}"><img src="${basePath}/icons/${icon}.png" alt="" width="56" height="56"></li>`).join('')}</ul>
 </div></div>`;
 
-const STYLE = `
+export const STYLE = `
 :root{
   color-scheme:light;
   --page:#faf8f3;--surface:#ffffff;--ink:#242820;--text:#41483d;--soft:#555b50;--line:#e7e5e4;--wash:#ebe7de;
@@ -232,8 +241,10 @@ export function landingPage(fontFaces: string, basePath = ''): string {
   const names = SERVICES.map(([, name]) => `<li>${name}</li>`).join('');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CrossPoint Sync: Your reading, in sync everywhere</title>
-${metaTags('CrossPoint Sync: Your reading, in sync everywhere')}
+<title>${TITLE}</title>
+${metaTags(TITLE)}
+<link rel="canonical" href="https://sync.crosspointreader.com/">
+<script type="application/ld+json">${SCHEMA}</script>
 <meta name="theme-color" content="#faf8f3">
 <script>
 try {
@@ -247,7 +258,7 @@ try {
 <body>
 <header><div class="wrap">
   <a class="mark" href="${basePath}/"><img src="${basePath}/logo.png" alt="">CrossPoint Sync</a>
-  <nav><a class="link" href="https://crosspointreader.com">CrossPoint Reader</a><a class="link" href="${GITHUB}">Self-Host Sync</a><a class="btn primary" href="${basePath}/app/">Sync Dashboard</a></nav>
+  <nav><a class="link" href="${basePath}/guides">Guides</a><a class="link" href="https://crosspointreader.com">CrossPoint Reader</a><a class="link" href="${GITHUB}">Self-Host Sync</a><a class="btn primary" href="${basePath}/app/">Sync Dashboard</a></nav>
 </div></header>
 
 <main>
@@ -255,7 +266,7 @@ try {
   <div class="copy">
     <span class="hand eyebrow">read on every device</span>
     <h1>Your reading, in sync <span class="u">everywhere</span></h1>
-    <p class="sub">Your e-reader's progress, clippings and stats on your phone and the web, and in the services you already use.</p>
+    <p class="sub">Your e-reader's progress, highlights and stats, everywhere you read. Works with KOReader on Kobo, Kindle, PocketBook or Android, plus Xteink readers on CrossPoint, CrossInk or stock firmware.</p>
     ${STORES}
   </div>
   ${ringArt(basePath)}
@@ -317,11 +328,13 @@ try {
 
 <section class="band" id="how"><div class="wrap">
   <div class="copy"><h2>Works with any KOSync reader</h2>
-    <p>CrossPoint, CrossInk and KOReader already speak KOSync. Change one setting, the sync server address, and keep reading.</p>
-    <a class="textlink" href="https://crosspointreader.com/docs#367-koreader-sync-quick-setup?doc=user_guide">Set up your reader →</a></div>
+    <p>KOReader on Kobo, Kindle, PocketBook, Boox and Android already speaks KOSync, and so do CrossPoint and CrossInk. Change one setting, the sync server address, and keep reading.</p>
+    <p>Staying on Xteink's stock firmware? Licorice can use CrossPoint Sync as its server too, so reading stats, clippings and bookmarks sync along with progress. <a class="textlink" href="${basePath}/guides/xteink-stock-firmware-sync">Set up Licorice →</a></p>
+    <a class="textlink" style="margin-right:1.25rem" href="${basePath}/guides/sync-koreader-with-your-phone">Set up KOReader →</a>
+    <a class="textlink" href="https://crosspointreader.com/docs#367-koreader-sync-quick-setup?doc=user_guide">Set up CrossPoint →</a></div>
   <ol class="steps">
     <li><div><h3>Point your reader here</h3>
-      <p>Sign in under KOReader Sync on CrossPoint, CrossInk or KOReader. No plugin to install.</p></div></li>
+      <p>In KOReader, Progress sync → Custom sync server. On CrossPoint or CrossInk, KOReader Sync. Progress needs no plugin; add the <a style="text-decoration:underline;text-underline-offset:3px" href="${basePath}/guides/koreader-highlights-on-your-phone">KOReader plugin</a> for highlights and stats.</p></div></li>
     <li><div><h3>Sync when you want to</h3>
       <p>Send your progress from KOReader Sync, then pick up on another device right where you left off.</p></div></li>
     <li><div><h3>View &amp; share in app</h3>

@@ -519,8 +519,23 @@ export async function epubQuoteRangeCfi(bytes: Epub, quote: string): Promise<{ c
   // never apply this looser comparison to a short selection or an ambiguous quote.
   const typography = (value: string) => Array.from(value, ch => /[\s\u00ad\p{P}]/u.test(ch) ? '' : ch.toLowerCase()).join('');
   if (!found && Array.from(typography(quote)).length >= 40) found = await findQuoteRange(book, quote, typography);
-  if (!found) invalid('clipping text not found in the BookOrbit copy of the book');
+  if (!found) invalid('clipping text not found in the linked copy of the book');
   return epubRangeCfi(book, found.spine, found.start, found.end);
+}
+
+/**
+ * Range CFI for a CrossPoint clipping in a service's copy of the book: its offsets
+ * when they land on its text, else its unique quote. A manually matched book is
+ * often another edition, where the device's offsets miss or run off the chapter.
+ */
+export async function epubClippingCfi(
+  bytes: Epub, h: { text: string; spine?: number | null; startOffset?: number | null; endOffset?: number | null }
+): Promise<{ cfi: string; text: string }> {
+  if (h.spine != null && h.startOffset != null && h.endOffset != null) {
+    const at = await epubRangeCfi(bytes, h.spine, h.startOffset, h.endOffset).catch(() => null);
+    if (at && normalizeEpubQuote(at.text).startsWith(normalizeEpubQuote(h.text).slice(0, 40))) return at;
+  }
+  return epubQuoteRangeCfi(bytes, h.text);
 }
 
 async function findQuoteRange(
@@ -561,7 +576,7 @@ async function findQuoteRange(
     const at = chapter.normalized.indexOf(needle);
     if (at < 0) continue;
     if (found || chapter.normalized.indexOf(needle, at + 1) >= 0) {
-      invalid('clipping text appears more than once in the BookOrbit copy of the book');
+      invalid('clipping text appears more than once in the linked copy of the book');
     }
     found = { spine: index, start: chapter.offsets[at], end: chapter.offsets[at + needle.length - 1] + 1 };
   }

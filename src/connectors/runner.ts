@@ -1,5 +1,6 @@
 import type { DB } from '../db/db.js';
 import { nowSeconds } from '../models/sync.js';
+import { isCrossPaperEdition } from '../models/crosspaper-counts.js';
 import { getConnector, fetchTransport } from './registry.js';
 import {
   claimReady,
@@ -46,6 +47,9 @@ export async function resolveMatch(
   http: HttpTransport,
   ev?: OutboundEvent
 ): Promise<Match | null> {
+  const connector = getConnector(connectorId);
+  const meta = documentMeta(db, userId, document);
+  if (connector?.matchBy !== 'document' && isCrossPaperEdition(meta)) return null;
   const cached = getMatch(db, userId, connectorId, document);
   if (cached && cached.source === 'manual') {
     return cached.external_id
@@ -65,11 +69,9 @@ export async function resolveMatch(
     };
   }
 
-  const connector = getConnector(connectorId);
   const account = getAccount(db, userId, connectorId);
   if (!connector || !account) return null;
   const cred = decryptCredential(account, db);
-  const meta = documentMeta(db, userId, document);
 
   let match: Match | null = null;
 
@@ -184,12 +186,13 @@ export async function processRow(db: DB, row: QueueRow, http: HttpTransport): Pr
     return;
   }
   const canPull = !!connector.pullProgress && connector.capabilities.read;
-  // A highlight pushes no position, so the first position event after it still pulls first.
-  if (match && !wasMatched && ev.kind === 'highlight' && canPull) {
+  const pushesPosition = ev.kind === 'progress' || ev.kind === 'finished';
+  // Highlights and reading totals push no position, so the first position event after them still pulls first.
+  if (match && !wasMatched && !pushesPosition && canPull) {
     setFirstPullPending(db, row.user_id, row.connector_id, row.document, true);
   }
   // A new match may point at a book already read elsewhere: pull its place first, like Sync now.
-  if (match && !wasMatched && ev.kind !== 'highlight' && canPull) {
+  if (match && !wasMatched && pushesPosition && canPull) {
     try {
       const applied = await pollConnector(db, row.user_id, row.connector_id, http,
         { document: row.document, throwOnError: true, firstContact: true, positionOnly: true });
@@ -208,7 +211,7 @@ export async function processRow(db: DB, row: QueueRow, http: HttpTransport): Pr
   }
   // A position pulled from this service since the event was made (say, on first contact
   // from a progress request) is the newer one; pushing the event would move the service back.
-  if (match && ev.kind !== 'highlight') {
+  if (match && pushesPosition) {
     const own = db.prepare('SELECT updated_at FROM progress WHERE user_id = ? AND document = ? AND device_id = ?')
       .get(row.user_id, row.document, row.connector_id) as { updated_at: number } | undefined;
     if (own && own.updated_at > ev.timestamp) {
@@ -232,8 +235,8 @@ export async function processRow(db: DB, row: QueueRow, http: HttpTransport): Pr
     }
     if (result.ok) {
       // Persist (or clear) the per-book condition so the review UI can show it.
-      // A highlight push says nothing about progress, so it keeps the current note unless it sets one.
-      if (ev.kind !== 'highlight' || result.note !== undefined) {
+      // A push without a position says nothing about progress, so it keeps the current note unless it sets one.
+      if (pushesPosition || result.note !== undefined) {
         setMatchNote(db, row.user_id, row.connector_id, row.document, result.note ?? null);
       }
       markDone(db, row);
@@ -293,19 +296,34 @@ function logPushFailure(row: QueueRow, error: string | undefined, retryable: boo
   );
 }
 
-/** Drain up to `limit` ready events. Returns the number processed. */
+/**
+ * Drain up to `limit` ready events. One user's events run in order; different users run
+ * side by side, so a user's slow or dead server never holds up everyone else's sync.
+ */
 export async function drainQueue(
   db: DB,
   http: HttpTransport = fetchTransport,
-  limit = 20,
-  now = nowSeconds()
+  limit = 50,
+  now = nowSeconds(),
+  parallel = 8
 ): Promise<number> {
   const rows = claimReady(db, limit, now);
-  for (const claimed of rows) {
-    // An earlier row's pull may have fanned out a newer event into this one.
-    const row = readyRow(db, claimed.id, now);
-    if (row) await processRow(db, row, http);
-  }
+  const byUser = new Map<number, QueueRow[]>();
+  for (const row of rows) byUser.set(row.user_id, [...(byUser.get(row.user_id) ?? []), row]);
+  const users = [...byUser.values()];
+  const work = async () => {
+    for (let mine = users.shift(); mine; mine = users.shift()) {
+      for (const claimed of mine) {
+        // An earlier row's pull may have fanned out a newer event into this one.
+        const row = readyRow(db, claimed.id, now);
+        if (row) await processRow(db, row, http);
+      }
+    }
+  };
+  // Settle every worker before reporting a failure, so the next drain never overlaps this one.
+  const failed = (await Promise.allSettled(Array.from({ length: Math.min(parallel, users.length) }, work)))
+    .find((r): r is PromiseRejectedResult => r.status === 'rejected');
+  if (failed) throw failed.reason;
   return rows.length;
 }
 

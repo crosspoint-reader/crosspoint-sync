@@ -22,6 +22,11 @@ export interface Config {
   kindleServerRegistration: boolean;
   /** Bearer token for GET /api/catalog/books; the route does not exist when unset. */
   catalogExportToken?: string;
+  /**
+   * Let users' OPDS catalogs be on private network addresses. With it on, anyone who can
+   * register can read HTTP services on the server's own network through /opds.
+   */
+  opdsAllowPrivate?: boolean;
 }
 
 export function fromEnv(env: NodeJS.ProcessEnv = process.env): Config {
@@ -43,6 +48,11 @@ export function fromEnv(env: NodeJS.ProcessEnv = process.env): Config {
     kindleServerRegistration:
       env.KINDLE_SERVER_REGISTRATION === 'true' || env.KINDLE_SERVER_REGISTRATION === '1',
     catalogExportToken: env.CATALOG_EXPORT_TOKEN || undefined,
+    // A self-hosted server's catalogs are usually beside it; the hosted one (Railway) must not
+    // reach its own network. OPDS_ALLOW_PRIVATE overrides both ways.
+    opdsAllowPrivate: env.OPDS_ALLOW_PRIVATE
+      ? env.OPDS_ALLOW_PRIVATE === 'true' || env.OPDS_ALLOW_PRIVATE === '1'
+      : !env.RAILWAY_ENVIRONMENT,
   };
 }
 
