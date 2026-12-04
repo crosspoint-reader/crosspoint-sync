@@ -457,9 +457,9 @@ export function writeDeviceProgress(db: DB, record: ProgressUpsert): { document:
 
 /** Whether a write sits earlier in the book than the newest stored row. Two
  *  EPUB positions are compared by XPointer, since each reader computes its
- *  percentage its own way. Percentages decide only when the XPointers can't:
- *  page numbers (PDFs), or two nodes in one spine item that can't be ordered
- *  without the book, where they are left to the newest write. */
+ *  percentage its own way. Two nodes in one spine item that can't be ordered
+ *  without the book go to the newest write. Percentages decide only when a
+ *  side isn't an XPointer, such as a connector's `audiobookshelf:405000`. */
 function isBehind(record: ProgressUpsert, current: { percentage: number; progress: string }): boolean {
   const order = compareXPointers(record.progress, current.progress);
   if (order !== null) return order < 0;
