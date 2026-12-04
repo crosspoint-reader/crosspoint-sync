@@ -262,7 +262,15 @@ export function readingActivity(db: DB, userId: number, tz: ActivityTimezone, op
   }
   const activity = computeActivity(rows, docs, tz, finishedDates, startDates);
   const imported = readBookorbitStats(db, userId);
-  activity.reading_days = [...new Set([...activity.reading_days, ...imported.daily.map((d) => d.date)])].sort();
+  // Session dates use the recorded local offset, just like the daily stats.
+  // Do not create synthetic progress events or page counts for these dates.
+  const measuredDays = db.prepare(`
+    SELECT DISTINCT date(started_at + utc_offset_minutes * 60, 'unixepoch') AS date
+    FROM reading_sessions WHERE user_id = ? AND seconds > 0
+  `).all(userId) as { date: string }[];
+  activity.reading_days = [...new Set([
+    ...activity.reading_days, ...imported.daily.map((d) => d.date), ...measuredDays.map((d) => d.date),
+  ])].sort();
   return activity;
 }
 

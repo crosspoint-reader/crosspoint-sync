@@ -140,27 +140,30 @@ export function statsRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
     ).all(userId) as { device_id: string; date: string; seconds: number }[]) {
       daysFor(d.device_id).set(d.date, d.seconds);
     }
-    const measured = new Map<string, { seconds: number; sessions: number }>();
+    const measured = new Map<string, number>();
     for (const d of db.prepare(`
       SELECT device_id, date(started_at + utc_offset_minutes * 60, 'unixepoch') AS date,
              SUM(seconds) AS seconds, COUNT(*) AS sessions
       FROM reading_sessions WHERE user_id = ? GROUP BY device_id, date
     `).all(userId) as { device_id: string; date: string; seconds: number; sessions: number }[]) {
-      const total = measured.get(d.device_id) ?? { seconds: 0, sessions: 0 };
-      total.seconds += d.seconds;
-      total.sessions += d.sessions;
-      measured.set(d.device_id, total);
+      measured.set(d.device_id, (measured.get(d.device_id) ?? 0) + d.sessions);
       const days = daysFor(d.device_id);
       days.set(d.date, Math.max(days.get(d.date) ?? 0, d.seconds));
     }
-    for (const [id, total] of measured) {
+    for (const [id, sessions] of measured) {
       const snapshot = deviceSnapshots.get(id);
-      summary.seconds += Math.max(0, total.seconds - (snapshot?.seconds ?? 0));
-      summary.sessions += Math.max(0, total.sessions - (snapshot?.sessions ?? 0));
+      summary.sessions += Math.max(0, sessions - (snapshot?.sessions ?? 0));
     }
     const daily = new Map<string, number>();
-    for (const days of deviceDays.values()) {
-      for (const [date, seconds] of days) daily.set(date, (daily.get(date) ?? 0) + seconds);
+    for (const [id, days] of deviceDays) {
+      let datedSeconds = 0;
+      for (const [date, seconds] of days) {
+        daily.set(date, (daily.get(date) ?? 0) + seconds);
+        datedSeconds += seconds;
+      }
+      // The reconciled daily history is also a lower bound on all-time reading.
+      // Preserve undated cumulative history without adding possibly overlapping totals.
+      summary.seconds += Math.max(0, datedSeconds - (deviceSnapshots.get(id)?.seconds ?? 0));
     }
     // Imported sessions already exclude verified exports from this account.
     for (const d of imported.daily) daily.set(d.date, (daily.get(d.date) ?? 0) + d.seconds);

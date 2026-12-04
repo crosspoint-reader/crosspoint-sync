@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DOC, makeTestApp, registerUser } from './helpers.js';
-import { hasReadingTime } from '../app/src/readingHistory.js';
+import { hasReadingTime, readingStreak, longestReadingStreak } from '../app/src/readingHistory.js';
 
 afterEach(() => vi.useRealTimers());
 
@@ -47,7 +47,12 @@ describe('account-wide measured reading sessions', () => {
       { date: '2026-10-23', seconds: 1800 }, { date: '2026-10-24', seconds: 2700 },
     ] });
     expect(await f.get('overview')).toMatchObject({ seconds: 4500, sessions: 2, today_seconds: 2700,
-      week_seconds: 4500, reading_days: 2 });
+      week_seconds: 4500, reading_days: 2, current_streak: 2, longest_streak: 2 });
+    const activity = await f.get('activity');
+    expect(activity.reading_days).toEqual(['2026-10-23', '2026-10-24']);
+    expect(readingStreak(summary, activity)).toBe(2);
+    expect(longestReadingStreak(summary, activity)).toBe(2);
+    expect(await f.get('streak')).toMatchObject({ current_streak: 2, streak: 2 });
     const other = await registerUser(f.app);
     expect(await (await f.app.request('/api/v1/stats/summary', { headers: other.headers })).json())
       .toMatchObject({ seconds: 0, sessions: 0, daily: [], devices: [] });
@@ -75,6 +80,21 @@ describe('account-wide measured reading sessions', () => {
       { device_id: 'unnamed', device: '', updated_at: Date.now() / 1000 },
     ]));
     expect(hasReadingTime(summary)).toBe(true);
+  });
+  it('preserves non-overlapping dated time without exceeding all-history seconds', async () => {
+    const f = await fixture();
+    await f.snapshot('mixed', 3600, 1, [{ date: '2026-10-23', seconds: 3600 }]);
+    await f.put('sessions', { device_id: 'mixed', items: [
+      f.session('a', '2026-10-23T12:00:00Z', 1800),
+      f.session('b', '2026-10-24T12:00:00Z', 2400),
+    ] });
+    const summary = await f.get('summary');
+    expect(summary).toMatchObject({ seconds: 6000, sessions: 2, daily: [
+      { date: '2026-10-23', seconds: 3600 }, { date: '2026-10-24', seconds: 2400 },
+    ] });
+    const overview = await f.get('overview');
+    expect(overview).toMatchObject({ seconds: 6000, week_seconds: 6000, today_seconds: 2400 });
+    expect(overview.week_seconds).toBeLessThanOrEqual(overview.seconds);
   });
   it('preserves independent devices and historical snapshots without adding overlapping totals twice', async () => {
     const f = await fixture();
