@@ -268,6 +268,22 @@ describe('kosync protocol compatibility', () => {
       .toBe('/body/DocFragment/body/h2/text().0');
   });
 
+  it('lets a newer write past a position that names only the spine item (#185)', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const put = (progress: string, percentage: number, device_id: string) =>
+      app.request('/syncs/progress', {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ document: DOC, progress, percentage, device: device_id, device_id }),
+      });
+    await put('/body/DocFragment[2]/body/p[1]/text().40', 0.3, 'crosspoint');
+    db.prepare('UPDATE progress SET updated_at = updated_at - 100').run();
+    await put('/body/DocFragment[2].0', 0.29, 'koreader');
+    expect((await (await app.request(`/syncs/progress/${DOC}`, { headers })).json()).progress)
+      .toBe('/body/DocFragment[2].0');
+  });
+
   it('the device that finished a book can start it again (a re-read)', async () => {
     const { app, db } = makeTestApp();
     const { headers } = await registerUser(app);

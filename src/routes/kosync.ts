@@ -470,7 +470,7 @@ function isBehind(record: ProgressUpsert, current: { percentage: number; progres
 function sameSpineItem(a: string, b: string): boolean {
   // DocFragment with no index is DocFragment[1], as in compareXPointers.
   const fragment = (xp: string) => {
-    const m = /^\/body(?:\[1\])?\/DocFragment(?:\[(\d+)\])?\//.exec(xp);
+    const m = /^\/body(?:\[1\])?\/DocFragment(?:\[(\d+)\])?(?=[/.]|$)/.exec(xp);
     return m ? Number(m[1] ?? 1) : null;
   };
   const fa = fragment(a);
