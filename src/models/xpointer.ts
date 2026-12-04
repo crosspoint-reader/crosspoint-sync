@@ -9,7 +9,8 @@
  *
  * Returns a negative number when `a` is earlier, positive when later, 0 when the
  * same, and null when the two can't be ordered without the book (not XPointers,
- * or siblings with different element names in the same spine item).
+ * siblings with different element names in the same spine item, or one inside
+ * the other).
  */
 export function compareXPointers(a: string, b: string): number | null {
   const pa = parse(a);
@@ -23,8 +24,9 @@ export function compareXPointers(a: string, b: string): number | null {
     if (sa.name !== sb.name) return null;
     if (sa.index !== sb.index) return sa.index - sb.index;
   }
-  // One is an ancestor of the other: the ancestor's start comes first.
-  if (pa.steps.length !== pb.steps.length) return pa.steps.length - pb.steps.length;
+  // One contains the other. A reader that saved only the element (a CrossPoint
+  // fallback names just the paragraph) may be anywhere inside it.
+  if (pa.steps.length !== pb.steps.length) return null;
   return pa.offset - pb.offset;
 }
 

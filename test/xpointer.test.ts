@@ -12,10 +12,11 @@ describe('compareXPointers', () => {
     expect(compareXPointers(p('5]/body/div/p[3]/text().40'), p('5]/body/div/p[3]/text().12'))).toBeGreaterThan(0);
     expect(compareXPointers(p('5]/body/div/p[3]/text()[2].0'), p('5]/body/div/p[3]/text().80'))).toBeGreaterThan(0);
     expect(compareXPointers(p('5]/body/div/p[3]/text().40'), p('5]/body/div/p[3]/text().40'))).toBe(0);
-    expect(compareXPointers(p('5]/body/div'), p('5]/body/div/p[3]/text().40'))).toBeLessThan(0);
   });
   it('gives no order when the book is needed or the value is not an XPointer', () => {
     expect(compareXPointers(p('5]/body/h2/text().4'), p('5]/body/p[3]/text().0'))).toBeNull();
+    expect(compareXPointers(p('5]/body/div/p[3]'), p('5]/body/div/p[3]/text().40'))).toBeNull();
+    expect(compareXPointers(p('5]/body'), p('5]/body/div/p[3]/text().40'))).toBeNull();
     expect(compareXPointers('57', '60')).toBeNull();
     expect(compareXPointers('at-0.4', p('2]/body'))).toBeNull();
   });
