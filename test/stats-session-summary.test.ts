@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DOC, makeTestApp, registerUser } from './helpers.js';
+import { hasReadingTime } from '../app/src/readingHistory.js';
 
 afterEach(() => vi.useRealTimers());
 
@@ -29,7 +30,7 @@ describe('account-wide measured reading sessions', () => {
     const snapshot = (device_id: string, seconds: number, sessions: number, daily: { date: string; seconds: number }[]) =>
       put('global', { device_id, device: 'Reader', v: 5, seconds, sessions, daily, pages: 0, completed: 0,
         tod: [0, 0, 0, 0], dow: [0, 0, 0, 0, 0, 0, 0], anchor_day: 0, history_b64: '', streak: 0 });
-    return { app, get, put, session, snapshot };
+    return { app, headers, get, put, session, snapshot };
   }
 
   it('counts stock firmware uploads without snapshots, including retries and local dates', async () => {
@@ -39,16 +40,42 @@ describe('account-wide measured reading sessions', () => {
     const body = { device_id: 'reader', items };
     expect(await f.put('sessions', body)).toMatchObject({ accepted_session_ids: ['a', 'b'], refused: [] });
     await f.put('sessions', body);
-    expect(await f.get('summary')).toMatchObject({ seconds: 4500, sessions: 2, daily: [
+    const summary = await f.get('summary');
+    expect(hasReadingTime(summary)).toBe(true);
+    expect(summary.devices).toEqual([{ device_id: 'reader', device: '', updated_at: Date.now() / 1000 }]);
+    expect(summary).toMatchObject({ seconds: 4500, sessions: 2, daily: [
       { date: '2026-10-23', seconds: 1800 }, { date: '2026-10-24', seconds: 2700 },
     ] });
     expect(await f.get('overview')).toMatchObject({ seconds: 4500, sessions: 2, today_seconds: 2700,
       week_seconds: 4500, reading_days: 2 });
     const other = await registerUser(f.app);
     expect(await (await f.app.request('/api/v1/stats/summary', { headers: other.headers })).json())
-      .toMatchObject({ seconds: 0, sessions: 0, daily: [] });
+      .toMatchObject({ seconds: 0, sessions: 0, daily: [], devices: [] });
   });
 
+  it('uses the latest named progress for a session-only device, scoped to the account', async () => {
+    const f = await fixture();
+    const progress = async (headers: Record<string, string>, document: string, device: string, device_id: string) => {
+      const res = await f.app.request('/syncs/progress', { method: 'PUT', headers,
+        body: JSON.stringify({ document, device, device_id, percentage: 0.2, progress: '1' }) });
+      expect(res.status).toBe(200);
+    };
+    await progress(f.headers, DOC, 'Old name', 'reader');
+    vi.setSystemTime(new Date('2026-10-24T18:01:00Z'));
+    await progress(f.headers, 'b'.repeat(32), 'CrossPoint', 'reader');
+    const other = await registerUser(f.app);
+    vi.setSystemTime(new Date('2026-10-24T18:02:00Z'));
+    await progress(other.headers, DOC, 'Other account', 'reader');
+    await f.put('sessions', { device_id: 'reader', items: [f.session('s', '2026-10-24T12:00:00Z', 120)] });
+    await f.put('sessions', { device_id: 'unnamed', items: [f.session('u', '2026-10-24T13:00:00Z', 120)] });
+    const summary = await f.get('summary');
+    expect(summary.devices).toHaveLength(2);
+    expect(summary.devices).toEqual(expect.arrayContaining([
+      { device_id: 'reader', device: 'CrossPoint', updated_at: Date.now() / 1000 },
+      { device_id: 'unnamed', device: '', updated_at: Date.now() / 1000 },
+    ]));
+    expect(hasReadingTime(summary)).toBe(true);
+  });
   it('preserves independent devices and historical snapshots without adding overlapping totals twice', async () => {
     const f = await fixture();
     const date = '2026-10-24';
@@ -60,7 +87,14 @@ describe('account-wide measured reading sessions', () => {
     await f.put('sessions', { device_id: 'mixed', items: [
       f.session('m2', date + 'T11:00:00Z', 2400), f.session('m3', date + 'T12:00:00Z', 600),
     ] });
-    expect(await f.get('summary')).toMatchObject({ seconds: 14700, sessions: 8, daily: [{ date, seconds: 14700 }] });
+    const summary = await f.get('summary');
+    expect(summary).toMatchObject({ seconds: 14700, sessions: 8, daily: [{ date, seconds: 14700 }] });
+    expect(summary.devices).toHaveLength(3);
+    expect(summary.devices).toEqual(expect.arrayContaining([
+      expect.objectContaining({ device_id: 'legacy', device: 'Reader' }),
+      expect.objectContaining({ device_id: 'mixed', device: 'Reader' }),
+      expect.objectContaining({ device_id: 'stock', device: '' }),
+    ]));
     expect(await f.get('overview')).toMatchObject({ seconds: 14700, sessions: 8, today_seconds: 14700 });
   });
 });

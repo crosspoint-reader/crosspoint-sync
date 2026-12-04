@@ -666,6 +666,8 @@ Server-side aggregate across all of the user's devices:
 
 - seconds and session counts are reconciled per device with measured sessions before summing;
 - other scalars and `tod`/`dow` are summed;
+- `devices` includes snapshot-reporting and session-only readers, using the latest known progress
+  device name for readers without a snapshot (empty if unknown);
 - history bitmaps are **OR-ed after re-anchoring** to the newest `anchor_day` (each device's bits
   shift by its anchor delta; days older than the 730-day window drop);
 - `streak` = max(longest run in the combined bitmap, any device-reported streak);

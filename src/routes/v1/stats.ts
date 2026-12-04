@@ -388,6 +388,21 @@ export function statsRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
   app.get('/stats/summary', (c) => {
     const user = c.get('user');
     const { rows, imported, summary, daily } = summaryFor(user.id);
+    // Session-only readers contribute time even without a global snapshot.
+    // Keep their real device IDs and use the latest known name from progress.
+    const sessionDevices = db.prepare(`
+      SELECT s.device_id,
+        COALESCE((SELECT p.device FROM progress p
+          WHERE p.user_id = s.user_id AND p.device_id = s.device_id AND p.device <> ''
+          ORDER BY p.updated_at DESC, p.document LIMIT 1), '') AS device,
+        MAX(s.created_at) AS updated_at
+      FROM reading_sessions s
+      WHERE s.user_id = ? AND NOT EXISTS (
+        SELECT 1 FROM stats_device_global g WHERE g.user_id = s.user_id AND g.device_id = s.device_id
+      )
+      GROUP BY s.device_id
+      ORDER BY s.device_id
+    `).all(user.id) as { device_id: string; device: string; updated_at: number }[];
     return c.json({
       ...summary,
       daily: [...daily].sort(([a], [b]) => a.localeCompare(b)).map(([date, seconds]) => ({ date, seconds, minutes: seconds / 60 })),
@@ -396,7 +411,7 @@ export function statsRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
         device_id: r.device_id,
         device: r.device,
         updated_at: r.updated_at,
-      })), ...(imported.global.sessions ? [{ device_id: 'connector:bookorbit', device: 'BookOrbit', updated_at: imported.updated_at }] : [])],
+      })), ...sessionDevices, ...(imported.global.sessions ? [{ device_id: 'connector:bookorbit', device: 'BookOrbit', updated_at: imported.updated_at }] : [])],
     });
   });
 
