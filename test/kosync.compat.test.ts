@@ -235,6 +235,22 @@ describe('kosync protocol compatibility', () => {
     expect(await current()).toBe('/body/DocFragment[8]/body/h2/text().0');
   });
 
+  it('treats DocFragment with no index as DocFragment[1] (#185)', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const put = (progress: string, percentage: number, device_id: string) =>
+      app.request('/syncs/progress', {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ document: DOC, progress, percentage, device: device_id, device_id }),
+      });
+    await put('/body/DocFragment[1]/body/p/text().0', 0.2, 'crosspoint');
+    db.prepare('UPDATE progress SET updated_at = updated_at - 100').run();
+    await put('/body/DocFragment/body/h2/text().0', 0.18, 'koreader');
+    expect((await (await app.request(`/syncs/progress/${DOC}`, { headers })).json()).progress)
+      .toBe('/body/DocFragment/body/h2/text().0');
+  });
+
   it('the device that finished a book can start it again (a re-read)', async () => {
     const { app, db } = makeTestApp();
     const { headers } = await registerUser(app);
