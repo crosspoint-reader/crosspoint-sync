@@ -6,11 +6,43 @@ import { AccountImportError } from '../../models/account-data.js';
 import { HISTORY_DEVICE, importHistory, prepareHistory, type History } from '../../models/koinsight-import.js';
 import { resolveDocument, statsDocuments } from '../../models/merge.js';
 import { bookStatsFor, fanOutBookStats, statsSince, type StatsBaseline } from '../../connectors/fanout.js';
+import { FINISHED_AT } from '../../models/activity.js';
 
 const MAX_PAGES = 20_000;
 const HISTORY_LABEL = 'KOReader';
 // Page records older than this are history being filled in, not reading to report as new.
 const RECENT_READING_SECONDS = 2 * 86400;
+
+const midnight = (date: string) => Date.parse(`${date}T00:00:00Z`) / 1000;
+const isDate = (v: unknown): v is string => typeof v === 'string' && /^20\d{2}-\d{2}-\d{2}$/.test(v)
+  && Number.isFinite(midnight(v)) && new Date(midnight(v) * 1000).toISOString().startsWith(v);
+
+/** When the calendar day starting at `day` (UTC midnight) begins in `timezone`. */
+function localMidnight(day: number, timezone: string): number {
+  const format = new Intl.DateTimeFormat('en-US', { timeZone: timezone, hourCycle: 'h23', year: 'numeric', month: 'numeric',
+    day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+  const offset = (at: number) => {
+    const p = Object.fromEntries(format.formatToParts(at * 1000).map(x => [x.type, Number(x.value)]));
+    return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) / 1000 - at;
+  };
+  // A second pass settles days where the offset changes (DST).
+  return day - offset(day - offset(day));
+}
+
+/** KOReader's Finished mark from the book's sidecar, dated by the reader's local day. It
+ *  finishes the book unless the user set a status after that day, or a device has since moved the
+ *  book back from the end (a re-read). Auto and history pauses aren't the user's choice. */
+function koreaderFinish(db: DB, userId: number, document: string, marked: string, timezone: string): string | null {
+  const after = localMidnight(midnight(marked) + 86400, timezone);
+  const stored = db.prepare('SELECT status, status_at, pause_reason FROM documents WHERE user_id = ? AND document = ?')
+    .get(userId, document) as { status: string | null; status_at: number | null; pause_reason: string | null } | undefined;
+  if (stored?.status === 'finished') return null;
+  const automatic = stored?.status === 'paused' && stored.pause_reason !== 'manual';
+  if (!automatic && (stored?.status_at ?? 0) >= after) return null;
+  const reread = db.prepare(`SELECT 1 FROM progress_log WHERE user_id = ? AND document = ? AND device_id != ?
+    AND at >= ? AND percentage < ? LIMIT 1`).get(userId, document, HISTORY_DEVICE, after, FINISHED_AT);
+  return reread ? null : marked;
+}
 
 export function koreaderRoutes(db: DB): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
@@ -25,6 +57,10 @@ export function koreaderRoutes(db: DB): Hono<AppEnv> {
         [book.title, book.authors].some(v => v !== null && (typeof v !== 'string' || v.length > 4096)) ||
         !Array.isArray(pages) || !pages.length || pages.length > MAX_PAGES) {
       return c.json({ message: 'Send a book, time zone and 1–20,000 page records (version 1).' }, 400);
+    }
+    const summary = body.summary;
+    if (summary !== undefined && (!summary || typeof summary.status !== 'string' || summary.status.length > 20 || !isDate(summary.modified))) {
+      return c.json({ message: 'Invalid book status. Nothing was synced for this book.' }, 400);
     }
     const now = Math.floor(Date.now() / 1000);
     if (pages.some(p => !p || ![p.page, p.total_pages, p.start_time, p.duration].every(Number.isSafeInteger) ||
@@ -84,7 +120,14 @@ export function koreaderRoutes(db: DB): Hono<AppEnv> {
         // No inferred completion: visiting an end page is not a reliable finished signal.
         const b = prepared[0];
         b.existing_history = false;
-        importHistory(db, userId, prepared, { [document]: b.status === 'finished' ? b.finished_date : null });
+        // A finish can't predate the book's first recorded day.
+        let finish = summary?.status === 'complete' ? koreaderFinish(db, userId, document, summary.modified, body.timezone) : null;
+        if (finish && b.start_date && finish < b.start_date) finish = b.start_date;
+        importHistory(db, userId, prepared, { [document]: finish ?? (b.status === 'finished' ? b.finished_date : null) });
+        if (finish) {
+          db.prepare(`UPDATE documents SET status = 'finished', status_at = ?, pause_reason = NULL, finished_date = ?
+            WHERE user_id = ? AND document = ?`).run(midnight(finish) + 43200, midnight(finish), userId, document);
+        }
         records = unique.size;
         synced = document;
       });

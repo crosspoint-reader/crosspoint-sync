@@ -23,6 +23,24 @@ pages.page = {}; for i = 1, Sync.MAX_PAGES + 1 do pages.page[i] = 1 end
 assert(not pcall(Sync.payload, conn, book, "UTC"))
 pages.page = saved_page
 assert(not pcall(Sync.payload, conn, { md5 = "'; DROP TABLE book;--" }, "UTC"))
+local done = { status = "complete", modified = "2026-10-31" }
+assert(Sync.summary({ status = "complete", modified = "2026-10-31", note = "x" }).note == nil)
+assert(not Sync.summary({ status = "complete" }) and not Sync.summary({ status = "finished", modified = "2026-10-31" }))
+for _, bad in ipairs({ "2026-13-01", "2026-00-10", "2025-02-29", "2026-04-31", "2026-01-00" }) do
+    assert(not Sync.summary({ status = "complete", modified = bad }), bad)
+end
+assert(Sync.summary({ status = "complete", modified = "2024-02-29" }) and Sync.summary({ status = "complete", modified = "2026-12-31" }))
+assert(Sync.fingerprint("f", nil, nil, false) == "f", "Books without a status keep their old fingerprint")
+assert(Sync.fingerprint("f", done, "f", false) == "f|complete 2026-10-31")
+assert(Sync.fingerprint("f", nil, "f|complete 2026-10-31", false) == "f|complete 2026-10-31")
+assert(Sync.fingerprint("f", nil, "f|complete 2026-10-31", true) == "f")
+local open_book = { doc_settings = { readSetting = function(_, key)
+    if key == "partial_md5_checksum" then return string.rep("A", 32) end
+    return { status = "reading", modified = "2026-11-01" }
+end } }
+local current = Sync.current(open_book)
+assert(current.document == hash and current.summary.status == "reading")
+assert(not Sync.current({}))
 
 -- Drive the real plugin through mocked KOReader APIs and yielded HTTP requests.
 local queued, shown, posted, closed, timeout, settings, encoded, encoded_body, next_tick, online, saved, wifi_requests
@@ -110,10 +128,12 @@ local background = {
     end,
     cancel = function() active_worker = false end,
 }
-local library_scan
+local library_scan, library_summaries
 local real_dofile = dofile
 dofile = function(path)
-    if path:match("/library_annotations.lua$") and library_scan then return { each = library_scan } end
+    if path:match("/library_annotations.lua$") and (library_scan or library_summaries) then
+        return { each = library_scan, summaries = library_summaries }
+    end
     if path:match("/background.lua$") then return background end
     if path:match("/transport.lua$") then return { install = function() assert(in_worker) end } end
     return real_dofile(path)
@@ -150,6 +170,26 @@ assert(coroutine.resume(thread, { code = 200, body = { version = 1, document = h
 assert(coroutine.status(thread) == "dead" and closed and not timeout and not plugin.busy)
 assert(shown[#shown].text:find("1 books of history synced to CrossPoint.", 1, true))
 assert(shown[#shown].text:find("Annotation books checked: 0; acknowledged changes: 0.", 1, true))
+
+-- A full sync sends each book's KOReader status; automatic syncs keep it and send the open book's.
+reset()
+library_summaries = function() return { [hash] = done } end
+plugin, thread = start()
+assert(posted[#posted].summary == done)
+assert(coroutine.resume(thread, { code = 200, body = { version = 1, document = hash, accepted = 2 } }))
+assert(plugin.sent[hash]:find("|complete 2026-10-31", 1, true))
+library_summaries = nil
+local before_auto = #posted
+plugin:sync(true)
+thread = coroutine.create(queued)
+assert(coroutine.resume(thread))
+assert(coroutine.status(thread) == "dead" and #posted == before_auto)
+plugin.ui.doc_settings = open_book.doc_settings
+plugin:sync(true)
+thread = coroutine.create(queued)
+assert(coroutine.resume(thread))
+assert(#posted == before_auto + 1 and posted[#posted].summary.status == "reading")
+assert(coroutine.resume(thread, { code = 200, body = { version = 1, document = hash, accepted = 2 } }))
 
 reset()
 plugin, thread = start()
