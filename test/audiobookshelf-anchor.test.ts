@@ -64,3 +64,18 @@ it('calibrates an Audiobookshelf book: pulls and pushes map through the anchor',
   await app.request(`/api/v1/connectors/audiobookshelf/anchor/${DOC}`, { method: 'DELETE', headers });
   expect((await (await app.request(`/api/v1/connectors/audiobookshelf/tracks/${DOC}`, { headers })).json()).anchor).toBeNull();
 });
+
+it('does not ask to link again when the refused Audiobookshelf key was replaced', async () => {
+  let db: any;
+  const http: HttpTransport = async () => {
+    upsertAccount(db, 1, 'audiobookshelf', { server: 'abs.test', token: 'new' }, null);
+    return { status: 401, json: async () => null, text: async () => '' };
+  };
+  const server = makeTestApp({}, { connectorTransport: http });
+  db = server.db;
+  const { headers } = await registerUser(server.app);
+  upsertAccount(db, 1, 'audiobookshelf', { server: 'abs.test', token: 'k' }, null);
+  saveMatch(db, 1, 'audiobookshelf', DOC, { externalId: 'li_1', externalEdition: '4000', confidence: 1 }, 'manual');
+  expect((await server.app.request(`/api/v1/connectors/audiobookshelf/tracks/${DOC}`, { headers })).status).toBe(502);
+  expect(db.prepare("SELECT status FROM connector_accounts WHERE connector_id = 'audiobookshelf'").get()).toMatchObject({ status: 'ok' });
+});

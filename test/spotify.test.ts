@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DOC, makeTestApp, md5, registerUser } from './helpers.js';
 import { resetEncryptionKeyCache } from '../src/crypto/secrets.js';
-import type { HttpTransport } from '../src/connectors/types.js';
+import { SAVE_CREDENTIAL, type HttpTransport, type SavableCredential } from '../src/connectors/types.js';
 import { pollConnector, pollSpotify } from '../src/connectors/fanin.js';
-import { decryptCredential, getAccount, getMatchAnchor, revealConnector, saveMatch, setMatchAnchor, upsertAccount } from '../src/connectors/store.js';
+import { decryptCredential, getAccount, getMatchAnchor, revealConnector, saveMatch, setMatchAnchor, stillLinkedAs, upsertAccount } from '../src/connectors/store.js';
 import {
   advance,
   CLIENT_ID_REJECTED,
@@ -984,3 +984,74 @@ describe('spotify: bring your own Client ID', () => {
 });
 
 const escape = (s: string) => s.replace(/'/g, '&#39;');
+
+describe('spotify link replaced mid-request', () => {
+  const stored = (db: any) => decryptCredential(getAccount(db, 1, 'spotify')!);
+  const status = (db: any) => getAccount(db, 1, 'spotify')!.status;
+
+  async function setup(credential: Record<string, unknown>, onCall: (db: any, url: string) => number | null) {
+    const f = fakeSpotify({
+      'POST /api/token': [200, { access_token: 'at2', refresh_token: 'rt2', expires_in: 3600 }],
+      'GET /me/audiobooks': [200, { items: [{ id: 'a1', name: 'Dune', authors: [{ name: 'Frank Herbert' }] }], next: null }],
+      'GET /audiobooks/a1/chapters': [200, { items: CHAPTERS, next: null }],
+      'GET /me/player': [204, null],
+    });
+    let db: any;
+    const transport: HttpTransport = async (url, init) => {
+      const res = await f.transport(url, init);
+      const refusal = onCall(db, url);
+      return refusal ? { ...res, status: refusal } : res;
+    };
+    const server = makeTestApp({}, { connectorTransport: transport });
+    db = server.db;
+    const { headers } = await registerUser(server.app);
+    upsertAccount(db, 1, 'spotify', credential, null);
+    await server.app.request('/api/v1/documents', {
+      method: 'PUT', headers, body: JSON.stringify({ items: [{ document: DOC, title: 'Dune', author: 'Frank Herbert' }] }),
+    });
+    return { db, headers, app: server.app, f };
+  }
+
+  it.each(['position', 'sync'])('does not ask to link again when the token refused on %s was replaced', async (route) => {
+    let replace = true;
+    const { app, db, headers } = await setup(fresh(), (d, url) => {
+      if (!replace || !url.includes('/audiobooks/a1/chapters')) return null;
+      upsertAccount(d, 1, 'spotify', { ...fresh(), access_token: 'new' }, null);
+      return 401;
+    });
+    saveMatch(db, 1, 'spotify', DOC, { externalId: 'a1', confidence: 1 }, 'manual');
+    const res = await app.request(`/api/v1/connectors/spotify/${route}/${DOC}`, { method: route === 'sync' ? 'POST' : 'GET', headers });
+    replace = false;
+    expect(res.status).toBe(502);
+    expect(status(db)).toBe('ok');
+  });
+
+  it('still asks to link again when the stored token is refused', async () => {
+    const { app, db, headers } = await setup(fresh(), (_d, url) => (url.includes('/audiobooks/a1/chapters') ? 401 : null));
+    saveMatch(db, 1, 'spotify', DOC, { externalId: 'a1', confidence: 1 }, 'manual');
+    await app.request(`/api/v1/connectors/spotify/position/${DOC}`, { headers });
+    expect(status(db)).toBe('needs_reauth');
+  });
+
+  it('goes on with the token that matching refreshed', async () => {
+    const { app, db, headers, f } = await setup({ ...fresh(), expires_at: 1 }, () => null);
+    expect((await app.request(`/api/v1/connectors/spotify/position/${DOC}`, { headers })).status).toBe(200);
+    expect(f.calls.filter((c) => c.url.includes('/api/token'))).toHaveLength(1);
+    expect(stored(db)).toMatchObject({ refresh_token: 'rt2' });
+  });
+
+  it('does not let a refresh of the old link save over the new one', async () => {
+    const { db } = await setup(fresh(), () => null);
+    const row = getAccount(db, 1, 'spotify')!;
+    const old = decryptCredential(row, db) as SavableCredential;
+    old.access_token = 'refreshed';
+    old[SAVE_CREDENTIAL]!();
+    expect(stored(db)).toMatchObject({ access_token: 'refreshed' });
+    expect(stillLinkedAs(db, row)).toBe(true);
+    upsertAccount(db, 1, 'spotify', { ...fresh(), access_token: 'new' }, null);
+    old.access_token = 'late';
+    old[SAVE_CREDENTIAL]!();
+    expect(stored(db)).toMatchObject({ access_token: 'new' });
+    expect(stillLinkedAs(db, row)).toBe(false);
+  });
+});

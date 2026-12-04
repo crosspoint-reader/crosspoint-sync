@@ -4,6 +4,7 @@ import { resetEncryptionKeyCache } from '../src/crypto/secrets.js';
 import type { HttpTransport, OutboundEvent } from '../src/connectors/types.js';
 import { drainQueue } from '../src/connectors/runner.js';
 import { claimReady } from '../src/connectors/queue.js';
+import { upsertAccount } from '../src/connectors/store.js';
 import { seekquelBase, seekquelConnector } from '../src/connectors/seekquel.js';
 import { upsertAccount } from '../src/connectors/store.js';
 import { upsertProgress } from '../src/routes/kosync.js';
@@ -918,5 +919,29 @@ describe('seekquel connector (end to end)', () => {
     expect((await poll.json()).status).toBe('error');
     const list = await (await app.request('/api/v1/connectors', { headers })).json();
     expect(list.connectors.find((c: { id: string }) => c.id === 'seekquel').linked).toBe(false);
+  });
+
+  it('does not ask to link again when the refused key was replaced while it was being used', async () => {
+    const fake = fakeTransport();
+    const { app, db, headers } = await linkSeekquel(fake);
+    const userId = Number((db.prepare('SELECT id FROM users LIMIT 1').get() as { id: number }).id);
+    await app.request('/syncs/progress', {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ document: DOC, progress: '/body/p[2]', percentage: 0.5, device_id: 'd1', metadata: { title: 'Piranesi', authors: 'Susanna Clarke' } }),
+    });
+    const replacedMidPush: HttpTransport = async (url, init) => {
+      const res = await fake.transport(url, init);
+      if (init.method !== 'PUT') return res;
+      upsertAccount(db, userId, 'seekquel', { server: SERVER, key: 'WXYZ-ABCD-EFGH-JKLM' }, 'Seekquel');
+      return { ...res, status: 401 };
+    };
+    await drainQueue(db, replacedMidPush, 10);
+    expect(db.prepare("SELECT status FROM connector_accounts WHERE connector_id = 'seekquel'").get()).toMatchObject({ status: 'ok' });
+
+    await drainQueue(db, fake.transport, 10);
+    const last = fake.calls.filter((c) => c.method === 'PUT' && c.url === `${SERVER}/syncs/progress`).at(-1);
+    expect(last?.headers?.['x-auth-user']).toBe('WXYZ-ABCD-EFGH-JKLM');
+    expect(claimReady(db, 10)).toHaveLength(0);
   });
 });

@@ -118,6 +118,11 @@ export function getAccount(db: DB, userId: number, connectorId: string): Account
   );
 }
 
+/** False once the link was replaced or removed. A token the connector refreshed saves onto the row it was read from, so it still counts. */
+export function stillLinkedAs(db: DB, account: AccountRow): boolean {
+  return getAccount(db, account.user_id, account.connector_id)?.cred_enc === account.cred_enc;
+}
+
 export function listAccounts(db: DB, userId: number): AccountRow[] {
   return db
     .prepare('SELECT * FROM connector_accounts WHERE user_id = ?')
@@ -130,10 +135,11 @@ export function decryptCredential(row: AccountRow, db?: DB): Credential {
   if (db) {
     cred[SAVE_CREDENTIAL] = () => {
       const enc = encryptSecret(JSON.stringify(cred));
-      db.prepare('UPDATE connector_accounts SET cred_enc = ?, updated_at = ? WHERE user_id = ? AND connector_id = ?').run(
-        enc, nowSeconds(), row.user_id, row.connector_id
+      // Only over the credential this copy was read from: a link replaced meanwhile keeps its own.
+      const saved = db.prepare('UPDATE connector_accounts SET cred_enc = ?, updated_at = ? WHERE user_id = ? AND connector_id = ? AND cred_enc = ?').run(
+        enc, nowSeconds(), row.user_id, row.connector_id, row.cred_enc
       );
-      row.cred_enc = enc;
+      if (saved.changes) row.cred_enc = enc;
     };
   }
   return cred;
