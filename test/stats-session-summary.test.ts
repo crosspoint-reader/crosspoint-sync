@@ -96,6 +96,42 @@ describe('account-wide measured reading sessions', () => {
     expect(overview).toMatchObject({ seconds: 6000, week_seconds: 6000, today_seconds: 2400 });
     expect(overview.week_seconds).toBeLessThanOrEqual(overview.seconds);
   });
+  it('reconciles a midnight-crossing session with both local day counters', async () => {
+    const f = await fixture();
+    await f.snapshot('mixed', 1600, 1, [
+      { date: '2026-10-23', seconds: 1000 }, { date: '2026-10-24', seconds: 600 },
+    ]);
+    // UTC-05:00: 23:43:20 local, exactly 1000 seconds before midnight.
+    const items = [f.session('midnight', '2026-10-24T04:43:20Z', 1600, -300)];
+    await f.put('sessions', { device_id: 'mixed', items });
+    await f.put('sessions', { device_id: 'mixed', items });
+    expect(await f.get('summary')).toMatchObject({ seconds: 1600, sessions: 1, daily: [
+      { date: '2026-10-23', seconds: 1000 }, { date: '2026-10-24', seconds: 600 },
+    ] });
+    expect(await f.get('overview')).toMatchObject({ seconds: 1600, sessions: 1,
+      today_seconds: 600, week_seconds: 1600, reading_days: 2, current_streak: 2 });
+    expect((await f.get('activity')).reading_days).toEqual(['2026-10-23', '2026-10-24']);
+  });
+
+  it('conserves measured time and session counts across multiple local dates with pauses', async () => {
+    const f = await fixture();
+    // Local 23:59:59 through 00:00:01 on the second following date (UTC+05:30).
+    // Cumulative rounding distributes 86401 measured seconds over 86402 elapsed.
+    const start = Date.parse('2026-10-22T18:29:59Z') / 1000;
+    const item = { ...f.session('long', '2026-10-22T18:29:59Z', 86401, 330),
+      ended_at: start + 86402 };
+    await f.put('sessions', { device_id: 'stock', items: [item] });
+    const summary = await f.get('summary');
+    expect(summary).toMatchObject({ seconds: 86401, sessions: 1, daily: [
+      { date: '2026-10-22', seconds: 1 },
+      { date: '2026-10-23', seconds: 86399 },
+      { date: '2026-10-24', seconds: 1 },
+    ] });
+    expect((await f.get('activity')).reading_days).toEqual(['2026-10-22', '2026-10-23', '2026-10-24']);
+    expect(await f.get('overview')).toMatchObject({ seconds: 86401, sessions: 1, today_seconds: 1,
+      week_seconds: 86401, reading_days: 3, current_streak: 3 });
+  });
+
   it('preserves independent devices and historical snapshots without adding overlapping totals twice', async () => {
     const f = await fixture();
     const date = '2026-10-24';

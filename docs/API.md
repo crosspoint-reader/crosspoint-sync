@@ -590,10 +590,13 @@ Stable IDs still allow cumulative updates at successive save points.
 Session uploads do not modify stored cumulative counters. Account-wide summary
 and unfiltered overview reconcile measured seconds and session counts with
 cumulative totals per device, taking the larger value rather than adding
-overlapping totals. Daily seconds use the larger value per device and local
-date, using the session's recorded offset. All-time seconds use the greater of
-the cumulative snapshot and the sum of those reconciled daily totals for each
-device. Measured local dates also contribute to activity reading days and streaks.
+overlapping totals. Public profiles use the same reconciled reading time.
+Daily seconds use the larger value per device and local date, using the
+session's recorded offset. Sessions spanning midnight are split across local
+dates before reconciliation; measured seconds are allocated in proportion to
+the elapsed span, with cumulative rounding preserving the total. All-time
+seconds use the greater of the cumulative snapshot and the sum of those
+reconciled daily totals for each device. Measured local dates also contribute to activity reading days and streaks.
 Other snapshot fields remain unchanged.
 Linked, enabled BookOrbit accounts
 export measured sessions for matched books in bounded background passes. A stable

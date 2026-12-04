@@ -1,3 +1,4 @@
+import { sessionDays, type MeasuredSession } from './reading-sessions.js';
 import type { DB } from '../db/db.js';
 import { combineBookStats, type BookStatsSnapshot } from './stats.js';
 import { resolveDocument, statsAliases, statsDocuments } from './merge.js';
@@ -264,12 +265,14 @@ export function readingActivity(db: DB, userId: number, tz: ActivityTimezone, op
   const imported = readBookorbitStats(db, userId);
   // Session dates use the recorded local offset, just like the daily stats.
   // Do not create synthetic progress events or page counts for these dates.
-  const measuredDays = db.prepare(`
-    SELECT DISTINCT date(started_at + utc_offset_minutes * 60, 'unixepoch') AS date
-    FROM reading_sessions WHERE user_id = ? AND seconds > 0
-  `).all(userId) as { date: string }[];
+  const measuredDays = new Set<string>();
+  for (const session of db.prepare(
+    'SELECT started_at, ended_at, seconds, utc_offset_minutes FROM reading_sessions WHERE user_id = ? AND seconds > 0'
+  ).iterate(userId) as Iterable<MeasuredSession>) {
+    for (const { date } of sessionDays(session)) measuredDays.add(date);
+  }
   activity.reading_days = [...new Set([
-    ...activity.reading_days, ...imported.daily.map((d) => d.date), ...measuredDays.map((d) => d.date),
+    ...activity.reading_days, ...imported.daily.map((d) => d.date), ...measuredDays,
   ])].sort();
   return activity;
 }
