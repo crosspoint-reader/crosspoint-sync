@@ -203,9 +203,20 @@ export function shareText(meta, limit = Infinity) {
   return `\u201C${quote}${tail}`
 }
 
-export function clippingMarkdown(meta) {
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+
+export function clippingMarkdown(meta, limit = Infinity) {
   const quote = meta.quote.trim().split(/\r\n?|\n/).map((line) => line ? `> ${line}` : '>').join('\n')
-  return `${quote}\n\n— ${byline(meta).replace(/\s+/g, ' ')}`
+  const attribution = `\n\n— ${byline(meta).replace(/\s+/g, ' ')}`
+  const full = quote + attribution
+  if (full.length <= limit) return full
+
+  const parts = Array.from(graphemes.segment(quote), ({ segment }) => segment)
+  const credit = Array.from(graphemes.segment(attribution), ({ segment }) => segment)
+  if (parts.length + credit.length <= limit) return full
+  if (credit.length > limit - 3) return `> …${credit.slice(0, limit - 4).join('').trimEnd()}…`
+  const excerpt = parts.slice(0, limit - credit.length - 1).join('').replace(/\n> ?$/, '').trimEnd()
+  return `${excerpt === '>' ? '> ' : excerpt}…${attribution}`
 }
 
 export const canShareMarkdown = (text) =>
@@ -307,8 +318,24 @@ function openPost(url) {
   window.open(url, '_blank', 'noopener')
 }
 
-export function postMarkdown(platform, text, meta) {
-  return openPost(platform.url(text, meta))
+export async function postMarkdown(platform, meta, copy) {
+  const url = platform.url(clippingMarkdown(meta, platform.limit), meta)
+  if (!copy) return openPost(url)
+
+  const copying = copy()
+  if (isApp) {
+    const copied = await copying
+    await openPost(url)
+    return copied ? 'copied' : 'opened'
+  }
+
+  // Reserve the tab during the click, while clipboard access is still pending.
+  const destination = window.open('', '_blank')
+  if (destination) destination.opener = null
+  const copied = await copying
+  if (!destination || destination.closed) return 'blocked'
+  destination.location.replace(url)
+  return copied ? 'copied' : 'opened'
 }
 
 export function postMicroblogInApp(text) {

@@ -81,23 +81,24 @@ export default function ShareSheet({ heading, meta, render, renderKey, onClose, 
     }, () => 'Alt text copied to the clipboard.')
   }
 
-  function openComposer(platform, text) {
-    return isApp && ios && platform.id === 'microblog'
-      ? postMicroblogInApp(text)
-      : postMarkdown(platform, text, meta)
-  }
-
   function post(platform) {
-    if (textMode) return act(() => openComposer(platform, markdown), () => null)
+    const microblogApp = isApp && ios && platform.id === 'microblog'
+    if (textMode) {
+      return act(() => microblogApp ? postMicroblogInApp(markdown) : postMarkdown(platform, meta), () => null)
+    }
     return act(async () => {
-      const copied = clipping
-        ? await copyImage(card.blob, meta, { imageOnly: true })
-        : await postTo(platform, card.blob, meta)
-      if (clipping) await openComposer(platform, clippingMarkdown(meta))
+      if (!clipping) return await postTo(platform, card.blob, meta) ? 'copied' : 'opened'
+      const copy = () => copyImage(card.blob, meta, { imageOnly: true })
+      if (!microblogApp) return postMarkdown(platform, meta, copy)
+      const copied = await copy()
+      await postMicroblogInApp(clippingMarkdown(meta))
       return copied ? 'copied' : 'opened'
-    }, (result) => result === 'copied'
-      ? `Image copied. Paste it into your ${platform.name} post.`
-      : `Opened ${platform.name}. Save the image to attach it.`)
+    }, (result) => {
+      if (result === 'blocked') return `Allow pop-ups to open your ${platform.name} draft.`
+      return result === 'copied'
+        ? `Image copied. Paste it into your ${platform.name} post.`
+        : `Opened ${platform.name}. Save the image to attach it.`
+    })
   }
 
   return (

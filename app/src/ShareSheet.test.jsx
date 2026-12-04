@@ -80,11 +80,42 @@ it('opens named destinations directly and reserves the native chooser for Share'
   await waitFor(() => expect(share).toHaveBeenCalledExactlyOnceWith({ text: markdown }))
 })
 
-it('shares only the image file from the mobile image preview', async () => {
-  const share = vi.fn().mockResolvedValue(undefined)
+it('fits Bluesky drafts within 300 graphemes and keeps the full clipboard text', async () => {
   const open = vi.spyOn(window, 'open').mockImplementation(() => null)
   const writeText = vi.fn().mockResolvedValue(undefined)
-  const write = vi.fn().mockResolvedValue(undefined)
+  vi.stubGlobal('navigator', { userAgent: 'iPhone', clipboard: { writeText } })
+  const emoji = '🧑🏽‍🚀'
+  const quote = emoji.repeat(310)
+  const attribution = '\n\n— The Book, The Author'
+  const view = render(
+    <ShareSheet
+      clipping
+      heading="Share clipping"
+      meta={{ quote, title: 'The Book', author: 'The Author' }}
+      render={() => new Promise(() => {})}
+      renderKey="clip"
+      onClose={() => {}}
+    />,
+  )
+
+  fireEvent.click(view.getByRole('button', { name: 'Text' }))
+  fireEvent.click(view.getByRole('button', { name: 'Copy Markdown' }))
+  await view.findByText('Markdown copied to the clipboard.')
+  expect(writeText).toHaveBeenCalledWith(`> ${quote}${attribution}`)
+
+  fireEvent.click(view.getByRole('button', { name: 'Bluesky' }))
+  const [[url]] = open.mock.calls
+  const draft = `> ${emoji.repeat(300 - attribution.length - 3)}…${attribution}`
+  expect(new URL(url).searchParams.get('text')).toBe(draft)
+})
+
+it('shares only the image file from the mobile image preview', async () => {
+  const share = vi.fn().mockResolvedValue(undefined)
+  const destination = { opener: window, location: { replace: vi.fn() }, closed: false }
+  const open = vi.spyOn(window, 'open').mockReturnValue(destination)
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  let finishCopy
+  const write = vi.fn(() => new Promise((resolve) => { finishCopy = resolve }))
   vi.stubGlobal('ClipboardItem', class {
     constructor(parts) { this.parts = parts }
   })
@@ -112,9 +143,13 @@ it('shares only the image file from the mobile image preview', async () => {
   const mastodon = view.getByRole('button', { name: 'Mastodon' })
   await waitFor(() => expect(mastodon.disabled).toBe(false))
   fireEvent.click(mastodon)
+  expect(open).toHaveBeenCalledExactlyOnceWith('', '_blank')
+  expect(destination.opener).toBeNull()
+  expect(destination.location.replace).not.toHaveBeenCalled()
+  finishCopy()
   const markdown = '> A line\n\n— The Book'
-  await waitFor(() => expect(open).toHaveBeenCalledWith(
-    `https://share.joinmastodon.org/#text=${encodeURIComponent(markdown)}`, '_blank', 'noopener',
+  await waitFor(() => expect(destination.location.replace).toHaveBeenCalledWith(
+    `https://share.joinmastodon.org/#text=${encodeURIComponent(markdown)}`,
   ))
   expect(write).toHaveBeenCalledExactlyOnceWith([{ parts: { 'image/png': expect.any(Blob) } }])
   expect(writeText).toHaveBeenCalledTimes(1)
