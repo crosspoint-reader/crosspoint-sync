@@ -26,6 +26,7 @@ export function deleteKosyncUserData(db: DB, userId: number, username: string, {
       'news_kagi_settings',
       'news_articles',
       'news_feeds',
+      'opds_sources',
       'bookorbit_session_destination',
       'reading_sessions',
       'reader_history_pages',

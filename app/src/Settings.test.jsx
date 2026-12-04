@@ -8,7 +8,7 @@ vi.mock('./api.js', () => ({
   showUntitled: vi.fn(() => false),
   setShowUntitled: vi.fn(),
   cached: { readingGoals: () => null },
-  api: { candidates: vi.fn(), searchConnector: vi.fn(), exportAccount: vi.fn(), importAccount: vi.fn(), oauthBegin: vi.fn(), oauthComplete: vi.fn(), connectors: vi.fn(), linkConnector: vi.fn(), setClientId: vi.fn(), removeClientId: vi.fn(), syncConnector: vi.fn(), unlinkConnector: vi.fn(), clearData: vi.fn(), deleteAccount: vi.fn(), autoPause: vi.fn(), setAutoPause: vi.fn(), crossPaperCounts: vi.fn(), setCrossPaperCounts: vi.fn(async () => ({ include_finished: true })), profile: vi.fn(), setProfile: vi.fn(), setDisplayName: vi.fn(), recoveryToken: vi.fn(() => Promise.resolve({ token: null })), newRecoveryToken: vi.fn() },
+  api: { setOpds: vi.fn(), opdsSources: vi.fn(), addOpdsSource: vi.fn(), removeOpdsSource: vi.fn(), candidates: vi.fn(), searchConnector: vi.fn(), exportAccount: vi.fn(), importAccount: vi.fn(), oauthBegin: vi.fn(), oauthComplete: vi.fn(), connectors: vi.fn(), linkConnector: vi.fn(), setClientId: vi.fn(), removeClientId: vi.fn(), syncConnector: vi.fn(), unlinkConnector: vi.fn(), clearData: vi.fn(), deleteAccount: vi.fn(), autoPause: vi.fn(), setAutoPause: vi.fn(), crossPaperCounts: vi.fn(), setCrossPaperCounts: vi.fn(async () => ({ include_finished: true })), profile: vi.fn(), setProfile: vi.fn(), setDisplayName: vi.fn(), recoveryToken: vi.fn(() => Promise.resolve({ token: null })), newRecoveryToken: vi.fn() },
 }))
 vi.mock('./shareCard.js', async (actual) => ({ ...(await actual()), saveFile: vi.fn() }))
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }))
@@ -45,18 +45,18 @@ it('only offers the finished CrossPaper count while CrossPaper is shown, default
   const props = { session: { ...session, username: 'reader' }, theme: ['system', vi.fn()], onSession: vi.fn(), onLogout: vi.fn() }
   const { unmount } = render(<Settings {...props} />)
   const show = screen.getByRole('switch', { name: 'Show CrossPaper' })
-  const count = screen.getByRole('switch', { name: 'Count CrossPaper editions as finished books' })
+  const count = screen.getByRole('switch', { name: 'Count CrossPaper editions as books' })
   expect(count.getAttribute('aria-checked')).toBe('false')
   fireEvent.click(count)
   await waitFor(() => expect(count.getAttribute('aria-checked')).toBe('true'))
   expect(api.setCrossPaperCounts).toHaveBeenCalledWith(props.session, true)
   fireEvent.click(show)
-  expect(screen.queryByRole('switch', { name: 'Count CrossPaper editions as finished books' })).toBeNull()
+  expect(screen.queryByRole('switch', { name: 'Count CrossPaper editions as books' })).toBeNull()
   fireEvent.click(show)
-  expect(screen.getByRole('switch', { name: 'Count CrossPaper editions as finished books' }).getAttribute('aria-checked')).toBe('true')
+  expect(screen.getByRole('switch', { name: 'Count CrossPaper editions as books' }).getAttribute('aria-checked')).toBe('true')
   unmount()
   render(<Settings {...props} />)
-  expect(screen.getByRole('switch', { name: 'Count CrossPaper editions as finished books' }).getAttribute('aria-checked')).toBe('true')
+  expect(screen.getByRole('switch', { name: 'Count CrossPaper editions as books' }).getAttribute('aria-checked')).toBe('true')
 })
 
 describe('LinkForm', () => {
@@ -494,4 +494,36 @@ it('shows a matching error and lets the reader retry the search', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Search' }))
   expect(await screen.findByText('The Robots of Dawn')).toBeTruthy()
   expect(screen.queryByRole('alert')).toBeNull()
+})
+
+describe('CrossPoint OPDS', () => {
+  it('is a switch: off shows no catalogs or address, on asks the server', async () => {
+    api.opdsSources.mockResolvedValue({ enabled: false, sources: [] })
+    api.setOpds.mockResolvedValue({ enabled: true })
+    render(<Settings session={{ ...session, username: 'me' }} theme={['system', () => {}]} />)
+    const toggle = await screen.findByRole('switch', { name: 'Enable CrossPoint OPDS' })
+    expect(screen.queryByText('https://sync.test/opds')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Add a catalog' })).toBeNull()
+    api.opdsSources.mockResolvedValue({ enabled: true, sources: [] })
+    fireEvent.click(toggle)
+    await waitFor(() => expect(api.setOpds).toHaveBeenCalledWith(expect.anything(), true))
+    expect(await screen.findByText('https://sync.test/opds')).toBeTruthy()
+  })
+
+  it('lists the account\'s catalogs, adds one and removes one', async () => {
+    api.opdsSources.mockResolvedValue({ enabled: true, sources: [{ id: 1, name: 'Home Library', url: 'https://books.test/opds', login: true }] })
+    api.addOpdsSource.mockResolvedValue({})
+    api.removeOpdsSource.mockResolvedValue({})
+    render(<Settings session={{ ...session, username: 'me' }} theme={['system', () => {}]} />)
+    expect(await screen.findByText('Home Library')).toBeTruthy()
+    expect(screen.getByText('https://sync.test/opds')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add a catalog' }))
+    fireEvent.change(screen.getByLabelText('Catalog address'), { target: { value: ' https://free.test/ ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add catalog' }))
+    await waitFor(() => expect(api.addOpdsSource).toHaveBeenCalledWith(expect.anything(), { url: 'https://free.test/', username: '', password: '' }))
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove Home Library' }))
+    await waitFor(() => expect(api.removeOpdsSource).toHaveBeenCalledWith(expect.anything(), 1))
+  })
 })

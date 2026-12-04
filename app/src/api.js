@@ -622,6 +622,12 @@ export const api = {
   cover: (s, doc) => call(s, `/api/v1/documents/${doc}/cover`),
   next: (s, doc) => call(s, `/api/v1/documents/${doc}/next`),
   about: (s, doc) => call(s, `/api/v1/documents/${doc}/about`),
+  // CrossPoint OPDS: once turned on, the catalogs are kept on the account and readers browse them all as one catalog at /opds.
+  setOpds: (s, enabled) => call(s, '/api/v1/opds', { method: 'PUT', body: JSON.stringify({ enabled }) }),
+  opdsSources: (s, withLogins = false) => call(s, `/api/v1/opds/sources${withLogins ? '?auth=1' : ''}`, {}, false),
+  saveOpdsSources: (s, sources) => call(s, '/api/v1/opds/sources', { method: 'PUT', body: JSON.stringify({ sources }) }),
+  addOpdsSource: (s, source) => call(s, '/api/v1/opds/sources', { method: 'POST', body: JSON.stringify(source) }),
+  removeOpdsSource: (s, id) => call(s, `/api/v1/opds/sources/${id}`, { method: 'DELETE' }),
   // CrossPaper: saved pages and RSS feeds, bundled into a daily EPUB.
   // tz closes out past days into their own editions, by the reader's local date.
   crossPaper: (s) => call(s, `/api/v1/newspaper?tz=${new Date().getTimezoneOffset()}`, {}, false),
