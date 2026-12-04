@@ -119,7 +119,7 @@ different account and verify a previously selected book cannot resolve to it.
 
 ### Importing files on mobile
 
-Share or open books (`.epub`, `.acsm`, `.md`, `.txt`), fonts (`.ttf`, `.otf`,
+Share or open books (`.epub`, `.md`, `.txt`), fonts (`.ttf`, `.otf`,
 `.cpfont`), and sleep-screen images (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`,
 `.bmp`) in CrossPoint Sync to queue them in **Send to your reader**. Imports are copied into app-owned storage and
 survive tab changes, restarts, and an unavailable reader. Tap Send when ready;
@@ -143,11 +143,3 @@ identifier `com.crosspointreader.sync.share`.
 
 See [mobile import checks](../docs/mobile-file-imports-testing.md) for native
 build and device verification.
-
-### Sending an ACSM loan
-
-On reader firmware 2.0.0 or later, enable **Settings → Connectivity → Plugins**,
-install **Protected Content** from **Send → Plugins**, and sign in on the reader’s
-web page. Send the `.acsm` from **Send → Books** or **Browse** and keep the app open
-while the reader fetches the EPUB. If the fetch fails, retry the send. Older
-readers and readers without the plugin save the `.acsm` to the card.

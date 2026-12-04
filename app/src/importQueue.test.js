@@ -8,7 +8,7 @@ let stop
 beforeEach(() => { vi.useFakeTimers(); invoke.mockReset() })
 afterEach(() => { stop?.(); vi.useRealTimers() })
 it('discovers cold-start imports and later incoming files without navigating for removals', async () => {
-  let entries = [{ id: 'one', name: 'Loan.acsm', size: 2 }]
+  let entries = [{ id: 'one', name: 'Book.acsm', size: 2 }]
   invoke.mockImplementation(async command => { if (command === 'list_imports') return entries; throw Error(command) })
   const incoming = vi.fn(), error = vi.fn(), changed = vi.fn()
   window.addEventListener('crosspoint-imports-changed', changed)

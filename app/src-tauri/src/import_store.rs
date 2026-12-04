@@ -95,7 +95,7 @@ mod tests {
     assert!(list(&root).unwrap().is_empty());
     assert!(read(&root, "../elsewhere").is_err());
     assert!(remove(&root, "..").is_err());
-    for name in ["book.epub", "loan.acsm", "notes.md", "notes.TXT", "font.TTF", "font.otf", "font.cpfont", "sleep.PNG", "sleep.jpg", "sleep.jpeg", "sleep.webp", "sleep.gif", "sleep.bmp", "link.url"] { add(&root, name, b"ok").unwrap(); }
+    for name in ["book.epub", "book.acsm", "notes.md", "notes.TXT", "font.TTF", "font.otf", "font.cpfont", "sleep.PNG", "sleep.jpg", "sleep.jpeg", "sleep.webp", "sleep.gif", "sleep.bmp", "link.url"] { add(&root, name, b"ok").unwrap(); }
     assert_eq!(list(&root).unwrap().len(), 14);
     fs::remove_dir_all(root).unwrap();
   }

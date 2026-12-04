@@ -7,9 +7,9 @@ vi.hoisted(() => {
 })
 vi.mock('./api.js', () => ({ isApp: true, api: {} }))
 vi.mock('./tabbar.js', () => ({ useNativeBack() {}, useNativeButton() {}, useSheet() {} }))
-vi.mock('./catalogs.js', async (orig) => ({ ...await orig(), loadCatalogs: vi.fn(), search: vi.fn() }))
+vi.mock('./catalogs.js', async (orig) => ({ ...await orig(), loadCatalogs: vi.fn(), search: vi.fn(), download: vi.fn(), downloads: vi.fn(), sendBook: vi.fn() }))
 import Browse from './Browse.jsx'
-import { loadCatalogs, search } from './catalogs.js'
+import { download, downloads, loadCatalogs, search, sendBook } from './catalogs.js'
 // Node's experimental storage can shadow jsdom's localStorage.
 vi.stubGlobal('localStorage', new JSDOM('', { url: 'https://app.test' }).window.localStorage)
 const catalogs = [{ id: 'a', name: 'First catalog', url: 'https://first.example/opds' }, { id: 'b', name: 'Second catalog', url: 'https://second.example/opds' }]
@@ -107,4 +107,27 @@ it('uses the cover grid for grouped single-catalog searches too', async () => {
   expect(await screen.findByRole('button', { name: /Grouped book/ })).toBeTruthy()
   expect(screen.queryByRole('heading', { name: 'A section' })).toBeNull()
   expect(screen.getAllByRole('button', { name: /Grouped book/ })).toHaveLength(1)
+})
+
+it('resends the same shelf file after leaving and reopening the book', async () => {
+  const item = { ...entry('Book'), categories: [], acquisitions: [{ href: '/fulfillment', mime: 'application/vnd.adobe.adept+xml' }] }
+  loadCatalogs.mockReturnValue(catalogs)
+  search.mockResolvedValue(feed([item]))
+  download.mockResolvedValue({ name: 'Book.acsm' })
+  downloads.mockResolvedValue([{ name: 'Book.acsm' }])
+  sendBook.mockRejectedValueOnce(new Error('Fetch timed out')).mockResolvedValueOnce({ name: 'Book.acsm', fetched: 'Book' })
+
+  const view = render(<Browse parts={['browse', 'a', 's', 'books']} />)
+  fireEvent.click(await screen.findByRole('button', { name: /Book Author/ }))
+  const parts = ['browse', 'a', 'b', item.id]
+  view.rerender(<Browse parts={parts} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Send to CrossPoint' }))
+  await screen.findByText(/Fetch timed out/)
+  view.unmount()
+
+  render(<Browse parts={parts} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Send to CrossPoint' }))
+  await screen.findByText('On your reader.')
+  expect(download).toHaveBeenCalledTimes(1)
+  expect(sendBook.mock.calls.map(([name]) => name)).toEqual(['Book.acsm', 'Book.acsm'])
 })

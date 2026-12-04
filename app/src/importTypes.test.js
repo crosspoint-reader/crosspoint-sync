@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { importKind, importRoute } from './importTypes.js'
 it.each([
- ['Book.EPUB', 'books'], ['Loan.acsm', 'books'], ['Notes.md','books'], ['Notes.txt','books'],
+ ['Book.EPUB', 'books'], ['Book.acsm', 'books'], ['Notes.md','books'], ['Notes.txt','books'],
  ['Font.ttf','fonts'], ['Font.OTF','fonts'], ['Literata_12.cpfont','fonts'],
  ['Sleep.png','wallpaper'], ['Sleep.JPG','wallpaper'], ['Sleep.jpeg','wallpaper'],
  ['Sleep.webp','wallpaper'], ['Sleep.gif','wallpaper'], ['Sleep.bmp','wallpaper'],

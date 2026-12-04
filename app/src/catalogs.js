@@ -1,7 +1,8 @@
+import SparkMD5 from 'spark-md5'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { connect, joinPath, readBytes } from './device.js'
 import { api, ipcBytes } from './api.js'
-import { forgetImport, fulfillAcsm, previousJob, readerKey } from './protectedContent.js'
+import { destinationKey, forgetImport, fulfillAcsm, previousJob, readerKey } from './protectedContent.js'
 import { optimizeEpub } from './epub/optimize.js'
 import { repairEpub } from './epub/repair.js'
 
@@ -117,12 +118,13 @@ const FORMATS = [
   ['text/markdown', 'Markdown'],
   ['text/plain', 'Text'],
   ['application/acsm', 'ACSM'],
+  ['application/vnd.adobe.adept+xml', 'ACSM'],
 ]
 export function readable(entry) {
   return entry.acquisitions
     .map((a) => {
-      const mime = /\.acsm$/i.test(a.href?.split(/[?#]/, 1)[0]) ? 'application/acsm' : a.mime
-      const rank = FORMATS.findIndex(([m]) => mime?.startsWith(m))
+      const mime = /\.acsm$/i.test(a.href?.split(/[?#]/, 1)[0]) ? 'application/acsm' : a.mime?.split(';', 1)[0].trim().toLowerCase()
+      const rank = FORMATS.findIndex(([m]) => mime === m)
       return rank < 0 ? null : { ...a, rank, label: a.title || FORMATS[rank][1] }
     })
     .filter(Boolean)
@@ -162,6 +164,24 @@ export async function storedCover(cat, url) {
   }
 }
 
+// Shelf filename → acquisition digest. Acquisition URLs may contain credentials.
+const BROWSE_COPIES = 'crosspoint-browse-copies'
+let browseCopies = new Map()
+try {
+  browseCopies = new Map(JSON.parse(localStorage.getItem(BROWSE_COPIES)))
+} catch { /* storage unavailable */ }
+
+export const browseRetryKey = (catalog, entry, href) => SparkMD5.hash(JSON.stringify([catalog, entry, href]))
+export const pendingBrowseCopy = key => [...browseCopies].find(([, acquisition]) => acquisition === key)?.[0]
+
+export function rememberBrowseCopy(name, key) {
+  if (key) browseCopies.set(name, key)
+  else if (!browseCopies.delete(name)) return
+  try {
+    localStorage.setItem(BROWSE_COPIES, JSON.stringify([...browseCopies]))
+  } catch { /* keep retrying in this session */ }
+}
+
 export const download = async (cat, entry, acq, progress = () => {}) =>
   invoke('download_book', {
     url: acq.href,
@@ -181,6 +201,7 @@ const downloadOwner = name => `download:${name}`
 export async function removeDownload(name) {
   await invoke('delete_download', { name })
   forgetImport(downloadOwner(name))
+  rememberBrowseCopy(name, null)
 }
 
 // Reader connection, cached briefly so a burst of sends doesn't re-resolve crosspoint.local each time.
@@ -231,25 +252,28 @@ export async function sendFile(file, prefs, progress = () => {}) {
   return sendConnectedFile(file, prefs, await readerConnection(prefs), progress)
 }
 
-async function uploadLoan(file, prefs, connection, progress, previous) {
+async function uploadAcsm(file, prefs, connection, progress, previous) {
+  if (previous?.final?.state === 'done') return previous.path
   let path = previous?.path
-  if (previous?.final) return path
-  if (!previous) {
+  let resident
+  if (previous) {
+    try {
+      resident = await readBytes(connection.base, path)
+    } catch (e) {
+      if (e.status !== 404) throw e
+      // Fulfillment can consume the file before we receive the result.
+      if (!previous.final || previous.lostSubmit) return path
+      forgetImport(previous.owner)
+    }
+  }
+  if (!resident) {
     try {
       return joinPath(prefs.folder, await sendConnectedFile(file, prefs, connection, progress))
     } catch (e) {
       if (!/already on your reader/i.test(String(e))) throw e
       path = joinPath(prefs.folder, file.name.normalize('NFC'))
+      resident = await readBytes(connection.base, path)
     }
-  }
-
-  let resident
-  try {
-    resident = await readBytes(connection.base, path)
-  } catch (e) {
-    // On success the plugin deletes the token. Only a known job can confirm that outcome.
-    if (previous && e.status === 404) return path
-    throw e
   }
   const bytes = new Uint8Array(await file.arrayBuffer())
   if (resident.length !== bytes.length || !bytes.every((byte, i) => byte === resident[i])) {
@@ -258,38 +282,51 @@ async function uploadLoan(file, prefs, connection, progress, previous) {
   return path
 }
 
-const sendingLoans = new Map()
+const sendingAcsm = new Map()
 export async function sendBook(source, prefs, progress = () => {}, importId) {
   const shelf = typeof source === 'string'
   const name = shelf ? source : source.name
   if (!/\.acsm$/i.test(name)) {
-    return { name: shelf ? await sendDownload(name, prefs, progress) : await sendFile(source, prefs, progress) }
+    const sent = shelf ? await sendDownload(name, prefs, progress) : await sendFile(source, prefs, progress)
+    if (shelf) rememberBrowseCopy(name, null)
+    return { name: sent }
   }
 
   const connection = await readerConnection(prefs)
   const reader = readerKey(connection.host)
   const owner = shelf ? downloadOwner(name) : importId
-  const previous = previousJob(owner)
-  if (previous && previous.reader !== reader) {
+  const bytes = shelf ? new Uint8Array(await invoke('read_download', { name })) : null
+  const fingerprint = shelf ? SparkMD5.ArrayBuffer.hash(bytes.buffer) : undefined
+  const saved = previousJob(owner)
+  // Desktop shelf files can be replaced outside the app. Older records lack a fingerprint.
+  const previous = saved?.fingerprint === fingerprint ? saved : null
+  const sameReader = previous?.reader === reader
+  if (previous && !sameReader && previous.final?.state !== 'error') {
     throw new Error(`The reader at ${previous.reader} may still be fetching this book. Connect to that reader and send again.`)
   }
-  const path = previous?.path ?? joinPath(prefs.folder, name.normalize('NFC'))
-  const destination = `${reader}\n${path.toLowerCase()}`
-  if (sendingLoans.has(owner) || [...sendingLoans.values()].includes(destination)) throw new Error('This loan is already being sent.')
-  sendingLoans.set(owner, destination)
+  const target = destinationKey(reader, joinPath(prefs.folder, name))
+  const prior = sameReader ? destinationKey(reader, previous.path) : target
+  if (sendingAcsm.has(owner) || [...sendingAcsm.values()].some(paths => paths.includes(target) || paths.includes(prior))) {
+    throw new Error('This ACSM file is already being sent.')
+  }
+  sendingAcsm.set(owner, [target, prior])
   try {
-    const file = shelf ? new File([new Uint8Array(await invoke('read_download', { name }))], name) : source
-    const uploaded = await uploadLoan(file, prefs, connection, progress, previous)
+    if (saved && !sameReader) forgetImport(owner)
+    const file = shelf ? new File([bytes], name) : source
+    const uploaded = await uploadAcsm(file, prefs, connection, progress, sameReader ? previous : null)
     const since = Date.now()
     const log = (message, tag = 'ACSM') => progress({ log: { elapsed: (Date.now() - since) / 1000, tag, message } })
     const outcome = await fulfillAcsm({
-      base: connection.base, reader, path: uploaded, owner, version: connection.status?.version, onLog: log,
+      base: connection.base, reader, path: uploaded, owner, fingerprint, version: connection.status?.version, onLog: log,
       onPhase: phase => progress({ stage: 'fulfilling', phase, since }),
     }).catch(e => {
       log(e.message, 'ERROR')
       throw new Error(`Sent the .acsm, but the reader couldn't fetch the book: ${e.message}`)
     })
-    if (shelf) forgetImport(owner)
+    if (shelf) {
+      forgetImport(owner)
+      rememberBrowseCopy(name, null)
+    }
     const used = uploaded.split('/').pop()
     if (outcome.skipped) {
       log(outcome.skipped)
@@ -297,6 +334,6 @@ export async function sendBook(source, prefs, progress = () => {}, importId) {
     }
     return { name: used, fetched: outcome.title ?? used }
   } finally {
-    sendingLoans.delete(owner)
+    sendingAcsm.delete(owner)
   }
 }

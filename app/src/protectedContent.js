@@ -88,16 +88,19 @@ export const readerKey = (host) =>
   String(host ?? '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '') || 'crosspoint.local'
 
 const JOBS_KEY = 'crosspoint-acsm-jobs'
-const jobKey = (reader, path, owner) => `${reader}\n${path}\n${owner ?? ''}`
+export const destinationKey = (reader, path) => `${reader}\n${path.normalize('NFC').toLowerCase()}`
+const jobKey = (reader, path, owner) => `${destinationKey(reader, path)}\n${owner ?? ''}`
 const ORPHAN_MS = 24 * 60 * 60_000
+const orphanExpiry = job => job.orphaned + (job.id === null ? LEASE_MS : ORPHAN_MS)
 
 function loadJobs() {
   try {
     const saved = JSON.parse(localStorage.getItem(JOBS_KEY)) ?? {}
-    return new Map(Object.entries(saved).filter(([, job]) =>
+    return new Map(Object.values(saved).filter(job =>
+      typeof job?.path === 'string' &&
       (Number.isInteger(job?.id) || (job?.id === null && job.lostSubmit)) &&
-      (job.orphaned ? !job.final && Date.now() - job.orphaned < ORPHAN_MS : !job.final || job.final.state === 'done')
-    ))
+      (job.orphaned ? !job.final && Date.now() < orphanExpiry(job) : !job.final || ['done', 'error'].includes(job.final.state))
+    ).map(job => [jobKey(job.reader, job.path, job.owner), job]))
   } catch {
     return new Map()
   }
@@ -124,7 +127,7 @@ export function forgetImport(importId) {
   for (const [key, entry] of jobs) {
     if (entry.owner !== importId) continue
     jobs.delete(key)
-    if (entry.final === null && entry.id !== null && importId != null) {
+    if (entry.final === null && importId != null) {
       entry.owner = null
       entry.orphaned = Date.now()
       jobs.set(jobKey(entry.reader, entry.path, null), entry)
@@ -141,12 +144,12 @@ export function reconcileImports(importIds) {
 }
 
 export function previousJob(owner) {
-  return [...jobs.values()].find(job => job.owner === owner && (!job.final || job.final.state === 'done'))
+  return [...jobs.values()].find(job => job.owner === owner)
 }
 
 const liveJobOfAnother = (reader, path, owner) =>
   [...jobs.values()].some(
-    (e) => e.reader === reader && e.path === path && e.owner !== owner && !e.orphaned && e.final === null,
+    (e) => destinationKey(e.reader, e.path) === destinationKey(reader, path) && e.owner !== owner && !e.orphaned && e.final === null,
   )
 
 // A foreground timeout leaves the host running for the remainder of a claim lease.
@@ -189,7 +192,7 @@ function done(id, result, onLog) {
   return { title, dest }
 }
 
-export async function fulfillAcsm({ base, reader = base, version, path, owner = null, onPhase = () => {}, onLog = () => {}, sleep = wait, now = Date.now }) {
+export async function fulfillAcsm({ base, reader = base, version, path, owner = null, fingerprint, onPhase = () => {}, onLog = () => {}, sleep = wait, now = Date.now }) {
   if (!supportsPluginJobs(version)) return { skipped: NEEDS_FIRMWARE }
   const args = { path }
   if (new TextEncoder().encode(JSON.stringify(args)).length > ARGS_MAX_BYTES) {
@@ -198,7 +201,7 @@ export async function fulfillAcsm({ base, reader = base, version, path, owner = 
   const key = jobKey(reader, path, owner)
   let earlier = jobs.get(key)
   let lostSubmit = !!earlier?.lostSubmit
-  const entry = (id, final = null) => ({ id, owner, reader, path, final, ...(lostSubmit && { lostSubmit }) })
+  const entry = (id, final = null) => ({ id, owner, reader, path, final, fingerprint, ...(lostSubmit && { lostSubmit }) })
   const finish = (id, result) => {
     if (owner === null) dropJob(key, id)
     else setJob(key, entry(id, { state: 'done', result }))
@@ -207,17 +210,25 @@ export async function fulfillAcsm({ base, reader = base, version, path, owner = 
   // Only an unclaimed job can safely transfer to another import of the same path.
   const orphanKey = jobKey(reader, path, null)
   const orphan = jobs.get(orphanKey)
-  if (!earlier && owner !== null && orphan?.orphaned && orphan.final === null) {
-    const { state } = await jobStatus(base, orphan.id)
-    if (state === 'running') throw new Error(BUSY)
-    if (state === 'pending') {
-      jobs.delete(orphanKey)
-      orphan.owner = owner
-      delete orphan.orphaned
-      setJob(key, orphan)
-      earlier = orphan
+  if ((!earlier || earlier.final?.state === 'error') && owner !== null && orphan?.orphaned) {
+    if (Date.now() >= orphanExpiry(orphan)) {
+      dropJob(orphanKey)
+    } else if (orphan.id === null) {
+      throw new Error('An earlier fetch may still be queued for this file. Check the reader and retry in a few minutes.')
     } else {
-      dropJob(orphanKey, orphan.id)
+      const { state } = await jobStatus(base, orphan.id)
+      if (state === 'running') throw new Error(BUSY)
+      if (state === 'pending') {
+        jobs.delete(orphanKey)
+        orphan.owner = owner
+        delete orphan.orphaned
+        orphan.fingerprint = fingerprint
+        setJob(key, orphan)
+        earlier = orphan
+        lostSubmit = !!orphan.lostSubmit
+      } else {
+        dropJob(orphanKey, orphan.id)
+      }
     }
   }
   if (earlier?.final?.state === 'done') return done(earlier.id, earlier.final.result, onLog)
@@ -232,7 +243,10 @@ export async function fulfillAcsm({ base, reader = base, version, path, owner = 
       onLog(`Queued ${PLUGIN}/fulfill job ${queued} for ${path}`)
       return { id: queued }
     } catch (e) {
-      if (e instanceof HttpError && !lostSubmit) dropJob(key)
+      if (e instanceof HttpError && !lostSubmit) {
+        if (earlier?.final?.state === 'error') setJob(key, earlier)
+        else dropJob(key)
+      }
       if (e.status === 403) return { skipped: NEEDS_PLUGINS_ENABLED }
       throw e
     }
@@ -289,6 +303,7 @@ export async function fulfillAcsm({ base, reader = base, version, path, owner = 
           lostSubmit = false
           throw new Error(GONE)
         }
+        if (!lostSubmit && owner !== null) setJob(key, entry(id, status))
         throw new Error(pluginError(result))
       } else if (resumed && !started) {
         resumed = false
@@ -315,7 +330,7 @@ export async function fulfillAcsm({ base, reader = base, version, path, owner = 
     if (activeJob) void watchInBackground(base, activeJob, sleep, now)
     else {
       const saved = jobs.get(key)
-      if (saved?.id === id && saved.final?.state !== 'done') {
+      if (saved?.id === id && !saved.final) {
         if (lostSubmit) setJob(key, entry(null))
         else dropJob(key, id)
       }
