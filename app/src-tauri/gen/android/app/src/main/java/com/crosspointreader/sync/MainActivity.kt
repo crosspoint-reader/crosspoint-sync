@@ -241,6 +241,15 @@ class MainActivity : TauriActivity() {
 
   inner class ShareBridge {
     @JavascriptInterface
+    fun shareText(text: String, title: String) {
+      val send = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, text)
+      }
+      runOnUiThread { startActivity(Intent.createChooser(send, title)) }
+    }
+
+    @JavascriptInterface
     fun share(text: String, pngBase64: String, title: String) {
       val dir = File(cacheDir, "share").apply { mkdirs() }
       val file = File(dir, "clipping.png")
@@ -249,7 +258,7 @@ class MainActivity : TauriActivity() {
       val send = Intent(Intent.ACTION_SEND).apply {
         type = "image/png"
         putExtra(Intent.EXTRA_STREAM, uri)
-        putExtra(Intent.EXTRA_TEXT, text)
+        if (text.isNotEmpty()) putExtra(Intent.EXTRA_TEXT, text)
         clipData = ClipData.newRawUri(title, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
       }

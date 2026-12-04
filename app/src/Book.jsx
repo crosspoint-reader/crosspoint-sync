@@ -105,6 +105,7 @@ export function ClipShare({ session, book, clip, onClose }) {
   return (
     <ShareSheet
       heading="Share clipping"
+      clipping
       meta={meta}
       renderKey={clip.id}
       onClose={onClose}

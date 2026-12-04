@@ -1,3 +1,5 @@
+import parseTweet from 'twitter-text/dist/parseTweet.js'
+import tweetConfigs from 'twitter-text/dist/configs.js'
 import { invoke } from '@tauri-apps/api/core'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { http, ipcBytes, isApp } from './api.js'
@@ -220,24 +222,77 @@ export function shareText(meta, limit = Infinity) {
   return `\u201C${quote}${tail}`
 }
 
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+
+function xPrefix(text, limit) {
+  const normalized = text.normalize()
+  const result = parseTweet(normalized, { ...tweetConfigs.defaults, maxWeightedTweetLength: limit })
+  if (result.weightedLength <= limit) return normalized
+
+  // The parser's valid range accounts for whole URLs and emoji sequences.
+  const end = result.validRangeEnd + 1
+  const last = graphemes.segment(normalized).containing(end - 1)
+  return normalized.slice(0, end === last.index + last.segment.length ? end : last.index)
+}
+
+function clippingMarkdownForX(quote, attribution, limit) {
+  const full = quote + attribution
+  if (parseTweet(full).weightedLength <= limit) return full
+
+  const ellipsis = parseTweet('…').weightedLength
+  const credit = parseTweet(attribution).weightedLength
+  if (credit > limit - ellipsis - 2) {
+    const prefix = '> …'
+    const excerpt = xPrefix(attribution, limit - parseTweet(prefix).weightedLength - ellipsis)
+    return `${prefix}${excerpt.trimEnd()}…`
+  }
+  const excerpt = xPrefix(quote, limit - credit - ellipsis).replace(/\n> ?$/, '').trimEnd()
+  return `${excerpt === '>' ? '> ' : excerpt}…${attribution}`
+}
+
+export function clippingMarkdown(meta, limit = Infinity, platformId) {
+  const quote = meta.quote.trim().split(/\r\n?|\n/).map((line) => line ? `> ${line}` : '>').join('\n')
+  const attribution = `\n\n— ${byline(meta).replace(/\s+/g, ' ')}`
+  if (platformId === 'x') return clippingMarkdownForX(quote, attribution, limit)
+  const full = quote + attribution
+  if (full.length <= limit) return full
+
+  const parts = Array.from(graphemes.segment(quote), ({ segment }) => segment)
+  const credit = Array.from(graphemes.segment(attribution), ({ segment }) => segment)
+  if (parts.length + credit.length <= limit) return full
+  if (credit.length > limit - 3) return `> …${credit.slice(0, limit - 4).join('').trimEnd()}…`
+  const excerpt = parts.slice(0, limit - credit.length - 1).join('').replace(/\n> ?$/, '').trimEnd()
+  return `${excerpt === '>' ? '> ' : excerpt}…${attribution}`
+}
+
+export const canShareMarkdown = (text) =>
+  Boolean(window.CrossPointShare?.shareText || (navigator.share && (navigator.canShare?.({ text }) ?? true)))
+
+export async function shareMarkdown(text, title) {
+  if (window.CrossPointShare?.shareText) return window.CrossPointShare.shareText(text, title)
+  await navigator.share({ text })
+}
+
 const file = (blob) => new File([blob], 'clipping.png', { type: 'image/png' })
 
 /** A native share sheet exists: Android's bridge, or Web Share with files (iOS, some desktops). */
 export const canShareNatively = (blob) => Boolean(window.CrossPointShare || navigator.canShare?.({ files: [file(blob)] }))
 
-export async function shareNatively(blob, meta) {
-  const text = shareText(meta)
+export async function shareNatively(blob, meta, { imageOnly = false } = {}) {
+  const text = imageOnly ? '' : shareText(meta)
   if (window.CrossPointShare) return window.CrossPointShare.share(text, await toBase64(blob), meta.title)
-  await navigator.share({ files: [file(blob)], text })
+  await navigator.share({ files: [file(blob)], ...(text ? { text } : {}) })
 }
 
 /** Put the card on the clipboard (with the quote as text where supported). Returns false if unsupported. */
-export async function copyImage(blob, meta) {
+export async function copyImage(blob, meta, { imageOnly = false } = {}) {
   if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') return false
-  for (const parts of [
-    { 'image/png': blob, 'text/plain': new Blob([shareText(meta)], { type: 'text/plain' }) },
-    { 'image/png': blob },
-  ]) {
+  const image = { 'image/png': blob }
+  const formats = imageOnly ? [image] : [
+    { ...image, 'text/plain': new Blob([shareText(meta)], { type: 'text/plain' }) },
+    image,
+  ]
+  for (const parts of formats) {
     try {
       await navigator.clipboard.write([new ClipboardItem(parts)])
       return true
@@ -299,12 +354,54 @@ export const PLATFORMS = [
   },
 ]
 
+export const CLIPPING_PLATFORMS = [
+  { id: 'mastodon', name: 'Mastodon', limit: 500, url: (text) => `https://share.joinmastodon.org/#text=${encodeURIComponent(text)}` },
+  { id: 'microblog', name: 'Micro.blog', url: (text) => `https://micro.blog/post?bookmarklet=true&text=${encodeURIComponent(text)}` },
+]
+
+function openPost(url) {
+  if (isApp) return openUrl(url)
+  window.open(url, '_blank', 'noopener')
+}
+
+export async function postMarkdown(platform, meta, copy) {
+  const url = platform.url(clippingMarkdown(meta, platform.limit, platform.id), meta)
+  if (!copy) return openPost(url)
+
+  const copying = copy()
+  if (isApp) {
+    const copied = await copying
+    await openPost(url)
+    return copied ? 'copied' : 'opened'
+  }
+
+  // Reserve the tab during the click, while clipboard access is still pending.
+  const destination = window.open('', '_blank')
+  if (destination) destination.opener = null
+  const copied = await copying
+  if (!destination || destination.closed) return 'blocked'
+  destination.location.replace(url)
+  return copied ? 'copied' : 'opened'
+}
+
+export function postMicroblogInApp(text) {
+  return invoke('open_microblog', { text })
+}
+
 export async function postTo(platform, blob, meta) {
   const copied = await copyImage(blob, meta)
-  const url = platform.url(shareText(meta, platform.limit), meta)
-  if (isApp) await openUrl(url)
-  else window.open(url, '_blank', 'noopener')
+  await openPost(platform.url(shareText(meta, platform.limit), meta))
   return copied
+}
+
+export async function copyImageAltText(meta) {
+  try {
+    if (!navigator.clipboard?.writeText) return false
+    await navigator.clipboard.writeText(shareText(meta))
+    return true
+  } catch {
+    return false
+  }
 }
 
 // Reading stats card: headline numbers, recently finished covers, and a 12-week

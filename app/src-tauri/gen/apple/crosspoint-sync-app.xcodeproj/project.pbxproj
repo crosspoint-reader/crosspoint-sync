@@ -10,6 +10,7 @@
 		B76F867D23C7519BB0310001 /* PreviewCover.jpg in Resources */ = {isa = PBXBuildFile; fileRef = B76F867D23C7519BB0310002 /* PreviewCover.jpg */; };
 		A65E756C12B6408AA9200001 /* ReadingMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = A65E756C12B6408AA9200002 /* ReadingMetrics.swift */; };
 		05558E78087CE893FD133EED /* WidgetReload.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FDA312FF333FEE325F3784 /* WidgetReload.swift */; };
+		B2308D162BC44C31A0F87311 /* MicroblogShare.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2308D162BC44C31A0F87312 /* MicroblogShare.swift */; };
 		07E120DC37D4E3BA35660834 /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1C1D61425D6C89B023A68699 /* WebKit.framework */; };
 		0D22C69FE6169D6661235690 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BECC0ABE484B2047607C4F0A /* SwiftUI.framework */; };
 		184305EE28170BE91A0DA0D7 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = FEFB9FFA8A213DFAD642AEFC /* LaunchScreen.storyboard */; };
@@ -106,6 +107,7 @@
 		BECC0ABE484B2047607C4F0A /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
 		BEF7345547BE54CBD0CAA946 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
 		C0FDA312FF333FEE325F3784 /* WidgetReload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetReload.swift; sourceTree = "<group>"; };
+		B2308D162BC44C31A0F87312 /* MicroblogShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MicroblogShare.swift; sourceTree = "<group>"; };
 		C9C2A47499B657D91403171A /* ReadingIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingIntents.swift; sourceTree = "<group>"; };
 		D14F66F0D47B664F9709AE4F /* libapp.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libapp.a; sourceTree = "<group>"; };
 		DB9EA204EB38B3A7B57FFDE6 /* books.rs */ = {isa = PBXFileReference; path = books.rs; sourceTree = "<group>"; };
@@ -212,6 +214,7 @@
 				C9C2A47499B657D91403171A /* ReadingIntents.swift */,
 				8D3121F5354631B1BCA5122B /* ShortcutsStore.swift */,
 				C0FDA312FF333FEE325F3784 /* WidgetReload.swift */,
+				B2308D162BC44C31A0F87312 /* MicroblogShare.swift */,
 				967C288423B4F5D0AD41A6A9 /* bindings */,
 			);
 			path = "crosspoint-sync-app";
@@ -481,6 +484,7 @@
 				26930D41AF0173E9DC95DB1D /* ReadingIntents.swift in Sources */,
 				AEF42744360CA8E5CB715DE7 /* ShortcutsStore.swift in Sources */,
 				05558E78087CE893FD133EED /* WidgetReload.swift in Sources */,
+				B2308D162BC44C31A0F87311 /* MicroblogShare.swift in Sources */,
 				9CC5FA4D3B3EEAB970E0A4DE /* main.mm in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

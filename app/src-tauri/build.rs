@@ -1,8 +1,10 @@
 fn main() {
-  // The iOS app links libapp.a together with WidgetReload.swift, which defines this
-  // symbol; the cdylib cargo also builds never sees that Swift, so let it stay undefined.
+  // Xcode supplies these Swift symbols when linking the final iOS app.
+  // Cargo's intermediate cdylib does not link the Swift sources.
   if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
-    println!("cargo:rustc-cdylib-link-arg=-Wl,-U,_crosspoint_reload_widgets");
+    for symbol in ["crosspoint_reload_widgets", "crosspoint_open_microblog"] {
+      println!("cargo:rustc-cdylib-link-arg=-Wl,-U,_{symbol}");
+    }
   }
   tauri_build::build()
 }
