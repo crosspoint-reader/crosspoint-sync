@@ -172,6 +172,39 @@ describe('newspaper', () => {
     expect((await app.request(root + '/issue/today.epub', { headers: other.headers })).status).toBe(404);
   });
 
+  it('includes the next Kagi briefing when a Kagi-only paper is opened', async () => {
+    const base = 'https://news.kagi.com/api/batches';
+    const batch = 'a5271a19-6f23-453f-a6df-6a2e3ea7ebfe';
+    const category = 'fc51072b-3a2c-4444-a607-ec5fe3b1f1c1';
+    const pages: Record<string, string> = {
+      [base + '/latest']: JSON.stringify({ id: batch, createdAt: new Date().toISOString() }),
+      [base + '/' + batch + '/categories']: JSON.stringify({
+        batchId: batch, categories: [{ id: category, categoryId: 'world', categoryName: 'World' }],
+      }),
+      [base + '/' + batch + '/categories/' + category + '/stories?lang=en&limit=20']: JSON.stringify({
+        batchId: batch, categoryId: category,
+        stories: [{ id: 'new-story', title: 'New briefing', short_summary: 'Today in the world.' }],
+      }),
+    };
+    const { app, db } = makeTestApp({}, { connectorTransport: site(pages) });
+    const { headers, username } = await registerUser(app);
+    const userId = (db.prepare('SELECT id FROM users WHERE username = ?').get(username) as { id: number }).id;
+    const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+    const today = new Date().toISOString().slice(0, 10);
+    db.prepare('INSERT INTO news_kagi_settings (user_id, categories, tz_offset) VALUES (?, ?, 0)')
+      .run(userId, JSON.stringify(['world']));
+    db.prepare('INSERT INTO news_kagi_issues (user_id, issue, batch_id, categories, articles, missing) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(userId, yesterday, 'previous-batch', JSON.stringify(['world']), JSON.stringify([]), JSON.stringify([]));
+
+    const overview = await (await app.request('/api/v1/newspaper?tz=0', { headers })).json();
+    expect(overview.kagi.lastIncluded).toBe(today);
+    expect(overview.articles).toEqual(expect.arrayContaining([
+      expect.objectContaining({ title: 'New briefing', issue: null, section: 'Kagi News · World' }),
+    ]));
+    expect(db.prepare('SELECT COUNT(*) AS count FROM news_kagi_issues WHERE user_id = ?').get(userId))
+      .toEqual({ count: 2 });
+  });
+
   it.each([false, true])('shares the Kagi story budget and consumes duplicate categories (duplicates: %s)', async (duplicates) => {
     const root = '/api/v1/newspaper';
     const base = 'https://news.kagi.com/api/batches';

@@ -54,10 +54,11 @@ export function newspaperRoutes(db: DB, http: HttpTransport, kagiHttp = http): H
   };
 
   // Articles with no issue are waiting for today's edition; the rest belong to past editions.
-  app.get('/newspaper', (c) => {
+  app.get('/newspaper', async (c) => {
     const userId = c.get('user').id;
     const { today, offset } = localDay(c, kagiTimezone(db, userId));
     rollUp(db, userId, today, offset);
+    await assignKagiIssue(db, userId, today, kagi).catch(() => {});
     const briefings = kagiIssues(db, userId, today);
     const briefingArticles = briefings.flatMap((snapshot) => kagiArticles(snapshot).map((article, index) => ({
       id: `kagi-${snapshot.issue}-${index}`, issue: snapshot.issue === today ? null : snapshot.issue,
