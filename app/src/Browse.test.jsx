@@ -110,7 +110,7 @@ it('uses the cover grid for grouped single-catalog searches too', async () => {
 })
 
 it('resends the same shelf file after leaving and reopening the book', async () => {
-  const item = { ...entry('Book'), categories: [], acquisitions: [{ href: '/fulfillment', mime: 'application/vnd.adobe.adept+xml' }] }
+  const item = { ...entry('Book'), categories: [], acquisitions: [{ href: '/fulfillment', mime: 'application/acsm' }] }
   loadCatalogs.mockReturnValue(catalogs)
   search.mockResolvedValue(feed([item]))
   download.mockResolvedValue({ name: 'Book.acsm' })

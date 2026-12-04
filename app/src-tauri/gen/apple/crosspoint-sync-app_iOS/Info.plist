@@ -16,7 +16,7 @@
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>org.idpf.epub-container</string>
-				<string>com.adobe.adept.acsm</string>
+				<string>com.crosspointreader.acsm</string>
 				<string>net.daringfireball.markdown</string>
 				<string>public.plain-text</string>
 				<string>public.truetype-ttf-font</string>
@@ -123,15 +123,15 @@
 				<string>public.xml</string>
 			</array>
 			<key>UTTypeDescription</key>
-			<string>Adobe Content Server Message</string>
+			<string>ACSM file</string>
 			<key>UTTypeIdentifier</key>
-			<string>com.adobe.adept.acsm</string>
+			<string>com.crosspointreader.acsm</string>
 			<key>UTTypeTagSpecification</key>
 			<dict>
 				<key>public.filename-extension</key>
 				<string>acsm</string>
 				<key>public.mime-type</key>
-				<string>application/vnd.adobe.adept+xml</string>
+				<string>application/acsm</string>
 			</dict>
 		</dict>
 		<dict>

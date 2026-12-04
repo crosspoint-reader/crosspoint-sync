@@ -39,7 +39,6 @@
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/epub+zip" />
-                <data android:mimeType="application/vnd.adobe.adept+xml" />
                 <data android:mimeType="application/acsm" />
                 <data android:mimeType="text/markdown" />
                 <data android:mimeType="text/x-markdown" />
@@ -64,7 +63,6 @@
                 <data android:scheme="content" />
                 <data android:scheme="file" />
                 <data android:mimeType="application/epub+zip" />
-                <data android:mimeType="application/vnd.adobe.adept+xml" />
                 <data android:mimeType="application/acsm" />
                 <data android:mimeType="text/markdown" />
                 <data android:mimeType="text/x-markdown" />

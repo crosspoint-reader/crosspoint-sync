@@ -50,7 +50,7 @@ targets:
           LSHandlerRank: Alternate
           LSItemContentTypes:
           - org.idpf.epub-container
-          - com.adobe.adept.acsm
+          - com.crosspointreader.acsm
           - net.daringfireball.markdown
           - public.plain-text
           - public.truetype-ttf-font
@@ -69,13 +69,13 @@ targets:
           UTTypeTagSpecification:
             public.filename-extension: epub
             public.mime-type: application/epub+zip
-        - UTTypeIdentifier: com.adobe.adept.acsm
-          UTTypeDescription: Adobe Content Server Message
+        - UTTypeIdentifier: com.crosspointreader.acsm
+          UTTypeDescription: ACSM file
           UTTypeConformsTo:
           - public.xml
           UTTypeTagSpecification:
             public.filename-extension: acsm
-            public.mime-type: application/vnd.adobe.adept+xml
+            public.mime-type: application/acsm
         - UTTypeIdentifier: net.daringfireball.markdown
           UTTypeDescription: Markdown document
           UTTypeConformsTo:
@@ -225,7 +225,7 @@ targets:
             NSExtensionActivationRule: SUBQUERY(extensionItems, $item, SUBQUERY($item.attachments,
               $attachment, ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url"
               OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "org.idpf.epub-container"
-              OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "com.adobe.adept.acsm"
+              OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "com.crosspointreader.acsm"
               OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.plain-text"
               OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "com.crosspointreader.cpfont" OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.font" OR
               ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.image").@count
@@ -238,13 +238,13 @@ targets:
           UTTypeTagSpecification:
             public.filename-extension: epub
             public.mime-type: application/epub+zip
-        - UTTypeIdentifier: com.adobe.adept.acsm
-          UTTypeDescription: Adobe Content Server Message
+        - UTTypeIdentifier: com.crosspointreader.acsm
+          UTTypeDescription: ACSM file
           UTTypeConformsTo:
           - public.xml
           UTTypeTagSpecification:
             public.filename-extension: acsm
-            public.mime-type: application/vnd.adobe.adept+xml
+            public.mime-type: application/acsm
         - UTTypeIdentifier: net.daringfireball.markdown
           UTTypeDescription: Markdown document
           UTTypeConformsTo:

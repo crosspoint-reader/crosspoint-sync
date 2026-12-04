@@ -152,8 +152,8 @@ it.each(['import', 'shelf'])('checks the resident ACSM file before fetching it f
   expect(readable({ acquisitions: [{ href: `https://catalog/${name}?item=1` }] })[0].label).toBe('ACSM')
 })
 
-it('offers ACSM for extensionless Adobe acquisition links', () => {
-  expect(readable({ acquisitions: [{ href: '/fulfill', mime: 'application/vnd.adobe.adept+xml; charset=utf-8' }] })[0].label).toBe('ACSM')
+it('recognizes an ACSM link without a filename extension', () => {
+  expect(readable({ acquisitions: [{ href: '/fulfill', mime: 'application/acsm; charset=utf-8' }] })[0].label).toBe('ACSM')
 })
 
 it('checks the original reader path after a failed fetch even when Save to changed', async () => {
