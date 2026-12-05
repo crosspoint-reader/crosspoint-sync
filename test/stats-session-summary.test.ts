@@ -251,7 +251,32 @@ describe('account-wide measured reading sessions', () => {
     expect(await f.put('sessions', { device_id: 'stock',
       items: [{ ...ahead, ended_at: ahead.started_at + 3600, seconds: 1860 }] }))
       .toMatchObject({ accepted_session_ids: ['ahead'], refused: [] });
-    // Stored as 17:30-18:01Z: one minute after 18:00, not half an hour of reading in the evening yet to come.
-    expect(await f.get('summary')).toMatchObject({ seconds: 1860, sessions: 1, tod: [0, 1800, 60, 0] });
+    // Stored as 17:01-18:01Z, the span the reader gave: one minute after 18:00, not half an hour of reading in
+    // the evening yet to come.
+    expect(await f.get('summary')).toMatchObject({ seconds: 1860, sessions: 1, tod: [0, 1829, 31, 0] });
+  });
+
+  it('keeps the reading of checkpoints from a clock ahead that arrive a second apart', async () => {
+    const f = await fixture();
+    // Two queued checkpoints of one session, 600 and 720 seconds, seeming to end 60 and 180 seconds ahead.
+    const start = Date.parse('2026-10-24T17:51:00Z') / 1000;
+    const checkpoint = (seconds: number) =>
+      ({ session_id: 'queued', document: DOC, started_at: start, ended_at: start + seconds, seconds, utc_offset_minutes: 0 });
+    await f.put('sessions', { device_id: 'stock', items: [checkpoint(600)] });
+    vi.setSystemTime(new Date('2026-10-24T18:00:01Z'));
+    expect(await f.put('sessions', { device_id: 'stock', items: [checkpoint(720)] }))
+      .toMatchObject({ accepted_session_ids: ['queued'], refused: [] });
+    expect(await f.get('summary')).toMatchObject({ seconds: 720, sessions: 1 });
+  });
+
+  it('moves nothing back for a record that is refused as a conflict', async () => {
+    const f = await fixture();
+    await f.put('sessions', { device_id: 'stock', items: [f.session('taken', '2026-10-23T10:00:00Z', 600)] });
+    vi.setSystemTime(new Date('2026-10-24T00:10:00Z'));
+    // The taken ID for another book, seeming to end an hour ahead, beside a reading of 00:00-00:05Z.
+    const other = { ...f.session('taken', '2026-10-24T00:10:00Z', 3600), document: 'b'.repeat(32) };
+    expect(await f.put('sessions', { device_id: 'stock', items: [other, f.session('today', '2026-10-24T00:00:00Z', 300)] }))
+      .toMatchObject({ refused: [{ session_id: 'taken', reason: 'conflict' }] });
+    expect((await f.get('summary')).daily).toMatchObject([{ date: '2026-10-23', seconds: 600 }, { date: '2026-10-24', seconds: 300 }]);
   });
 });

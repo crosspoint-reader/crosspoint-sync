@@ -573,9 +573,10 @@ the batch. Checkpoints keep their ID, book and start; a later checkpoint of the
 same session keeps the larger duration and the later end, and an older or
 repeated one changes nothing. A checkpoint whose start differs from the stored one
 by at most a day (a session moved back by another amount) is the same session and
-keeps the start stored first, and its end never passes the server's clock. A record whose ID already belongs to a session with
+grows within it: its end never passes the server's clock, and its start moves back,
+never forward, only as far as the reading it adds needs. A record whose ID already belongs to a session with
 another book or a start more than a day apart is refused and the stored session is
-left as it is. Only a
+left as it is, and moves none of the batch back. Only a
 malformed request (no `device_id`, or `items` not an array of 1–20) is answered
 with 403.
 
