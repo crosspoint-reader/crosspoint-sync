@@ -146,6 +146,10 @@ export function statsRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
       for (const r of result.refused) reasons[r.reason] = (reasons[r.reason] ?? 0) + 1;
       console.warn(JSON.stringify({ msg: 'reading sessions refused', user_id: userId, device_id: deviceId, reasons }));
     }
+    if (result.clockLead > 0) {
+      console.warn(JSON.stringify({ msg: 'reading sessions moved back to the server clock', user_id: userId,
+        device_id: deviceId, clock_lead_seconds: result.clockLead }));
+    }
     for (const document of new Set<string>(result.documents.map((d) => resolveDocument(db, userId, d)))) {
       void importBookorbitStats(db, userId, http, { document }).catch(() => {});
     }

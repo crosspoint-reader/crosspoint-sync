@@ -1,7 +1,7 @@
 import type { DB } from '../db/db.js';
 import { combineGlobalStats, type GlobalStatsSnapshot } from './stats.js';
 import { readBookorbitStats } from './bookorbit-stats.js';
-import { sessionDays, type MeasuredSession } from './reading-sessions.js';
+import { sessionBuckets, sessionDays, type MeasuredSession } from './reading-sessions.js';
 
 // Shared account-wide statistics for the authenticated dashboard and public profile.
 export function accountStats(db: DB, userId: number) {
@@ -30,6 +30,7 @@ export function accountStats(db: DB, userId: number) {
   }
   const measured = new Map<string, number>();
   const measuredDays = new Map<string, Map<string, number>>();
+  const measuredBuckets = new Map<string, { tod: number[]; dow: number[] }>();
   for (const session of db.prepare(
     'SELECT device_id, started_at, ended_at, seconds, utc_offset_minutes FROM reading_sessions WHERE user_id = ?'
   ).iterate(userId) as Iterable<MeasuredSession & { device_id: string }>) {
@@ -40,6 +41,18 @@ export function accountStats(db: DB, userId: number) {
     for (const { date, seconds } of sessionDays(session)) {
       days.set(date, (days.get(date) ?? 0) + seconds);
     }
+    let buckets = measuredBuckets.get(id);
+    if (!buckets) measuredBuckets.set(id, buckets = { tod: [0, 0, 0, 0], dow: [0, 0, 0, 0, 0, 0, 0] });
+    const { tod, dow } = sessionBuckets(session);
+    tod.forEach((s, i) => { buckets.tod[i] += s; });
+    dow.forEach((s, i) => { buckets.dow[i] += s; });
+  }
+  // Time of day and weekday likewise: a snapshot's buckets may already hold the device's sessions, so only
+  // what the sessions measure beyond them is added. Readers that upload only sessions have no snapshot.
+  for (const [id, { tod, dow }] of measuredBuckets) {
+    const snapshot = deviceSnapshots.get(id);
+    tod.forEach((s, i) => { summary.tod[i] += Math.max(0, s - (snapshot?.tod[i] ?? 0)); });
+    dow.forEach((s, i) => { summary.dow[i] += Math.max(0, s - (snapshot?.dow[i] ?? 0)); });
   }
   for (const [id, measuredByDate] of measuredDays) {
     const days = daysFor(id);
