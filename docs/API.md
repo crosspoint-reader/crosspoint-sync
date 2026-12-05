@@ -560,15 +560,19 @@ Accepts 1–20 records. IDs are scoped to the authenticated user and device;
 32-hex reader document ID. Timestamps are integer Unix UTC seconds; the offset
 records the device's local timezone at capture. Active seconds must be at least
 10, no greater than the wall-clock span, and the span cannot exceed seven days.
-Sessions ending more than five minutes after the server's clock were measured
-with a wrong clock and are not stored. Undated reading remains in legacy
+A session that ends after the server's clock was measured by a reader whose clock
+runs ahead: it is stored moved back by that much, so it ends at the server's clock.
+Sessions ending more than a day ahead come from a faulty clock and are not stored. Undated reading remains in legacy
 counters and is not manufactured into dated sessions.
 
 Each record is handled on its own, so one bad record never blocks the rest of
 the batch. Checkpoints keep their ID, book and start; a later checkpoint of the
 same session keeps the larger duration and the later end, and an older or
-repeated one changes nothing. A record whose ID already belongs to a session with
-another book or start is refused and the stored session is left as it is. Only a
+repeated one changes nothing. A checkpoint whose start differs from the stored one
+by at most a day (a session moved back by another amount) is the same session and
+keeps the start stored first. A record whose ID already belongs to a session with
+another book or a start more than a day apart is refused and the stored session is
+left as it is. Only a
 malformed request (no `device_id`, or `items` not an array of 1–20) is answered
 with 403.
 
@@ -576,7 +580,7 @@ Returns `{"until":1609503100,"accepted_session_ids":["stable-session-id"],"refus
 `accepted_session_ids` lists every ID the reader can clear from its outbox:
 stored, already held, or refused for good. `refused` lists the IDs that were not
 stored, each with a `reason`: `invalid` (outside the limits above), `future`
-(dated ahead of the server's clock) or `conflict` (the ID already belongs to
+(ending more than a day ahead of the server's clock) or `conflict` (the ID already belongs to
 another session). A refused ID is acknowledged because a reader that kept resending it
 would hold back every session after it. Readers must verify the
 specific acknowledged IDs before clearing their outbox. HTTP success or an old
@@ -592,7 +596,9 @@ and unfiltered overview reconcile measured seconds and session counts with
 cumulative totals per device, taking the larger value rather than adding
 overlapping totals. Public profiles use the same reconciled reading time.
 Daily seconds use the larger value per device and local date, using the
-session's recorded offset. Sessions spanning midnight are split across local
+session's recorded offset. Time of day (`tod`) and weekday (`dow`) seconds add,
+per device and bucket, what the sessions measure beyond the device's snapshot, so a
+reader that uploads only sessions fills them too. Sessions spanning midnight are split across local
 dates before reconciliation; measured seconds are allocated in proportion to
 the elapsed span, with cumulative rounding preserving the total. All-time
 seconds use the greater of the cumulative snapshot and the sum of those
@@ -671,7 +677,8 @@ The answer counts them as `accepted_daily`.
 Server-side aggregate across all of the user's devices:
 
 - seconds and session counts are reconciled per device with measured sessions before summing;
-- other scalars and `tod`/`dow` are summed;
+- `tod`/`dow` are summed, with each device's measured sessions reconciled into its buckets the same way;
+- other scalars are summed;
 - `devices` includes snapshot-reporting and session-only readers, using the latest known progress
   device name for readers without a snapshot (empty if unknown);
 - history bitmaps are **OR-ed after re-anchoring** to the newest `anchor_day` (each device's bits

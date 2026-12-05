@@ -34,19 +34,55 @@ export function* sessionDays(session: MeasuredSession): Generator<{ date: string
   }
 }
 
+/** Measured seconds per time-of-day bucket ([morning, afternoon, evening, night], as BookOrbit imports
+ * are bucketed: 6-12, 12-18, 18-24, 0-6 local) and per weekday (Mon..Sun), in the session's recorded
+ * offset. Split at local hour boundaries in proportion to the wall-clock span, conserving every second.
+ */
+export function sessionBuckets(session: MeasuredSession): { tod: number[]; dow: number[] } {
+  const { started_at, ended_at, seconds, utc_offset_minutes } = session;
+  const offset = utc_offset_minutes * 60;
+  const start = started_at + offset;
+  const end = ended_at + offset;
+  const tod = [0, 0, 0, 0];
+  const dow = [0, 0, 0, 0, 0, 0, 0];
+  let allocated = 0;
+  let at = start;
+  do {
+    const next = end > at ? Math.min(end, (Math.floor(at / 3600) + 1) * 3600) : at;
+    const cumulative = end > start ? Math.round(seconds * (next - start) / (end - start)) : seconds;
+    const part = cumulative - allocated;
+    allocated = cumulative;
+    if (part > 0) {
+      const local = new Date(at * 1000);
+      const hour = local.getUTCHours();
+      tod[hour >= 6 && hour < 12 ? 0 : hour >= 12 && hour < 18 ? 1 : hour >= 18 ? 2 : 3] += part;
+      dow[(local.getUTCDay() + 6) % 7] += part;
+    }
+    at = next;
+  } while (at < end);
+  return { tod, dow };
+}
+
 // Time zone offset of the per-day sessions in GET /stats/sessions/export. No real zone is UTC+00:01, so a
 // reader that uploads a seeded log back is recognized and its seeds are not stored twice.
 export const SEED_UTC_OFFSET = 1;
 
-// Why one uploaded session is not stored. invalid: a malformed record. future: dated more than five
-// minutes ahead of the server, so measured with a wrong clock. conflict: its ID already belongs to a
-// session with another book or start time.
+// Why one uploaded session is not stored. invalid: a malformed record. future: ending more than
+// MAX_CLOCK_LEAD_SECONDS ahead of the server, so its clock is not merely off by a time zone or drift.
+// conflict: its ID already belongs to a session with another book or a start too far apart to be the
+// same session.
 export type SessionRefusal = 'invalid' | 'future' | 'conflict';
 
 const SESSION_ID = /^[a-zA-Z0-9_-]{1,64}$/;
-const MAX_FUTURE_SECONDS = 300;
+// A reader whose clock runs ahead (drift, or local time taken for UTC) still measured real reading. Its
+// sessions are moved back to end at the server's clock instead of being dropped; a clock further ahead
+// than any time zone can explain is a fault, and its sessions are refused.
+export const MAX_CLOCK_LEAD_SECONDS = 86400;
 
-export function checkReadingSession(raw: unknown, now: number): ReadingSession | Exclude<SessionRefusal, 'conflict'> {
+// A session as stored, and how many seconds it was moved back because it ended after `now`.
+export type CheckedSession = ReadingSession & { clock_lead: number };
+
+export function checkReadingSession(raw: unknown, now: number): CheckedSession | Exclude<SessionRefusal, 'conflict'> {
   if (!raw || typeof raw !== 'object') return 'invalid';
   const s = raw as ReadingSession;
   if (typeof s.session_id !== 'string' || !SESSION_ID.test(s.session_id) ||
@@ -56,14 +92,17 @@ export function checkReadingSession(raw: unknown, now: number): ReadingSession |
       s.ended_at - s.started_at > 7 * 86400 || !Number.isSafeInteger(s.seconds) ||
       s.seconds < 10 || s.seconds > s.ended_at - s.started_at ||
       !Number.isInteger(s.utc_offset_minutes) || s.utc_offset_minutes < -720 || s.utc_offset_minutes > 840) return 'invalid';
-  if (s.ended_at > now + MAX_FUTURE_SECONDS) return 'future';
-  return { session_id: s.session_id, document: s.document, started_at: s.started_at,
-    ended_at: s.ended_at, seconds: s.seconds, utc_offset_minutes: s.utc_offset_minutes };
+  const lead = Math.max(0, s.ended_at - now);
+  if (lead > MAX_CLOCK_LEAD_SECONDS) return 'future';
+  return { session_id: s.session_id, document: s.document, started_at: s.started_at - lead,
+    ended_at: s.ended_at - lead, seconds: s.seconds, utc_offset_minutes: s.utc_offset_minutes, clock_lead: lead };
 }
 
 export function parseReadingSession(raw: unknown, now: number): ReadingSession | null {
   const checked = checkReadingSession(raw, now);
-  return typeof checked === 'string' ? null : checked;
+  if (typeof checked === 'string') return null;
+  const { clock_lead: _, ...session } = checked;
+  return session;
 }
 
 export interface StoredSessions {
@@ -72,17 +111,25 @@ export interface StoredSessions {
   refused: { session_id: string; reason: SessionRefusal }[];
   // Documents of the sessions that were not refused.
   documents: string[];
+  // How far ahead of the server the reader's clock ran, at most, among sessions moved back (0: none).
+  clockLead: number;
 }
 
 // Stores one upload batch session by session, so a session the server will never accept cannot hold back the
 // rest of the batch. A reader resends its oldest unacknowledged sessions first, so a refusal that is not
 // acknowledged would block every later session from that reader; refused IDs are acknowledged and listed.
-// Checkpoints of one session (same ID, book and start) keep the larger duration and end.
+// Checkpoints of one session (same ID and book, starts no further apart than a clock moved back can
+// explain) keep the larger duration and end, and the start stored first.
 export function storeReadingSessions(db: DB, userId: number, deviceId: string, items: unknown[], now: number): StoredSessions {
   const acknowledged = new Set<string>();
   const refused: StoredSessions['refused'] = [];
   const documents = new Set<string>();
+  let clockLead = 0;
   const existing = db.prepare('SELECT document, started_at FROM reading_sessions WHERE user_id=? AND device_id=? AND session_id=?');
+  // A checkpoint whose start was moved back by another amount than the stored one (or not at all, once
+  // the server's clock caught up) is still the same session: grow it from the start already stored.
+  const grow = db.prepare(`UPDATE reading_sessions SET seconds=MAX(seconds, ?), ended_at=MAX(ended_at, started_at + ?)
+    WHERE user_id=? AND device_id=? AND session_id=?`);
   const insert = db.prepare(`INSERT INTO reading_sessions
     (user_id, device_id, session_id, document, started_at, ended_at, seconds, utc_offset_minutes, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id,device_id,session_id) DO UPDATE SET
@@ -111,19 +158,25 @@ export function storeReadingSessions(db: DB, userId: number, deviceId: string, i
         continue;
       }
       const old = existing.get(userId, deviceId, s.session_id) as { document: string; started_at: number } | undefined;
-      if (old && (old.document !== s.document || Number(old.started_at) !== s.started_at)) {
+      const moved = old ? Math.abs(Number(old.started_at) - s.started_at) : 0;
+      if (old && (old.document !== s.document || moved > MAX_CLOCK_LEAD_SECONDS)) {
         refuse(s.session_id, 'conflict');
         continue;
       }
       acknowledged.add(s.session_id);
       documents.add(s.document);
+      clockLead = Math.max(clockLead, s.clock_lead);
+      if (old && moved > 0) {
+        grow.run(s.seconds, s.ended_at - s.started_at, userId, deviceId, s.session_id);
+        continue;
+      }
       // A later checkpoint of a stored session always merges, even when another session matches it.
       if (!old && known.get(userId, s.document, s.started_at, s.seconds, deviceId, s.session_id)) continue;
       insert.run(userId, deviceId, s.session_id, s.document, s.started_at,
         s.ended_at, s.seconds, s.utc_offset_minutes, now);
     }
   });
-  return { acknowledged: [...acknowledged], refused, documents: [...documents] };
+  return { acknowledged: [...acknowledged], refused, documents: [...documents], clockLead };
 }
 
 // Contains no password/token; reconnecting the same destination preserves ownership.

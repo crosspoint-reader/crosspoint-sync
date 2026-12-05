@@ -94,7 +94,7 @@ describe('device session ingestion',()=>{
     const now=Math.floor(Date.now()/1000);
     const good=(i:number)=>({...record,session_id:`good${i}`,started_at:record.started_at+i*1000,ended_at:record.ended_at+i*1000});
     const bad=[{...record,session_id:'long',seconds:601},{...record,session_id:'ended',ended_at:0},
-      {...record,session_id:'zone',utc_offset_minutes:999},{...record,session_id:'ahead',started_at:now+3000,ended_at:now+3600}];
+      {...record,session_id:'zone',utc_offset_minutes:999},{...record,session_id:'ahead',started_at:now+2*86400,ended_at:now+2*86400+600}];
     const res=await f.submit([good(1),...bad,good(2),{...record,session_id:'bad/id'}]);
     expect(res.status).toBe(200);
     const body=await res.json();

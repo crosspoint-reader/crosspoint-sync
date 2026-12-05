@@ -27,9 +27,10 @@ describe('account-wide measured reading sessions', () => {
       return { session_id: id, document: DOC, started_at, ended_at: started_at + seconds,
         seconds, utc_offset_minutes: offset };
     };
-    const snapshot = (device_id: string, seconds: number, sessions: number, daily: { date: string; seconds: number }[]) =>
+    const snapshot = (device_id: string, seconds: number, sessions: number, daily: { date: string; seconds: number }[],
+      tod = [0, 0, 0, 0], dow = [0, 0, 0, 0, 0, 0, 0]) =>
       put('global', { device_id, device: 'Reader', v: 5, seconds, sessions, daily, pages: 0, completed: 0,
-        tod: [0, 0, 0, 0], dow: [0, 0, 0, 0, 0, 0, 0], anchor_day: 0, history_b64: '', streak: 0 });
+        tod, dow, anchor_day: 0, history_b64: '', streak: 0 });
     return { app, headers, get, put, session, snapshot };
   }
 
@@ -152,5 +153,52 @@ describe('account-wide measured reading sessions', () => {
       expect.objectContaining({ device_id: 'stock', device: '' }),
     ]));
     expect(await f.get('overview')).toMatchObject({ seconds: 14700, sessions: 8, today_seconds: 14700 });
+  });
+
+  it('fills time of day and weekday from the sessions of a reader that uploads only sessions', async () => {
+    const f = await fixture();
+    // UTC+01:00. Sat 09:00-09:30, Fri 21:30-22:30, and Sat 05:30-06:30 across the night/morning boundary.
+    await f.put('sessions', { device_id: 'stock', items: [
+      f.session('a', '2026-10-24T08:00:00Z', 1800, 60),
+      f.session('b', '2026-10-23T20:30:00Z', 3600, 60),
+      f.session('c', '2026-10-24T04:30:00Z', 3600, 60),
+    ] });
+    const summary = await f.get('summary');
+    expect(summary).toMatchObject({ seconds: 9000, sessions: 3,
+      tod: [3600, 0, 3600, 1800], dow: [0, 0, 0, 0, 3600, 5400, 0] });
+  });
+
+  it('adds only what sessions measure beyond a snapshot to its time of day and weekday', async () => {
+    const f = await fixture();
+    await f.snapshot('mixed', 1000, 1, [{ date: '2026-10-24', seconds: 1000 }], [1000, 0, 0, 0], [0, 0, 0, 0, 0, 1000, 0]);
+    await f.snapshot('legacy', 500, 1, [], [0, 500, 0, 0], [0, 0, 0, 0, 0, 0, 500]);
+    await f.put('sessions', { device_id: 'mixed', items: [f.session('m', '2026-10-24T08:00:00Z', 1800)] });
+    expect(await f.get('summary')).toMatchObject({ tod: [1800, 500, 0, 0], dow: [0, 0, 0, 0, 0, 1800, 500] });
+  });
+
+  it('stores sessions from a reader whose clock runs ahead, moved back to the server clock', async () => {
+    const f = await fixture();
+    // Server 18:00Z; the reader's clock is 45 minutes ahead, so its last session seems to end at 18:45Z.
+    const ahead = f.session('ahead', '2026-10-24T18:15:00Z', 1800, 60);
+    expect(await f.put('sessions', { device_id: 'stock', items: [ahead] }))
+      .toMatchObject({ accepted_session_ids: ['ahead'], refused: [] });
+    expect(await f.get('summary')).toMatchObject({ seconds: 1800, sessions: 1,
+      daily: [{ date: '2026-10-24', seconds: 1800 }], tod: [0, 0, 1800, 0] });
+    expect(await f.get('overview')).toMatchObject({ today_seconds: 1800 });
+
+    // Resent once the server's clock has passed its end (a reader that starts its upload over): the same
+    // session, not a conflict, and a later checkpoint still grows it.
+    vi.setSystemTime(new Date('2026-10-24T20:00:00Z'));
+    expect(await f.put('sessions', { device_id: 'stock', items: [{ ...ahead, ended_at: ahead.ended_at + 600, seconds: 2400 }] }))
+      .toMatchObject({ accepted_session_ids: ['ahead'], refused: [] });
+    expect(await f.get('summary')).toMatchObject({ seconds: 2400, sessions: 1 });
+    expect(await f.put('sessions', { device_id: 'stock', items: [{ ...ahead, document: 'b'.repeat(32) }] }))
+      .toMatchObject({ refused: [{ session_id: 'ahead', reason: 'conflict' }] });
+
+    // A clock more than a day ahead is a fault: refused, and acknowledged so it holds nothing back.
+    const far = f.session('far', '2026-10-26T12:00:00Z', 600, 60);
+    expect(await f.put('sessions', { device_id: 'stock', items: [far] }))
+      .toMatchObject({ accepted_session_ids: ['far'], refused: [{ session_id: 'far', reason: 'future' }] });
+    expect(await f.get('summary')).toMatchObject({ sessions: 1 });
   });
 });
