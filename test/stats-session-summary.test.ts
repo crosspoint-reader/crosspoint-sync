@@ -253,6 +253,21 @@ describe('account-wide measured reading sessions', () => {
       .toMatchObject({ accepted_session_ids: ['ahead'], refused: [] });
     // Stored as 17:30-18:01Z: one minute after 18:00, not half an hour of reading in the evening yet to come.
     expect(await f.get('summary')).toMatchObject({ seconds: 1860, sessions: 1, tod: [0, 1800, 60, 0] });
+    // The same checkpoint again a minute later adds no reading and leaves the session where it is.
+    vi.setSystemTime(new Date('2026-10-24T18:02:00Z'));
+    await f.put('sessions', { device_id: 'stock', items: [{ ...ahead, ended_at: ahead.started_at + 3600, seconds: 1860 }] });
+    expect(await f.get('summary')).toMatchObject({ seconds: 1860, sessions: 1, tod: [0, 1800, 60, 0] });
+  });
+
+  it('never takes a session for one the same batch just stored moved back', async () => {
+    const f = await fixture();
+    // Newest first: one seeming to start a minute ahead, moved back two minutes to start at 17:59Z, and one
+    // really starting at 17:59Z.
+    const newer = f.session('newer', '2026-10-24T18:01:00Z', 60);
+    const older = f.session('older', '2026-10-24T17:59:00Z', 60);
+    expect(await f.put('sessions', { device_id: 'stock', items: [newer, older] }))
+      .toMatchObject({ accepted_session_ids: ['newer', 'older'], refused: [] });
+    expect(await f.get('summary')).toMatchObject({ seconds: 120, sessions: 2 });
   });
 
   it('leaves a stored session where it is when a batch from a clock ahead repeats it', async () => {

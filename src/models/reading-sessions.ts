@@ -133,8 +133,10 @@ export function storeReadingSessions(db: DB, userId: number, deviceId: string, i
   // A reader seeded from /stats/sessions/export uploads that history back under its own IDs:
   // acknowledge it without storing it again. Matched on the times the reader sent, before any clock
   // correction: the export carries stored times, and a corrected time must never make two sessions equal.
-  const known = db.prepare(`SELECT 1 FROM reading_sessions WHERE user_id=? AND document=? AND started_at=?
-    AND seconds=? AND NOT (device_id=? AND session_id=?)`);
+  // Rows this request stored are left out: they hold corrected times, not times a reader sent.
+  const known = db.prepare(`SELECT device_id, session_id FROM reading_sessions WHERE user_id=? AND document=?
+    AND started_at=? AND seconds=? AND NOT (device_id=? AND session_id=?)`);
+  const storedNow = new Set<string>();
   const refuse = (id: string, reason: SessionRefusal) => {
     refused.push({ session_id: id, reason });
     acknowledged.add(id);
@@ -174,6 +176,8 @@ export function storeReadingSessions(db: DB, userId: number, deviceId: string, i
       const moved = old ? Math.abs(Number(old.started_at) - s.started_at) : 0;
       acknowledged.add(s.session_id);
       documents.add(s.document);
+      // An older or repeated checkpoint adds no reading, so it changes nothing.
+      if (old && moved > 0 && s.seconds <= Number(old.seconds)) continue;
       if (old && moved > 0) {
         // It ends no later than this checkpoint's corrected end (the server's clock at most); to fit the
         // reading the checkpoint adds, its start moves back to the corrected one, never forward.
@@ -185,7 +189,10 @@ export function storeReadingSessions(db: DB, userId: number, deviceId: string, i
       }
       // A later checkpoint of a stored session always merges, even when another session matches it.
       if (!old && typeof sent !== 'string' &&
-          known.get(userId, s.document, sent.started_at, s.seconds, deviceId, s.session_id)) continue;
+          (known.all(userId, s.document, sent.started_at, s.seconds, deviceId, s.session_id) as
+            { device_id: string; session_id: string }[])
+            .some((r) => r.device_id !== deviceId || !storedNow.has(r.session_id))) continue;
+      storedNow.add(s.session_id);
       insert.run(userId, deviceId, s.session_id, s.document, s.started_at,
         s.ended_at, s.seconds, s.utc_offset_minutes, now);
     }
