@@ -563,6 +563,8 @@ records the device's local timezone at capture. Active seconds must be at least
 A batch with a session that ends after the server's clock comes from a reader whose
 clock runs ahead: every session in it is stored moved back by that much, so the batch
 ends at the server's clock and its sessions keep their order and spacing.
+A session the account already holds from another device (such as history restored
+from the export) is recognized by the times the reader sent, before any move.
 Sessions ending more than a day ahead come from a faulty clock and are not stored. Undated reading remains in legacy
 counters and is not manufactured into dated sessions.
 
@@ -571,7 +573,7 @@ the batch. Checkpoints keep their ID, book and start; a later checkpoint of the
 same session keeps the larger duration and the later end, and an older or
 repeated one changes nothing. A checkpoint whose start differs from the stored one
 by at most a day (a session moved back by another amount) is the same session and
-keeps the start stored first. A record whose ID already belongs to a session with
+keeps the start stored first, and its end never passes the server's clock. A record whose ID already belongs to a session with
 another book or a start more than a day apart is refused and the stored session is
 left as it is. Only a
 malformed request (no `device_id`, or `items` not an array of 1–20) is answered

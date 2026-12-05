@@ -211,4 +211,47 @@ describe('account-wide measured reading sessions', () => {
       .toMatchObject({ accepted_session_ids: ['first', 'second'], refused: [] });
     expect(await f.get('summary')).toMatchObject({ seconds: 120, sessions: 2 });
   });
+
+  it('keeps equal sessions from a clock ahead distinct when they arrive in separate batches', async () => {
+    const f = await fixture();
+    // The same pair as above, sent one per request in the same server second: each batch is moved back by its
+    // own lead, so both land on 17:59-18:00Z, yet they are two readings and both count.
+    const first = f.session('first', '2026-10-24T18:00:30Z', 60);
+    const second = f.session('second', '2026-10-24T18:02:30Z', 60);
+    expect(await f.put('sessions', { device_id: 'stock', items: [first] }))
+      .toMatchObject({ accepted_session_ids: ['first'], refused: [] });
+    expect(await f.put('sessions', { device_id: 'stock', items: [second] }))
+      .toMatchObject({ accepted_session_ids: ['second'], refused: [] });
+    expect(await f.get('summary')).toMatchObject({ seconds: 120, sessions: 2 });
+  });
+
+  it('recognizes exported history sent with a session from a clock ahead', async () => {
+    const f = await fixture();
+    await f.put('sessions', { device_id: 'old', items: [f.session('o1', '2026-10-23T09:00:00Z', 1200, 60)] });
+    // The export in the reader's own log format, sent back the way the firmware uploads its log.
+    const exported = (await (await f.app.request('/api/v1/stats/sessions/export', { headers: f.headers })).text())
+      .trim().split('\n').map((line) => JSON.parse(line)).filter((line) => line.tz !== 1)
+      .map((line) => ({ session_id: `${line.start}-aabbccddeeff`, document: line.doc, started_at: line.start,
+        ended_at: line.start + line.secs, seconds: line.secs, utc_offset_minutes: line.tz }));
+    expect(exported).toHaveLength(1);
+    // A new reader sends that history back together with a reading of its own that seems to end 10 minutes ahead.
+    const ahead = f.session('new', '2026-10-24T17:50:00Z', 1200, 60);
+    expect(await f.put('sessions', { device_id: 'new', items: [...exported, ahead] }))
+      .toMatchObject({ refused: [] });
+    expect(await f.get('summary')).toMatchObject({ seconds: 2400, sessions: 2 });
+  });
+
+  it('keeps a growing checkpoint from a clock ahead within the server clock', async () => {
+    const f = await fixture();
+    // Server 18:00Z; 18:15-18:45Z from a clock 45 minutes ahead is stored as 17:30-18:00Z.
+    const ahead = f.session('ahead', '2026-10-24T18:15:00Z', 1800);
+    await f.put('sessions', { device_id: 'stock', items: [ahead] });
+    // A minute later the same session's checkpoint seems to run to 19:15Z with 1860 seconds read.
+    vi.setSystemTime(new Date('2026-10-24T18:01:00Z'));
+    expect(await f.put('sessions', { device_id: 'stock',
+      items: [{ ...ahead, ended_at: ahead.started_at + 3600, seconds: 1860 }] }))
+      .toMatchObject({ accepted_session_ids: ['ahead'], refused: [] });
+    // Stored as 17:30-18:01Z: one minute after 18:00, not half an hour of reading in the evening yet to come.
+    expect(await f.get('summary')).toMatchObject({ seconds: 1860, sessions: 1, tod: [0, 1800, 60, 0] });
+  });
 });

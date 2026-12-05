@@ -119,18 +119,19 @@ export function storeReadingSessions(db: DB, userId: number, deviceId: string, i
   const acknowledged = new Set<string>();
   const refused: StoredSessions['refused'] = [];
   const documents = new Set<string>();
-  const existing = db.prepare('SELECT document, started_at FROM reading_sessions WHERE user_id=? AND device_id=? AND session_id=?');
+  const existing = db.prepare(`SELECT document, started_at, ended_at, seconds FROM reading_sessions
+    WHERE user_id=? AND device_id=? AND session_id=?`);
   // A checkpoint whose start was moved back by another amount than the stored one (or not at all, once
   // the server's clock caught up) is still the same session: grow it from the start already stored.
-  const grow = db.prepare(`UPDATE reading_sessions SET seconds=MAX(seconds, ?), ended_at=MAX(ended_at, started_at + ?)
-    WHERE user_id=? AND device_id=? AND session_id=?`);
+  const grow = db.prepare('UPDATE reading_sessions SET seconds=?, ended_at=? WHERE user_id=? AND device_id=? AND session_id=?');
   const insert = db.prepare(`INSERT INTO reading_sessions
     (user_id, device_id, session_id, document, started_at, ended_at, seconds, utc_offset_minutes, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id,device_id,session_id) DO UPDATE SET
       seconds=MAX(reading_sessions.seconds, excluded.seconds),
       ended_at=MAX(reading_sessions.ended_at, excluded.ended_at)`);
   // A reader seeded from /stats/sessions/export uploads that history back under its own IDs:
-  // acknowledge it without storing it again.
+  // acknowledge it without storing it again. Matched on the times the reader sent, before any clock
+  // correction: the export carries stored times, and a corrected time must never make two sessions equal.
   const known = db.prepare(`SELECT 1 FROM reading_sessions WHERE user_id=? AND document=? AND started_at=?
     AND seconds=? AND NOT (device_id=? AND session_id=?)`);
   const refuse = (id: string, reason: SessionRefusal) => {
@@ -143,9 +144,9 @@ export function storeReadingSessions(db: DB, userId: number, deviceId: string, i
   const clockLead = Math.max(0, ...checked.map(({ s }) =>
     typeof s === 'string' || s.utc_offset_minutes === SEED_UTC_OFFSET ? 0 : s.ended_at - now));
   withTransaction(db, () => {
-    for (const { raw, s: checkedSession } of checked) {
-      const s = typeof checkedSession === 'string' ? checkedSession
-        : { ...checkedSession, started_at: checkedSession.started_at - clockLead, ended_at: checkedSession.ended_at - clockLead };
+    for (const { raw, s: sent } of checked) {
+      const s = typeof sent === 'string' ? sent
+        : { ...sent, started_at: sent.started_at - clockLead, ended_at: sent.ended_at - clockLead };
       if (typeof s === 'string') {
         const id = (raw as { session_id?: unknown } | null)?.session_id;
         // Without a usable ID there is nothing the reader could match an acknowledgment to.
@@ -157,7 +158,8 @@ export function storeReadingSessions(db: DB, userId: number, deviceId: string, i
         documents.add(s.document);
         continue;
       }
-      const old = existing.get(userId, deviceId, s.session_id) as { document: string; started_at: number } | undefined;
+      const old = existing.get(userId, deviceId, s.session_id) as
+        { document: string; started_at: number; ended_at: number; seconds: number } | undefined;
       const moved = old ? Math.abs(Number(old.started_at) - s.started_at) : 0;
       if (old && (old.document !== s.document || moved > MAX_CLOCK_LEAD_SECONDS)) {
         refuse(s.session_id, 'conflict');
@@ -166,11 +168,17 @@ export function storeReadingSessions(db: DB, userId: number, deviceId: string, i
       acknowledged.add(s.session_id);
       documents.add(s.document);
       if (old && moved > 0) {
-        grow.run(s.seconds, s.ended_at - s.started_at, userId, deviceId, s.session_id);
+        // Its span grows from the stored start, never past this checkpoint's corrected end (the server's
+        // clock at most), and its seconds never past that span.
+        const start = Number(old.started_at);
+        const end = Math.max(Number(old.ended_at), Math.min(start + s.ended_at - s.started_at, s.ended_at));
+        const seconds = Math.max(Number(old.seconds), Math.min(s.seconds, end - start));
+        grow.run(seconds, end, userId, deviceId, s.session_id);
         continue;
       }
       // A later checkpoint of a stored session always merges, even when another session matches it.
-      if (!old && known.get(userId, s.document, s.started_at, s.seconds, deviceId, s.session_id)) continue;
+      if (!old && typeof sent !== 'string' &&
+          known.get(userId, s.document, sent.started_at, s.seconds, deviceId, s.session_id)) continue;
       insert.run(userId, deviceId, s.session_id, s.document, s.started_at,
         s.ended_at, s.seconds, s.utc_offset_minutes, now);
     }
