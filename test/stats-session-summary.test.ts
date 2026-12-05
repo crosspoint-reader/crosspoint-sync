@@ -201,4 +201,14 @@ describe('account-wide measured reading sessions', () => {
       .toMatchObject({ accepted_session_ids: ['far'], refused: [{ session_id: 'far', reason: 'future' }] });
     expect(await f.get('summary')).toMatchObject({ sessions: 1 });
   });
+
+  it('moves a whole batch back by one amount so equal sessions from a clock ahead stay distinct', async () => {
+    const f = await fixture();
+    // Server 18:00Z. Two 60-second sessions of one book that seem to end 90 and 210 seconds ahead.
+    const first = f.session('first', '2026-10-24T17:59:30Z', 60);
+    const second = f.session('second', '2026-10-24T18:02:30Z', 60);
+    expect(await f.put('sessions', { device_id: 'stock', items: [first, second] }))
+      .toMatchObject({ accepted_session_ids: ['first', 'second'], refused: [] });
+    expect(await f.get('summary')).toMatchObject({ seconds: 120, sessions: 2 });
+  });
 });

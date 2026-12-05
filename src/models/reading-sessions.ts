@@ -75,14 +75,12 @@ export type SessionRefusal = 'invalid' | 'future' | 'conflict';
 
 const SESSION_ID = /^[a-zA-Z0-9_-]{1,64}$/;
 // A reader whose clock runs ahead (drift, or local time taken for UTC) still measured real reading. Its
-// sessions are moved back to end at the server's clock instead of being dropped; a clock further ahead
-// than any time zone can explain is a fault, and its sessions are refused.
+// sessions are moved back so the batch ends at the server's clock instead of being dropped; a clock further
+// ahead than any time zone can explain is a fault, and its sessions are refused.
 export const MAX_CLOCK_LEAD_SECONDS = 86400;
 
-// A session as stored, and how many seconds it was moved back because it ended after `now`.
-export type CheckedSession = ReadingSession & { clock_lead: number };
-
-export function checkReadingSession(raw: unknown, now: number): CheckedSession | Exclude<SessionRefusal, 'conflict'> {
+// Times are the reader's own; storeReadingSessions moves a batch from a clock running ahead back.
+export function checkReadingSession(raw: unknown, now: number): ReadingSession | Exclude<SessionRefusal, 'conflict'> {
   if (!raw || typeof raw !== 'object') return 'invalid';
   const s = raw as ReadingSession;
   if (typeof s.session_id !== 'string' || !SESSION_ID.test(s.session_id) ||
@@ -92,17 +90,14 @@ export function checkReadingSession(raw: unknown, now: number): CheckedSession |
       s.ended_at - s.started_at > 7 * 86400 || !Number.isSafeInteger(s.seconds) ||
       s.seconds < 10 || s.seconds > s.ended_at - s.started_at ||
       !Number.isInteger(s.utc_offset_minutes) || s.utc_offset_minutes < -720 || s.utc_offset_minutes > 840) return 'invalid';
-  const lead = Math.max(0, s.ended_at - now);
-  if (lead > MAX_CLOCK_LEAD_SECONDS) return 'future';
-  return { session_id: s.session_id, document: s.document, started_at: s.started_at - lead,
-    ended_at: s.ended_at - lead, seconds: s.seconds, utc_offset_minutes: s.utc_offset_minutes, clock_lead: lead };
+  if (s.ended_at > now + MAX_CLOCK_LEAD_SECONDS) return 'future';
+  return { session_id: s.session_id, document: s.document, started_at: s.started_at,
+    ended_at: s.ended_at, seconds: s.seconds, utc_offset_minutes: s.utc_offset_minutes };
 }
 
 export function parseReadingSession(raw: unknown, now: number): ReadingSession | null {
   const checked = checkReadingSession(raw, now);
-  if (typeof checked === 'string') return null;
-  const { clock_lead: _, ...session } = checked;
-  return session;
+  return typeof checked === 'string' ? null : checked;
 }
 
 export interface StoredSessions {
@@ -111,7 +106,7 @@ export interface StoredSessions {
   refused: { session_id: string; reason: SessionRefusal }[];
   // Documents of the sessions that were not refused.
   documents: string[];
-  // How far ahead of the server the reader's clock ran, at most, among sessions moved back (0: none).
+  // How many seconds the batch was moved back because the reader's clock ran ahead (0: none).
   clockLead: number;
 }
 
@@ -124,7 +119,6 @@ export function storeReadingSessions(db: DB, userId: number, deviceId: string, i
   const acknowledged = new Set<string>();
   const refused: StoredSessions['refused'] = [];
   const documents = new Set<string>();
-  let clockLead = 0;
   const existing = db.prepare('SELECT document, started_at FROM reading_sessions WHERE user_id=? AND device_id=? AND session_id=?');
   // A checkpoint whose start was moved back by another amount than the stored one (or not at all, once
   // the server's clock caught up) is still the same session: grow it from the start already stored.
@@ -143,9 +137,15 @@ export function storeReadingSessions(db: DB, userId: number, deviceId: string, i
     refused.push({ session_id: id, reason });
     acknowledged.add(id);
   };
+  const checked = items.map((raw) => ({ raw, s: checkReadingSession(raw, now) }));
+  // One request comes from one reader at one moment, so its sessions share one clock: the whole batch moves
+  // back by the same amount, which keeps distinct sessions distinct and in order.
+  const clockLead = Math.max(0, ...checked.map(({ s }) =>
+    typeof s === 'string' || s.utc_offset_minutes === SEED_UTC_OFFSET ? 0 : s.ended_at - now));
   withTransaction(db, () => {
-    for (const raw of items) {
-      const s = checkReadingSession(raw, now);
+    for (const { raw, s: checkedSession } of checked) {
+      const s = typeof checkedSession === 'string' ? checkedSession
+        : { ...checkedSession, started_at: checkedSession.started_at - clockLead, ended_at: checkedSession.ended_at - clockLead };
       if (typeof s === 'string') {
         const id = (raw as { session_id?: unknown } | null)?.session_id;
         // Without a usable ID there is nothing the reader could match an acknowledgment to.
@@ -165,7 +165,6 @@ export function storeReadingSessions(db: DB, userId: number, deviceId: string, i
       }
       acknowledged.add(s.session_id);
       documents.add(s.document);
-      clockLead = Math.max(clockLead, s.clock_lead);
       if (old && moved > 0) {
         grow.run(s.seconds, s.ended_at - s.started_at, userId, deviceId, s.session_id);
         continue;

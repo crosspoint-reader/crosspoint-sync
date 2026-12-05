@@ -560,8 +560,9 @@ Accepts 1–20 records. IDs are scoped to the authenticated user and device;
 32-hex reader document ID. Timestamps are integer Unix UTC seconds; the offset
 records the device's local timezone at capture. Active seconds must be at least
 10, no greater than the wall-clock span, and the span cannot exceed seven days.
-A session that ends after the server's clock was measured by a reader whose clock
-runs ahead: it is stored moved back by that much, so it ends at the server's clock.
+A batch with a session that ends after the server's clock comes from a reader whose
+clock runs ahead: every session in it is stored moved back by that much, so the batch
+ends at the server's clock and its sessions keep their order and spacing.
 Sessions ending more than a day ahead come from a faulty clock and are not stored. Undated reading remains in legacy
 counters and is not manufactured into dated sessions.
 
