@@ -177,8 +177,8 @@ export function storeReadingSessions(db: DB, userId: number, deviceId: string, i
       if (old && moved > 0) {
         // It ends no later than this checkpoint's corrected end (the server's clock at most); to fit the
         // reading the checkpoint adds, its start moves back to the corrected one, never forward.
-        const start = Math.min(Number(old.started_at), s.started_at);
-        const end = Math.max(Number(old.ended_at), Math.min(start + s.ended_at - s.started_at, s.ended_at));
+        const end = Math.max(Number(old.ended_at), Math.min(Number(old.started_at) + s.ended_at - s.started_at, s.ended_at));
+        const start = Math.min(Number(old.started_at), Math.max(s.started_at, end - s.seconds));
         const seconds = Math.max(Number(old.seconds), Math.min(s.seconds, end - start));
         grow.run(start, end, seconds, userId, deviceId, s.session_id);
         continue;

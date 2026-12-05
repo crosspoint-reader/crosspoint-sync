@@ -251,9 +251,20 @@ describe('account-wide measured reading sessions', () => {
     expect(await f.put('sessions', { device_id: 'stock',
       items: [{ ...ahead, ended_at: ahead.started_at + 3600, seconds: 1860 }] }))
       .toMatchObject({ accepted_session_ids: ['ahead'], refused: [] });
-    // Stored as 17:01-18:01Z, the span the reader gave: one minute after 18:00, not half an hour of reading in
-    // the evening yet to come.
-    expect(await f.get('summary')).toMatchObject({ seconds: 1860, sessions: 1, tod: [0, 1829, 31, 0] });
+    // Stored as 17:30-18:01Z: one minute after 18:00, not half an hour of reading in the evening yet to come.
+    expect(await f.get('summary')).toMatchObject({ seconds: 1860, sessions: 1, tod: [0, 1800, 60, 0] });
+  });
+
+  it('leaves a stored session where it is when a batch from a clock ahead repeats it', async () => {
+    const f = await fixture();
+    vi.setSystemTime(new Date('2026-10-24T00:10:00Z'));
+    const today = f.session('today', '2026-10-24T00:00:00Z', 300);
+    await f.put('sessions', { device_id: 'stock', items: [today] });
+    // A second later it comes again beside a session that seems to end at 01:00Z.
+    vi.setSystemTime(new Date('2026-10-24T00:10:01Z'));
+    expect(await f.put('sessions', { device_id: 'stock', items: [today, f.session('later', '2026-10-24T00:55:00Z', 300)] }))
+      .toMatchObject({ refused: [] });
+    expect((await f.get('summary')).daily).toMatchObject([{ date: '2026-10-24', seconds: 600 }]);
   });
 
   it('keeps the reading of checkpoints from a clock ahead that arrive a second apart', async () => {
