@@ -263,7 +263,8 @@ export function saveMatch(
        -- a book that stays unmatched keeps the note on where its clippings went
        push_note = CASE WHEN excluded.external_id IS NULL AND connector_matches.external_id IS NULL
                          AND excluded.source = connector_matches.source THEN connector_matches.push_note ELSE NULL END,
-       snapshot = NULL,
+       snapshot = CASE WHEN connector_matches.connector_id = 'hardcover'
+                         AND excluded.external_id = connector_matches.external_id THEN connector_matches.snapshot ELSE NULL END,
        anchor = CASE WHEN excluded.external_id IS connector_matches.external_id THEN connector_matches.anchor ELSE NULL END,
        updated_at = excluded.updated_at`
   ).run(

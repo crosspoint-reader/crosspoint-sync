@@ -5,7 +5,7 @@ import { autoPause, setAutoPauseDays } from '../src/models/pause.js';
 import { backfillConnector } from '../src/connectors/fanout.js';
 import { claimReady, enqueue } from '../src/connectors/queue.js';
 import { drainQueue } from '../src/connectors/runner.js';
-import { saveMatch, upsertAccount } from '../src/connectors/store.js';
+import { getMatch, getMatchSnapshot, saveMatch, seedSidecarMatches, setMatchSnapshot, upsertAccount } from '../src/connectors/store.js';
 import type { HttpTransport } from '../src/connectors/types.js';
 
 const DAY = 86400;
@@ -24,15 +24,15 @@ afterEach(() => {
   resetEncryptionKeyCache();
 });
 
-async function reader() {
+async function reader(source: 'manual' | 'auto' = 'manual') {
   const { app, db } = makeTestApp();
   const { headers, username } = await registerUser(app);
   const userId = (db.prepare('SELECT id FROM users WHERE username = ?').get(username) as { id: number }).id;
   upsertAccount(db, userId, 'hardcover', { token: 'test-token' }, 'Gummy');
-  saveMatch(db, userId, 'hardcover', DOC, { externalId: '42', confidence: 1 }, 'manual');
+  saveMatch(db, userId, 'hardcover', DOC, { externalId: '42', confidence: 1 }, source);
   const remote = {
     status: 2,
-    read: { id: 9, started_at: '2026-08-20', finished_at: null as string | null, progress_pages: 80,
+    read: { id: 9, started_at: '2026-08-20' as string | null, finished_at: null as string | null, progress_pages: 80,
       edition: { id: 7, pages: 200 } },
     statusWrites: [] as number[],
     readWrites: 0,
@@ -42,7 +42,8 @@ async function reader() {
     duringDelete: undefined as (() => void) | undefined,
     resumeCreatesRead: false,
     failOpenReadOnce: false,
-    olderRead: undefined as { id: number; started_at: string; finished_at: string | null; progress_pages: number; edition: { id: number; pages: number } } | undefined,
+    noOpenReads: false,
+    olderRead: undefined as { id: number; started_at: string | null; finished_at: string | null; progress_pages: number; edition: { id: number; pages: number } } | undefined,
   };
   const http: HttpTransport = async (_url, init) => {
     const { query, variables: v } = JSON.parse(init.body!);
@@ -55,7 +56,7 @@ async function reader() {
       remote.duringLookup?.();
       remote.duringLookup = undefined;
       body = { data: { me: [{ user_books: [{ id: 5, status_id: remote.status,
-        edition: remote.read.edition, user_book_reads: [remote.read, ...(remote.olderRead ? [remote.olderRead] : [])] }] }], editions: [remote.read.edition] } };
+        edition: remote.read.edition, user_book_reads: remote.noOpenReads ? [] : [remote.read, ...(remote.olderRead ? [remote.olderRead] : [])] }] }], editions: [remote.read.edition] } };
     } else if (query.includes('mutation UpdStatus')) {
       if (remote.failure === '429') return { status: 429, json: async () => ({}), text: async () => '' };
       if (remote.failure === 'empty') body = {};
@@ -72,12 +73,18 @@ async function reader() {
         duringStatus?.();
         body = { data: { update_user_book: { user_book: { id: 5 } } } };
       }
-    } else if (query.includes('mutation UpdRead')) {
+    } else if (query.includes('mutation UpdRead') || query.includes('mutation InsRead')) {
+      const inserting = query.includes('mutation InsRead');
+      expect(v.id).toBe(inserting ? 5 : remote.read.id);
+      if (inserting) {
+        remote.read.id = 11;
+        remote.noOpenReads = false;
+      }
       remote.readWrites++;
       remote.read.progress_pages = v.pages;
       remote.read.started_at = v.startedAt;
       remote.read.finished_at = v.finishedAt;
-      body = { data: { update_user_book_read: { user_book_read: { id: 9 } } } };
+      body = { data: { [inserting ? 'insert_user_book_read' : 'update_user_book_read']: { user_book_read: { id: remote.read.id } } } };
     } else if (query.includes('mutation DelRead')) {
       remote.olderRead = undefined;
       const duringDelete = remote.duringDelete;
@@ -89,10 +96,10 @@ async function reader() {
     }
     return { status: 200, json: async () => body, text: async () => JSON.stringify(body) };
   };
-  const push = async (percentage: number) => {
+  const push = async (percentage: number, hardcoverId?: string) => {
     const res = await app.request('/syncs/progress', { method: 'PUT', headers,
       body: JSON.stringify({ document: DOC, progress: `/body/p[${percentage * 100}]`, percentage,
-        device: 'reader', device_id: 'reader', metadata: { title: 'Dune', authors: 'Frank Herbert' } }) });
+        device: 'reader', device_id: 'reader', metadata: { title: 'Dune', authors: 'Frank Herbert', hardcover_id: hardcoverId } }) });
     expect(res.status).toBe(200);
   };
   const drain = () => drainQueue(db, http, 20);
@@ -347,6 +354,65 @@ describe('Hardcover automatic pause syncing', () => {
     expect(r.remote.readWrites).toBe(0);
     expect(r.remote.read).toMatchObject({ id: 9, progress_pages: 80, started_at: '2026-08-20' });
     expect(r.remote.olderRead).toMatchObject({ id: 8, progress_pages: 20, started_at: '2025-01-01' });
+  });
+
+  it('preserves pending resume recovery when an auto match gains the same sidecar target', async () => {
+    const r = await reader('auto');
+    advance(31);
+    autoPause(r.db);
+    await r.drain();
+    r.remote.resumeCreatesRead = true;
+    r.remote.failOpenReadOnce = true;
+    setAutoPauseDays(r.db, r.userId, 0);
+    await r.drain();
+    await r.push(0.4, '42');
+    expect(getMatch(r.db, r.userId, 'hardcover', DOC)?.source).toBe('sidecar');
+    advance(32);
+    await r.drain();
+    expect((r.db.prepare("SELECT status FROM connector_queue WHERE kind = 'status'").get() as any).status).toBe('done');
+    expect(r.remote.read).toMatchObject({ progress_pages: 80, started_at: '2026-08-20', finished_at: null });
+  });
+
+  it('clears pending resume recovery when a sidecar points to a different target', async () => {
+    const r = await reader('auto');
+    advance(31);
+    autoPause(r.db);
+    await r.drain();
+    r.remote.resumeCreatesRead = true;
+    r.remote.failOpenReadOnce = true;
+    setAutoPauseDays(r.db, r.userId, 0);
+    await r.drain();
+    expect(getMatchSnapshot(r.db, r.userId, 'hardcover', '42')).toMatchObject({ id: 9, started_at: '2026-08-20' });
+    seedSidecarMatches(r.db, r.userId, DOC, { hardcover: '43' }, () => true);
+    expect(getMatchSnapshot(r.db, r.userId, 'hardcover', '43')).toBeNull();
+  });
+
+  it('keeps resetting Spotify snapshots when the same match is saved again', async () => {
+    const r = await reader();
+    saveMatch(r.db, r.userId, 'spotify', DOC, { externalId: 'a1', confidence: 1 }, 'auto');
+    setMatchSnapshot(r.db, r.userId, 'spotify', 'a1', { chapterId: 'c1', positionMs: 1200 });
+    saveMatch(r.db, r.userId, 'spotify', DOC, { externalId: 'a1', confidence: 1 }, 'sidecar');
+    expect(getMatchSnapshot(r.db, r.userId, 'spotify', 'a1')).toBeNull();
+  });
+
+  it.each([
+    ['2026-08-20', '2026-08-20'],
+    [null, '2026-10-02'],
+  ])('inserts a recovered read using start date %s, falling back only when absent', async (startedAt, expected) => {
+    const r = await reader();
+    r.remote.read.started_at = startedAt;
+    advance(31);
+    autoPause(r.db);
+    await r.drain();
+    r.remote.resumeCreatesRead = true;
+    r.remote.failOpenReadOnce = true;
+    setAutoPauseDays(r.db, r.userId, 0);
+    await r.drain();
+    r.remote.noOpenReads = true;
+    advance(32);
+    await r.drain();
+    expect((r.db.prepare("SELECT status FROM connector_queue WHERE kind = 'status'").get() as any).status).toBe('done');
+    expect(r.remote.read).toMatchObject({ id: 11, progress_pages: 80, started_at: expected, finished_at: null });
   });
 
 });

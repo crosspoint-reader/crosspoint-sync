@@ -746,9 +746,9 @@ async function push(
   // Close the read when finishing; the mutation replaces the record, so a
   // missing finished_at would leave it open.
   const finishedAt = finished ? today : null;
+  const startedAt = previousRead?.started_at || openRead?.started_at || today; // preserve, else backfill
   let res;
   if (openReadId) {
-    const startedAt = previousRead?.started_at || openRead?.started_at || today; // preserve, else backfill
     res = await gql(
       http,
       token,
@@ -774,7 +774,7 @@ async function push(
            user_book_read { id }
          }
        }`,
-      { id: userBookId, pages: progressPages, editionId: edition.id, startedAt: today, finishedAt }
+      { id: userBookId, pages: progressPages, editionId: edition.id, startedAt, finishedAt }
     );
   }
   const readAuth = classify(res);
