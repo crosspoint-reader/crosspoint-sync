@@ -1,6 +1,6 @@
 import { decideMatch, extractTitleAuthor, type Candidate } from './matching.js';
 import { noteWithCrossPaperCredit } from '../models/crosspaper-attribution.js';
-import { connectorOptions } from './store.js';
+import { connectorOptions, getMatchSnapshot, setMatchSnapshot } from './store.js';
 import {
   ConnectorOperationError,
   SAVE_CREDENTIAL,
@@ -47,6 +47,13 @@ const SCOPE_HINT = `Create a Hardcover API key with ${HARDCOVER_SCOPES.join(', '
 const STATUS_READING = 2;
 const STATUS_READ = 3;
 const STATUS_PAUSED = 4;
+
+type ResumeRead = {
+  id: number;
+  started_at: string | null;
+  progress_pages: number | null;
+  edition: { id: number; pages: number | null } | null;
+};
 
 // Journal privacy ids (privacy_setting_id), as Hardcover's KOReader plugin uses them.
 const PRIVACY = { public: 1, follows: 2, private: 3 } as const;
@@ -597,14 +604,22 @@ async function push(
   // the same book are duplicates from the auto-create race below - we update
   // the newest and delete the rest after a successful write.
   let openReads: any[] = meUb?.user_book_reads ?? [];
-  const previousRead = currentStatus === STATUS_PAUSED ? openReads[0]
-    : ev.kind === 'status' ? openReads.at(-1) : undefined;
+  const recovery = context ? getMatchSnapshot<ResumeRead>(context.db, context.userId, 'hardcover', m.externalId) : null;
+  const previousRead = recovery ?? (currentStatus === STATUS_PAUSED ? openReads[0] : undefined);
+  const saveResumeRead = (read: ResumeRead | null) => {
+    if (context) setMatchSnapshot(context.db, context.userId, 'hardcover', m.externalId, read);
+  };
   const edition = ev.kind === 'status' && previousRead?.edition ? previousRead.edition : pickEdition(meUb, ctx.data);
 
   // Already Read: nothing to write. Hardcover closed the read when it was
   // finished, so any read write here would insert a second one (the device
   // keeps syncing at the end of a book), making it look read twice.
-  if (currentStatus === STATUS_READ) return { ok: true };
+  if (currentStatus === STATUS_READ) {
+    if (recovery) saveResumeRead(null);
+    return { ok: true };
+  }
+  // Save before changing shelves: even a failed lookup or a later progress event must retain the source.
+  if (currentStatus === STATUS_PAUSED && desiredStatus === STATUS_READING && previousRead) saveResumeRead(previousRead);
 
   // 2) Set the shelf status ONLY when it needs to change. Never re-mark a book
   //    that is already in the desired status, and never downgrade a finished
@@ -693,7 +708,10 @@ async function push(
   }
   const openRead = openReads[0];
   const openReadId: number | undefined = openRead?.id;
-  if (ev.kind === 'status' && (!previousRead || openReadId === previousRead.id)) return { ok: true };
+  if (ev.kind === 'status' && (!previousRead || openReadId === previousRead.id)) {
+    if (previousRead) saveResumeRead(null);
+    return { ok: true };
+  }
 
   if (!edition) {
     // Shelf status is synced, but no edition with a known page count exists, so
@@ -716,7 +734,7 @@ async function push(
       note: 'Hardcover has no page count for this book, so progress cannot sync (shelf status still does). Add a page count to any edition on hardcover.app and it will start syncing.',
     };
   }
-  const progressPages = ev.kind === 'status' ? previousRead.progress_pages
+  const progressPages = ev.kind === 'status' ? (previousRead.progress_pages ?? 0)
     : Math.max(0, Math.min(edition.pages, Math.floor(pct * edition.pages)));
 
   const today = new Date(Math.max(0, ev.timestamp) * 1000).toISOString().slice(0, 10);
@@ -773,6 +791,8 @@ async function push(
   if (written?.id == null) {
     return { ok: false, retryable: true, error: 'read write not confirmed (empty response)' };
   }
+  // Once the read is confirmed, its restored dates survive retries even if cleanup is interrupted.
+  if (previousRead) saveResumeRead(null);
   if (statusChanged()) return retryStatus;
   // Clean up duplicate open reads (our insert racing Hardcover's auto-create
   // left some users with two). Best effort: the write above already landed, and
@@ -784,6 +804,7 @@ async function push(
       if (del.status === 429) break;
     }
   }
+  if (statusChanged()) return retryStatus;
   return { ok: true };
 }
 

@@ -39,6 +39,7 @@ async function reader() {
     failure: null as 'empty' | 'error' | '429' | null,
     duringLookup: undefined as (() => void) | undefined,
     duringStatus: undefined as (() => void) | undefined,
+    duringDelete: undefined as (() => void) | undefined,
     resumeCreatesRead: false,
     failOpenReadOnce: false,
     olderRead: undefined as { id: number; started_at: string; finished_at: string | null; progress_pages: number; edition: { id: number; pages: number } } | undefined,
@@ -79,6 +80,9 @@ async function reader() {
       body = { data: { update_user_book_read: { user_book_read: { id: 9 } } } };
     } else if (query.includes('mutation DelRead')) {
       remote.olderRead = undefined;
+      const duringDelete = remote.duringDelete;
+      remote.duringDelete = undefined;
+      duringDelete?.();
       body = { data: { delete_user_book_read: { id: v.id } } };
     } else {
       throw new Error(`Unexpected Hardcover operation: ${query}`);
@@ -299,6 +303,50 @@ describe('Hardcover automatic pause syncing', () => {
     advance(32);
     await r.drain();
     expect(r.remote.read).toMatchObject({ progress_pages: 0, started_at: '2026-08-20', finished_at: null });
+  });
+
+  it('keeps a same-second status change during duplicate cleanup pending', async () => {
+    const r = await reader();
+    advance(31);
+    autoPause(r.db);
+    await r.drain();
+    r.remote.resumeCreatesRead = true;
+    setAutoPauseDays(r.db, r.userId, 0);
+    r.remote.duringDelete = () => setAutoPauseDays(r.db, r.userId, 30);
+    await r.drain();
+    expect((r.db.prepare("SELECT status FROM connector_queue WHERE kind = 'status'").get() as any).status).toBe('pending');
+    advance(32);
+    await r.drain();
+    expect(r.remote.status).toBe(4);
+  });
+
+  it.each([0, 80])('preserves the original start date through an intervening progress push after a failed resume lookup (%i pages)', async (pages) => {
+    const r = await reader();
+    r.remote.read.progress_pages = pages;
+    advance(31);
+    autoPause(r.db);
+    await r.drain();
+    r.remote.resumeCreatesRead = true;
+    r.remote.failOpenReadOnce = true;
+    setAutoPauseDays(r.db, r.userId, 0);
+    await r.drain();
+    await r.push(0.5);
+    await r.drain();
+    expect(r.remote.olderRead).toBeUndefined();
+    expect(r.remote.read).toMatchObject({ progress_pages: 100, started_at: '2026-08-20', finished_at: null });
+    advance(32);
+    await r.drain();
+    expect(r.remote.read).toMatchObject({ progress_pages: 100, started_at: '2026-08-20', finished_at: null });
+  });
+
+  it('leaves unrelated open reads alone when a status event finds Hardcover already Reading', async () => {
+    const r = await reader();
+    r.remote.olderRead = { ...r.remote.read, id: 8, started_at: '2025-01-01', progress_pages: 20 };
+    enqueue(r.db, r.userId, 'hardcover', { kind: 'status', document: DOC, timestamp: START });
+    await r.drain();
+    expect(r.remote.readWrites).toBe(0);
+    expect(r.remote.read).toMatchObject({ id: 9, progress_pages: 80, started_at: '2026-08-20' });
+    expect(r.remote.olderRead).toMatchObject({ id: 8, progress_pages: 20, started_at: '2025-01-01' });
   });
 
 });
