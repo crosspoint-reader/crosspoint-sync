@@ -173,18 +173,23 @@ const isoDate = (seconds: number) => new Date(seconds * 1000).toISOString().slic
 
 export function prepareHistory(db: DB, userId: number, history: History, timezone: string) {
   const formatter = dateFormatter(timezone);
-  // Formatting is most of the cost of a large book. Offsets are whole quarter hours and change on
-  // quarter hours, so every second of a 15-minute UTC block has the same local date and hour.
-  const blocks = new Map<number, { date: string; hour: number }>();
+  const format = (at: number) => {
+    const parts = Object.fromEntries(formatter.formatToParts(at * 1000).map(p => [p.type, p.value]));
+    return { date: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour) };
+  };
+  // Formatting is most of the cost of a large book, so it is done once per 15-minute UTC block.
+  // Named zones keep every second of a block in one local hour. A block whose first and last
+  // seconds differ (a DST jump, or an offset such as +00:01) is formatted record by record.
+  const blocks = new Map<number, { date: string; hour: number } | null>();
   const local = (at: number) => {
     const block = Math.floor(at / 900);
     let found = blocks.get(block);
-    if (!found) {
-      const parts = Object.fromEntries(formatter.formatToParts(block * 900_000).map(p => [p.type, p.value]));
-      found = { date: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour) };
+    if (found === undefined) {
+      const first = format(block * 900), last = format(block * 900 + 899);
+      found = first.date === last.date && first.hour === last.hour ? first : null;
       blocks.set(block, found);
     }
-    return found;
+    return found ?? format(at);
   };
   const grouped = new Map<string, { book: Book; pages: Page[] }>();
   const documents = new Map<string, string>();

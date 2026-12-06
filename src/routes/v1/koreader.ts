@@ -130,7 +130,13 @@ export function koreaderRoutes(db: DB): Hono<AppEnv> {
         let finish = summary?.status === 'complete' ? koreaderFinish(db, userId, document, summary.modified, body.timezone) : null;
         // Resending a book with nothing new is the common case and needs no import, unless the
         // book's finish changed since its stats were built.
-        if (!counted.size && !finish && ids.length === 1 && finishUnchanged(db, userId, document)) return;
+        if (!counted.size && !finish && ids.length === 1 && finishUnchanged(db, userId, document)) {
+          // The import would still fill in a title or author the book lacks.
+          db.prepare(`UPDATE documents SET title = COALESCE(title, ?), author = COALESCE(author, ?)
+            WHERE user_id = ? AND document = ? AND (title IS NULL OR (author IS NULL AND ? IS NOT NULL))`)
+            .run(book.title || document, book.authors, userId, document, book.authors);
+          return;
+        }
         const prepared = prepareHistory(db, userId, {
           books: [{ md5: document, title: book.title, authors: book.authors, reference_pages: null }],
           pages: [...unique.values()], source: 'KOReader',

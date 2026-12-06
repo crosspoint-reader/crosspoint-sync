@@ -43,7 +43,11 @@ async function fixture() {
 }
 
 const recent = new Date((Math.floor(Date.now() / 1000) - 3600) * 1000).toISOString();
+const THIRD = 'c'.repeat(32);
 const uploads = [
+  // A book first sent without its author, then resent with it and nothing new.
+  { ...body([record(7, '2025-10-20T12:00:00Z', 40)], THIRD), book: { md5: THIRD, title: null, authors: null } },
+  body([record(7, '2025-10-20T12:00:00Z', 40)], THIRD),
   body([record(10, '2025-11-02T03:30:00Z', 30), record(11, '2025-11-02T03:31:00Z', 45)]),
   body([record(5, '2025-11-04T20:00:00Z', 60)], OTHER),
   // A longer duration, a record already stored and a new day.
@@ -70,25 +74,25 @@ describe('KOReader stats sync without a full rewrite', () => {
       expect(incremental.tables()).toEqual(full.tables());
     }
     expect(incremental.tables().stats_device_global).toHaveLength(1);
-    expect(incremental.tables().documents).toMatchObject([{ document: DOC, status: 'finished' }, { document: OTHER }]);
+    expect(incremental.tables().documents).toMatchObject([{ document: DOC, status: 'finished' }, { document: OTHER }, { document: THIRD, author: 'An author' }]);
   });
 
   it('writes nothing when a resent book adds nothing', async () => {
     const s = await fixture();
-    await s.upload(uploads[0]);
+    await s.upload(uploads[2]);
     const changes = () => Number(s.db.prepare('SELECT total_changes() AS n').get()!.n);
     const before = changes();
     const tables = s.tables();
-    expect(await s.upload(uploads[0])).toEqual({ version: 1, document: DOC, accepted: 2, records: 2 });
+    expect(await s.upload(uploads[2])).toEqual({ version: 1, document: DOC, accepted: 2, records: 2 });
     expect(changes()).toBe(before);
     expect(s.tables()).toEqual(tables);
   });
 
   it('rebuilds the book when its finish changed in Sync since the last upload', async () => {
     const s = await fixture();
-    await s.upload(uploads[0]);
+    await s.upload(uploads[2]);
     s.db.prepare("UPDATE documents SET status = 'finished', finished_date = ?").run(at('2025-11-03T00:00:00Z'));
-    await s.upload(uploads[0]);
+    await s.upload(uploads[2]);
     const book = JSON.parse(String(s.db.prepare('SELECT payload FROM stats_device_book WHERE device_id = ?').get(HISTORY_DEVICE)!.payload));
     expect(book).toMatchObject({ completed: true, finished_date: at('2025-11-03T00:00:00Z') });
     expect(JSON.parse(String(s.db.prepare('SELECT payload FROM stats_device_global').get()!.payload)).completed).toBe(1);
@@ -96,7 +100,7 @@ describe('KOReader stats sync without a full rewrite', () => {
 });
 
 describe('history dates', () => {
-  it.each(['America/New_York', 'Europe/Berlin', 'Australia/Lord_Howe', 'Asia/Kathmandu', 'Pacific/Chatham', 'UTC'])(
+  it.each(['America/New_York', 'Europe/Berlin', 'Australia/Lord_Howe', 'Asia/Kathmandu', 'Pacific/Chatham', 'UTC', '+00:01', '-05:07'])(
     'match formatting each record on its own in %s', timezone => {
       const s = makeTestApp();
       // Every 7 minutes and 13 seconds across both 2025 daylight saving changes on each side of the world.
