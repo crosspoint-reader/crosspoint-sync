@@ -88,6 +88,20 @@ describe('KOReader stats sync without a full rewrite', () => {
     expect(s.tables()).toEqual(tables);
   });
 
+  it('restores the progress log of a book deleted in Sync and sent again', async () => {
+    const incremental = await fixture();
+    const full = await fixture();
+    for (const s of [incremental, full]) {
+      mode.full = s === full;
+      await s.upload(uploads[2]);
+      expect((await s.app.request(`/api/v1/progress/${DOC}`, { method: 'DELETE', headers: s.headers })).status).toBeLessThan(300);
+      await s.upload(uploads[2]);
+    }
+    mode.full = false;
+    expect(incremental.tables()).toEqual(full.tables());
+    expect(incremental.tables().progress_log).toHaveLength(2);
+  });
+
   it('rebuilds the book when its finish changed in Sync since the last upload', async () => {
     const s = await fixture();
     await s.upload(uploads[2]);
@@ -100,11 +114,13 @@ describe('KOReader stats sync without a full rewrite', () => {
 });
 
 describe('history dates', () => {
-  it.each(['America/New_York', 'Europe/Berlin', 'Australia/Lord_Howe', 'Asia/Kathmandu', 'Pacific/Chatham', 'UTC', '+00:01', '-05:07'])(
+  it.each(['America/New_York', 'Europe/Berlin', 'Australia/Lord_Howe', 'Asia/Kathmandu', 'Pacific/Chatham', 'UTC', '+00:01', '-05:07', 'America/St_Johns'])(
     'match formatting each record on its own in %s', timezone => {
       const s = makeTestApp();
       // Every 7 minutes and 13 seconds across both 2025 daylight saving changes on each side of the world.
-      const ranges = [['2025-03-08T00:00:00Z', '2025-04-08T00:00:00Z'], ['2025-09-26T00:00:00Z', '2025-11-04T00:00:00Z']];
+      // Also St. John's in 2009, which changed its clocks at one minute past midnight.
+      const ranges = [['2025-03-08T00:00:00Z', '2025-04-08T00:00:00Z'], ['2025-09-26T00:00:00Z', '2025-11-04T00:00:00Z'],
+        ['2009-10-31T12:00:00Z', '2009-11-01T12:00:00Z']];
       const pages = ranges.flatMap(([from, to]) => {
         const out = [];
         for (let t = at(from); t < at(to); t += 433) out.push({ book_md5: DOC, page: 1, total_pages: 2, start_time: t, duration: 1 + t % 50 });

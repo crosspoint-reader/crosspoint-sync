@@ -7,6 +7,13 @@ type Request = { route: string; started: number; finished?: number };
 // Requests in progress and those just finished, so a stall can be traced to the request behind it.
 const active = new Set<Request>();
 let finished: Request[] = [];
+let watching = false;
+
+/** A threshold from the environment: unset or invalid takes the default, and 0 logs everything. */
+export function threshold(value: string | undefined, fallback: number): number {
+  const n = value === undefined || value.trim() === '' ? NaN : Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
 
 /** Logs requests that took at least `slowMs`, by route pattern rather than URL. A request that
  *  waited behind a stall is slow too, so read these with the stall logs below. */
@@ -19,7 +26,7 @@ export function requestTiming(slowMs: number): MiddlewareHandler {
     } finally {
       active.delete(request);
       request.finished = performance.now();
-      finished.push(request);
+      if (watching) finished.push(request);
       const ms = Math.round(request.finished - request.started);
       if (ms >= slowMs) console.warn(JSON.stringify({ msg: 'slow request', route: request.route, status: c.res.status, ms }));
     }
@@ -31,6 +38,7 @@ export function requestTiming(slowMs: number): MiddlewareHandler {
  *  running, plus a summary of loop delay every `summaryMs` when it reached the threshold. */
 export function watchEventLoop(stallMs: number, summaryMs = 60_000) {
   const TICK = 100;
+  watching = true;
   let last = performance.now();
   const tick = setInterval(() => {
     const now = performance.now();
@@ -55,5 +63,5 @@ export function watchEventLoop(stallMs: number, summaryMs = 60_000) {
   }, summaryMs);
   tick.unref();
   summary.unref();
-  return () => { clearInterval(tick); clearInterval(summary); histogram.disable(); };
+  return () => { clearInterval(tick); clearInterval(summary); histogram.disable(); watching = false; finished = []; };
 }

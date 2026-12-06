@@ -180,7 +180,7 @@ For noncommercial use, add Kagi News under **CrossPaper → Feeds** and select t
 | `DATABASE_PATH` | `/data/crosspoint.db` | SQLite file (parent dirs auto-created) |
 | `REGISTRATION_DISABLED` | `false` | Set `true` to lock down a private instance |
 | `AUTH_RATE_LIMIT_PER_MINUTE` | `30` | Per-IP limit on registration (0 disables) |
-| `SLOW_REQUEST_MS` | `1000` | Logs a `slow request` warning, with the route pattern and status, for any request that takes at least this long. |
+| `SLOW_REQUEST_MS` | `1000` | Logs a `slow request` warning, with the route pattern and status, for any request that takes at least this long. `0` logs every request. |
 | `EVENT_LOOP_STALL_MS` | `500` | Logs an `event loop stalled` warning, with the requests behind it, whenever the server is blocked for at least this long, plus a one-minute `event loop delay` summary when the delay reached it. |
 | `TOKEN_ENC_KEY` | _(unset)_ | Enables external-service connectors. 64 hex chars, a base64 32-byte key, or a ≥32-char passphrase. Encrypts stored connector credentials at rest; unset = connectors disabled. |
 | `ALLOW_HTTP_LOCALHOST` | `false` | Local Docker testing only: allow connector credentials over HTTP at `localhost`, `127.0.0.1`, or `[::1]` when Docker forwards from a bridge peer. Bind the published port to `127.0.0.1`; leave disabled on network-facing deployments. |

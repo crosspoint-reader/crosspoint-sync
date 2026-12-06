@@ -148,7 +148,11 @@ export function koreaderRoutes(db: DB): Hono<AppEnv> {
         // A finish can't predate the book's first recorded day.
         if (finish && b.start_date && finish < b.start_date) finish = b.start_date;
         // A book already stored under one id needs only its new or longer records written.
-        const added = stored.length && ids.length === 1 ? [...counted].map(([key, duration]) => {
+        // Deleting a book in Sync clears its stats and progress log but keeps its page records:
+        // without stats, rewrite everything so the progress log comes back.
+        const hasStats = db.prepare('SELECT 1 FROM stats_device_book WHERE user_id = ? AND device_id = ? AND document = ?')
+          .get(userId, HISTORY_DEVICE, document);
+        const added = stored.length && ids.length === 1 && hasStats ? [...counted].map(([key, duration]) => {
           const [page, total_pages, start_time] = key.split(':').map(Number);
           return { page, total_pages, start_time, duration };
         }) : undefined;
