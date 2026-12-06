@@ -73,6 +73,11 @@ function fanOut(
   }
 }
 
+/** Status events carry no snapshot: a delayed delivery reconciles the current local state. */
+export function fanOutStatus(db: DB, userId: number, document: string, timestamp: number): void {
+  fanOut(db, userId, { kind: 'status', document, timestamp });
+}
+
 export function fanOutProgress(
   db: DB,
   userId: number,
