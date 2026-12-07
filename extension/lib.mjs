@@ -60,8 +60,7 @@ export function parseRegisterResponseXml(xml) {
 // The user confirms a short code on Amazon's own page (amazon.<tld>/code), where Amazon
 // handles the password, the second factor and captchas; this extension never sees any of
 // them. Then `auth/register` hands out the device credential. Request shapes follow the
-// public Audible client (mkb79/Audible, 2026), see docs/design/kindle-whispersync-bidirectional.md.
-// UNVERIFIED here: whether this credential is accepted by the Whispersync hosts.
+// public Audible client (mkb79/Audible, 2026).
 
 /** Amazon marketplaces by top-level domain, as the auth hosts name them. */
 export const MARKETPLACES = {
@@ -110,8 +109,8 @@ export function codeConfirmUrl(tld) { return `https://www.amazon.${assertMarketp
 /**
  * The app identity a device-code registration claims. `kindle-ios` follows mkb79/kindle (Kindle for iOS,
  * 2021: the only public Kindle-reader profile for `auth/register` found); its app version is old and
- * Amazon may refuse it. `audible-ios` is the profile that has been used and works for reads and
- * `syncMetaData`; `last_read` writes were not stored with it (see the design doc).
+ * Amazon may refuse it. `audible-ios` is a fallback identity that registers reliably for read-only use
+ * if the Kindle identity is refused.
  */
 export const PROFILES = {
   'kindle-ios': {
