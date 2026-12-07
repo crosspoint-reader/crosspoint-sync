@@ -3,7 +3,7 @@
   "name": "CrossPoint Sync — Kindle Link",
   "version": "0.5.1",
   "description": "Links your Kindle to your crosspoint-sync server. Registers a scoped device credential inside your browser — your Amazon password never leaves this machine, and 2-step verification (including SMS) works through Amazon's own sign-in page.",
-  "permissions": ["storage"],
+  "permissions": ["storage", "alarms"],
   "optional_host_permissions": ["https://*/*", "http://*/*"],
   "host_permissions": [
     "https://firs-ta-g7g.amazon.com/*",

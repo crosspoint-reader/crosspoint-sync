@@ -99,6 +99,72 @@ async function uploadBestEffort() {
   }
 }
 
+// --- device-code polling ---------------------------------------------------------------
+
+const POLL_ALARM = 'codepair-poll';
+
+// One poll runs at a time: the popup timer and the alarm may both fire.
+let polling = null;
+function pollCodePair() {
+  polling ??= pollCodePairOnce().finally(() => { polling = null; });
+  return polling;
+}
+
+async function pollCodePairOnce() {
+  const { pendingCode } = await store.get(['pendingCode']);
+  if (!pendingCode || pendingCode.expiresAt < Date.now()) {
+    await store.set({ pendingCode: null });
+    await chrome.alarms.clear(POLL_ALARM);
+    throw new Error('the sign-in code expired \u2014 start again');
+  }
+  const profile = assertProfile(pendingCode.profile ?? 'audible-ios');
+  const req = codeRegisterRequest({
+    tld: pendingCode.tld, serial: pendingCode.serial, profile: pendingCode.profile ?? 'audible-ios',
+    publicCode: pendingCode.publicCode, privateCode: pendingCode.privateCode,
+    deviceName: profile.deviceName,
+  });
+  const res = await fetch(req.url, req.init);
+  const body = await res.json().catch(() => null);
+  let r;
+  try {
+    r = parseCodeRegister(res.status, body);
+  } catch (e) {
+    // A terminal answer (400, rejected profile, ...) will not change on retry: end the attempt.
+    // Transport failures throw from fetch above and keep the pending code.
+    await clearPendingIf(pendingCode);
+    throw e;
+  }
+  if (r.state !== 'registered') return { ok: true, state: r.state };
+  // The user may have cancelled, or started a new pair, while the request was in flight.
+  const { pendingCode: now } = await store.get(['pendingCode']);
+  if (now?.privateCode !== pendingCode.privateCode) return { ok: true, state: 'cancelled' };
+  await store.set({
+    credential: {
+      adp_token: r.device.adpToken,
+      private_key: r.device.privateKey,
+      device_serial: pendingCode.serial,
+      device_name: r.device.deviceName || profile.deviceName,
+      software_rev: profile.softwareVersion,
+    },
+    pendingCode: null,
+    lastError: null,
+  });
+  await chrome.alarms.clear(POLL_ALARM);
+  await uploadBestEffort();
+  return { ok: true, state: 'registered' };
+}
+
+async function clearPendingIf(pendingCode) {
+  const { pendingCode: now } = await store.get(['pendingCode']);
+  if (now?.privateCode === pendingCode.privateCode) await store.set({ pendingCode: null });
+  await chrome.alarms.clear(POLL_ALARM);
+}
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name !== POLL_ALARM) return;
+  pollCodePair().catch(async (e) => { await store.set({ lastError: e?.message ?? String(e) }); });
+});
+
 // --- messages ------------------------------------------------------------------------
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
@@ -143,39 +209,15 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         await store.set({
           pendingCode: { tld, serial, profile, publicCode: pair.publicCode, privateCode: pair.privateCode, interval: pair.interval, expiresAt: Date.now() + pair.expiresIn * 1000 },
         });
+        // The popup closes as soon as the user switches to the Amazon tab; keep polling from here.
+        await chrome.alarms.create(POLL_ALARM, { delayInMinutes: 0.5, periodInMinutes: 0.5 });
         return { ok: true, publicCode: pair.publicCode, interval: pair.interval, confirmUrl: codeConfirmUrl(tld) };
       }
-      case 'codepair-poll': {
-        const { pendingCode } = await store.get(['pendingCode']);
-        if (!pendingCode || pendingCode.expiresAt < Date.now()) {
-          await store.set({ pendingCode: null });
-          throw new Error('the sign-in code expired — start again');
-        }
-        const req = codeRegisterRequest({
-          tld: pendingCode.tld, serial: pendingCode.serial, profile: pendingCode.profile ?? 'audible-ios',
-          publicCode: pendingCode.publicCode, privateCode: pendingCode.privateCode,
-          deviceName: assertProfile(pendingCode.profile ?? 'audible-ios').deviceName,
-        });
-        const res = await fetch(req.url, req.init);
-        const body = await res.json().catch(() => null);
-        const r = parseCodeRegister(res.status, body);
-        if (r.state !== 'registered') return { ok: true, state: r.state };
-        await store.set({
-          credential: {
-            adp_token: r.device.adpToken,
-            private_key: r.device.privateKey,
-            device_serial: pendingCode.serial,
-            device_name: r.device.deviceName || assertProfile(pendingCode.profile ?? 'audible-ios').deviceName,
-            software_rev: assertProfile(pendingCode.profile ?? 'audible-ios').softwareVersion,
-          },
-          pendingCode: null,
-          lastError: null,
-        });
-        await uploadBestEffort();
-        return { ok: true, state: 'registered' };
-      }
+      case 'codepair-poll':
+        return pollCodePair();
       case 'codepair-cancel': {
         await store.set({ pendingCode: null });
+        await chrome.alarms.clear(POLL_ALARM);
         return { ok: true };
       }
       case 'register-complete': {

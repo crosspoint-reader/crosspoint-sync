@@ -44,7 +44,7 @@ function showCode({ publicCode, interval, confirmUrl: url }) {
   const tick = async () => {
     const r = await send({ type: 'codepair-poll' }).catch((e) => ({ ok: false, error: e?.message }));
     if (!r?.ok) { showError(r?.error ?? 'sign-in failed'); stopPolling(); await refresh(); return; }
-    if (r.state === 'registered') { stopPolling(); await refresh(); return; }
+    if (r.state === 'registered' || r.state === 'cancelled') { stopPolling(); await refresh(); return; }
     pollTimer = setTimeout(tick, Math.max(3, interval) * 1000);
   };
   pollTimer = setTimeout(tick, Math.max(3, interval) * 1000);
