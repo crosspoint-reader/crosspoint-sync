@@ -110,11 +110,32 @@ function pollCodePair() {
   return polling;
 }
 
+// Reads and writes of the pending pair are separate storage operations; serialize every
+// check-then-write on it (poll commit, begin, cancel, cleanup) so a late poll cannot clobber a
+// newer pair between its read and its write. Network requests stay outside the lock.
+let pairLock = Promise.resolve();
+function withPairLock(fn) {
+  const run = pairLock.then(fn);
+  pairLock = run.catch(() => {});
+  return run;
+}
+
 async function pollCodePairOnce() {
   const { pendingCode } = await store.get(['pendingCode']);
-  if (!pendingCode || pendingCode.expiresAt < Date.now()) {
-    await store.set({ pendingCode: null });
-    await chrome.alarms.clear(POLL_ALARM);
+  // No pending pair: the attempt already ended (cancelled, or finished by the alarm). Not an error.
+  if (!pendingCode) return { ok: true, state: 'cancelled' };
+  try {
+    return await pollPair(pendingCode);
+  } catch (e) {
+    // Tag the error with its pair so a late failure is not shown against a newer attempt.
+    if (e && typeof e === 'object') e.pairId = pendingCode.privateCode;
+    throw e;
+  }
+}
+
+async function pollPair(pendingCode) {
+  if (pendingCode.expiresAt < Date.now()) {
+    await clearPendingIf(pendingCode);
     throw new Error('the sign-in code expired \u2014 start again');
   }
   const profile = assertProfile(pendingCode.profile ?? 'audible-ios');
@@ -136,34 +157,45 @@ async function pollCodePairOnce() {
   }
   if (r.state !== 'registered') return { ok: true, state: r.state };
   // The user may have cancelled, or started a new pair, while the request was in flight.
-  const { pendingCode: now } = await store.get(['pendingCode']);
-  if (now?.privateCode !== pendingCode.privateCode) return { ok: true, state: 'cancelled' };
-  await store.set({
-    credential: {
-      adp_token: r.device.adpToken,
-      private_key: r.device.privateKey,
-      device_serial: pendingCode.serial,
-      device_name: r.device.deviceName || profile.deviceName,
-      software_rev: profile.softwareVersion,
-    },
-    pendingCode: null,
-    lastError: null,
+  const committed = await withPairLock(async () => {
+    const { pendingCode: now } = await store.get(['pendingCode']);
+    if (now?.privateCode !== pendingCode.privateCode) return false;
+    await store.set({
+      credential: {
+        adp_token: r.device.adpToken,
+        private_key: r.device.privateKey,
+        device_serial: pendingCode.serial,
+        device_name: r.device.deviceName || profile.deviceName,
+        software_rev: profile.softwareVersion,
+      },
+      pendingCode: null,
+      lastError: null,
+    });
+    await chrome.alarms.clear(POLL_ALARM);
+    return true;
   });
-  await chrome.alarms.clear(POLL_ALARM);
+  if (!committed) return { ok: true, state: 'cancelled' };
   await uploadBestEffort();
   return { ok: true, state: 'registered' };
 }
 
-async function clearPendingIf(pendingCode) {
-  const { pendingCode: now } = await store.get(['pendingCode']);
-  if (now?.privateCode !== pendingCode.privateCode) return; // a newer pair owns the alarm now
-  await store.set({ pendingCode: null });
-  await chrome.alarms.clear(POLL_ALARM);
+function clearPendingIf(pendingCode) {
+  return withPairLock(async () => {
+    const { pendingCode: now } = await store.get(['pendingCode']);
+    if (now?.privateCode !== pendingCode.privateCode) return; // a newer pair owns the alarm now
+    await store.set({ pendingCode: null });
+    await chrome.alarms.clear(POLL_ALARM);
+  });
 }
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name !== POLL_ALARM) return;
-  pollCodePair().catch(async (e) => { await store.set({ lastError: e?.message ?? String(e) }); });
+  pollCodePair().catch((e) => withPairLock(async () => {
+    // Keep a failure of an older, replaced attempt out of the newer one.
+    const { pendingCode } = await store.get(['pendingCode']);
+    if (pendingCode && e?.pairId && pendingCode.privateCode !== e.pairId) return;
+    await store.set({ lastError: e?.message ?? String(e) });
+  }));
 });
 
 // --- messages ------------------------------------------------------------------------
@@ -207,18 +239,24 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         const body = await res.json().catch(() => null);
         if (!res.ok) throw new Error(`Amazon did not start the sign-in (HTTP ${res.status})`);
         const pair = parseCodePair(body);
-        await store.set({
-          pendingCode: { tld, serial, profile, publicCode: pair.publicCode, privateCode: pair.privateCode, interval: pair.interval, expiresAt: Date.now() + pair.expiresIn * 1000 },
+        await withPairLock(async () => {
+          // A new attempt starts clean: the previous attempt's error must not show beside the new code.
+          await store.set({
+            pendingCode: { tld, serial, profile, publicCode: pair.publicCode, privateCode: pair.privateCode, interval: pair.interval, expiresAt: Date.now() + pair.expiresIn * 1000 },
+            lastError: null,
+          });
+          // The popup closes as soon as the user switches to the Amazon tab; keep polling from here.
+          await chrome.alarms.create(POLL_ALARM, { delayInMinutes: 0.5, periodInMinutes: 0.5 });
         });
-        // The popup closes as soon as the user switches to the Amazon tab; keep polling from here.
-        await chrome.alarms.create(POLL_ALARM, { delayInMinutes: 0.5, periodInMinutes: 0.5 });
         return { ok: true, publicCode: pair.publicCode, interval: pair.interval, confirmUrl: codeConfirmUrl(tld) };
       }
       case 'codepair-poll':
         return pollCodePair();
       case 'codepair-cancel': {
-        await store.set({ pendingCode: null });
-        await chrome.alarms.clear(POLL_ALARM);
+        await withPairLock(async () => {
+          await store.set({ pendingCode: null });
+          await chrome.alarms.clear(POLL_ALARM);
+        });
         return { ok: true };
       }
       case 'register-complete': {

@@ -95,4 +95,70 @@ describe('device-code polling', () => {
     expect(data.pendingCode.privateCode).toBe('P2');
     expect(alarms.cleared).not.toContain('codepair-poll');
   });
+
+  const pairJson = { public_code: 'XYZ', private_code: 'P2', polling_interval_in_seconds: 5, expires_in: 600 };
+  const tick = (ms = 15) => new Promise((r) => setTimeout(r, ms));
+
+  it('clears the previous attempt\'s error when a new pair begins', async () => {
+    data.lastError = 'the sign-in code expired \u2014 start again';
+    (globalThis as any).fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => pairJson }));
+    await send({ type: 'codepair-begin', marketplace: 'com', profile: 'audible-ios' });
+    expect(data.lastError).toBeNull();
+    expect(data.pendingCode.privateCode).toBe('P2');
+  });
+
+  it('treats a poll for an attempt that already ended as a quiet no-op, not an expiry error', async () => {
+    data.pendingCode = null;
+    (globalThis as any).fetch = vi.fn();
+    const r = await send({ type: 'codepair-poll' });
+    expect(r).toEqual({ ok: true, state: 'cancelled' });
+    expect((globalThis as any).fetch).not.toHaveBeenCalled();
+  });
+
+  it('still reports expiry for a pending code that really expired', async () => {
+    data.pendingCode = pending({ expiresAt: Date.now() - 1000 });
+    const r = await send({ type: 'codepair-poll' });
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/expired/);
+    expect(data.pendingCode).toBeNull();
+  });
+
+  it('keeps a late failure of a replaced pair out of lastError', async () => {
+    data.pendingCode = pending();
+    (globalThis as any).fetch = vi.fn(async () => {
+      data.pendingCode = pending({ privateCode: 'P2' }); // a newer attempt began meanwhile
+      return { ok: false, status: 400, json: async () => ({ message: 'rejected' }) };
+    });
+    alarmHandler({ name: 'codepair-poll' });
+    await tick();
+    expect(data.lastError).toBeUndefined();
+    expect(data.pendingCode.privateCode).toBe('P2');
+  });
+
+  it('records a terminal failure of the current pair from the alarm', async () => {
+    data.pendingCode = pending();
+    (globalThis as any).fetch = vi.fn(async () => ({ ok: false, status: 400, json: async () => ({ message: 'rejected' }) }));
+    alarmHandler({ name: 'codepair-poll' });
+    await tick();
+    expect(data.lastError).toMatch(/rejected/);
+    expect(data.pendingCode).toBeNull();
+  });
+
+  it('serializes the commit with a new pair: a pair begun during the commit survives', async () => {
+    data.pendingCode = pending();
+    const realSet = (globalThis as any).chrome.storage.local.set;
+    (globalThis as any).fetch = vi.fn(async (url: string) =>
+      String(url).includes('auth/register')
+        ? { ok: true, status: 200, json: async () => registered }
+        : { ok: true, status: 200, json: async () => pairJson });
+    (globalThis as any).chrome.storage.local.set = async (o: any) => {
+      if (o.credential) await tick(30); // slow write of the commit
+      return realSet(o);
+    };
+    const polled = send({ type: 'codepair-poll' });
+    await tick(10);
+    await send({ type: 'codepair-begin', marketplace: 'com', profile: 'audible-ios' });
+    await polled;
+    expect(data.pendingCode?.privateCode).toBe('P2');
+  });
 });
