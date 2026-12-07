@@ -1,6 +1,6 @@
 import { decideMatch, extractTitleAuthor, type Candidate } from './matching.js';
 import { noteWithCrossPaperCredit } from '../models/crosspaper-attribution.js';
-import { connectorOptions } from './store.js';
+import { connectorOptions, getMatchSnapshot, setMatchSnapshot } from './store.js';
 import {
   ConnectorOperationError,
   SAVE_CREDENTIAL,
@@ -46,6 +46,14 @@ const SCOPE_HINT = `Create a Hardcover API key with ${HARDCOVER_SCOPES.join(', '
 // GATE: confirm Hardcover's user_book status ids (want-to-read/reading/read).
 const STATUS_READING = 2;
 const STATUS_READ = 3;
+const STATUS_PAUSED = 4;
+
+type ResumeRead = {
+  id: number;
+  started_at: string | null;
+  progress_pages: number | null;
+  edition: { id: number; pages: number | null } | null;
+};
 
 // Journal privacy ids (privacy_setting_id), as Hardcover's KOReader plugin uses them.
 const PRIVACY = { public: 1, follows: 2, private: 3 } as const;
@@ -526,7 +534,6 @@ async function push(
   }
   const pct = Math.max(0, Math.min(1, ev.percentage ?? 0));
   const finished = ev.kind === 'finished' || pct >= 0.999;
-  const desiredStatus = finished ? STATUS_READ : STATUS_READING;
 
   // 1) Look up the CURRENT shelf state first: the user_book (if any), its
   //    status, the latest read session (with its dates), and an edition with a
@@ -543,7 +550,7 @@ async function push(
            status_id
            edition { id pages }
            user_book_reads(where: { finished_at: { _is_null: true } }, order_by: { id: desc }, limit: 5) {
-             id started_at finished_at edition { id pages }
+             id started_at finished_at progress_pages edition { id pages }
            }
          }
        }
@@ -564,6 +571,39 @@ async function push(
   const ctxAuth = classify(ctx);
   if (ctxAuth) return ctxAuth;
 
+  // Check after the network lookup: queued events must not undo a later pause or resume.
+  // The queue row's document is the canonical one; a merge leaves the payload's id behind.
+  const document = context?.document ?? ev.document;
+  const localState = () => context ? context.db.prepare(
+    `SELECT d.status, d.status_at, (SELECT p.percentage FROM progress p
+       WHERE p.user_id = d.user_id AND p.document = d.document
+       ORDER BY p.updated_at DESC, p.device_id LIMIT 1) AS percentage
+     FROM documents d WHERE d.user_id = ? AND d.document = ?`
+  ).get(context.userId, document) as { status: string | null; status_at: number; percentage: number | null } | undefined : undefined;
+  const local = localState();
+  const statusChanged = () => {
+    const fresh = localState();
+    return fresh?.status !== local?.status || fresh?.status_at !== local?.status_at;
+  };
+  const retryStatus = { ok: false, retryable: true, error: 'local status changed during sync' } as const;
+  if (ev.kind === 'status' && (!local || local.status === 'dnf')) return { ok: true };
+  const paused = local?.status === 'paused';
+  // A completion that disagrees with the current unfinished position is stale. Progress is
+  // never dropped for being older than the local status: the queue and Sync now only carry
+  // the latest position, and the shelf comes from the local status below.
+  if (ev.kind !== 'status' && local && !paused && local.status !== 'finished'
+      && finished && (local.percentage ?? pct) < 0.98) {
+    return { ok: true };
+  }
+  // A status event only pauses or resumes. Finishing belongs to the finished event, which
+  // also writes the last pages and the finish date.
+  // A book marked Reading by hand still resumes near its end.
+  if (ev.kind === 'status' && !paused
+      && (local?.status === 'finished' || (!local?.status && (local?.percentage ?? 0) >= 0.98))) {
+    return { ok: true };
+  }
+  const desiredStatus = paused ? STATUS_PAUSED : finished && ev.kind !== 'status' ? STATUS_READ : STATUS_READING;
+
   const meUb = ctx.data?.me?.[0]?.user_books?.[0];
   let userBookId: number | undefined = meUb?.id;
   const currentStatus: number | undefined =
@@ -573,12 +613,39 @@ async function push(
   // the same book are duplicates from the auto-create race below - we update
   // the newest and delete the rest after a successful write.
   let openReads: any[] = meUb?.user_book_reads ?? [];
-  const edition = pickEdition(meUb, ctx.data);
+  const recovery = context ? getMatchSnapshot<ResumeRead>(context.db, context.userId, 'hardcover', m.externalId) : null;
+  const previousRead = recovery ?? (currentStatus === STATUS_PAUSED ? openReads[0] : undefined);
+  const saveResumeRead = (read: ResumeRead | null) => {
+    if (context) setMatchSnapshot(context.db, context.userId, 'hardcover', m.externalId, read);
+  };
+  // An interrupted resume keeps the edition it was read in, even if Hardcover's new read has another.
+  const keptEdition = previousRead?.edition;
+  const edition = ev.kind === 'status' && keptEdition ? keptEdition
+    : keptEdition && keptEdition.id != null && typeof keptEdition.pages === 'number' && keptEdition.pages > 0
+      ? { id: Number(keptEdition.id), pages: Number(keptEdition.pages) }
+      : pickEdition(meUb, ctx.data);
 
   // Already Read: nothing to write. Hardcover closed the read when it was
   // finished, so any read write here would insert a second one (the device
   // keeps syncing at the end of a book), making it look read twice.
-  if (currentStatus === STATUS_READ) return { ok: true };
+  if (currentStatus === STATUS_READ) {
+    if (recovery) saveResumeRead(null);
+    return { ok: true };
+  }
+  // A status event moves a book between Currently Reading and Paused and nothing else: it
+  // never adds a book, and leaves Want to Read and Did Not Finish alone. A resume also
+  // runs when an earlier one left an empty read to repair.
+  if (ev.kind === 'status' && (!userBookId
+      || (paused ? currentStatus !== STATUS_READING
+        : currentStatus !== STATUS_PAUSED && !(recovery && currentStatus === STATUS_READING)))) {
+    // The book was moved to another shelf by hand, so a pending resume is abandoned.
+    if (recovery && userBookId && currentStatus !== STATUS_PAUSED && currentStatus !== STATUS_READING) {
+      saveResumeRead(null);
+    }
+    return { ok: true };
+  }
+  // Save before changing shelves: even a failed lookup or a later progress event must retain the source.
+  if (currentStatus === STATUS_PAUSED && desiredStatus === STATUS_READING && previousRead) saveResumeRead(previousRead);
 
   // 2) Set the shelf status ONLY when it needs to change. Never re-mark a book
   //    that is already in the desired status, and never downgrade a finished
@@ -593,6 +660,7 @@ async function push(
       token,
       `mutation SetStatus($bookId: Int!, $statusId: Int!) {
          insert_user_book(object: { book_id: $bookId, status_id: $statusId }) {
+           error
            user_book { id }
          }
        }`,
@@ -600,7 +668,10 @@ async function push(
     );
     const a = classify(ubRes);
     if (a) return a;
-    userBookId = ubRes.data?.insert_user_book?.user_book?.id;
+    const write = ubRes.data?.insert_user_book;
+    if (write?.error) return { ok: false, retryable: false, error: String(write.error) };
+    userBookId = write?.user_book?.id;
+    if (userBookId == null) return { ok: false, retryable: true, error: 'status write not confirmed (empty response)' };
     statusTouched = true;
   } else if (
     currentStatus !== desiredStatus &&
@@ -613,6 +684,7 @@ async function push(
       token,
       `mutation UpdStatus($id: Int!, $statusId: Int!) {
          update_user_book(id: $id, object: { status_id: $statusId }) {
+           error
            user_book { id }
          }
        }`,
@@ -620,11 +692,18 @@ async function push(
     );
     const a = classify(upd);
     if (a) return a;
+    const write = upd.data?.update_user_book;
+    if (write?.error) return { ok: false, retryable: false, error: String(write.error) };
+    if (write?.user_book?.id == null) return { ok: false, retryable: true, error: 'status write not confirmed (empty response)' };
     statusTouched = true;
   }
 
+  if (statusChanged()) return retryStatus;
+  // Pausing never writes read sessions. A resume may need to repair an auto-created empty read.
+  if (paused) return { ok: true };
+
   // If we just changed the status, Hardcover may have created a fresh open read.
-  // Re-fetch the oldest open read so we UPDATE it instead of inserting our own.
+  // Re-fetch the newest open read so we UPDATE it instead of inserting our own.
   if (statusTouched) {
     const re = await gql(
       http,
@@ -633,22 +712,36 @@ async function push(
          me {
            user_books(where: { book_id: { _eq: $bookId } }, limit: 1) {
              user_book_reads(where: { finished_at: { _is_null: true } }, order_by: { id: desc }, limit: 5) {
-               id started_at finished_at edition { id pages }
+               id started_at finished_at progress_pages edition { id pages }
              }
            }
          }
        }`,
       { bookId }
     );
+    const auth = classify(re);
+    if (auth) return auth;
+    if (statusChanged()) return retryStatus;
     const refetched = re.data?.me?.[0]?.user_books?.[0]?.user_book_reads;
+    // An unconfirmed lookup after a resume could miss the read Hardcover just created, and
+    // the ctx read is the paused one: retry rather than write the old read and drop recovery.
+    if (!Array.isArray(refetched) && (ev.kind === 'status' || currentStatus === STATUS_PAUSED)) {
+      return { ok: false, retryable: true, error: 'read lookup not confirmed (empty response)' };
+    }
     // Marking Read may close the open read on Hardcover's side. Then the ctx
     // read is stale and writing to it (or inserting) would reopen or duplicate
     // it, so leave it be.
     if (refetched?.length) openReads = refetched;
     else if (finished) return { ok: true };
+    // After a resume the ctx read is the paused one: none open now means start a new read.
+    else if (ev.kind === 'status' || currentStatus === STATUS_PAUSED) openReads = [];
   }
   const openRead = openReads[0];
   const openReadId: number | undefined = openRead?.id;
+  if (ev.kind === 'status' && (!previousRead || openReadId === previousRead.id)) {
+    if (previousRead) saveResumeRead(null);
+    return { ok: true };
+  }
 
   if (!edition) {
     // Shelf status is synced, but no edition with a known page count exists, so
@@ -671,7 +764,8 @@ async function push(
       note: 'Hardcover has no page count for this book, so progress cannot sync (shelf status still does). Add a page count to any edition on hardcover.app and it will start syncing.',
     };
   }
-  const progressPages = Math.max(0, Math.min(edition.pages, Math.floor(pct * edition.pages)));
+  const progressPages = ev.kind === 'status' ? (previousRead.progress_pages ?? 0)
+    : Math.max(0, Math.min(edition.pages, Math.floor(pct * edition.pages)));
 
   const today = new Date(Math.max(0, ev.timestamp) * 1000).toISOString().slice(0, 10);
   // 3) Move the reading position. Hardcover's read mutations REPLACE the record
@@ -682,9 +776,9 @@ async function push(
   // Close the read when finishing; the mutation replaces the record, so a
   // missing finished_at would leave it open.
   const finishedAt = finished ? today : null;
+  const startedAt = previousRead?.started_at || openRead?.started_at || today; // preserve, else backfill
   let res;
   if (openReadId) {
-    const startedAt = openRead?.started_at || today; // preserve, else backfill
     res = await gql(
       http,
       token,
@@ -710,7 +804,7 @@ async function push(
            user_book_read { id }
          }
        }`,
-      { id: userBookId, pages: progressPages, editionId: edition.id, startedAt: today, finishedAt }
+      { id: userBookId, pages: progressPages, editionId: edition.id, startedAt, finishedAt }
     );
   }
   const readAuth = classify(res);
@@ -727,6 +821,9 @@ async function push(
   if (written?.id == null) {
     return { ok: false, retryable: true, error: 'read write not confirmed (empty response)' };
   }
+  // Once the read is confirmed, its restored dates survive retries even if cleanup is interrupted.
+  if (previousRead) saveResumeRead(null);
+  if (statusChanged()) return retryStatus;
   // Clean up duplicate open reads (our insert racing Hardcover's auto-create
   // left some users with two). Best effort: the write above already landed, and
   // any survivor gets caught on the next push, so this never waits for the budget.
@@ -737,6 +834,7 @@ async function push(
       if (del.status === 429) break;
     }
   }
+  if (statusChanged()) return retryStatus;
   return { ok: true };
 }
 
@@ -802,7 +900,7 @@ export const hardcoverConnector: Connector = {
   displayName: 'Hardcover',
   tier: 1,
   capabilities: { read: false, write: true },
-  carries: ['progress', 'finished', 'highlight'],
+  carries: ['progress', 'finished', 'highlight', 'status'],
   highlightsAppendOnly: true,
   busyUntil,
   options: [

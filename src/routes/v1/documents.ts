@@ -8,7 +8,7 @@ import { coverCandidates, documentInfo } from '../../models/cover.js';
 import { nextAfter, seriesBooks, tidy } from '../../models/hardcover-catalog.js';
 import { extractTitleAuthor } from '../../connectors/matching.js';
 import { documentMeta } from '../../connectors/store.js';
-import { fanOutProgress } from '../../connectors/fanout.js';
+import { fanOutProgress, fanOutStatus } from '../../connectors/fanout.js';
 import type { HttpTransport } from '../../connectors/types.js';
 import { fetchTransport } from '../../connectors/registry.js';
 import { MANUAL_DETAILS, type ManualFlag } from '../../models/manual-details.js';
@@ -136,12 +136,16 @@ export function documentRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
     const user = c.get('user');
     const document = resolveDocument(db, user.id, param);
     const now = nowSeconds();
+    const before = db.prepare('SELECT status FROM documents WHERE user_id = ? AND document = ?')
+      .get(user.id, document) as { status: string | null } | undefined;
     db.prepare(
       `INSERT INTO documents (user_id, document, status, status_at, pause_reason, updated_at) VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT(user_id, document) DO UPDATE SET
          status = excluded.status, status_at = excluded.status_at, pause_reason = excluded.pause_reason`
     ).run(user.id, document, status as string | null, now, status === 'paused' ? 'manual' : null, now);
     if (status === 'finished') fanOutProgress(db, user.id, document, 1, now);
+    // Pausing or resuming by hand moves the book on Hardcover too, like an automatic pause.
+    else if ((before?.status === 'paused') !== (status === 'paused')) fanOutStatus(db, user.id, document, now);
     return c.json({ document, status, status_at: now });
   });
 

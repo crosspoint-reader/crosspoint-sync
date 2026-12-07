@@ -18,7 +18,7 @@ export interface ConnectorContext {
 }
 
 /** What data types a connector carries (progress/shelves vs highlights vs reading stats). */
-export type DataKind = 'progress' | 'finished' | 'highlight' | 'stats';
+export type DataKind = 'progress' | 'finished' | 'highlight' | 'stats' | 'status';
 
 /** A per-account setting on a connector, stored in connector_accounts.options. */
 export interface ConnectorOption {
@@ -122,7 +122,7 @@ export interface InboundHighlight {
   createdAt: number;
 }
 
-/** A canonical reading event to fan out to a connector. */
+/** A canonical reading event to fan out to a connector. Status events reconcile the current local shelf without changing reading position. */
 export interface OutboundEvent {
   kind: DataKind;
   document: string;
