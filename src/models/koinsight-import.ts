@@ -173,9 +173,23 @@ const isoDate = (seconds: number) => new Date(seconds * 1000).toISOString().slic
 
 export function prepareHistory(db: DB, userId: number, history: History, timezone: string) {
   const formatter = dateFormatter(timezone);
-  const local = (at: number) => {
+  const format = (at: number) => {
     const parts = Object.fromEntries(formatter.formatToParts(at * 1000).map(p => [p.type, p.value]));
     return { date: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour) };
+  };
+  // Formatting is most of the cost of a large book, so it is done once per 15-minute UTC block.
+  // Named zones keep every second of a block in one local hour. A block whose first and last
+  // seconds differ (a DST jump, or an offset such as +00:01) is formatted record by record.
+  const blocks = new Map<number, { date: string; hour: number } | null>();
+  const local = (at: number) => {
+    const block = Math.floor(at / 900);
+    let found = blocks.get(block);
+    if (found === undefined) {
+      const first = format(block * 900), last = format(block * 900 + 899);
+      found = first.date === last.date && first.hour === last.hour ? first : null;
+      blocks.set(block, found);
+    }
+    return found ?? format(at);
   };
   const grouped = new Map<string, { book: Book; pages: Page[] }>();
   const documents = new Map<string, string>();
@@ -227,7 +241,15 @@ export function historyPreview(prepared: ReturnType<typeof prepareHistory>) {
     ({ document, title, author, start_date, finished_date, completed, existing_history, status, records: pages.length })) };
 }
 
-export function importHistory(db: DB, userId: number, prepared: ReturnType<typeof prepareHistory>, finishes: unknown) {
+type AddedPage = Omit<Page, 'book_md5'>;
+
+/** `added` lists the only page records that are new or longer since the last import of a single
+ *  book with no merged aliases. Those rows are written alone; everything derived is rebuilt. */
+export function importHistory(db: DB, userId: number, prepared: ReturnType<typeof prepareHistory>, finishes: unknown,
+  added?: AddedPage[]) {
+  if (added && (prepared.length !== 1 || statsDocuments(db, userId, prepared[0].document).length !== 1)) {
+    throw new Error('Incremental history import needs exactly one book without aliases.');
+  }
   if (!finishes || typeof finishes !== 'object' || Array.isArray(finishes)) fail('Review the finished books before importing.');
   const dates = finishes as Record<string, unknown>;
   if (Object.keys(dates).length !== prepared.length) fail('Review every book before importing.');
@@ -260,18 +282,20 @@ export function importHistory(db: DB, userId: number, prepared: ReturnType<typeo
       importedHistory++;
       const savePage = db.prepare(`INSERT INTO reader_history_pages VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT(user_id, document, page, total_pages, start_time) DO UPDATE SET duration = MAX(duration, excluded.duration)`);
-      for (const id of statsDocuments(db, userId, b.document)) {
-        db.prepare('DELETE FROM reader_history_pages WHERE user_id = ? AND document = ?').run(userId, id);
+      if (!added) {
+        for (const id of statsDocuments(db, userId, b.document)) {
+          db.prepare('DELETE FROM reader_history_pages WHERE user_id = ? AND document = ?').run(userId, id);
+        }
       }
-      for (const p of b.pages) savePage.run(userId, b.document, p.page, p.total_pages, p.start_time, p.duration);
+      for (const p of added ?? b.pages) savePage.run(userId, b.document, p.page, p.total_pages, p.start_time, p.duration);
       for (const alias of statsDocuments(db, userId, b.document).slice(1)) {
         db.prepare('DELETE FROM stats_device_book WHERE user_id = ? AND document = ? AND device_id = ?').run(userId, alias, DEVICE);
         db.prepare('DELETE FROM stats_device_book_day WHERE user_id = ? AND document = ? AND device_id = ?').run(userId, alias, DEVICE);
       }
       b.snapshot.completed = finished !== null;
       b.snapshot.finished_date = finished ? midnight(finished) : 0;
-      db.prepare('DELETE FROM progress_log WHERE user_id = ? AND document = ? AND device_id = ?').run(userId, b.document, DEVICE);
-      for (const p of b.pages) log.run(userId, b.document, DEVICE, p.page / p.total_pages, p.start_time, userId, b.document, p.start_time, p.page / p.total_pages);
+      if (!added) db.prepare('DELETE FROM progress_log WHERE user_id = ? AND document = ? AND device_id = ?').run(userId, b.document, DEVICE);
+      for (const p of added ?? b.pages) log.run(userId, b.document, DEVICE, p.page / p.total_pages, p.start_time, userId, b.document, p.start_time, p.page / p.total_pages);
       db.prepare(`INSERT INTO stats_device_book (user_id, device_id, document, payload, updated_at) VALUES (?, ?, ?, ?, ?)
         ON CONFLICT(user_id, device_id, document) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at`).run(userId, DEVICE, b.document, JSON.stringify(b.snapshot), now);
       db.prepare('DELETE FROM stats_device_book_day WHERE user_id = ? AND document = ? AND device_id = ?').run(userId, b.document, DEVICE);

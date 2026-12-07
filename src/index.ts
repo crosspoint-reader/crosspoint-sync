@@ -10,6 +10,7 @@ import { pollMatched, pollSpotify, startFanInWorker } from './connectors/fanin.j
 import { autoPause } from './models/pause.js';
 import { pruneCrossPaperDeliveries } from './models/crosspaper-attribution.js';
 import { backfillCrossPaperAttribution } from './routes/kosync.js';
+import { threshold, watchEventLoop } from './request-timing.js';
 
 const DATABASE_PATH = process.env.DATABASE_PATH ?? '/data/crosspoint.db';
 const PORT = Number(process.env.PORT ?? 8080);
@@ -27,6 +28,8 @@ for (const [name, work] of [
   }
 }
 loadSessionSecret(db);
+// Every database call blocks the one process: log what holds it.
+watchEventLoop(threshold(process.env.EVENT_LOOP_STALL_MS, 500));
 
 const app = createApp(db, fromEnv());
 

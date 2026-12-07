@@ -44,6 +44,19 @@ function koreaderFinish(db: DB, userId: number, document: string, marked: string
   return reread ? null : marked;
 }
 
+/** Whether the book's stored history stats still match its finished status and date, which the
+ *  user can change in Sync between uploads. */
+function finishUnchanged(db: DB, userId: number, document: string): boolean {
+  const meta = db.prepare('SELECT status, finished_date FROM documents WHERE user_id = ? AND document = ?')
+    .get(userId, document) as { status: string | null; finished_date: number | null } | undefined;
+  const row = db.prepare('SELECT payload FROM stats_device_book WHERE user_id = ? AND device_id = ? AND document = ?')
+    .get(userId, HISTORY_DEVICE, document) as { payload: string } | undefined;
+  if (!meta || !row) return false;
+  const snapshot = JSON.parse(row.payload) as { completed: boolean; finished_date: number };
+  const finished = meta.status === 'finished';
+  return snapshot.completed === finished && (!finished || !meta.finished_date || snapshot.finished_date === Math.floor(Number(meta.finished_date) / 86400) * 86400);
+}
+
 export function koreaderRoutes(db: DB): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   // One complete book per request. Retrying after a partial library upload is safe.
@@ -58,6 +71,8 @@ export function koreaderRoutes(db: DB): Hono<AppEnv> {
         !Array.isArray(pages) || !pages.length || pages.length > MAX_PAGES) {
       return c.json({ message: 'Send a book, time zone and 1–20,000 page records (version 1).' }, 400);
     }
+    // Checked up front: a resend with nothing new returns before the import would check it.
+    try { new Intl.DateTimeFormat('en-CA', { timeZone: body.timezone }); } catch { return c.json({ message: 'Choose a valid time zone.' }, 400); }
     const summary = body.summary;
     if (summary !== undefined && (!summary || typeof summary.status !== 'string' || summary.status.length > 20 || !isDate(summary.modified))) {
       return c.json({ message: 'Invalid book status. Nothing was synced for this book.' }, 400);
@@ -112,6 +127,18 @@ export function koreaderRoutes(db: DB): Hono<AppEnv> {
           }
         }
         if (unique.size > MAX_PAGES) throw new AccountImportError('This book exceeds the 20,000 page-record sync limit. Use the history-file importer.');
+        records = unique.size;
+        synced = document;
+        let finish = summary?.status === 'complete' ? koreaderFinish(db, userId, document, summary.modified, body.timezone) : null;
+        // Resending a book with nothing new is the common case and needs no import, unless the
+        // book's finish changed since its stats were built.
+        if (!counted.size && !finish && ids.length === 1 && finishUnchanged(db, userId, document)) {
+          // The import would still fill in a title or author the book lacks.
+          db.prepare(`UPDATE documents SET title = COALESCE(title, ?), author = COALESCE(author, ?)
+            WHERE user_id = ? AND document = ? AND (title IS NULL OR (author IS NULL AND ? IS NOT NULL))`)
+            .run(book.title || document, book.authors, userId, document, book.authors);
+          return;
+        }
         const prepared = prepareHistory(db, userId, {
           books: [{ md5: document, title: book.title, authors: book.authors, reference_pages: null }],
           pages: [...unique.values()], source: 'KOReader',
@@ -121,15 +148,21 @@ export function koreaderRoutes(db: DB): Hono<AppEnv> {
         const b = prepared[0];
         b.existing_history = false;
         // A finish can't predate the book's first recorded day.
-        let finish = summary?.status === 'complete' ? koreaderFinish(db, userId, document, summary.modified, body.timezone) : null;
         if (finish && b.start_date && finish < b.start_date) finish = b.start_date;
-        importHistory(db, userId, prepared, { [document]: finish ?? (b.status === 'finished' ? b.finished_date : null) });
+        // A book already stored under one id needs only its new or longer records written.
+        // Deleting a book in Sync clears its stats and progress log but keeps its page records:
+        // without stats, rewrite everything so the progress log comes back.
+        const hasStats = db.prepare('SELECT 1 FROM stats_device_book WHERE user_id = ? AND device_id = ? AND document = ?')
+          .get(userId, HISTORY_DEVICE, document);
+        const added = stored.length && ids.length === 1 && hasStats ? [...counted].map(([key, duration]) => {
+          const [page, total_pages, start_time] = key.split(':').map(Number);
+          return { page, total_pages, start_time, duration };
+        }) : undefined;
+        importHistory(db, userId, prepared, { [document]: finish ?? (b.status === 'finished' ? b.finished_date : null) }, added);
         if (finish) {
           db.prepare(`UPDATE documents SET status = 'finished', status_at = ?, pause_reason = NULL, finished_date = ?
             WHERE user_id = ? AND document = ?`).run(midnight(finish) + 43200, midnight(finish), userId, document);
         }
-        records = unique.size;
-        synced = document;
       });
       // Set inside the transaction's callback, which the compiler cannot see through.
       const prior = before as StatsBaseline | undefined;

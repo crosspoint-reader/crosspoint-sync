@@ -28,6 +28,7 @@ import { createProgressRefresh } from './connectors/refresh.js';
 import type { HttpTransport } from './connectors/types.js';
 import { libraryCover } from './models/library.js';
 import { storeCrossPaperCover } from './models/cover.js';
+import { requestTiming, threshold } from './request-timing.js';
 
 // Injected at build time via package.json; read lazily to keep this file dependency-free.
 // package.json sits beside src/ and dist/ (and in the image); npm only sets npm_package_version under `npm run`.
@@ -41,6 +42,7 @@ export interface AppOptions {
 export function createApp(db: DB, config: Config, opts: AppOptions = {}): Hono<AppEnv> {
   const { basePath } = config;
   const app = new Hono<AppEnv>();
+  app.use('*', requestTiming(threshold(process.env.SLOW_REQUEST_MS, 1000)));
   const refreshProgress = createProgressRefresh(db, opts.connectorTransport);
 
   // CORS for browser-based kosync clients (PWAs, WebView readers). Applied only
