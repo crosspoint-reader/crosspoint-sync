@@ -41,6 +41,7 @@ async function reader(source: 'manual' | 'auto' = 'manual') {
     duringStatus: undefined as (() => void) | undefined,
     duringDelete: undefined as (() => void) | undefined,
     resumeCreatesRead: false,
+    resumeEdition: undefined as { id: number; pages: number } | undefined,
     failOpenReadOnce: false,
     noOpenReads: false,
     olderRead: undefined as { id: number; started_at: string | null; finished_at: string | null; progress_pages: number; edition: { id: number; pages: number } } | undefined,
@@ -56,7 +57,8 @@ async function reader(source: 'manual' | 'auto' = 'manual') {
       remote.duringLookup?.();
       remote.duringLookup = undefined;
       body = { data: { me: [{ user_books: [{ id: 5, status_id: remote.status,
-        edition: remote.read.edition, user_book_reads: remote.noOpenReads ? [] : [remote.read, ...(remote.olderRead ? [remote.olderRead] : [])] }] }], editions: [remote.read.edition] } };
+        edition: remote.read.edition, user_book_reads: remote.noOpenReads ? [] : [remote.read, ...(remote.olderRead ? [remote.olderRead] : [])] }] }],
+        editions: [remote.read.edition, ...(remote.olderRead ? [remote.olderRead.edition] : [])] } };
     } else if (query.includes('mutation UpdStatus')) {
       if (remote.failure === '429') return { status: 429, json: async () => ({}), text: async () => '' };
       if (remote.failure === 'empty') body = {};
@@ -64,7 +66,8 @@ async function reader(source: 'manual' | 'auto' = 'manual') {
       else {
         if (remote.resumeCreatesRead && remote.status === 4 && v.statusId === 2) {
           remote.olderRead = remote.read;
-          remote.read = { ...remote.read, id: 10, started_at: new Date().toISOString().slice(0, 10), progress_pages: 0 };
+          remote.read = { ...remote.read, id: 10, started_at: new Date().toISOString().slice(0, 10), progress_pages: 0,
+            edition: remote.resumeEdition ?? remote.read.edition };
         }
         remote.status = v.statusId;
         remote.statusWrites.push(v.statusId);
@@ -75,16 +78,21 @@ async function reader(source: 'manual' | 'auto' = 'manual') {
       }
     } else if (query.includes('mutation UpdRead') || query.includes('mutation InsRead')) {
       const inserting = query.includes('mutation InsRead');
-      expect(v.id).toBe(inserting ? 5 : remote.read.id);
       if (inserting) {
+        expect(v.id).toBe(5);
         remote.read.id = 11;
         remote.noOpenReads = false;
       }
+      const target = inserting || v.id === remote.read.id ? remote.read
+        : v.id === remote.olderRead?.id ? remote.olderRead : undefined;
+      if (!target) throw new Error(`Unknown read ${v.id}`);
       remote.readWrites++;
-      remote.read.progress_pages = v.pages;
-      remote.read.started_at = v.startedAt;
-      remote.read.finished_at = v.finishedAt;
-      body = { data: { [inserting ? 'insert_user_book_read' : 'update_user_book_read']: { user_book_read: { id: remote.read.id } } } };
+      target.progress_pages = v.pages;
+      target.started_at = v.startedAt;
+      target.finished_at = v.finishedAt;
+      target.edition = [remote.read.edition, remote.olderRead?.edition, remote.resumeEdition]
+        .find((e) => e?.id === v.editionId) ?? target.edition;
+      body = { data: { [inserting ? 'insert_user_book_read' : 'update_user_book_read']: { user_book_read: { id: target.id } } } };
     } else if (query.includes('mutation DelRead')) {
       remote.olderRead = undefined;
       const duringDelete = remote.duringDelete;
@@ -103,11 +111,15 @@ async function reader(source: 'manual' | 'auto' = 'manual') {
     expect(res.status).toBe(200);
   };
   const drain = () => drainQueue(db, http, 20);
+  const setStatus = async (status: string | null) => {
+    const res = await app.request(`/api/v1/documents/${DOC}/status`, { method: 'PUT', headers, body: JSON.stringify({ status }) });
+    expect(res.status).toBe(200);
+  };
   await push(0.4);
   await drain();
   remote.statusWrites = [];
   remote.readWrites = 0;
-  return { app, db, headers, userId, remote, push, drain };
+  return { app, db, headers, userId, remote, push, drain, setStatus };
 }
 
 describe('Hardcover automatic pause syncing', () => {
@@ -413,6 +425,96 @@ describe('Hardcover automatic pause syncing', () => {
     await r.drain();
     expect((r.db.prepare("SELECT status FROM connector_queue WHERE kind = 'status'").get() as any).status).toBe('done');
     expect(r.remote.read).toMatchObject({ id: 11, progress_pages: 80, started_at: expected, finished_at: null });
+  });
+
+  it('still backfills progress when the local status changed after the last read', async () => {
+    const r = await reader();
+    advance(2);
+    await r.setStatus('reading');
+    r.db.prepare('DELETE FROM connector_queue').run();
+    r.remote.read.progress_pages = 0;
+    expect(backfillConnector(r.db, r.userId, 'hardcover')).toBe(1);
+    await r.drain();
+    expect(r.remote.read.progress_pages).toBe(80);
+  });
+
+  it('resumes through Sync now when the inactivity setting changed while nothing was queued', async () => {
+    const r = await reader();
+    advance(31);
+    autoPause(r.db);
+    await r.drain();
+    expect(r.remote.status).toBe(4);
+    setAutoPauseDays(r.db, r.userId, 0);
+    r.db.prepare('DELETE FROM connector_queue').run();
+    expect(backfillConnector(r.db, r.userId, 'hardcover')).toBe(1);
+    await r.drain();
+    expect(r.remote.status).toBe(2);
+  });
+
+  it('lands the pages and finish date when a paused book is finished', async () => {
+    const r = await reader();
+    advance(31);
+    autoPause(r.db);
+    await r.drain();
+    expect(r.remote.status).toBe(4);
+    advance(32);
+    await r.push(1);
+    await r.drain();
+    expect(r.remote.status).toBe(3);
+    expect(r.remote.read).toMatchObject({ progress_pages: 200, finished_at: '2026-10-03' });
+  });
+
+  it('pauses a book merged into another document after the pause was queued', async () => {
+    const r = await reader();
+    advance(31);
+    autoPause(r.db);
+    r.db.prepare(`UPDATE connector_queue SET payload = json_set(payload, '$.document', 'merged-away') WHERE kind = 'status'`).run();
+    await r.drain();
+    expect(r.remote.status).toBe(4);
+  });
+
+  it('retries a progress-driven resume whose read lookup is not confirmed', async () => {
+    const r = await reader();
+    advance(31);
+    autoPause(r.db);
+    await r.drain();
+    setAutoPauseDays(r.db, r.userId, 0);
+    r.db.prepare('DELETE FROM connector_queue').run();
+    r.remote.resumeCreatesRead = true;
+    r.remote.failOpenReadOnce = true;
+    enqueue(r.db, r.userId, 'hardcover', { kind: 'progress', document: DOC, percentage: 0.5, timestamp: START + 32 * DAY });
+    await r.drain();
+    expect((r.db.prepare("SELECT status FROM connector_queue WHERE kind = 'progress'").get() as any).status).toBe('pending');
+    advance(33);
+    await r.drain();
+    expect(r.remote.olderRead).toBeUndefined();
+    expect(r.remote.read).toMatchObject({ id: 10, progress_pages: 100, started_at: '2026-08-20', finished_at: null });
+  });
+
+  it('keeps the original edition when progress lands before a failed resume is repaired', async () => {
+    const r = await reader();
+    advance(31);
+    autoPause(r.db);
+    await r.drain();
+    r.remote.resumeCreatesRead = true;
+    r.remote.resumeEdition = { id: 8, pages: 400 };
+    r.remote.failOpenReadOnce = true;
+    setAutoPauseDays(r.db, r.userId, 0);
+    await r.drain();
+    await r.push(0.5);
+    await r.drain();
+    expect(r.remote.read).toMatchObject({ progress_pages: 100, edition: { id: 7, pages: 200 }, started_at: '2026-08-20' });
+  });
+
+  it('syncs a manual pause and a manual resume', async () => {
+    const r = await reader();
+    await r.setStatus('paused');
+    await r.drain();
+    expect(r.remote.status).toBe(4);
+    await r.setStatus(null);
+    await r.drain();
+    expect(r.remote.status).toBe(2);
+    expect(r.remote.read).toMatchObject({ id: 9, progress_pages: 80, started_at: '2026-08-20' });
   });
 
 });
