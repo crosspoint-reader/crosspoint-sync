@@ -29,9 +29,11 @@ async function guard(btn, fn) {
 
 let passwordMode = false;
 let pollTimer = null;
+let pollGen = 0; // bumped by stopPolling so an in-flight tick cannot reschedule itself
 let confirmUrl = null;
 
 function stopPolling() {
+  pollGen++;
   if (pollTimer) clearTimeout(pollTimer);
   pollTimer = null;
 }
@@ -41,8 +43,10 @@ function showCode({ publicCode, interval, confirmUrl: url }) {
   $('codeValue').textContent = publicCode;
   $('codeUrl').textContent = new URL(url).host + new URL(url).pathname;
   if (pollTimer) return;
+  const gen = pollGen;
   const tick = async () => {
     const r = await send({ type: 'codepair-poll' }).catch((e) => ({ ok: false, error: e?.message }));
+    if (gen !== pollGen) return; // cancelled while the request was in flight
     if (!r?.ok) { showError(r?.error ?? 'sign-in failed'); stopPolling(); await refresh(); return; }
     if (r.state === 'registered' || r.state === 'cancelled') { stopPolling(); await refresh(); return; }
     pollTimer = setTimeout(tick, Math.max(3, interval) * 1000);
@@ -71,6 +75,9 @@ async function refresh() {
     $('stServer').textContent = `${st.username} @ ${st.server}`;
     $('stUpload').textContent = st.lastUpload ? new Date(st.lastUpload).toLocaleString() : 'not yet';
     if (st.lastError) showError(st.lastError);
+  } else if (st.lastError) {
+    // e.g. a rejected sign-in the background alarm hit while the popup was closed
+    showError(st.lastError);
   }
 }
 

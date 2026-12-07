@@ -83,4 +83,16 @@ describe('device-code polling', () => {
     expect(data.pendingCode.privateCode).toBe('P2');
     expect(data.credential).toBeUndefined();
   });
+
+  it('keeps the alarm of a newer pair when an older pair hits a terminal error', async () => {
+    data.pendingCode = pending();
+    (globalThis as any).fetch = vi.fn(async () => {
+      data.pendingCode = pending({ privateCode: 'P2' }); // new pair began meanwhile
+      return { ok: false, status: 400, json: async () => ({ message: 'rejected' }) };
+    });
+    const r = await send({ type: 'codepair-poll' });
+    expect(r.ok).toBe(false);
+    expect(data.pendingCode.privateCode).toBe('P2');
+    expect(alarms.cleared).not.toContain('codepair-poll');
+  });
 });

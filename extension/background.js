@@ -156,7 +156,8 @@ async function pollCodePairOnce() {
 
 async function clearPendingIf(pendingCode) {
   const { pendingCode: now } = await store.get(['pendingCode']);
-  if (now?.privateCode === pendingCode.privateCode) await store.set({ pendingCode: null });
+  if (now?.privateCode !== pendingCode.privateCode) return; // a newer pair owns the alarm now
+  await store.set({ pendingCode: null });
   await chrome.alarms.clear(POLL_ALARM);
 }
 
