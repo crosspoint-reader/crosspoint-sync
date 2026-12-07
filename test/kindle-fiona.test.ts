@@ -165,6 +165,12 @@ describe('fetchContent', () => {
     expect(calls[0].url).toContain('is_archived_items=1');
     expect(calls[0].url).toContain('software_rev=1221328936');
   });
+
+  it('claims the software revision the device was registered with, when the credential has it', async () => {
+    const { transport, calls } = transportReturning(200, 'x');
+    await fetchContent(transport, { ...testDevice(), softwareRev: '1184366692' }, 'B012345678', 'EBOK');
+    expect(calls[0].url).toContain('software_rev=1184366692');
+  });
 });
 
 describe('last_read', () => {

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CrossPoint Sync — Kindle Link",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Links your Kindle to your crosspoint-sync server. Registers a scoped device credential inside your browser — your Amazon password never leaves this machine, and 2-step verification (including SMS) works through Amazon's own sign-in page.",
   "permissions": ["storage"],
   "optional_host_permissions": ["https://*/*", "http://*/*"],

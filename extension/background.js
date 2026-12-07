@@ -63,6 +63,7 @@ async function registerAttempt(email, password, serial) {
       private_key: parsed.privateKey,
       device_serial: serial,
       device_name: parsed.deviceName || DEVICE_NAME,
+      software_rev: SOFTWARE_VERSION,
     },
   };
 }
@@ -165,6 +166,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
             private_key: r.device.privateKey,
             device_serial: pendingCode.serial,
             device_name: r.device.deviceName || assertProfile(pendingCode.profile ?? 'audible-ios').deviceName,
+            software_rev: assertProfile(pendingCode.profile ?? 'audible-ios').softwareVersion,
           },
           pendingCode: null,
           lastError: null,

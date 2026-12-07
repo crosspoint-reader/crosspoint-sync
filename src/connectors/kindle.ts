@@ -49,6 +49,8 @@ interface KindleCred extends Credential {
   device_serial: string;
   device_name?: string;
   library?: KindleLibraryBook[];
+  /** The software version the device was registered with; the delivery check compares it. */
+  software_rev?: string;
 }
 
 function parseCred(cred: Credential): KindleCred | null {
@@ -73,6 +75,7 @@ function parseCred(cred: Credential): KindleCred | null {
     private_key: c.private_key,
     device_serial: c.device_serial,
     device_name: typeof c.device_name === 'string' ? c.device_name : undefined,
+    software_rev: typeof c.software_rev === 'string' && /^\d{1,12}$/.test(c.software_rev) ? c.software_rev : undefined,
     library,
   };
 }
@@ -83,6 +86,7 @@ function deviceOf(c: KindleCred): FionaDevice {
     privateKey: c.private_key,
     deviceSerial: c.device_serial,
     deviceName: c.device_name ?? 'CrossPoint Sync',
+    softwareRev: c.software_rev,
   };
 }
 
