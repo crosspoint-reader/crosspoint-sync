@@ -115,12 +115,12 @@ export function codeConfirmUrl(tld) { return `https://www.amazon.${assertMarketp
  */
 export const PROFILES = {
   'kindle-ios': {
-    label: 'Kindle for iOS',
+    label: 'Kindle for iOS', deviceName: 'CrossPoint Sync (Kindle)',
     deviceType: 'AGZZ1ST63LKBW', appName: 'Kindle for iOS', appVersion: '6.38.0.100',
     osVersion: '14.4', softwareVersion: '1184366692', model: 'iPhone',
   },
   'audible-ios': {
-    label: 'Audible for iPhone',
+    label: 'Audible for iPhone', deviceName: 'CrossPoint Sync',
     deviceType: 'A2CZJZGLK2JJVM', appName: 'Audible', appVersion: '4.60',
     osVersion: '26.2', softwareVersion: '46000856', model: 'iPhone',
   },
@@ -177,7 +177,7 @@ export function codeRegisterRequest({ tld, serial, deviceType, publicCode, priva
           app_name: p.appName,
           app_version: p.appVersion,
           device_model: p.model,
-          device_name: deviceName,
+          device_name: deviceName ?? p.deviceName,
           device_serial: serial,
           device_type: p.deviceType,
           os_version: p.osVersion,

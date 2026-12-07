@@ -152,7 +152,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         }
         const req = codeRegisterRequest({
           tld: pendingCode.tld, serial: pendingCode.serial, profile: pendingCode.profile ?? 'audible-ios',
-          publicCode: pendingCode.publicCode, privateCode: pendingCode.privateCode, deviceName: DEVICE_NAME,
+          publicCode: pendingCode.publicCode, privateCode: pendingCode.privateCode,
+          deviceName: assertProfile(pendingCode.profile ?? 'audible-ios').deviceName,
         });
         const res = await fetch(req.url, req.init);
         const body = await res.json().catch(() => null);
@@ -163,7 +164,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
             adp_token: r.device.adpToken,
             private_key: r.device.privateKey,
             device_serial: pendingCode.serial,
-            device_name: r.device.deviceName || DEVICE_NAME,
+            device_name: r.device.deviceName || assertProfile(pendingCode.profile ?? 'audible-ios').deviceName,
           },
           pendingCode: null,
           lastError: null,

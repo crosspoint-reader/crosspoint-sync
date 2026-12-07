@@ -8,11 +8,12 @@ describe('device profiles of the device-code sign-in', () => {
     const pair = JSON.parse(codePairRequest({ tld: 'de', serial: 'S', profile: DEFAULT_PROFILE }).init.body);
     expect(pair.code_data.device_type).toBe('AGZZ1ST63LKBW');
     const reg = JSON.parse(codeRegisterRequest({
-      tld: 'de', serial: 'S', publicCode: 'AB12C', privateCode: 'p', deviceName: 'CrossPoint Sync', profile: DEFAULT_PROFILE,
+      tld: 'de', serial: 'S', publicCode: 'AB12C', privateCode: 'p', profile: DEFAULT_PROFILE,
     }).init.body);
     expect(reg.registration_data).toMatchObject({
-      device_type: 'AGZZ1ST63LKBW', app_name: 'Kindle for iOS', device_name: 'CrossPoint Sync', device_serial: 'S',
+      device_type: 'AGZZ1ST63LKBW', app_name: 'Kindle for iOS', device_serial: 'S',
     });
+    expect(reg.registration_data.device_name).toBe('CrossPoint Sync (Kindle)');
     expect(reg.requested_token_type).toEqual(['bearer', 'mac_dms', 'website_cookies']);
   });
 
