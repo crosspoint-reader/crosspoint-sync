@@ -44,7 +44,24 @@
   </section>
 
   <section id="registerSec" hidden>
-    <div id="regForm">
+    <div id="codeForm">
+      <label>Amazon marketplace</label>
+      <select id="marketplace"></select>
+      <button id="codeBtn">Sign in on Amazon</button>
+      <p class="note">Works with SMS or authenticator codes. You confirm a short code on Amazon's own
+        page, so this extension never sees your password or your second factor. The device appears
+        in your account as &ldquo;Audible for iPhone&rdquo;; remove it under Content &amp; Devices
+        when you unlink.</p>
+      <p class="note"><a href="#" id="showPassword">Use email and password instead</a> (emailed code only)</p>
+    </div>
+    <div id="codeWait" hidden>
+      <p class="note">Open <b id="codeUrl"></b> (button below), sign in, and enter this code:</p>
+      <p id="codeValue" style="font-size:26px;letter-spacing:4px;text-align:center;margin:8px 0;font-weight:700"></p>
+      <button id="codeOpen">Open Amazon sign-in</button>
+      <button id="codeCancel" class="secondary">Cancel</button>
+      <p class="note">Waiting for you to confirm the code&hellip; this window can stay open.</p>
+    </div>
+    <div id="regForm" hidden>
       <label>Amazon email</label>
       <input id="email" type="email" autocomplete="off">
       <label>Amazon password</label>

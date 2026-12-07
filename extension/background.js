@@ -10,7 +10,14 @@
  */
 
 import {
+  assertMarketplace,
+  codeConfirmUrl,
+  codePairRequest,
+  codeRegisterRequest,
+  parseCodePair,
+  parseCodeRegister,
   parseRegisterResponseXml,
+  randomSerial,
   registrationBody,
 } from './lib.mjs';
 
@@ -119,6 +126,51 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         await uploadBestEffort();
         return { ok: true, otp: false };
       }
+      case 'codepair-begin': {
+        // Device-code sign-in: Amazon's own page handles password, second factor and captchas.
+        const tld = assertMarketplace(msg.marketplace);
+        const serial = randomSerial(crypto.getRandomValues(new Uint8Array(40)));
+        const req = codePairRequest({ tld, serial, deviceType: DEVICE_TYPE });
+        const res = await fetch(req.url, req.init);
+        const body = await res.json().catch(() => null);
+        if (!res.ok) throw new Error(`Amazon did not start the sign-in (HTTP ${res.status})`);
+        const pair = parseCodePair(body);
+        await store.set({
+          pendingCode: { tld, serial, publicCode: pair.publicCode, privateCode: pair.privateCode, interval: pair.interval, expiresAt: Date.now() + pair.expiresIn * 1000 },
+        });
+        return { ok: true, publicCode: pair.publicCode, interval: pair.interval, confirmUrl: codeConfirmUrl(tld) };
+      }
+      case 'codepair-poll': {
+        const { pendingCode } = await store.get(['pendingCode']);
+        if (!pendingCode || pendingCode.expiresAt < Date.now()) {
+          await store.set({ pendingCode: null });
+          throw new Error('the sign-in code expired — start again');
+        }
+        const req = codeRegisterRequest({
+          tld: pendingCode.tld, serial: pendingCode.serial, deviceType: DEVICE_TYPE,
+          publicCode: pendingCode.publicCode, privateCode: pendingCode.privateCode, deviceName: DEVICE_NAME,
+        });
+        const res = await fetch(req.url, req.init);
+        const body = await res.json().catch(() => null);
+        const r = parseCodeRegister(res.status, body);
+        if (r.state !== 'registered') return { ok: true, state: r.state };
+        await store.set({
+          credential: {
+            adp_token: r.device.adpToken,
+            private_key: r.device.privateKey,
+            device_serial: pendingCode.serial,
+            device_name: r.device.deviceName || DEVICE_NAME,
+          },
+          pendingCode: null,
+          lastError: null,
+        });
+        await uploadBestEffort();
+        return { ok: true, state: 'registered' };
+      }
+      case 'codepair-cancel': {
+        await store.set({ pendingCode: null });
+        return { ok: true };
+      }
       case 'register-complete': {
         const { pendingRegistration } = await store.get(['pendingRegistration']);
         if (!pendingRegistration || pendingRegistration.expiresAt < Date.now()) {
@@ -138,13 +190,16 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         return { ok: true };
       }
       case 'status': {
-        const s = await store.get(['server', 'username', 'authKey', 'credential', 'lastUpload', 'lastError', 'pendingRegistration']);
+        const s = await store.get(['server', 'username', 'authKey', 'credential', 'lastUpload', 'lastError', 'pendingRegistration', 'pendingCode']);
         return {
           ok: true,
           configured: Boolean(s.server && s.username && s.authKey),
           registered: Boolean(s.credential),
           // Survives the popup closing (e.g. to read the OTP email).
           otpPending: Boolean(s.pendingRegistration && s.pendingRegistration.expiresAt > Date.now()),
+          codePending: s.pendingCode && s.pendingCode.expiresAt > Date.now()
+            ? { publicCode: s.pendingCode.publicCode, interval: s.pendingCode.interval, confirmUrl: codeConfirmUrl(s.pendingCode.tld) }
+            : null,
           deviceName: s.credential?.device_name ?? null,
           server: s.server ?? null,
           username: s.username ?? null,
