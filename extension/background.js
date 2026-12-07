@@ -113,6 +113,7 @@ function pollCodePair() {
 // Reads and writes of the pending pair are separate storage operations; serialize every
 // check-then-write on it (poll commit, begin, cancel, cleanup) so a late poll cannot clobber a
 // newer pair between its read and its write. Network requests stay outside the lock.
+let beginGen = 0; // bumped by every codepair-begin; see there
 let pairLock = Promise.resolve();
 function withPairLock(fn) {
   const run = pairLock.then(fn);
@@ -234,12 +235,16 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         const serial = randomSerial(crypto.getRandomValues(new Uint8Array(40)));
         const profile = msg.profile ?? DEFAULT_PROFILE;
         assertProfile(profile);
+        // Only the latest begin may install its pair: a slow older request must not overwrite a newer
+        // pair (and its alarm) that the popup already shows.
+        const gen = ++beginGen;
         const req = codePairRequest({ tld, serial, profile });
         const res = await fetch(req.url, req.init);
         const body = await res.json().catch(() => null);
         if (!res.ok) throw new Error(`Amazon did not start the sign-in (HTTP ${res.status})`);
         const pair = parseCodePair(body);
-        await withPairLock(async () => {
+        const installed = await withPairLock(async () => {
+          if (gen !== beginGen) return false; // superseded by a newer begin
           // A new attempt starts clean: the previous attempt's error must not show beside the new code.
           await store.set({
             pendingCode: { tld, serial, profile, publicCode: pair.publicCode, privateCode: pair.privateCode, interval: pair.interval, expiresAt: Date.now() + pair.expiresIn * 1000 },
@@ -247,7 +252,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           });
           // The popup closes as soon as the user switches to the Amazon tab; keep polling from here.
           await chrome.alarms.create(POLL_ALARM, { delayInMinutes: 0.5, periodInMinutes: 0.5 });
+          return true;
         });
+        // The popup refreshes from the stored pair, which belongs to the newer begin.
+        if (!installed) return { ok: true, state: 'superseded' };
         return { ok: true, publicCode: pair.publicCode, interval: pair.interval, confirmUrl: codeConfirmUrl(tld) };
       }
       case 'codepair-poll':

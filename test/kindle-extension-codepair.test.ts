@@ -161,4 +161,24 @@ describe('device-code polling', () => {
     await polled;
     expect(data.pendingCode?.privateCode).toBe('P2');
   });
+
+  it('lets only the latest begin install its pair: a slow older response is discarded', async () => {
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((r) => { releaseFirst = r; });
+    let n = 0;
+    (globalThis as any).fetch = vi.fn(async () => {
+      const mine = ++n;
+      if (mine === 1) await firstGate; // the first begin is slow
+      return { ok: true, status: 200, json: async () => ({ ...pairJson, private_code: `P${mine}`, public_code: `C${mine}` }) };
+    });
+    const first = send({ type: 'codepair-begin', marketplace: 'com', profile: 'audible-ios' });
+    await tick(5);
+    const second = await send({ type: 'codepair-begin', marketplace: 'com', profile: 'audible-ios' });
+    expect(second.publicCode).toBe('C2');
+    releaseFirst();
+    const late = await first;
+    expect(late).toEqual({ ok: true, state: 'superseded' });
+    expect(data.pendingCode.privateCode).toBe('P2');
+    expect(alarms.created.filter((a) => a === 'codepair-poll')).toHaveLength(1);
+  });
 });
