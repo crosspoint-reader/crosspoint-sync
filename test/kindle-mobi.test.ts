@@ -1,19 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import { decompressPalmDocRecord, MobiError, palmDocTextLength } from '../src/connectors/kindle-mobi.js';
 
+/** A minimal MOBI header (record-0-relative offsets) carrying the given Extra Record Data Flags. */
+function makeMobiHeader(extraFlags: number): Buffer {
+  const header = Buffer.alloc(0xe4);
+  header.write('MOBI', 0, 'ascii');
+  header.writeUInt32BE(0xe4, 4); // header length
+  header.writeUInt32BE(6, 0x58); // mobi version (>= 5 required for extra flags to apply)
+  header.writeUInt16BE(extraFlags, 0xe2);
+  return header;
+}
+
 /** Build a synthetic PalmDB file with a PalmDOC header and the given text records. */
 function makeMobi(opts: {
   compression: number;
   textRecords: Buffer[];
   declaredTextLength?: number;
   encryption?: number;
+  extraFlags?: number;
 }): Buffer {
+  const mobiHeader = opts.extraFlags ? makeMobiHeader(opts.extraFlags) : Buffer.alloc(0);
   const recordCount = opts.textRecords.length + 1; // +1 for the PalmDOC header record
   const headerLen = 78;
   const tableLen = recordCount * 8;
   const firstOffset = headerLen + tableLen;
 
-  const palmDocHeader = Buffer.alloc(16);
+  const palmDocHeader = Buffer.concat([Buffer.alloc(16), mobiHeader]);
   palmDocHeader.writeUInt16BE(opts.compression, 0);
   palmDocHeader.writeUInt32BE(
     opts.declaredTextLength ?? opts.textRecords.reduce((n, r) => n + r.length, 0),
@@ -90,6 +102,27 @@ describe('palmDocTextLength', () => {
     // Live-verified against a DRM'd store book: pos values fit this declared length.
     const mobi = makeMobi({ compression: 2, encryption: 2, textRecords: [Buffer.from([0x41])], declaredTextLength: 45055 });
     expect(palmDocTextLength(mobi)).toBe(45055);
+  });
+
+  it('strips a trailing index entry (extra flags bit 1) before decompressing', () => {
+    // literal run "abc" (0x03,0x61,0x62,0x63) + a self-terminating 1-byte trailing entry (0x81 -> size 1)
+    const rec = Buffer.from([0x03, 0x61, 0x62, 0x63, 0x81]);
+    const mobi = makeMobi({ compression: 2, textRecords: [rec], declaredTextLength: 3, extraFlags: 0b10 });
+    expect(palmDocTextLength(mobi)).toBe(3);
+  });
+
+  it('strips trailing multibyte-overlap bytes (extra flags bit 0) before decompressing', () => {
+    // literal run "abc" + 1 multibyte overlap byte (low 2 bits 00 -> strip 1 byte)
+    const rec = Buffer.from([0x03, 0x61, 0x62, 0x63, 0x00]);
+    const mobi = makeMobi({ compression: 2, textRecords: [rec], declaredTextLength: 3, extraFlags: 0b01 });
+    expect(palmDocTextLength(mobi)).toBe(3);
+  });
+
+  it('strips both a trailing entry and multibyte overlap, in order, when both flags are set', () => {
+    // literal run "abc" + 1 multibyte overlap byte + a 1-byte trailing entry (stripped first, outermost)
+    const rec = Buffer.from([0x03, 0x61, 0x62, 0x63, 0x00, 0x81]);
+    const mobi = makeMobi({ compression: 2, textRecords: [rec], declaredTextLength: 3, extraFlags: 0b11 });
+    expect(palmDocTextLength(mobi)).toBe(3);
   });
 
   it('rejects when the decompressed length diverges wildly from the header', () => {

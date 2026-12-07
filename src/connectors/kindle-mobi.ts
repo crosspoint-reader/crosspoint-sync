@@ -62,6 +62,66 @@ interface PalmDocInfo {
   recordOffsets: number[];
 }
 
+/**
+ * The MOBI header's "Extra Record Data Flags" (record 0, offset 0xF2), present only when the
+ * header is long enough and new enough to carry it. Each set bit (above bit 0) means every text
+ * record has one more backwards-readable size-prefixed chunk appended after the LZ77 stream —
+ * e.g. indexing data; bit 0 means 1-4 bytes of multibyte-character overlap are appended instead.
+ * Both must be stripped from the end of a record before it is decompressed. Layout per the MOBI
+ * header (MobileRead wiki) and cross-checked against DeDRM's mobi_header.py.
+ */
+function readExtraDataFlags(buf: Buffer, palmDocHeaderOffset: number): number {
+  const mobiStart = palmDocHeaderOffset + 16;
+  if (mobiStart + 8 > buf.length) return 0;
+  if (buf.toString('ascii', mobiStart, mobiStart + 4) !== 'MOBI') return 0;
+  const headerLength = buf.readUInt32BE(mobiStart + 4);
+  if (headerLength < 0xe4) return 0;
+  if (mobiStart + 0x58 + 4 > buf.length) return 0;
+  const mobiVersion = buf.readUInt32BE(mobiStart + 0x58);
+  if (mobiVersion < 5) return 0;
+  if (mobiStart + 0xe2 + 2 > buf.length) return 0;
+  return buf.readUInt16BE(mobiStart + 0xe2);
+}
+
+/** Size of one trailing data entry: a backwards-read, high-bit-terminated 7-bit-per-byte count. */
+function sizeOfTrailingEntry(data: Buffer): number {
+  let num = 0;
+  const tail = data.subarray(Math.max(0, data.length - 4));
+  for (const v of tail) {
+    if (v & 0x80) num = 0;
+    num = (num << 7) | (v & 0x7f);
+  }
+  return num;
+}
+
+/**
+ * Strips the trailing data a record's Extra Record Data Flags say is appended after its LZ77
+ * stream: one size-prefixed chunk per set bit above bit 0 (removed first, outermost chunk last),
+ * then — if bit 0 is set — 1-4 bytes of multibyte-character overlap taken from the low 2 bits of
+ * the final remaining byte.
+ */
+function stripTrailingData(record: Buffer, extraFlags: number): Buffer {
+  let data = record;
+  let flags = extraFlags;
+  let trailers = 0;
+  while (flags > 1) {
+    if (flags & 2) trailers++;
+    flags = flags >> 1;
+  }
+  for (let i = 0; i < trailers; i++) {
+    const num = sizeOfTrailingEntry(data);
+    if (num > data.length) throw new MobiError('trailing data entry size exceeds record length');
+    data = data.subarray(0, data.length - num);
+  }
+  if (extraFlags & 1) {
+    if (data.length === 0) throw new MobiError('multibyte trailing data on empty record');
+    const num = (data[data.length - 1] & 3) + 1;
+    if (num > data.length) throw new MobiError('multibyte trailing size exceeds record length');
+    data = data.subarray(0, data.length - num);
+  }
+  return data;
+}
+
 function readPalmDocHeader(buf: Buffer): PalmDocInfo {
   if (buf.length < PALMDB_HEADER_LEN + 8) throw new MobiError('file too small for a PalmDB header');
   const numRecords = buf.readUInt16BE(76);
@@ -103,13 +163,15 @@ export function palmDocTextLength(buf: Buffer): number {
   const encryption = buf.readUInt16BE(info.recordOffsets[0] + 12);
   if (encryption !== 0) return info.textLength; // DRM'd: trust the declared length
 
+  const extraFlags = readExtraDataFlags(buf, info.recordOffsets[0]);
   let total = 0;
   const textRecords = Math.min(info.recordCount, info.recordOffsets.length - 1);
   for (let r = 1; r <= textRecords; r++) {
     const start = info.recordOffsets[r];
     const end = r + 1 < info.recordOffsets.length ? info.recordOffsets[r + 1] : buf.length;
     if (start >= buf.length || end > buf.length || end <= start) continue;
-    total += decompressPalmDocRecord(buf.subarray(start, end)).length;
+    const record = extraFlags ? stripTrailingData(buf.subarray(start, end), extraFlags) : buf.subarray(start, end);
+    total += decompressPalmDocRecord(record).length;
   }
   // Cross-check against the header's declared text length; a large divergence
   // means the file is not what we think it is.
