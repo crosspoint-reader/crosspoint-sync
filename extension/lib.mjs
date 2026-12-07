@@ -107,7 +107,32 @@ export function codeRegisterUrl(tld) { return `https://api.amazon.${assertMarket
 /** Where the user confirms the code. */
 export function codeConfirmUrl(tld) { return `https://www.amazon.${assertMarketplace(tld)}/code`; }
 
-export function codePairRequest({ tld, serial, deviceType }) {
+/**
+ * The app identity a device-code registration claims. `kindle-ios` follows mkb79/kindle (Kindle for iOS,
+ * 2021: the only public Kindle-reader profile for `auth/register` found); its app version is old and
+ * Amazon may refuse it. `audible-ios` is the profile that has been used and works for reads and
+ * `syncMetaData`; `last_read` writes were not stored with it (see the design doc).
+ */
+export const PROFILES = {
+  'kindle-ios': {
+    label: 'Kindle for iOS',
+    deviceType: 'AGZZ1ST63LKBW', appName: 'Kindle for iOS', appVersion: '6.38.0.100',
+    osVersion: '14.4', softwareVersion: '1184366692', model: 'iPhone',
+  },
+  'audible-ios': {
+    label: 'Audible for iPhone',
+    deviceType: 'A2CZJZGLK2JJVM', appName: 'Audible', appVersion: '4.60',
+    osVersion: '26.2', softwareVersion: '46000856', model: 'iPhone',
+  },
+};
+export const DEFAULT_PROFILE = 'kindle-ios';
+export function assertProfile(name) {
+  if (!Object.hasOwn(PROFILES, name)) throw new Error(`unknown device profile: ${name}`);
+  return PROFILES[name];
+}
+
+export function codePairRequest({ tld, serial, deviceType, profile }) {
+  if (profile) deviceType = assertProfile(profile).deviceType;
   return {
     url: codePairUrl(tld),
     init: {
@@ -134,7 +159,10 @@ export function parseCodePair(json) {
   };
 }
 
-export function codeRegisterRequest({ tld, serial, deviceType, publicCode, privateCode, deviceName }) {
+export function codeRegisterRequest({ tld, serial, deviceType, publicCode, privateCode, deviceName, profile }) {
+  const p = profile
+    ? assertProfile(profile)
+    : { deviceType, appName: 'Audible', appVersion: '4.60', osVersion: '26.2', softwareVersion: '46000856', model: 'iPhone' };
   return {
     url: codeRegisterUrl(tld),
     init: {
@@ -146,14 +174,14 @@ export function codeRegisterRequest({ tld, serial, deviceType, publicCode, priva
         cookies: { website_cookies: [], domain: `.amazon.${tld}` },
         registration_data: {
           domain: 'Device',
-          app_name: 'Audible',
-          app_version: '4.60',
-          device_model: 'iPhone',
+          app_name: p.appName,
+          app_version: p.appVersion,
+          device_model: p.model,
           device_name: deviceName,
           device_serial: serial,
-          device_type: deviceType,
-          os_version: '26.2',
-          software_version: '46000856',
+          device_type: p.deviceType,
+          os_version: p.osVersion,
+          software_version: p.softwareVersion,
         },
         requested_extensions: ['device_info', 'customer_info'],
       }),

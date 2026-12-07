@@ -12,6 +12,8 @@
 import {
   assertMarketplace,
   codeConfirmUrl,
+  DEFAULT_PROFILE,
+  assertProfile,
   codePairRequest,
   codeRegisterRequest,
   parseCodePair,
@@ -130,13 +132,15 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         // Device-code sign-in: Amazon's own page handles password, second factor and captchas.
         const tld = assertMarketplace(msg.marketplace);
         const serial = randomSerial(crypto.getRandomValues(new Uint8Array(40)));
-        const req = codePairRequest({ tld, serial, deviceType: DEVICE_TYPE });
+        const profile = msg.profile ?? DEFAULT_PROFILE;
+        assertProfile(profile);
+        const req = codePairRequest({ tld, serial, profile });
         const res = await fetch(req.url, req.init);
         const body = await res.json().catch(() => null);
         if (!res.ok) throw new Error(`Amazon did not start the sign-in (HTTP ${res.status})`);
         const pair = parseCodePair(body);
         await store.set({
-          pendingCode: { tld, serial, publicCode: pair.publicCode, privateCode: pair.privateCode, interval: pair.interval, expiresAt: Date.now() + pair.expiresIn * 1000 },
+          pendingCode: { tld, serial, profile, publicCode: pair.publicCode, privateCode: pair.privateCode, interval: pair.interval, expiresAt: Date.now() + pair.expiresIn * 1000 },
         });
         return { ok: true, publicCode: pair.publicCode, interval: pair.interval, confirmUrl: codeConfirmUrl(tld) };
       }
@@ -147,7 +151,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           throw new Error('the sign-in code expired — start again');
         }
         const req = codeRegisterRequest({
-          tld: pendingCode.tld, serial: pendingCode.serial, deviceType: DEVICE_TYPE,
+          tld: pendingCode.tld, serial: pendingCode.serial, profile: pendingCode.profile ?? 'audible-ios',
           publicCode: pendingCode.publicCode, privateCode: pendingCode.privateCode, deviceName: DEVICE_NAME,
         });
         const res = await fetch(req.url, req.init);

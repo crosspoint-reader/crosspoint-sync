@@ -100,7 +100,7 @@ $('marketplace').value = /^de\b/i.test(navigator.language) ? 'de' : 'com';
 
 $('codeBtn').addEventListener('click', (e) =>
   guard(e.target, async () => {
-    const r = await send({ type: 'codepair-begin', marketplace: $('marketplace').value });
+    const r = await send({ type: 'codepair-begin', marketplace: $('marketplace').value, profile: $('profile').value });
     if (r?.ok) await refresh();
     return r;
   })
