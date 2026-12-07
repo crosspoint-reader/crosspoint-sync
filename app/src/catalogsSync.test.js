@@ -51,7 +51,7 @@ it('leaves the list on the device while CrossPoint OPDS is off', async () => {
 
 it('gives an empty account the starter list, but never adds it to a list that exists', async () => {
   api.opdsSources.mockResolvedValue({ enabled: true, sources: [] })
-  expect((await pullCatalogs(session)).map((c) => c.name)).toEqual(['Project Gutenberg'])
+  expect((await pullCatalogs(session)).map((c) => c.name)).toEqual(['Project Gutenberg', 'Fireside Folio'])
 
   localStorage.clear()
   api.saveOpdsSources.mockClear()
