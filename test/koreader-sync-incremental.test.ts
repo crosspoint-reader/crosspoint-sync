@@ -88,6 +88,16 @@ describe('KOReader stats sync without a full rewrite', () => {
     expect(s.tables()).toEqual(tables);
   });
 
+  it('rejects an invalid time zone on a resend with nothing new', async () => {
+    const s = await fixture();
+    await s.upload(uploads[0]);
+    const tables = s.tables();
+    const res = await s.app.request('/api/v1/stats/koreader', { method: 'POST', headers: s.headers,
+      body: JSON.stringify({ ...uploads[1], timezone: 'Not/AZone' }) });
+    expect(res.status).toBe(400);
+    expect(s.tables()).toEqual(tables);
+  });
+
   it('restores the progress log of a book deleted in Sync and sent again', async () => {
     const incremental = await fixture();
     const full = await fixture();

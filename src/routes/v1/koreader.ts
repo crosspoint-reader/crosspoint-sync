@@ -71,6 +71,8 @@ export function koreaderRoutes(db: DB): Hono<AppEnv> {
         !Array.isArray(pages) || !pages.length || pages.length > MAX_PAGES) {
       return c.json({ message: 'Send a book, time zone and 1–20,000 page records (version 1).' }, 400);
     }
+    // Checked up front: a resend with nothing new returns before the import would check it.
+    try { new Intl.DateTimeFormat('en-CA', { timeZone: body.timezone }); } catch { return c.json({ message: 'Choose a valid time zone.' }, 400); }
     const summary = body.summary;
     if (summary !== undefined && (!summary || typeof summary.status !== 'string' || summary.status.length > 20 || !isDate(summary.modified))) {
       return c.json({ message: 'Invalid book status. Nothing was synced for this book.' }, 400);
