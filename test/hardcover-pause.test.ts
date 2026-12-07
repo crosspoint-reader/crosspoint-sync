@@ -41,6 +41,7 @@ async function reader(source: 'manual' | 'auto' = 'manual') {
     duringStatus: undefined as (() => void) | undefined,
     duringDelete: undefined as (() => void) | undefined,
     resumeCreatesRead: false,
+    resumeClosesRead: false,
     resumeEdition: undefined as { id: number; pages: number } | undefined,
     failOpenReadOnce: false,
     noOpenReads: false,
@@ -69,6 +70,7 @@ async function reader(source: 'manual' | 'auto' = 'manual') {
           remote.read = { ...remote.read, id: 10, started_at: new Date().toISOString().slice(0, 10), progress_pages: 0,
             edition: remote.resumeEdition ?? remote.read.edition };
         }
+        if (remote.resumeClosesRead && remote.status === 4 && v.statusId === 2) remote.noOpenReads = true;
         remote.status = v.statusId;
         remote.statusWrites.push(v.statusId);
         const duringStatus = remote.duringStatus;
@@ -515,6 +517,46 @@ describe('Hardcover automatic pause syncing', () => {
     await r.drain();
     expect(r.remote.status).toBe(2);
     expect(r.remote.read).toMatchObject({ id: 9, progress_pages: 80, started_at: '2026-08-20' });
+  });
+
+  it('starts a read with the saved pages and start date when resuming leaves no open read', async () => {
+    const r = await reader();
+    advance(31);
+    autoPause(r.db);
+    await r.drain();
+    r.remote.resumeClosesRead = true;
+    setAutoPauseDays(r.db, r.userId, 0);
+    await r.drain();
+    expect(r.remote.status).toBe(2);
+    expect(r.remote.read).toMatchObject({ id: 11, progress_pages: 80, started_at: '2026-08-20', finished_at: null });
+  });
+
+  it('resumes a book marked Reading by hand near its end', async () => {
+    const r = await reader();
+    r.db.prepare('UPDATE progress SET percentage = 0.985').run();
+    await r.setStatus('paused');
+    await r.drain();
+    expect(r.remote.status).toBe(4);
+    await r.setStatus('reading');
+    await r.drain();
+    expect(r.remote.status).toBe(2);
+  });
+
+  it('does not move a book back to Currently Reading while repairing a resume', async () => {
+    const r = await reader();
+    advance(31);
+    autoPause(r.db);
+    await r.drain();
+    r.remote.resumeCreatesRead = true;
+    r.remote.failOpenReadOnce = true;
+    setAutoPauseDays(r.db, r.userId, 0);
+    await r.drain();
+    r.remote.status = 1;
+    r.remote.statusWrites = [];
+    advance(32);
+    await r.drain();
+    expect(r.remote.status).toBe(1);
+    expect(r.remote.statusWrites).toEqual([]);
   });
 
 });

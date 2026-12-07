@@ -597,7 +597,9 @@ async function push(
   }
   // A status event only pauses or resumes. Finishing belongs to the finished event, which
   // also writes the last pages and the finish date.
-  if (ev.kind === 'status' && !paused && (local?.status === 'finished' || (local?.percentage ?? 0) >= 0.98)) {
+  // A book marked Reading by hand still resumes near its end.
+  if (ev.kind === 'status' && !paused
+      && (local?.status === 'finished' || (!local?.status && (local?.percentage ?? 0) >= 0.98))) {
     return { ok: true };
   }
   const desiredStatus = paused ? STATUS_PAUSED : finished && ev.kind !== 'status' ? STATUS_READ : STATUS_READING;
@@ -634,7 +636,8 @@ async function push(
   // never adds a book, and leaves Want to Read and Did Not Finish alone. A resume also
   // runs when an earlier one left an empty read to repair.
   if (ev.kind === 'status' && (!userBookId
-      || (paused ? currentStatus !== STATUS_READING : currentStatus !== STATUS_PAUSED && !recovery))) {
+      || (paused ? currentStatus !== STATUS_READING
+        : currentStatus !== STATUS_PAUSED && !(recovery && currentStatus === STATUS_READING)))) {
     return { ok: true };
   }
   // Save before changing shelves: even a failed lookup or a later progress event must retain the source.
@@ -726,6 +729,8 @@ async function push(
     // it, so leave it be.
     if (refetched?.length) openReads = refetched;
     else if (finished) return { ok: true };
+    // After a resume the ctx read is the paused one: none open now means start a new read.
+    else if (ev.kind === 'status' || currentStatus === STATUS_PAUSED) openReads = [];
   }
   const openRead = openReads[0];
   const openReadId: number | undefined = openRead?.id;
