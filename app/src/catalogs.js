@@ -9,7 +9,11 @@ import { repairEpub } from './epub/repair.js'
 // OPDS catalogs the user added. Stored per device.
 // ponytail: credentials sit in localStorage like the sync login; move both to the OS keychain together.
 const KEY = 'crosspoint-catalogs'
-const STARTERS = [{ id: 'gutenberg', name: 'Project Gutenberg', url: 'https://m.gutenberg.org/ebooks.opds/', auth: { kind: 'none' } }]
+const STARTERS = [
+  { id: 'gutenberg', name: 'Project Gutenberg', url: 'https://m.gutenberg.org/ebooks.opds/', auth: { kind: 'none' } },
+  // Public-domain books, comics and magazines with EPUBs sized for the X4/X3 screen.
+  { id: 'fireside', name: 'Fireside Folio', url: 'https://firesidefolio.com/opds/catalog/xteink', auth: { kind: 'none' } },
+]
 
 export function loadCatalogs() {
   try {
