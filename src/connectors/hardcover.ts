@@ -638,6 +638,10 @@ async function push(
   if (ev.kind === 'status' && (!userBookId
       || (paused ? currentStatus !== STATUS_READING
         : currentStatus !== STATUS_PAUSED && !(recovery && currentStatus === STATUS_READING)))) {
+    // The book was moved to another shelf by hand, so a pending resume is abandoned.
+    if (recovery && userBookId && currentStatus !== STATUS_PAUSED && currentStatus !== STATUS_READING) {
+      saveResumeRead(null);
+    }
     return { ok: true };
   }
   // Save before changing shelves: even a failed lookup or a later progress event must retain the source.

@@ -559,4 +559,21 @@ describe('Hardcover automatic pause syncing', () => {
     expect(r.remote.statusWrites).toEqual([]);
   });
 
+  it('forgets a pending resume once the book is moved to another shelf', async () => {
+    const r = await reader();
+    advance(31);
+    autoPause(r.db);
+    await r.drain();
+    r.remote.resumeCreatesRead = true;
+    r.remote.failOpenReadOnce = true;
+    setAutoPauseDays(r.db, r.userId, 0);
+    await r.drain();
+    expect(getMatchSnapshot(r.db, r.userId, 'hardcover', '42')).not.toBeNull();
+    r.remote.status = 5;
+    advance(32);
+    await r.drain();
+    expect(r.remote.status).toBe(5);
+    expect(getMatchSnapshot(r.db, r.userId, 'hardcover', '42')).toBeNull();
+  });
+
 });
