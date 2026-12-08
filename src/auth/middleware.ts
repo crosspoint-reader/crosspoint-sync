@@ -103,18 +103,30 @@ export function authMiddleware(db: DB): MiddlewareHandler<AppEnv> {
   };
 }
 
+/** The master account a session cookie signs in, unless that session was ended. */
+export function sessionAccount(db: DB, cookie: string | undefined): { id: number; handle: string } | null {
+  const session = verifySession(cookie);
+  if (!session) return null;
+  const row = db.prepare('SELECT id, handle, session_gen FROM accounts WHERE id = ?').get(session.uid) as
+    | { id: number; handle: string; session_gen: number }
+    | undefined;
+  return row && session.gen === row.session_gen ? { id: row.id, handle: row.handle } : null;
+}
+
+/** Sign out every browser of the account. */
+export function endSessions(db: DB, accountId: number): void {
+  db.prepare('UPDATE accounts SET session_gen = session_gen + 1 WHERE id = ?').run(accountId);
+}
+
 /**
  * Require a valid master ("general login") session cookie. Sets `account`.
  * Used for the /account management surface (kosync link, master token rotate).
  */
 export function masterAuth(db: DB): MiddlewareHandler<AppEnv> {
-  const getAccount = db.prepare('SELECT id, handle FROM accounts WHERE id = ?');
   return async (c, next) => {
-    const session = verifySession(getCookie(c, SESSION_COOKIE));
-    if (!session) return kosyncError(c, 401, 2001, 'Not signed in');
-    const row = getAccount.get(session.uid) as { id: number; handle: string } | undefined;
+    const row = sessionAccount(db, getCookie(c, SESSION_COOKIE));
     if (!row) return kosyncError(c, 401, 2001, 'Not signed in');
-    c.set('account', { id: row.id, handle: row.handle });
+    c.set('account', row);
     await next();
   };
 }
@@ -130,7 +142,6 @@ export function masterAuth(db: DB): MiddlewareHandler<AppEnv> {
  */
 export function sessionOrKeyAuth(db: DB): MiddlewareHandler<AppEnv> {
   const headerAuth = authMiddleware(db);
-  const getAccount = db.prepare('SELECT id, handle FROM accounts WHERE id = ?');
   const getKosyncForAccount = db.prepare(
     'SELECT id, username FROM users WHERE account_id = ?'
   );
@@ -152,9 +163,8 @@ export function sessionOrKeyAuth(db: DB): MiddlewareHandler<AppEnv> {
     if (c.req.header('x-auth-user') !== undefined || c.req.header('x-auth-key') !== undefined) {
       return headerAuth(c, next);
     }
-    const session = verifySession(getCookie(c, SESSION_COOKIE));
-    if (session) {
-      const account = getAccount.get(session.uid) as { id: number; handle: string } | undefined;
+    {
+      const account = sessionAccount(db, getCookie(c, SESSION_COOKIE));
       if (account) {
         c.set('account', account);
         const kosync = getKosyncForAccount.get(account.id) as

@@ -7,6 +7,7 @@ import { masterAuth, type AppEnv } from '../auth/middleware.js';
 import { hashKey, verifyKey } from '../auth/password.js';
 import { invalidateAuthCache, USERS_BY_NAME_SQL } from '../auth/middleware.js';
 import { SESSION_COOKIE } from '../auth/session.js';
+import { lockOut, setSessionCookie } from './auth.js';
 import { nowSeconds } from '../models/sync.js';
 import { USERNAME_RE } from './kosync.js';
 import { revocations, revokeSoon } from '../connectors/revoke.js';
@@ -200,8 +201,12 @@ export function accountRoutes(db: DB, config: Config): Hono<AppEnv> {
     if (!password || password.length < 1 || password.length > 256) {
       return c.json({ error: 'Invalid password' }, 400);
     }
-    db.prepare('UPDATE users SET key_hash = ? WHERE id = ?').run(hashKey(md5(password)), row.id);
+    withTransaction(db, () => {
+      db.prepare('UPDATE users SET key_hash = ? WHERE id = ?').run(hashKey(md5(password!)), row.id);
+      lockOut(db, account.id);
+    });
     invalidateAuthCache(row.username);
+    setSessionCookie(c, db, account.id, config.basePath);
     return c.json({ username: row.username });
   });
 

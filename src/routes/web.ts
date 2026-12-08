@@ -3,7 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
-import type { AppEnv } from '../auth/middleware.js';
+import { sessionAccount, type AppEnv } from '../auth/middleware.js';
+import type { DB } from '../db/db.js';
 import { SESSION_COOKIE, verifySession } from '../auth/session.js';
 import { extensionZip } from '../kindle-zip.js';
 import { HARDCOVER_NEW_KEY_URL, HARDCOVER_SCOPES } from '../connectors/hardcover.js';
@@ -1108,7 +1109,9 @@ export function appLinkRoutes(basePath = ''): Hono<AppEnv> {
   return app;
 }
 
-export function webRoutes(legacy = process.env.LEGACY_WEB === '1', basePath = ''): Hono<AppEnv> {
+export function webRoutes(legacy = process.env.LEGACY_WEB === '1', basePath = '', db?: DB): Hono<AppEnv> {
+  // With a database, a session ended by a password change counts as signed out.
+  const signedIn = (cookie: string | undefined) => (db ? !!sessionAccount(db, cookie) : !!verifySession(cookie));
   const app = new Hono<AppEnv>();
   const pages = {
     LANDING_PAGE: landingPage(fontFaces(basePath), basePath),
@@ -1190,50 +1193,50 @@ export function webRoutes(legacy = process.env.LEGACY_WEB === '1', basePath = ''
     app.get('/link/:id', (c) => (c.req.param('id') === 'kindle' ? c.html(pages.LINK) : c.redirect(`${basePath}/app/#/settings`)));
     app.get('/review/:id', (c) => (c.req.param('id') === 'kindle' ? c.html(pages.REVIEW) : c.redirect(`${basePath}/app/#/settings/${encodeURIComponent(c.req.param('id'))}`)));
     app.get('/kindle', (c) => {
-      if (!verifySession(getCookie(c, SESSION_COOKIE))) return c.redirect(`${basePath}/signin?next=${basePath}/kindle#get-started`);
+      if (!signedIn(getCookie(c, SESSION_COOKIE))) return c.redirect(`${basePath}/signin?next=${basePath}/kindle#get-started`);
       return c.html(pages.KINDLE);
     });
     app.get('/spotify', (c) => {
-      if (!verifySession(getCookie(c, SESSION_COOKIE))) return c.redirect(`${basePath}/signin?next=${basePath}/spotify`);
+      if (!signedIn(getCookie(c, SESSION_COOKIE))) return c.redirect(`${basePath}/signin?next=${basePath}/spotify`);
       return c.html(pages.SPOTIFY);
     });
     return app;
   }
 
   app.get('/', (c) => {
-    if (verifySession(getCookie(c, SESSION_COOKIE))) return c.redirect(`${basePath}/account`);
+    if (signedIn(getCookie(c, SESSION_COOKIE))) return c.redirect(`${basePath}/account`);
     return c.html(pages.LANDING);
   });
 
   app.get('/account', (c) => {
-    if (!verifySession(getCookie(c, SESSION_COOKIE))) return c.redirect(`${basePath}/`);
+    if (!signedIn(getCookie(c, SESSION_COOKIE))) return c.redirect(`${basePath}/`);
     return c.html(pages.ACCOUNT);
   });
 
   app.get('/progress', (c) => {
-    if (!verifySession(getCookie(c, SESSION_COOKIE))) return c.redirect(`${basePath}/`);
+    if (!signedIn(getCookie(c, SESSION_COOKIE))) return c.redirect(`${basePath}/`);
     return c.html(pages.PROGRESS);
   });
 
   // Stealth landing page for the Kindle connector: visiting it reveals the
   // connector on the user's account page (the page JS POSTs the reveal).
   app.get('/kindle', (c) => {
-    if (!verifySession(getCookie(c, SESSION_COOKIE))) return c.redirect(`${basePath}/`);
+    if (!signedIn(getCookie(c, SESSION_COOKIE))) return c.redirect(`${basePath}/`);
     return c.html(pages.KINDLE);
   });
 
   app.get('/spotify', (c) => {
-    if (!verifySession(getCookie(c, SESSION_COOKIE))) return c.redirect(`${basePath}/`);
+    if (!signedIn(getCookie(c, SESSION_COOKIE))) return c.redirect(`${basePath}/`);
     return c.html(pages.SPOTIFY);
   });
 
   app.get('/link/:id', (c) => {
-    if (!verifySession(getCookie(c, SESSION_COOKIE))) return c.redirect(`${basePath}/`);
+    if (!signedIn(getCookie(c, SESSION_COOKIE))) return c.redirect(`${basePath}/`);
     return c.html(pages.LINK);
   });
 
   app.get('/review/:id', (c) => {
-    if (!verifySession(getCookie(c, SESSION_COOKIE))) return c.redirect(`${basePath}/`);
+    if (!signedIn(getCookie(c, SESSION_COOKIE))) return c.redirect(`${basePath}/`);
     return c.html(pages.REVIEW);
   });
 

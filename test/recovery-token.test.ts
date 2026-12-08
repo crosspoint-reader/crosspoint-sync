@@ -20,7 +20,7 @@ describe('recovery token', () => {
     });
     expect((await recover(shown.token.slice(0, -1) + (shown.token.endsWith('0') ? '1' : '0'))).status).toBe(401);
     const res = await recover(shown.token);
-    expect(await res.json()).toEqual({ username });
+    expect(await res.json()).toEqual({ username, token: expect.stringMatching(/^xp1_/) });
     const auth = (key: string) => app.request('/users/auth', { headers: { ...headers, 'x-auth-key': key } });
     expect((await auth(md5('new password'))).status).toBe(200);
     expect((await auth(headers['x-auth-key'])).status).toBe(401);

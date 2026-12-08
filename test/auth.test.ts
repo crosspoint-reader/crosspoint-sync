@@ -65,7 +65,7 @@ describe('session secret persistence', () => {
     const boot2: NodeJS.ProcessEnv = {};
     loadSessionSecret(db, boot2);
     expect(boot2.SESSION_SECRET).toBe(boot1.SESSION_SECRET);
-    expect(verifySession(cookie, boot2)).toEqual({ uid: 7 });
+    expect(verifySession(cookie, boot2)).toEqual({ uid: 7, gen: 0 });
     resetSessionSecretCache();
   });
 });
