@@ -1092,6 +1092,37 @@ another host its feeds link or redirect to. 502 with a plain-text reason when th
 on makes a new one). The public page is `GET /u/{slug}`: no auth, HTML with reading
 stats, the books being read and the finished ones, embeddable in an iframe. 404 when off.
 
+### MCP (read-only)
+
+Off unless the server sets `MCP_ENABLED=true`. When it is off, `/mcp` and `/api/v1/mcp/tokens` don't exist.
+
+`POST /mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server over Streamable HTTP.
+It takes one JSON-RPC message per request and always answers with JSON (no event stream, no session).
+It supports `initialize`, `ping`, `tools/list` and `tools/call`. Send the token as
+`Authorization: Bearer <token>`. The sync key (`x-auth-key`) is not accepted, and a missing or
+revoked token gets `401`.
+
+Tokens:
+
+- `POST /api/v1/mcp/tokens` with `{"name": "Muse", "scopes": [...]}` makes one. `scopes` defaults to
+  all three. The answer holds `token`, which is shown only this once. The server keeps only its SHA-256.
+- `GET /api/v1/mcp/tokens` lists active tokens with `name`, `scopes`, `created_at` and `last_used_at`.
+- `DELETE /api/v1/mcp/tokens/{id}` revokes one. Calls with it fail straight away.
+
+At most 20 active tokens per account. Deleting the account deletes its tokens.
+
+| Tool | Scope | What it returns |
+|------|-------|-----------------|
+| `list_books` | `mcp:books:read` | Books with progress, last read first. Filters: `status` (`reading`, `paused`, `finished`, `dnf`), `query` (title or author). Pages with `limit` (max 50) and `cursor`. |
+| `get_currently_reading` | `mcp:books:read` | Books with status `reading`, last read first. |
+| `get_book` | `mcp:books:read` | One book by title, author or document id, with description, progress and reading history. Several matches return `candidates` instead. |
+| `search_highlights` | `mcp:highlights:read` | Highlights matching `query` (text, note or chapter), in one `book` or all. Newest first. Pages with `limit` and `offset`. |
+| `get_reading_stats` | `mcp:stats:read` | For `range` `7d`, `30d` (default) or `365d`: reading days, pages, finished books, pages per day, streaks and reading time. |
+
+A tool called without its scope returns an error that names the scope. The tools call the
+`/api/v1` routes above as the token's user, so they only ever see that user's data. The server
+logs each call's tool name and scope, never its arguments or results.
+
 ### GET /healthz
 
 Unauthenticated. `{"status": "ok", "version": "0.1.0"}`.

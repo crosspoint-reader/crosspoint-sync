@@ -27,6 +27,8 @@ export interface Config {
    * register can read HTTP services on the server's own network through /opds.
    */
   opdsAllowPrivate?: boolean;
+  /** Serve the read-only MCP endpoint (/mcp) and let users make tokens for it. */
+  mcpEnabled?: boolean;
 }
 
 export function fromEnv(env: NodeJS.ProcessEnv = process.env): Config {
@@ -53,6 +55,7 @@ export function fromEnv(env: NodeJS.ProcessEnv = process.env): Config {
     opdsAllowPrivate: env.OPDS_ALLOW_PRIVATE
       ? env.OPDS_ALLOW_PRIVATE === 'true' || env.OPDS_ALLOW_PRIVATE === '1'
       : !env.RAILWAY_ENVIRONMENT,
+    mcpEnabled: env.MCP_ENABLED === 'true' || env.MCP_ENABLED === '1',
   };
 }
 

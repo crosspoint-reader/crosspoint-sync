@@ -23,6 +23,7 @@ import { kindleRegisterRoutes } from './routes/v1/kindle-register.js';
 import { newspaperOpdsRoutes, newspaperRoutes } from './routes/v1/newspaper.js';
 import { catalogRoutes } from './routes/catalog.js';
 import { opdsRoutes } from './routes/opds.js';
+import { mcpRoutes, mcpTokenRoutes } from './routes/mcp.js';
 import { safeFetch, streamingGet } from './safe-fetch.js';
 import { createProgressRefresh } from './connectors/refresh.js';
 import type { HttpTransport } from './connectors/types.js';
@@ -145,6 +146,17 @@ export function createApp(db: DB, config: Config, opts: AppOptions = {}): Hono<A
   // Self-host-only Amazon device registration (off unless explicitly enabled).
   if (config.kindleServerRegistration) {
     v1.route('/', kindleRegisterRoutes(db, opts.connectorTransport, config.trustProxy));
+  }
+  if (config.mcpEnabled) {
+    v1.route('/', mcpTokenRoutes(db));
+    app.use('/mcp', cors({
+      origin: config.corsOrigins === '*' ? '*' : config.corsOrigins,
+      allowMethods: ['POST', 'OPTIONS'],
+      allowHeaders: ['Content-Type', 'Accept', 'Authorization', 'Mcp-Protocol-Version', 'Mcp-Session-Id'],
+      exposeHeaders: ['WWW-Authenticate'],
+      maxAge: 86400,
+    }));
+    app.route('/', mcpRoutes(db, v1, VERSION));
   }
   app.route('/api/v1', v1);
   // Operator export for an external metadata catalog (off unless a token is set).

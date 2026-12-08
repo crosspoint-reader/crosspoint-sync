@@ -1212,6 +1212,7 @@ export default function Settings({ session, theme, onSession, onLogout, onSignIn
           <h3 className={sub}>CrossPoint OPDS</h3>
           <CrossPointOpds session={session} />
           <p className={note}>Combines all your catalogs into one OPDS feed you can access anywhere via CrossPoint Sync. Catalog logins are stored encrypted.</p>
+          <McpTokens session={session} sub={sub} note={note} />
 
           <h2 className={section}>Account</h2>
           <Account session={session} onSession={onSession} onLogout={onLogout} />
@@ -1301,6 +1302,68 @@ function CrossPointOpds({ session }) {
         </button>
       )}
     </Card>
+  )
+}
+
+// Tokens for AI assistants (MCP clients). Hidden when the server has MCP turned off.
+function McpTokens({ session, sub, note }) {
+  const [items, setItems] = useState()
+  const [name, setName] = useState('')
+  const [created, setCreated] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const load = () => api.mcpTokens(session).then((r) => setItems(r.items), () => setItems(null))
+  useEffect(() => { load() }, [session]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!items) return null
+  const run = async (work) => {
+    setBusy(true)
+    try {
+      await work()
+      await load()
+    } catch (e) {
+      notify({ error: true, title: "That didn't work", detail: e.message })
+    } finally {
+      setBusy(false)
+    }
+  }
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(created.token)
+      notify({ title: 'Token copied' })
+    } catch {
+      notify({ error: true, title: "Couldn't copy", detail: 'Select the text and copy it instead.' })
+    }
+  }
+  return (
+    <>
+      <h3 className={sub}>AI assistants (MCP)</h3>
+      <Card className="mt-3 divide-y divide-stone-100">
+        {created && (
+          <div className="space-y-2 px-4 py-3">
+            <p className="text-sm font-medium text-stone-800">Copy the token for {created.name} now. It is not shown again.</p>
+            <code className="block select-all break-all rounded-xl bg-stone-100 px-3 py-2 font-mono text-xs text-stone-800">{created.token}</code>
+            <button type="button" onClick={copy} className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-stone-100 text-sm font-semibold text-stone-800 active:bg-stone-200"><Copy className="size-4" /> Copy</button>
+          </div>
+        )}
+        {items.map((t) => (
+          <div key={t.id} className="flex items-center gap-3 py-2 pr-2 pl-4">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium text-stone-800">{t.name}</p>
+              <p className="truncate text-xs text-stone-500">{t.last_used_at ? `Last used ${new Date(t.last_used_at * 1000).toLocaleDateString()}` : 'Not used yet'}</p>
+            </div>
+            <button type="button" disabled={busy} aria-label={`Revoke ${t.name}`} onClick={() => run(async () => { await api.revokeMcpToken(session, t.id); if (created?.id === t.id) setCreated(null) })} className="grid size-11 shrink-0 place-items-center rounded-full text-stone-500 active:bg-stone-100 disabled:opacity-50">
+              <Trash2 className="size-4" />
+            </button>
+          </div>
+        ))}
+        <form className="flex items-center gap-2 p-3" onSubmit={(e) => { e.preventDefault(); run(async () => { setCreated(await api.newMcpToken(session, name.trim() || 'Personal token')); setName('') }) }}>
+          <input className={field} aria-label="Token name" placeholder="Name, e.g. Muse" value={name} onChange={(e) => setName(e.target.value)} maxLength={64} autoComplete="off" />
+          <button type="submit" disabled={busy} className="flex h-11 shrink-0 items-center justify-center rounded-xl bg-brand-500 px-4 text-sm font-semibold text-white disabled:opacity-50">
+            {busy ? <Loader2 className="size-4 animate-spin" /> : 'Create token'}
+          </button>
+        </form>
+      </Card>
+      <p className={note}>Lets an AI assistant read your books, highlights and reading stats. It can&apos;t change anything. Server address: <span className="font-mono break-all">{session.server}/mcp</span></p>
+    </>
   )
 }
 

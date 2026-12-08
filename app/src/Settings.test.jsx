@@ -8,7 +8,7 @@ vi.mock('./api.js', () => ({
   showUntitled: vi.fn(() => false),
   setShowUntitled: vi.fn(),
   cached: { readingGoals: () => null },
-  api: { setOpds: vi.fn(), opdsSources: vi.fn(), addOpdsSource: vi.fn(), removeOpdsSource: vi.fn(), candidates: vi.fn(), searchConnector: vi.fn(), exportAccount: vi.fn(), importAccount: vi.fn(), oauthBegin: vi.fn(), oauthComplete: vi.fn(), connectors: vi.fn(), linkConnector: vi.fn(), setClientId: vi.fn(), removeClientId: vi.fn(), syncConnector: vi.fn(), unlinkConnector: vi.fn(), clearData: vi.fn(), deleteAccount: vi.fn(), autoPause: vi.fn(), setAutoPause: vi.fn(), crossPaperCounts: vi.fn(), setCrossPaperCounts: vi.fn(async () => ({ include_finished: true })), profile: vi.fn(), setProfile: vi.fn(), setDisplayName: vi.fn(), recoveryToken: vi.fn(() => Promise.resolve({ token: null })), newRecoveryToken: vi.fn() },
+  api: { setOpds: vi.fn(), opdsSources: vi.fn(), addOpdsSource: vi.fn(), removeOpdsSource: vi.fn(), candidates: vi.fn(), searchConnector: vi.fn(), exportAccount: vi.fn(), importAccount: vi.fn(), oauthBegin: vi.fn(), oauthComplete: vi.fn(), connectors: vi.fn(), linkConnector: vi.fn(), setClientId: vi.fn(), removeClientId: vi.fn(), syncConnector: vi.fn(), unlinkConnector: vi.fn(), clearData: vi.fn(), deleteAccount: vi.fn(), autoPause: vi.fn(), setAutoPause: vi.fn(), crossPaperCounts: vi.fn(), setCrossPaperCounts: vi.fn(async () => ({ include_finished: true })), profile: vi.fn(), setProfile: vi.fn(), setDisplayName: vi.fn(), recoveryToken: vi.fn(() => Promise.resolve({ token: null })), newRecoveryToken: vi.fn(), mcpTokens: vi.fn(() => Promise.reject(new Error('Server error 404'))), newMcpToken: vi.fn(), revokeMcpToken: vi.fn() },
 }))
 vi.mock('./shareCard.js', async (actual) => ({ ...(await actual()), saveFile: vi.fn() }))
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }))
@@ -224,6 +224,25 @@ it('shows the recovery token and can create one', async () => {
   expect(api.newRecoveryToken).toHaveBeenCalledTimes(1)
   fireEvent.click(await screen.findByRole('button', { name: 'Replace token' }))
   expect(await screen.findByText('xp1_7_newer')).toBeTruthy()
+})
+
+it('hides MCP tokens when the server has MCP off, and shows a new token once', async () => {
+  api.connectors.mockResolvedValue({ connectors: [] })
+  const props = { session: { ...session, username: 'reader' }, theme: ['system', vi.fn()], onSession: vi.fn(), onLogout: vi.fn() }
+  const { unmount } = render(<Settings {...props} />)
+  await waitFor(() => expect(api.mcpTokens).toHaveBeenCalled())
+  expect(screen.queryByText('AI assistants (MCP)')).toBeNull()
+  unmount()
+
+  api.mcpTokens.mockResolvedValue({ items: [] })
+  api.newMcpToken.mockResolvedValue({ id: 3, name: 'Muse', token: 'cps_secret' })
+  render(<Settings {...props} />)
+  fireEvent.change(await screen.findByLabelText('Token name'), { target: { value: 'Muse' } })
+  api.mcpTokens.mockResolvedValue({ items: [{ id: 3, name: 'Muse', last_used_at: null }] })
+  fireEvent.click(screen.getByRole('button', { name: 'Create token' }))
+  expect(await screen.findByText('cps_secret')).toBeTruthy()
+  expect(api.newMcpToken).toHaveBeenCalledWith(expect.anything(), 'Muse')
+  expect(await screen.findByRole('button', { name: 'Revoke Muse' })).toBeTruthy()
 })
 
 it('toggles Show books without metadata on this device', async () => {

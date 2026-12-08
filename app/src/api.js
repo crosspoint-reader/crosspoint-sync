@@ -628,6 +628,9 @@ export const api = {
   saveOpdsSources: (s, sources) => call(s, '/api/v1/opds/sources', { method: 'PUT', body: JSON.stringify({ sources }) }),
   addOpdsSource: (s, source) => call(s, '/api/v1/opds/sources', { method: 'POST', body: JSON.stringify(source) }),
   removeOpdsSource: (s, id) => call(s, `/api/v1/opds/sources/${id}`, { method: 'DELETE' }),
+  mcpTokens: (s) => call(s, '/api/v1/mcp/tokens', {}, false),
+  newMcpToken: (s, name) => call(s, '/api/v1/mcp/tokens', { method: 'POST', body: JSON.stringify({ name }) }, false),
+  revokeMcpToken: (s, id) => call(s, `/api/v1/mcp/tokens/${id}`, { method: 'DELETE' }, false),
   // CrossPaper: saved pages and RSS feeds, bundled into a daily EPUB.
   // tz closes out past days into their own editions, by the reader's local date.
   crossPaper: (s) => call(s, `/api/v1/newspaper?tz=${new Date().getTimezoneOffset()}`, {}, false),

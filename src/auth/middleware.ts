@@ -18,6 +18,8 @@ export type AppEnv = {
   Bindings: {
     /** Present when served by @hono/node-server; omitted by Hono's in-memory test helper. */
     incoming?: { socket?: { remoteAddress?: string } };
+    /** Set only by the MCP endpoint's in-process calls; an HTTP request cannot carry it. */
+    mcpUser?: AuthedUser;
   };
   Variables: {
     /** The kosync sync identity that owns the reading data (device or resolved from web session). */
@@ -137,6 +139,10 @@ export function sessionOrKeyAuth(db: DB): MiddlewareHandler<AppEnv> {
   const getUser = db.prepare('SELECT id, username FROM users WHERE id = ?');
   return async (c, next) => {
     c.header('Cache-Control', 'no-store');
+    if (c.env?.mcpUser) {
+      c.set('user', c.env.mcpUser);
+      return next();
+    }
     // A link from GET /stats/sessions/export-link: readers download it to the SD card with no headers.
     const exportToken = c.req.query('export_token');
     if (exportToken !== undefined) {
