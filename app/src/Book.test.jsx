@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 vi.hoisted(() => {
   window.matchMedia = vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
 })
-vi.mock('./api.js', () => ({ isApp: false, untitled: (b) => !b.title && !b.filename, api: { setStatus: vi.fn(), merge: vi.fn(), unmerge: vi.fn(), removeBook: vi.fn(), syncBook: vi.fn(), setInfo: vi.fn() } }))
+vi.mock('./api.js', () => ({ isApp: false, untitled: (b) => !b.title && !b.filename, api: { setStatus: vi.fn(), setRating: vi.fn(), merge: vi.fn(), unmerge: vi.fn(), removeBook: vi.fn(), syncBook: vi.fn(), setInfo: vi.fn() } }))
 const loads = vi.hoisted(() => ({}))
 vi.mock('./ui.jsx', async (original) => ({ ...await original(), useLoad: (fn, deps, memo) => [loads[memo] ?? null] }))
 vi.mock('./tabbar.js', () => ({ useSheet() {}, useNativeBack() {}, useNativeButton() {} }))
@@ -41,6 +41,23 @@ it('shows a failed sync and allows retry without reporting success', async () =>
   expect(screen.getByRole('button', { name: 'Sync now' }).disabled).toBe(false)
   expect(onChange).not.toHaveBeenCalled()
   delete loads['matches book']
+})
+
+it('sets, clears and rolls back the user rating', async () => {
+  const onChange = vi.fn()
+  render(<Book session={{}} book={{ ...book, user_rating: 3.5 }} books={[book]} onChange={onChange} />)
+  expect(screen.getByText('Liked it')).toBeTruthy()
+  api.setRating.mockResolvedValue({})
+  fireEvent.click(screen.getByRole('radio', { name: '5 stars' }))
+  expect(api.setRating).toHaveBeenLastCalledWith({}, 'book', 5)
+  await waitFor(() => expect(onChange).toHaveBeenCalled())
+  expect(screen.getByText('Loved it')).toBeTruthy()
+  fireEvent.click(screen.getByRole('radio', { name: '5 stars, tap to clear' }))
+  expect(api.setRating).toHaveBeenLastCalledWith({}, 'book', null)
+  await waitFor(() => expect(screen.getByText('Tap to rate')).toBeTruthy())
+  api.setRating.mockRejectedValue(new Error('offline'))
+  fireEvent.click(screen.getByRole('radio', { name: '2 stars' }))
+  await waitFor(() => expect(screen.getByText('Tap to rate')).toBeTruthy())
 })
 
 it('saves the chosen status and refreshes the book', async () => {

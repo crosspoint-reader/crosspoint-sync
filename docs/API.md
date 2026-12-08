@@ -799,6 +799,12 @@ Manual reading status: `{"status": "reading" | "paused" | "finished" | "dnf"}`, 
 event to linked write-connectors. `GET /api/v1/progress` items carry the effective `status`
 (manual, else `finished` at ≥ 98%, else `reading`) and `cover_url`.
 
+#### PUT /api/v1/documents/{document}/rating
+
+The user's own rating: `{"rating": 4}` from 0.5 to 5 (at most two decimals, as Goodreads and
+StoryGraph imports hold), or `{"rating": null}` to clear it. `GET /api/v1/progress` items carry it as
+`user_rating`; `rating` stays the community catalog rating. Response: `{"document", "user_rating"}`.
+
 #### PUT /api/v1/documents/{document}/dates
 
 Manual reading dates: `{"start_date": "2026-08-11", "finished_date": "2026-08-16"}` as calendar dates

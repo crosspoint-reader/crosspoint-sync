@@ -16,6 +16,65 @@ const date = (unix, opts) =>
 // CrossInk stats dates are calendar dates sent as UTC midnight: show them in UTC so they don't slip a day.
 const calendarDate = (unix) => date(unix, { timeZone: 'UTC' })
 
+const RATING_WORDS = ['Not for me', 'It was okay', 'Liked it', 'Really liked it', 'Loved it']
+
+// The user's own rating: tap a star to set it, tap the same star again to clear it.
+// Imported halves and quarters show as partly filled stars.
+function StarRating({ session, book, onChange }) {
+  const [value, setValue] = useState(book.user_rating ?? null)
+  const [hover, setHover] = useState(null)
+  const [pop, setPop] = useState(null)
+  useEffect(() => setValue(book.user_rating ?? null), [book.document, book.user_rating])
+  const shown = hover ?? value ?? 0
+  async function rate(n) {
+    const next = value === n ? null : n
+    const before = value
+    setValue(next)
+    setPop(next)
+    try {
+      await api.setRating(session, book.document, next)
+      onChange()
+    } catch (err) {
+      setValue(before)
+      notify({ error: true, title: "Couldn't save your rating", detail: err.message })
+    }
+  }
+  const words = hover ? RATING_WORDS[hover - 1] : value ? RATING_WORDS[Math.max(1, Math.floor(value)) - 1] : 'Tap to rate'
+  return (
+    <div className="mt-3 flex items-center gap-2">
+      <div role="radiogroup" aria-label="Your rating" className="-ml-1.5 flex" onMouseLeave={() => setHover(null)}>
+        {[1, 2, 3, 4, 5].map((n) => {
+          const fill = Math.min(1, Math.max(0, shown - (n - 1)))
+          return (
+            <button
+              key={n}
+              type="button"
+              role="radio"
+              aria-checked={value !== null && Math.max(1, Math.floor(value)) === n}
+              aria-label={`${n} star${n > 1 ? 's' : ''}${value === n ? ', tap to clear' : ''}`}
+              onMouseEnter={() => setHover(n)}
+              onFocus={() => setHover(n)}
+              onBlur={() => setHover(null)}
+              onClick={() => rate(n)}
+              className="relative grid size-9 place-items-center rounded-full outline-none transition active:scale-90 focus-visible:ring-2 focus-visible:ring-brand-500/60"
+            >
+              <Star className="size-6 text-stone-300" strokeWidth={1.5} />
+              <span
+                className={`absolute inset-0 grid place-items-center transition-transform duration-300 ${pop !== null && n <= pop ? 'scale-110' : 'scale-100'}`}
+                style={{ clipPath: `inset(0 ${(1 - fill) * 100}% 0 0)`, transitionDelay: `${(n - 1) * 30}ms` }}
+                onTransitionEnd={() => setPop(null)}
+              >
+                <Star className={`size-6 ${hover ? 'text-amber-400' : 'text-amber-500'}`} fill="currentColor" strokeWidth={1.5} />
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      <span aria-live="polite" className={`text-sm ${hover || value ? 'font-medium text-stone-700' : 'text-stone-400'}`}>{words}</span>
+    </div>
+  )
+}
+
 function StatusPicker({ session, book, onChange }) {
   const [busy, setBusy] = useState(null)
   const [error, setError] = useState(null)
@@ -1060,7 +1119,7 @@ export default function Book({ session, book, books, activity, back = { href: '#
                 </div>
               )}
               {seriesLabel(book) && <p className="mt-1 text-xs text-stone-500">{seriesLabel(book)}</p>}
-              {book.user_rating != null && <p className="mt-1 text-sm text-stone-600">Your rating: {book.user_rating} / 5</p>}
+              <StarRating session={session} book={book} onChange={onChange} />
               {book.rating && (
                 <p className="mt-1 flex items-center gap-1 text-xs text-stone-500">
                   <Star className="size-3.5 fill-current text-amber-500" strokeWidth={0} />
