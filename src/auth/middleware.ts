@@ -124,6 +124,15 @@ export function sessionAccount(db: DB, cookie: string | undefined): { id: number
 }
 
 /**
+ * For a handler that awaited the request body: whether the session cookie it was
+ * authorized with still signs in the same account. Header-key requests have none.
+ */
+export function sessionStillValid(db: DB, c: Context<AppEnv>): boolean {
+  const account = c.get('account');
+  return !account || sessionAccount(db, getCookie(c, SESSION_COOKIE))?.id === account.id;
+}
+
+/**
  * Require a valid master ("general login") session cookie. Sets `account`.
  * Used for the /account management surface (kosync link, master token rotate).
  */

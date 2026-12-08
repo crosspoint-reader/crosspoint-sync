@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { AccountImportError, exportAccountData, importAccountData } from '../../models/account-data.js';
 import { withTransaction, type DB } from '../../db/db.js';
-import { invalidateAuthCache, type AppEnv } from '../../auth/middleware.js';
+import { invalidateAuthCache, sessionStillValid, type AppEnv } from '../../auth/middleware.js';
 import { hashKey } from '../../auth/password.js';
 import { deleteKosyncUserData } from '../account.js';
 import { readTrackerCsv, trackerPreview, importTracker } from '../../models/tracker-import.js';
@@ -129,6 +129,8 @@ export function meRoutes(db: DB, basePath = ''): Hono<AppEnv> {
     if (typeof key !== 'string' || !/^[0-9a-f]{32}$/i.test(key)) {
       return c.json({ code: 2003, message: 'Send the new password as its MD5 (key)' }, 400);
     }
+    // The token may have been replaced while the body was arriving.
+    if (!sessionStillValid(db, c)) return c.json({ code: 2001, message: 'Not signed in' }, 401);
     const accountId = syncUser(user.id).account_id;
     let token: string | null = null;
     withTransaction(db, () => {

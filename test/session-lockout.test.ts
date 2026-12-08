@@ -130,4 +130,30 @@ describe('a credential change signs out other sessions', () => {
     const res = await app.request('/kindle', { headers: { cookie: s.cookie } });
     expect(res.status).toBe(302);
   });
+
+  it('refuses a password change whose session ended while its body was arriving', async () => {
+    const { app } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const slow = await attackerSession(app, headers);
+    for (const path of ['/api/v1/account/password', '/account/kosync/password']) {
+      let send!: () => void;
+      const body = new ReadableStream({
+        start(ctl) {
+          send = () => {
+            ctl.enqueue(new TextEncoder().encode(JSON.stringify(path.startsWith('/api') ? { key: md5('late') } : { password: 'late' })));
+            ctl.close();
+          };
+        },
+      });
+      const pending = app.request(path, { method: 'POST', headers: { cookie: slow.cookie, ...json }, body, duplex: 'half' } as RequestInit);
+      await new Promise((r) => setTimeout(r, 10));
+      // Meanwhile the owner replaces the token from a device.
+      await app.request('/api/v1/account/recovery-token', { method: 'POST', headers });
+      send();
+      const res = await pending;
+      expect(res.status).toBe(401);
+      expect(res.headers.get('set-cookie')).toBeNull();
+    }
+    expect((await app.request('/users/auth', { headers })).status).toBe(200); // password unchanged
+  });
 });

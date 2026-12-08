@@ -5,7 +5,7 @@ import { withTransaction, type DB } from '../db/db.js';
 import type { Config } from '../config.js';
 import { masterAuth, type AppEnv } from '../auth/middleware.js';
 import { hashKey, verifyKey } from '../auth/password.js';
-import { invalidateAuthCache, USERS_BY_NAME_SQL } from '../auth/middleware.js';
+import { invalidateAuthCache, sessionStillValid, USERS_BY_NAME_SQL } from '../auth/middleware.js';
 import { SESSION_COOKIE } from '../auth/session.js';
 import { issueMasterToken, setSessionCookie } from './auth.js';
 import { nowSeconds } from '../models/sync.js';
@@ -201,6 +201,8 @@ export function accountRoutes(db: DB, config: Config): Hono<AppEnv> {
     if (!password || password.length < 1 || password.length > 256) {
       return c.json({ error: 'Invalid password' }, 400);
     }
+    // The token may have been replaced while the body was arriving.
+    if (!sessionStillValid(db, c)) return c.json({ error: 'Not signed in' }, 401);
     withTransaction(db, () => {
       db.prepare('UPDATE users SET key_hash = ? WHERE id = ?').run(hashKey(md5(password!)), row.id);
       // Whoever had the old password could have read the token.
