@@ -87,14 +87,14 @@ describe('a credential change signs out other sessions', () => {
     expect((await app.request('/auth/me', { headers: { cookie: other.cookie } })).status).toBe(401);
   });
 
-  it('accepts cookies signed before sessions carried a generation', async () => {
+  it('accepts cookies signed before sessions carried a token fingerprint', async () => {
     const { app, db } = makeTestApp();
     const { headers } = await registerUser(app);
     await attackerSession(app, headers);
     const { id } = db.prepare('SELECT id FROM accounts').get() as { id: number };
-    // gen 0 is left out of the payload, as in cookies from before this change.
+    // No fingerprint in the payload, as in cookies from before this change.
     const old = signSession(id);
-    expect(JSON.parse(Buffer.from(old.split('.')[0], 'base64url').toString())).not.toHaveProperty('gen');
+    expect(JSON.parse(Buffer.from(old.split('.')[0], 'base64url').toString())).not.toHaveProperty('tk');
     expect((await app.request('/auth/me', { headers: { cookie: `${SESSION_COOKIE}=${old}` } })).status).toBe(200);
   });
 

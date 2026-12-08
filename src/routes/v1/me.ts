@@ -10,7 +10,7 @@ import { MAX_HISTORY_FILE, readHistoryFile, prepareHistory, historyPreview, impo
 import { autoPauseDays, setAutoPauseDays } from '../../models/pause.js';
 import { goalTarget, goalYear, goalTimezone, readingGoals } from '../../models/reading-goals.js';
 import { includeCrossPaperFinished, setIncludeCrossPaperFinished } from '../../models/crosspaper-counts.js';
-import { claimMasterAccount, lockOut, setSessionCookie } from '../auth.js';
+import { claimMasterAccount, issueMasterToken, setSessionCookie } from '../auth.js';
 import { decryptSecret } from '../../crypto/secrets.js';
 
 /**
@@ -132,7 +132,8 @@ export function meRoutes(db: DB, basePath = ''): Hono<AppEnv> {
     const accountId = syncUser(user.id).account_id;
     withTransaction(db, () => {
       db.prepare('UPDATE users SET key_hash = ? WHERE id = ?').run(hashKey((key as string).toLowerCase()), user.id);
-      if (accountId) lockOut(db, accountId);
+      // Whoever had the old password could have read the token.
+      if (accountId) issueMasterToken(db, accountId);
     });
     invalidateAuthCache(user.username);
     // Keep the browser that made the change signed in.
@@ -160,7 +161,7 @@ export function meRoutes(db: DB, basePath = ''): Hono<AppEnv> {
   app.post('/account/recovery-token', (c) => {
     c.header('Cache-Control', 'no-store');
     const accountId = claimMasterAccount(db, syncUser(c.get('user').id));
-    const token = lockOut(db, accountId);
+    const token = issueMasterToken(db, accountId);
     if (c.get('account')?.id === accountId) setSessionCookie(c, db, accountId, basePath);
     return c.json({ token });
   });

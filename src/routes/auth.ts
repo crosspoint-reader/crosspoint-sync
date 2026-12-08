@@ -5,7 +5,7 @@ import { withTransaction, type DB } from '../db/db.js';
 import type { Config } from '../config.js';
 import type { AppEnv } from '../auth/middleware.js';
 import { hashKey, verifyKey } from '../auth/password.js';
-import { endSessions, invalidateAuthCache, rateLimiter, sessionAccount, USERS_BY_NAME_SQL } from '../auth/middleware.js';
+import { invalidateAuthCache, rateLimiter, sessionAccount, tokenFingerprint, USERS_BY_NAME_SQL } from '../auth/middleware.js';
 import {
   SESSION_COOKIE,
   SESSION_TTL_SECONDS,
@@ -32,21 +32,15 @@ function md5(s: string): string {
   return crypto.createHash('md5').update(s).digest('hex');
 }
 
-/** Issue a new master token for the account (revoking the old one) and return it. */
+/**
+ * Issue a new master token for the account and return it. The old token stops
+ * working and so does every browser signed in with it.
+ */
 export function issueMasterToken(db: DB, accountId: number): string {
   const token = `xp1_${accountId}_${crypto.randomBytes(16).toString('hex')}`;
   db.prepare('UPDATE accounts SET token_hash = ?, token_enc = ? WHERE id = ?')
     .run(hashKey(md5(token)), secretsEnabled() ? encryptSecret(token) : null, accountId);
   return token;
-}
-
-/**
- * After a credential change: sign out every browser and replace the master
- * token, since whoever had the old password could have read it.
- */
-export function lockOut(db: DB, accountId: number): string {
-  endSessions(db, accountId);
-  return issueMasterToken(db, accountId);
 }
 
 /** The master account owning this sync account, creating and linking one if it has none. */
@@ -97,8 +91,8 @@ function tokenAccount(db: DB, token: string | null): number | null {
 export function setSessionCookie(c: Context<AppEnv>, db: DB, accountId: number, basePath: string) {
   const proto = c.req.header('x-forwarded-proto');
   const secure = proto ? proto.split(',')[0].trim() === 'https' : false;
-  const { session_gen: gen } = db.prepare('SELECT session_gen FROM accounts WHERE id = ?').get(accountId) as { session_gen: number };
-  setCookie(c, SESSION_COOKIE, signSession(accountId, SESSION_TTL_SECONDS, process.env, '', gen), {
+  const { token_hash } = db.prepare('SELECT token_hash FROM accounts WHERE id = ?').get(accountId) as { token_hash: string };
+  setCookie(c, SESSION_COOKIE, signSession(accountId, SESSION_TTL_SECONDS, process.env, '', tokenFingerprint(token_hash)), {
     httpOnly: true,
     sameSite: 'Lax',
     secure,
@@ -176,7 +170,8 @@ export function authRoutes(db: DB, config: Config): Hono<AppEnv> {
     let next = '';
     withTransaction(db, () => {
       db.prepare('UPDATE users SET key_hash = ? WHERE id = ?').run(hashKey(key.toLowerCase()), user.id);
-      next = lockOut(db, accountId);
+      // Whoever had the old password could have read the token.
+      next = issueMasterToken(db, accountId);
     });
     invalidateAuthCache(user.username);
     // The token just used is replaced; the sign-in screen shows the new one.
@@ -225,7 +220,7 @@ export function authRoutes(db: DB, config: Config): Hono<AppEnv> {
   app.post('/token/rotate', (c) => {
     const account = sessionAccount(db, getCookie(c, SESSION_COOKIE));
     if (!account) return c.json({ error: 'Not signed in' }, 401);
-    const token = lockOut(db, account.id);
+    const token = issueMasterToken(db, account.id);
     setSessionCookie(c, db, account.id, config.basePath);
     return c.json({ token });
   });

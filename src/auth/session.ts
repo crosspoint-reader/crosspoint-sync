@@ -3,9 +3,9 @@ import type { DB } from '../db/db.js';
 
 /**
  * Stateless signed session cookies for the web account. Format:
- *   base64url(JSON{uid, exp, gen?}) + '.' + base64url(HMAC-SHA256(payload))
- * No session table - the HMAC makes the cookie unforgeable. gen must match
- * accounts.session_gen (see sessionAccount); a missing gen counts as 0. Signed with
+ *   base64url(JSON{uid, exp, tk?}) + '.' + base64url(HMAC-SHA256(payload))
+ * No session table - the HMAC makes the cookie unforgeable. tk fingerprints the
+ * master token at sign-in, so replacing the token ends the session (see sessionAccount). Signed with
  * SESSION_SECRET (falls back to TOKEN_ENC_KEY, then a key generated once and kept
  * in the database by loadSessionSecret, so zero-config sign-ins survive restarts).
  */
@@ -68,10 +68,10 @@ export function signSession(
   ttlSeconds = DEFAULT_TTL_SECONDS,
   env: NodeJS.ProcessEnv = process.env,
   purpose = '',
-  gen = 0
+  tk = ''
 ): string {
   const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
-  const payload = b64url(Buffer.from(JSON.stringify(gen ? { uid: userId, exp, gen } : { uid: userId, exp })));
+  const payload = b64url(Buffer.from(JSON.stringify(tk ? { uid: userId, exp, tk } : { uid: userId, exp })));
   const sig = b64url(crypto.createHmac('sha256', sessionSecret(env)).update(purpose ? `${purpose}.${payload}` : payload).digest());
   return `${payload}.${sig}`;
 }
@@ -80,7 +80,7 @@ export function verifySession(
   token: string | undefined,
   env: NodeJS.ProcessEnv = process.env,
   purpose = ''
-): { uid: number; gen: number } | null {
+): { uid: number; tk: string } | null {
   if (!token) return null;
   const dot = token.indexOf('.');
   if (dot <= 0) return null;
@@ -96,11 +96,11 @@ export function verifySession(
     const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
       uid: number;
       exp: number;
-      gen?: number;
+      tk?: string;
     };
     if (typeof data.uid !== 'number' || typeof data.exp !== 'number') return null;
     if (data.exp < Math.floor(Date.now() / 1000)) return null;
-    return { uid: data.uid, gen: typeof data.gen === 'number' ? data.gen : 0 };
+    return { uid: data.uid, tk: typeof data.tk === 'string' ? data.tk : '' };
   } catch {
     return null;
   }

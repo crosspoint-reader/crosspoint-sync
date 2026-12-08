@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type { Context, MiddlewareHandler } from 'hono';
 import { getCookie } from 'hono/cookie';
 import type { DB } from '../db/db.js';
@@ -103,19 +104,23 @@ export function authMiddleware(db: DB): MiddlewareHandler<AppEnv> {
   };
 }
 
-/** The master account a session cookie signs in, unless that session was ended. */
+/** A short fingerprint of the stored master token hash, carried in session cookies. */
+export function tokenFingerprint(tokenHash: string): string {
+  return crypto.createHash('sha256').update(tokenHash).digest('base64url').slice(0, 16);
+}
+
+/**
+ * The master account a session cookie signs in. A session ends when the master
+ * token it was signed with is replaced; cookies from before fingerprints still pass.
+ */
 export function sessionAccount(db: DB, cookie: string | undefined): { id: number; handle: string } | null {
   const session = verifySession(cookie);
   if (!session) return null;
-  const row = db.prepare('SELECT id, handle, session_gen FROM accounts WHERE id = ?').get(session.uid) as
-    | { id: number; handle: string; session_gen: number }
+  const row = db.prepare('SELECT id, handle, token_hash FROM accounts WHERE id = ?').get(session.uid) as
+    | { id: number; handle: string; token_hash: string }
     | undefined;
-  return row && session.gen === row.session_gen ? { id: row.id, handle: row.handle } : null;
-}
-
-/** Sign out every browser of the account. */
-export function endSessions(db: DB, accountId: number): void {
-  db.prepare('UPDATE accounts SET session_gen = session_gen + 1 WHERE id = ?').run(accountId);
+  if (!row || (session.tk && session.tk !== tokenFingerprint(row.token_hash))) return null;
+  return { id: row.id, handle: row.handle };
 }
 
 /**
