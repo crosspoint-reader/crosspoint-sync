@@ -27,6 +27,7 @@ describe('a credential change signs out other sessions', () => {
       method: 'POST', headers: { ...headers, ...json }, body: JSON.stringify({ key: md5('new password') }),
     });
     expect(res.status).toBe(200);
+    const { token: shown } = await res.json();
 
     expect((await app.request('/auth/me', { headers: { cookie: attacker.cookie } })).status).toBe(401);
     expect((await app.request('/api/v1/account/recovery-token', { headers: { cookie: attacker.cookie } })).status).toBe(401);
@@ -39,6 +40,8 @@ describe('a credential change signs out other sessions', () => {
     const fresh = await (await app.request('/api/v1/account/recovery-token', { headers: { ...headers, 'x-auth-key': md5('new password') } })).json();
     expect(fresh.token).toMatch(/^xp1_/);
     expect(fresh.token).not.toBe(attacker.token);
+    // The password change returned it, so the app can show it right away.
+    expect(shown).toBe(fresh.token);
   });
 
   it('keeps the browser that changed the password signed in', async () => {

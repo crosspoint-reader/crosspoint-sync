@@ -130,15 +130,17 @@ export function meRoutes(db: DB, basePath = ''): Hono<AppEnv> {
       return c.json({ code: 2003, message: 'Send the new password as its MD5 (key)' }, 400);
     }
     const accountId = syncUser(user.id).account_id;
+    let token: string | null = null;
     withTransaction(db, () => {
       db.prepare('UPDATE users SET key_hash = ? WHERE id = ?').run(hashKey((key as string).toLowerCase()), user.id);
       // Whoever had the old password could have read the token.
-      if (accountId) issueMasterToken(db, accountId);
+      if (accountId) token = issueMasterToken(db, accountId);
     });
     invalidateAuthCache(user.username);
     // Keep the browser that made the change signed in.
     if (accountId && c.get('account')?.id === accountId) setSessionCookie(c, db, accountId, basePath);
-    return c.json({ username: user.username });
+    // The app shows the new recovery token until the user saves it.
+    return c.json({ username: user.username, token });
   });
 
   const syncUser = (id: number) =>

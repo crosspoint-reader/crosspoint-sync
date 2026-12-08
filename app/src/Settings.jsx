@@ -11,7 +11,7 @@ import { api, isApp, setShowUntitled, showUntitled } from './api.js'
 import { pullCatalogs } from './catalogs.js'
 import { setShowCrossPaper, showCrossPaper } from './CrossPaper.jsx'
 import { setIncludeCrossPaperInFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
-import { ActionSheet, Bone, Card, EmptyState, notify, Toggle, useLoad } from './ui.jsx'
+import { ActionSheet, Bone, Card, copyText, EmptyState, notify, SaveRecoveryToken, Toggle, useLoad } from './ui.jsx'
 import { saveFile, savedMessage } from './shareCard.js'
 import { useNativeBack } from './tabbar.js'
 
@@ -992,14 +992,7 @@ function RecoveryToken({ session }) {
       setBusy(false)
     }
   }
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(token)
-      notify({ title: 'Recovery token copied' })
-    } catch {
-      notify({ error: true, title: "Couldn't copy", detail: 'Select the text and copy it instead.' })
-    }
-  }
+  const copy = () => copyText(token, 'Recovery token copied')
   const button = 'flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-stone-100 text-sm font-semibold text-stone-800 active:bg-stone-200 disabled:opacity-50'
   return (
     <div className="space-y-2 px-4 py-3">
@@ -1049,6 +1042,7 @@ function Account({ session, onSession, onLogout }) {
   const [editing, setEditing] = useState(false)
   const [pw, setPw] = useState({ next: '', again: '' })
   const [busy, setBusy] = useState(null)
+  const [newToken, setNewToken] = useState(null)
   const row = 'flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-medium active:bg-stone-50'
 
   async function run(kind, fn) {
@@ -1066,8 +1060,9 @@ function Account({ session, onSession, onLogout }) {
     if (pw.next.length < 4) return notify({ error: true, title: 'Use at least 4 characters' })
     if (pw.next !== pw.again) return notify({ error: true, title: "The passwords don't match" })
     run('password', async () => {
-      await api.changePassword(session, pw.next)
+      const { token } = await api.changePassword(session, pw.next)
       onSession({ ...session, key: SparkMD5.hash(pw.next) })
+      if (token) setNewToken(token)
       setEditing(false)
       setPw({ next: '', again: '' })
       notify({
@@ -1079,6 +1074,7 @@ function Account({ session, onSession, onLogout }) {
 
   return (
     <Card className="mt-3 divide-y divide-stone-100">
+      {newToken && <SaveRecoveryToken token={newToken} onDone={() => setNewToken(null)} />}
       <RecoveryToken session={session} />
       <button type="button" disabled={!!busy || !!action} onClick={() => setEditing(!editing)} className={`${row} text-stone-800`}>
         <KeyRound className="size-4 text-stone-400" />
