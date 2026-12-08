@@ -104,18 +104,26 @@ export function Sheet({ title, onClose, children }) {
 
 // Async confirmations and text entry must work in native WebViews too.
 /** Copy text to the clipboard and say so. */
-export async function copyText(text, title) {
+/** True when the text reached the clipboard. */
+export async function writeClipboard(text) {
   try {
     await navigator.clipboard.writeText(text)
-    notify({ title })
+    return true
   } catch {
-    notify({ error: true, title: "Couldn't copy", detail: 'Select the text and copy it instead.' })
+    return false
   }
+}
+
+export async function copyText(text, title) {
+  if (await writeClipboard(text)) notify({ title })
+  else notify({ error: true, title: "Couldn't copy", detail: 'Select the text and copy it instead.' })
 }
 
 /** A new recovery token, shown until the user confirms they saved it. */
 export function SaveRecoveryToken({ token, onDone }) {
   const [saved, setSaved] = useState(false)
+  // Shown in the dialog: the sign-in screen has no toasts.
+  const [copied, setCopied] = useState(null)
   return (
     <Sheet title="Save your new recovery token" onClose={() => { if (saved) onDone() }}>
       <p className="mt-3 text-sm/6 text-stone-600">
@@ -123,11 +131,14 @@ export function SaveRecoveryToken({ token, onDone }) {
       </p>
       <div className="mt-3 flex items-center gap-1 rounded-xl bg-stone-100 py-1 pr-1 pl-3">
         <code className="min-w-0 flex-1 select-all break-all font-mono text-xs text-stone-800">{token}</code>
-        <button type="button" aria-label="Copy" onClick={() => copyText(token, 'Recovery token copied')} className="flex size-9 shrink-0 items-center justify-center rounded-lg text-stone-600 active:bg-stone-200">
+        <button type="button" aria-label="Copy" onClick={async () => setCopied(await writeClipboard(token))} className="flex size-9 shrink-0 items-center justify-center rounded-lg text-stone-600 active:bg-stone-200">
           <Copy className="size-4" />
         </button>
       </div>
-      <label className="mt-4 flex items-center gap-3 text-sm text-stone-700">
+      <p role="status" className={`mt-2 min-h-5 text-xs ${copied === false ? 'text-red-700' : 'text-stone-500'}`}>
+        {copied === true ? 'Copied.' : copied === false ? "Couldn't copy. Select the token and copy it instead." : ''}
+      </p>
+      <label className="mt-2 flex items-center gap-3 text-sm text-stone-700">
         <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} className="size-5 accent-brand-500" />
         I saved it somewhere safe
       </label>

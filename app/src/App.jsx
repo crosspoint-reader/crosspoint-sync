@@ -88,6 +88,15 @@ function Login({ onLogin, onSkip }) {
     setBusy(false)
   }
 
+  // The password is changed either way; if signing in failed, go back to sign-in with the new password.
+  function afterRecovery() {
+    if (recovered.session) return onLogin(recovered.session)
+    setRecovered(null)
+    setRecovering(false)
+    setForm((f) => ({ ...f, username: recovered.username ?? f.username, token: '' }))
+    setError(`Your password is changed, but signing in failed (${recovered.loginError?.message || 'network error'}). Sign in with your new password.`)
+  }
+
   return (
     <div className="flex min-h-screen-safe flex-col bg-stone-50 md:flex-row">
       <div className="relative m-3 h-[36dvh] min-h-60 shrink-0 overflow-hidden rounded-[28px] bg-brand-900 md:m-4 md:h-auto md:flex-1">
@@ -102,7 +111,7 @@ function Login({ onLogin, onSkip }) {
         </div>
       </div>
 
-      {recovered && <SaveRecoveryToken token={recovered.token} onDone={() => onLogin(recovered.session)} />}
+      {recovered && <SaveRecoveryToken token={recovered.token} onDone={afterRecovery} />}
       <form
         onSubmit={submit}
         className="flex flex-1 flex-col px-5 pt-4 pb-5 md:max-w-md md:justify-center md:px-10 lg:max-w-lg lg:px-16"

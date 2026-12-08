@@ -446,7 +446,13 @@ export async function recover(server, token, password) {
   })
   const body = await res.json().catch(() => null)
   if (!res.ok) throw new Error(body?.error || `Server error ${res.status}`)
-  return { session: await login(base, body.username, password), token: body.token ?? null }
+  // The token is already replaced: if signing in fails, still return the new one so it is not lost.
+  try {
+    return { session: await login(base, body.username, password), token: body.token ?? null, username: body.username }
+  } catch (err) {
+    if (!body.token) throw err
+    return { session: null, token: body.token, username: body.username, loginError: err }
+  }
 }
 
 export async function login(server, username, password) {
