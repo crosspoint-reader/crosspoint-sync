@@ -156,4 +156,28 @@ describe('a credential change signs out other sessions', () => {
     }
     expect((await app.request('/users/auth', { headers })).status).toBe(200); // password unchanged
   });
+
+  it('refuses a header-key password change when the password changed while its body was arriving', async () => {
+    const { app } = makeTestApp();
+    const { headers } = await registerUser(app);
+    let send!: () => void;
+    const body = new ReadableStream({
+      start(ctl) {
+        send = () => {
+          ctl.enqueue(new TextEncoder().encode(JSON.stringify({ key: md5('attacker') })));
+          ctl.close();
+        };
+      },
+    });
+    // Someone with the old password starts a change and holds back the body.
+    const pending = app.request('/api/v1/account/password', { method: 'POST', headers: { ...headers, ...json }, body, duplex: 'half' } as RequestInit);
+    await new Promise((r) => setTimeout(r, 10));
+    // Meanwhile the owner changes the password.
+    const owner = await app.request('/api/v1/account/password', { method: 'POST', headers: { ...headers, ...json }, body: JSON.stringify({ key: md5('owner') }) });
+    expect(owner.status).toBe(200);
+    send();
+    expect((await pending).status).toBe(401);
+    const ownerHeaders = { ...headers, 'x-auth-key': md5('owner') };
+    expect((await app.request('/users/auth', { headers: ownerHeaders })).status).toBe(200); // the owner's password stays
+  });
 });

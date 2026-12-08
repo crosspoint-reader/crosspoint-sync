@@ -124,12 +124,17 @@ export function sessionAccount(db: DB, cookie: string | undefined): { id: number
 }
 
 /**
- * For a handler that awaited the request body: whether the session cookie it was
- * authorized with still signs in the same account. Header-key requests have none.
+ * For a handler that awaited the request body: whether what authorized it still does.
+ * A session cookie must still sign in the same account; a header key must still match
+ * the stored password (checked against the database, not the verified-key cache).
  */
 export function sessionStillValid(db: DB, c: Context<AppEnv>): boolean {
   const account = c.get('account');
-  return !account || sessionAccount(db, getCookie(c, SESSION_COOKIE))?.id === account.id;
+  if (account) return sessionAccount(db, getCookie(c, SESSION_COOKIE))?.id === account.id;
+  const key = c.req.header('x-auth-key');
+  if (key === undefined) return true;
+  const row = db.prepare('SELECT key_hash FROM users WHERE id = ?').get(c.get('user').id) as { key_hash: string } | undefined;
+  return !!row && (verifyKey(key, row.key_hash) || verifyKey(md5Hex(key), row.key_hash));
 }
 
 /**
