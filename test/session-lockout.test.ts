@@ -134,8 +134,9 @@ describe('a credential change signs out other sessions', () => {
   it('refuses a password change whose session ended while its body was arriving', async () => {
     const { app } = makeTestApp();
     const { headers } = await registerUser(app);
-    const slow = await attackerSession(app, headers);
     for (const path of ['/api/v1/account/password', '/account/kosync/password']) {
+      // A fresh session per route: the previous pass ended the last one.
+      const slow = await attackerSession(app, headers);
       let send!: () => void;
       const body = new ReadableStream({
         start(ctl) {
