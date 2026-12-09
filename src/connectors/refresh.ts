@@ -1,11 +1,12 @@
 import type { DB } from '../db/db.js';
 import { pollConnector } from './fanin.js';
-import { fetchTransport } from './registry.js';
+import { fetchTransport, getConnector } from './registry.js';
 import { resolveMatch } from './runner.js';
 import { getAccount, getMatch } from './store.js';
 import type { HttpTransport } from './types.js';
 import { importBookorbitStats } from './bookorbit-stats.js';
 import { scheduleMicroblogClippings } from './microblog-clippings.js';
+import { hasReadingData } from '../models/document.js';
 
 export type ProgressRefresh = (userId: number, document: string) => Promise<void>;
 
@@ -26,6 +27,11 @@ export type ProgressRefresh = (userId: number, document: string) => Promise<void
  *                inside the progress GET, bounded by the refresh deadline. A stale
  *                'not found' is retried only when the credential (which carries
  *                the library) was re-uploaded since.
+ *
+ * A book with no reading data here (a client asking about every book it holds)
+ * has no title or author to search by, so only connectors keyed by our document
+ * hash look it up. Their match is dropped again unless the pull brings the book
+ * in, so these requests leave no rows behind.
  */
 const PER_BOOK_PULLERS: { id: string; strict: boolean; sidecarOnly: boolean; matchOnDemand?: boolean }[] = [
   { id: 'bookfusion', strict: true, sidecarOnly: true },
@@ -53,25 +59,40 @@ export function createProgressRefresh(db: DB, http: HttpTransport = fetchTranspo
     }
     const pullers: typeof PER_BOOK_PULLERS = [];
     const firstContact = new Set<string>();
+    const known = hasReadingData(db, userId, document);
+    // Matches of an unread book, by connector: kept only if the pull brings the book in.
+    const tentative = new Map<string, string>();
     for (const p of PER_BOOK_PULLERS) {
       const account = getAccount(db, userId, p.id);
       if (!account?.enabled) continue;
+      const byDocument = getConnector(p.id)?.matchBy === 'document';
       let match = getMatch(db, userId, p.id, document);
       if (!match?.external_id && p.matchOnDemand && match?.source !== 'manual' &&
           (!match || match.updated_at < account.updated_at)) {
+        if (!known && !byDocument) continue;
         await resolveMatch(db, p.id, userId, document, http).catch(() => null);
         match = getMatch(db, userId, p.id, document);
         if (match?.external_id) firstContact.add(p.id);
       }
       if (!match?.external_id) continue;
       if (p.sidecarOnly && match.source !== 'sidecar') continue;
+      if (!known && byDocument && match.source === 'auto') tentative.set(p.id, match.external_id);
       pullers.push(p);
     }
     if (pullers.length === 0) return;
+    const forgetTentative = () => {
+      if (tentative.size === 0 || hasReadingData(db, userId, document)) return;
+      const drop = db.prepare(
+        `DELETE FROM connector_matches
+         WHERE user_id = ? AND connector_id = ? AND document = ? AND source = 'auto' AND external_id = ?`
+      );
+      for (const [connectorId, externalId] of tentative) drop.run(userId, connectorId, document, externalId);
+    };
     for (const p of pullers) {
       if (!p.strict) continue;
       const account = getAccount(db, userId, p.id);
       if (account && account.status !== 'ok') {
+        forgetTentative();
         throw new Error(`${p.id} account needs attention`);
       }
     }
@@ -115,6 +136,7 @@ export function createProgressRefresh(db: DB, http: HttpTransport = fetchTranspo
     }).finally(() => {
       clearTimeout(timer);
       pending.delete(key);
+      forgetTentative();
     });
     pending.set(key, refresh);
     return refresh;
