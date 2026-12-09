@@ -19,13 +19,17 @@ const calendarDate = (unix) => date(unix, { timeZone: 'UTC' })
 const RATING_WORDS = ['Not for me', 'It was okay', 'Liked it', 'Really liked it', 'Loved it']
 
 // The user's own rating: tap a star to set it, tap the same star again to clear it.
-// Imported halves and quarters show as partly filled stars.
-function StarRating({ session, book, onChange }) {
+// Imported halves and quarters show as partly filled stars. One Tab stop; arrow keys
+// move between stars, Enter or Space saves.
+export function StarRating({ session, book, onChange }) {
   const [value, setValue] = useState(book.user_rating ?? null)
   const [hover, setHover] = useState(null)
   const [pop, setPop] = useState(null)
+  const [announce, setAnnounce] = useState('')
+  const stars = useRef([])
   useEffect(() => setValue(book.user_rating ?? null), [book.document, book.user_rating])
   const shown = hover ?? value ?? 0
+  const whole = value === null ? null : Math.max(1, Math.floor(value))
   async function rate(n) {
     const next = value === n ? null : n
     const before = value
@@ -33,34 +37,46 @@ function StarRating({ session, book, onChange }) {
     setPop(next)
     try {
       await api.setRating(session, book.document, next)
-      onChange()
+      setAnnounce(next ? `Rated ${next} star${next > 1 ? 's' : ''}` : 'Rating cleared')
+      onChange?.(next)
     } catch (err) {
       setValue(before)
       notify({ error: true, title: "Couldn't save your rating", detail: err.message })
     }
   }
-  const words = hover ? RATING_WORDS[hover - 1] : value ? RATING_WORDS[Math.max(1, Math.floor(value)) - 1] : 'Tap to rate'
+  function onKeyDown(e) {
+    const at = stars.current.indexOf(document.activeElement) + 1
+    const to = { ArrowRight: at + 1, ArrowUp: at + 1, ArrowLeft: at - 1, ArrowDown: at - 1, Home: 1, End: 5 }[e.key]
+    if (!to || at === 0) return
+    e.preventDefault()
+    stars.current[Math.min(5, Math.max(1, to)) - 1]?.focus()
+  }
+  const words = hover ? RATING_WORDS[hover - 1] : whole ? RATING_WORDS[whole - 1] : 'Tap to rate'
   return (
-    <div className="mt-3 flex items-center gap-2">
-      <div role="radiogroup" aria-label="Your rating" className="-ml-1.5 flex" onMouseLeave={() => setHover(null)}>
+    // The label moves under the stars when they fill the line.
+    <div className="mt-2 flex flex-wrap items-center gap-x-1">
+      <div role="radiogroup" aria-label="Your rating" className="-ml-2.5 flex" onMouseLeave={() => setHover(null)} onKeyDown={onKeyDown}>
         {[1, 2, 3, 4, 5].map((n) => {
           const fill = Math.min(1, Math.max(0, shown - (n - 1)))
           return (
             <button
               key={n}
+              ref={(el) => { stars.current[n - 1] = el }}
               type="button"
               role="radio"
-              aria-checked={value !== null && Math.max(1, Math.floor(value)) === n}
-              aria-label={`${n} star${n > 1 ? 's' : ''}${value === n ? ', tap to clear' : ''}`}
+              tabIndex={n === (whole ?? 1) ? 0 : -1}
+              aria-checked={whole === n}
+              aria-label={`${n} star${n > 1 ? 's' : ''}${value === n ? ', press again to clear' : ''}`}
               onMouseEnter={() => setHover(n)}
               onFocus={() => setHover(n)}
               onBlur={() => setHover(null)}
               onClick={() => rate(n)}
-              className="relative grid size-9 place-items-center rounded-full outline-none transition active:scale-90 focus-visible:ring-2 focus-visible:ring-brand-500/60"
+              className={`relative grid size-11 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-brand-500/60 motion-safe:transition motion-safe:active:scale-90`}
             >
-              <Star className="size-6 text-stone-300" strokeWidth={1.5} />
+              <Star aria-hidden className="size-6 text-stone-300" strokeWidth={1.5} />
               <span
-                className={`absolute inset-0 grid place-items-center transition-transform duration-300 ${pop !== null && n <= pop ? 'scale-110' : 'scale-100'}`}
+                aria-hidden
+                className={`absolute inset-0 grid place-items-center motion-safe:transition-transform motion-safe:duration-300 ${pop !== null && n <= pop ? 'motion-safe:scale-110' : ''}`}
                 style={{ clipPath: `inset(0 ${(1 - fill) * 100}% 0 0)`, transitionDelay: `${(n - 1) * 30}ms` }}
                 onTransitionEnd={() => setPop(null)}
               >
@@ -70,7 +86,8 @@ function StarRating({ session, book, onChange }) {
           )
         })}
       </div>
-      <span aria-live="polite" className={`text-sm ${hover || value ? 'font-medium text-stone-700' : 'text-stone-400'}`}>{words}</span>
+      <span aria-hidden className={`whitespace-nowrap text-sm ${hover || value ? 'font-medium text-stone-700' : 'text-stone-500'}`}>{words}</span>
+      <span aria-live="polite" className="sr-only">{announce}</span>
     </div>
   )
 }
@@ -1119,7 +1136,8 @@ export default function Book({ session, book, books, activity, back = { href: '#
                 </div>
               )}
               {seriesLabel(book) && <p className="mt-1 text-xs text-stone-500">{seriesLabel(book)}</p>}
-              <StarRating session={session} book={book} onChange={onChange} />
+              {/* Rated once read; a book in progress keeps a rating it already has (an import, a reread). */}
+              {(book.status === 'finished' || book.status === 'dnf' || book.user_rating != null) && <StarRating session={session} book={book} onChange={onChange} />}
               {book.rating && (
                 <p className="mt-1 flex items-center gap-1 text-xs text-stone-500">
                   <Star className="size-3.5 fill-current text-amber-500" strokeWidth={0} />

@@ -45,19 +45,42 @@ it('shows a failed sync and allows retry without reporting success', async () =>
 
 it('sets, clears and rolls back the user rating', async () => {
   const onChange = vi.fn()
-  render(<Book session={{}} book={{ ...book, user_rating: 3.5 }} books={[book]} onChange={onChange} />)
+  render(<Book session={{}} book={{ ...book, status: 'finished', user_rating: 3.5 }} books={[book]} onChange={onChange} />)
   expect(screen.getByText('Liked it')).toBeTruthy()
   api.setRating.mockResolvedValue({})
   fireEvent.click(screen.getByRole('radio', { name: '5 stars' }))
   expect(api.setRating).toHaveBeenLastCalledWith({}, 'book', 5)
   await waitFor(() => expect(onChange).toHaveBeenCalled())
   expect(screen.getByText('Loved it')).toBeTruthy()
-  fireEvent.click(screen.getByRole('radio', { name: '5 stars, tap to clear' }))
+  expect(screen.getByText('Rated 5 stars').getAttribute('aria-live')).toBe('polite')
+  fireEvent.click(screen.getByRole('radio', { name: '5 stars, press again to clear' }))
   expect(api.setRating).toHaveBeenLastCalledWith({}, 'book', null)
   await waitFor(() => expect(screen.getByText('Tap to rate')).toBeTruthy())
   api.setRating.mockRejectedValue(new Error('offline'))
   fireEvent.click(screen.getByRole('radio', { name: '2 stars' }))
   await waitFor(() => expect(screen.getByText('Tap to rate')).toBeTruthy())
+})
+
+it('shows the stars for finished and abandoned books, and books already rated', () => {
+  const { rerender } = render(<Book session={{}} book={book} books={[book]} onChange={vi.fn()} />)
+  expect(screen.queryByRole('radiogroup', { name: 'Your rating' })).toBeNull()
+  for (const b of [{ ...book, status: 'finished' }, { ...book, status: 'dnf' }, { ...book, user_rating: 4 }]) {
+    rerender(<Book session={{}} book={b} books={[b]} onChange={vi.fn()} />)
+    expect(screen.getByRole('radiogroup', { name: 'Your rating' })).toBeTruthy()
+  }
+})
+
+it('makes the stars one Tab stop with arrow keys between them', () => {
+  render(<Book session={{}} book={{ ...book, user_rating: 3 }} books={[book]} onChange={vi.fn()} />)
+  const radios = screen.getAllByRole('radio')
+  expect(radios.map((r) => r.tabIndex)).toEqual([-1, -1, 0, -1, -1])
+  radios[2].focus()
+  fireEvent.keyDown(radios[2], { key: 'ArrowRight' })
+  expect(document.activeElement).toBe(radios[3])
+  fireEvent.keyDown(radios[3], { key: 'Home' })
+  expect(document.activeElement).toBe(radios[0])
+  fireEvent.keyDown(radios[0], { key: 'ArrowLeft' })
+  expect(document.activeElement).toBe(radios[0])
 })
 
 it('saves the chosen status and refreshes the book', async () => {

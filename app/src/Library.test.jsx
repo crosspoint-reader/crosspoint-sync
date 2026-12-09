@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import Library from './Library.jsx'
 import { setIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
 import { localDay } from './readingHistory.js'
 
-vi.mock('./api.js', () => ({ isApp: false, api: { cover: vi.fn() } }))
+vi.mock('./api.js', () => ({ isApp: false, api: { cover: vi.fn(), setRating: vi.fn() } }))
 import { api } from './api.js'
 vi.hoisted(() => {
   window.matchMedia = vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
@@ -169,5 +169,20 @@ describe('Library tab in the URL', () => {
   it('falls back to Reading for an unknown tab', () => {
     const { getByRole } = render(<Library session={session} books={[finished, reading]} activity={{ books: [] }} tab="nope" />)
     expect(getByRole('button', { name: /Reading 1/ }).getAttribute('aria-pressed')).toBe('true')
+  })
+})
+
+describe('ratings on the Finished shelf', () => {
+  it('shows Rate for an unrated book and rates it in a sheet', async () => {
+    api.setRating.mockResolvedValue({})
+    const rated = { ...finished, document: 'rated', title: 'Rated', user_rating: 4 }
+    const { getByRole, queryByRole } = render(<Library session={session} books={[finished, rated]} activity={{ books: [] }} />)
+    fireEvent.click(getByRole('button', { name: /^Finished/ }))
+    expect(getByRole('button', { name: 'Your rating for Rated: 4 of 5. Change' })).toBeTruthy()
+    fireEvent.click(getByRole('button', { name: 'Rate Finished on CrossInk' }))
+    fireEvent.click(getByRole('radio', { name: '5 stars' }))
+    expect(api.setRating).toHaveBeenCalledWith(session, 'finished', 5)
+    await waitFor(() => expect(queryByRole('radiogroup')).toBeNull())
+    expect(getByRole('button', { name: 'Your rating for Finished on CrossInk: 5 of 5. Change' })).toBeTruthy()
   })
 })
