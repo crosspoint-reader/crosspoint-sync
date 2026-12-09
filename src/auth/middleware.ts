@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type { Context, MiddlewareHandler } from 'hono';
 import { getCookie } from 'hono/cookie';
 import type { DB } from '../db/db.js';
@@ -103,18 +104,48 @@ export function authMiddleware(db: DB): MiddlewareHandler<AppEnv> {
   };
 }
 
+/** A short fingerprint of the stored master token hash, carried in session cookies. */
+export function tokenFingerprint(tokenHash: string): string {
+  return crypto.createHash('sha256').update(tokenHash).digest('base64url').slice(0, 16);
+}
+
+/**
+ * The master account a session cookie signs in. A session ends when the master
+ * token it was signed with is replaced; cookies from before fingerprints still pass.
+ */
+export function sessionAccount(db: DB, cookie: string | undefined): { id: number; handle: string } | null {
+  const session = verifySession(cookie);
+  if (!session) return null;
+  const row = db.prepare('SELECT id, handle, token_hash FROM accounts WHERE id = ?').get(session.uid) as
+    | { id: number; handle: string; token_hash: string }
+    | undefined;
+  if (!row || (session.tk && session.tk !== tokenFingerprint(row.token_hash))) return null;
+  return { id: row.id, handle: row.handle };
+}
+
+/**
+ * For a handler that awaited the request body: whether what authorized it still does.
+ * A session cookie must still sign in the same account; a header key must still match
+ * the stored password (checked against the database, not the verified-key cache).
+ */
+export function sessionStillValid(db: DB, c: Context<AppEnv>): boolean {
+  const account = c.get('account');
+  if (account) return sessionAccount(db, getCookie(c, SESSION_COOKIE))?.id === account.id;
+  const key = c.req.header('x-auth-key');
+  if (key === undefined) return true;
+  const row = db.prepare('SELECT key_hash FROM users WHERE id = ?').get(c.get('user').id) as { key_hash: string } | undefined;
+  return !!row && (verifyKey(key, row.key_hash) || verifyKey(md5Hex(key), row.key_hash));
+}
+
 /**
  * Require a valid master ("general login") session cookie. Sets `account`.
  * Used for the /account management surface (kosync link, master token rotate).
  */
 export function masterAuth(db: DB): MiddlewareHandler<AppEnv> {
-  const getAccount = db.prepare('SELECT id, handle FROM accounts WHERE id = ?');
   return async (c, next) => {
-    const session = verifySession(getCookie(c, SESSION_COOKIE));
-    if (!session) return kosyncError(c, 401, 2001, 'Not signed in');
-    const row = getAccount.get(session.uid) as { id: number; handle: string } | undefined;
+    const row = sessionAccount(db, getCookie(c, SESSION_COOKIE));
     if (!row) return kosyncError(c, 401, 2001, 'Not signed in');
-    c.set('account', { id: row.id, handle: row.handle });
+    c.set('account', row);
     await next();
   };
 }
@@ -130,7 +161,6 @@ export function masterAuth(db: DB): MiddlewareHandler<AppEnv> {
  */
 export function sessionOrKeyAuth(db: DB): MiddlewareHandler<AppEnv> {
   const headerAuth = authMiddleware(db);
-  const getAccount = db.prepare('SELECT id, handle FROM accounts WHERE id = ?');
   const getKosyncForAccount = db.prepare(
     'SELECT id, username FROM users WHERE account_id = ?'
   );
@@ -152,9 +182,8 @@ export function sessionOrKeyAuth(db: DB): MiddlewareHandler<AppEnv> {
     if (c.req.header('x-auth-user') !== undefined || c.req.header('x-auth-key') !== undefined) {
       return headerAuth(c, next);
     }
-    const session = verifySession(getCookie(c, SESSION_COOKIE));
-    if (session) {
-      const account = getAccount.get(session.uid) as { id: number; handle: string } | undefined;
+    {
+      const account = sessionAccount(db, getCookie(c, SESSION_COOKIE));
       if (account) {
         c.set('account', account);
         const kosync = getKosyncForAccount.get(account.id) as

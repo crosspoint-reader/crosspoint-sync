@@ -81,7 +81,7 @@ export function createApp(db: DB, config: Config, opts: AppOptions = {}): Hono<A
   );
 
   // Web UI (landing / account pages).
-  app.route('/', webRoutes(undefined, basePath));
+  app.route('/', webRoutes(undefined, basePath, db));
   app.route('/', oauthCallbackRoutes(db, opts.connectorTransport, basePath));
   // Opt-in public reading profiles (linkable and iframe-embeddable).
   app.route('/', publicProfileRoutes(db, basePath));
@@ -136,7 +136,7 @@ export function createApp(db: DB, config: Config, opts: AppOptions = {}): Hono<A
   v1.route('/', sleepImageRoutes(db));
   v1.route('/', documentRoutes(db, opts.connectorTransport));
   v1.route('/', connectorRoutes(db, opts.connectorTransport, config.trustProxy, basePath, config.allowHttpLocalhost));
-  v1.route('/', meRoutes(db));
+  v1.route('/', meRoutes(db, config.basePath));
   v1.route('/', profileSettingsRoutes(db));
   v1.route('/', newspaperRoutes(db, opts.connectorTransport ?? safeFetch, opts.connectorTransport ?? fetch));
   // The user's OPDS catalogs, served as one at /opds.

@@ -1,8 +1,8 @@
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { AccountImportError, exportAccountData, importAccountData } from '../../models/account-data.js';
-import type { DB } from '../../db/db.js';
-import { invalidateAuthCache, type AppEnv } from '../../auth/middleware.js';
+import { withTransaction, type DB } from '../../db/db.js';
+import { invalidateAuthCache, sessionStillValid, type AppEnv } from '../../auth/middleware.js';
 import { hashKey } from '../../auth/password.js';
 import { deleteKosyncUserData } from '../account.js';
 import { readTrackerCsv, trackerPreview, importTracker } from '../../models/tracker-import.js';
@@ -10,7 +10,7 @@ import { MAX_HISTORY_FILE, readHistoryFile, prepareHistory, historyPreview, impo
 import { autoPauseDays, setAutoPauseDays } from '../../models/pause.js';
 import { goalTarget, goalYear, goalTimezone, readingGoals } from '../../models/reading-goals.js';
 import { includeCrossPaperFinished, setIncludeCrossPaperFinished } from '../../models/crosspaper-counts.js';
-import { claimMasterAccount, issueMasterToken } from '../auth.js';
+import { claimMasterAccount, issueMasterToken, setSessionCookie } from '../auth.js';
 import { decryptSecret } from '../../crypto/secrets.js';
 
 /**
@@ -18,7 +18,7 @@ import { decryptSecret } from '../../crypto/secrets.js';
  * username/password, not a website session): change its password, clear its
  * reading data, or delete it.
  */
-export function meRoutes(db: DB): Hono<AppEnv> {
+export function meRoutes(db: DB, basePath = ''): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
   app.get('/account/crosspaper-counts', (c) => c.json({ include_finished: includeCrossPaperFinished(db, c.get('user').id) }));
@@ -129,9 +129,20 @@ export function meRoutes(db: DB): Hono<AppEnv> {
     if (typeof key !== 'string' || !/^[0-9a-f]{32}$/i.test(key)) {
       return c.json({ code: 2003, message: 'Send the new password as its MD5 (key)' }, 400);
     }
-    db.prepare('UPDATE users SET key_hash = ? WHERE id = ?').run(hashKey(key.toLowerCase()), user.id);
+    // The token may have been replaced while the body was arriving.
+    if (!sessionStillValid(db, c)) return c.json({ code: 2001, message: 'Not signed in' }, 401);
+    const accountId = syncUser(user.id).account_id;
+    let token: string | null = null;
+    withTransaction(db, () => {
+      db.prepare('UPDATE users SET key_hash = ? WHERE id = ?').run(hashKey((key as string).toLowerCase()), user.id);
+      // Whoever had the old password could have read the token.
+      if (accountId) token = issueMasterToken(db, accountId);
+    });
     invalidateAuthCache(user.username);
-    return c.json({ username: user.username });
+    // Keep the browser that made the change signed in.
+    if (accountId && c.get('account')?.id === accountId) setSessionCookie(c, db, accountId, basePath);
+    // The app shows the new recovery token until the user saves it.
+    return c.json({ username: user.username, token });
   });
 
   const syncUser = (id: number) =>
@@ -150,9 +161,13 @@ export function meRoutes(db: DB): Hono<AppEnv> {
   });
 
   // Issue a new recovery token, revoking the old one.
+  // Issuing a new one also signs out every other browser, which may have used the old one.
   app.post('/account/recovery-token', (c) => {
     c.header('Cache-Control', 'no-store');
-    return c.json({ token: issueMasterToken(db, claimMasterAccount(db, syncUser(c.get('user').id))) });
+    const accountId = claimMasterAccount(db, syncUser(c.get('user').id));
+    const token = issueMasterToken(db, accountId);
+    if (c.get('account')?.id === accountId) setSessionCookie(c, db, accountId, basePath);
+    return c.json({ token });
   });
 
   // Days without progress before a book in progress is paused (0 = never).

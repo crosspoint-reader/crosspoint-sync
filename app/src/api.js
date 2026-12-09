@@ -433,7 +433,10 @@ export async function register(server, username, password) {
   return login(base, username, password)
 }
 
-/** Lost password: the recovery token from Settings sets a new one, then signs in with it. */
+/**
+ * Lost password: the recovery token from Settings sets a new one, then signs in with it.
+ * Returns the session and the recovery token that replaces the one used.
+ */
 export async function recover(server, token, password) {
   const base = await resolveServer(server)
   const res = await http(`${base}/auth/recover`, {
@@ -443,7 +446,13 @@ export async function recover(server, token, password) {
   })
   const body = await res.json().catch(() => null)
   if (!res.ok) throw new Error(body?.error || `Server error ${res.status}`)
-  return login(base, body.username, password)
+  // The token is already replaced: if signing in fails, still return the new one so it is not lost.
+  try {
+    return { session: await login(base, body.username, password), token: body.token ?? null, username: body.username }
+  } catch (err) {
+    if (!body.token) throw err
+    return { session: null, token: body.token, username: body.username, loginError: err }
+  }
 }
 
 export async function login(server, username, password) {

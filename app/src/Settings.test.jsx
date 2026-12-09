@@ -8,7 +8,7 @@ vi.mock('./api.js', () => ({
   showUntitled: vi.fn(() => false),
   setShowUntitled: vi.fn(),
   cached: { readingGoals: () => null },
-  api: { setOpds: vi.fn(), opdsSources: vi.fn(), addOpdsSource: vi.fn(), removeOpdsSource: vi.fn(), candidates: vi.fn(), searchConnector: vi.fn(), exportAccount: vi.fn(), importAccount: vi.fn(), oauthBegin: vi.fn(), oauthComplete: vi.fn(), connectors: vi.fn(), linkConnector: vi.fn(), setClientId: vi.fn(), removeClientId: vi.fn(), syncConnector: vi.fn(), unlinkConnector: vi.fn(), clearData: vi.fn(), deleteAccount: vi.fn(), autoPause: vi.fn(), setAutoPause: vi.fn(), crossPaperCounts: vi.fn(), setCrossPaperCounts: vi.fn(async () => ({ include_finished: true })), profile: vi.fn(), setProfile: vi.fn(), setDisplayName: vi.fn(), recoveryToken: vi.fn(() => Promise.resolve({ token: null })), newRecoveryToken: vi.fn() },
+  api: { setOpds: vi.fn(), opdsSources: vi.fn(), addOpdsSource: vi.fn(), removeOpdsSource: vi.fn(), candidates: vi.fn(), searchConnector: vi.fn(), exportAccount: vi.fn(), importAccount: vi.fn(), oauthBegin: vi.fn(), oauthComplete: vi.fn(), connectors: vi.fn(), linkConnector: vi.fn(), setClientId: vi.fn(), removeClientId: vi.fn(), syncConnector: vi.fn(), unlinkConnector: vi.fn(), clearData: vi.fn(), deleteAccount: vi.fn(), autoPause: vi.fn(), setAutoPause: vi.fn(), crossPaperCounts: vi.fn(), setCrossPaperCounts: vi.fn(async () => ({ include_finished: true })), profile: vi.fn(), setProfile: vi.fn(), setDisplayName: vi.fn(), recoveryToken: vi.fn(() => Promise.resolve({ token: null })), newRecoveryToken: vi.fn(), changePassword: vi.fn() },
 }))
 vi.mock('./shareCard.js', async (actual) => ({ ...(await actual()), saveFile: vi.fn() }))
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }))
@@ -224,6 +224,22 @@ it('shows the recovery token and can create one', async () => {
   expect(api.newRecoveryToken).toHaveBeenCalledTimes(1)
   fireEvent.click(await screen.findByRole('button', { name: 'Replace token' }))
   expect(await screen.findByText('xp1_7_newer')).toBeTruthy()
+})
+
+it('shows the new recovery token after a password change until it is saved', async () => {
+  api.connectors.mockResolvedValue({ connectors: [] })
+  api.changePassword.mockResolvedValue({ username: 'reader', token: 'xp1_7_after' })
+  render(<Settings session={{ ...session, username: 'reader' }} theme={['system', vi.fn()]} onSession={vi.fn()} onLogout={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Change sync password' }))
+  fireEvent.change(screen.getByPlaceholderText('New password'), { target: { value: 'secret1' } })
+  fireEvent.change(screen.getByPlaceholderText(/again/i), { target: { value: 'secret1' } })
+  fireEvent.submit(screen.getByPlaceholderText('New password').closest('form'))
+  expect(await screen.findByText('xp1_7_after')).toBeTruthy()
+  const done = screen.getByRole('button', { name: 'Done' })
+  expect(done.disabled).toBe(true)
+  fireEvent.click(screen.getByRole('checkbox', { name: 'I saved it somewhere safe' }))
+  fireEvent.click(done)
+  await waitFor(() => expect(screen.queryByText('Save your new recovery token')).toBeNull())
 })
 
 it('toggles Show books without metadata on this device', async () => {

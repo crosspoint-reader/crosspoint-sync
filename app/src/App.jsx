@@ -8,7 +8,7 @@ import { listen } from '@tauri-apps/api/event'
 import { ChartColumn, CloudOff, Compass, MessageSquareQuote, Eye, EyeOff, LibraryBig, Loader2, Lock, Newspaper, Send as SendIcon, Server, Settings as SettingsIcon, ShieldCheck, User } from 'lucide-react'
 import { useTheme } from './theme.js'
 import { DEFAULT_SERVER, syncShortcutsCache, api, hostedServer, isApp, lastServer, loadSession, login, logout, offline, cached, recover, register, saveSession } from './api.js'
-import { ErrorNote, LoadCacheProvider, PageSkeleton, RefreshPill, Toaster, useLoad, notify } from './ui.jsx'
+import { ErrorNote, LoadCacheProvider, PageSkeleton, RefreshPill, SaveRecoveryToken, Toaster, useLoad, notify } from './ui.jsx'
 import Library from './Library.jsx'
 import Book from './Book.jsx'
 import Stats from './Stats.jsx'
@@ -48,6 +48,7 @@ function Login({ onLogin, onSkip }) {
   const [recovering, setRecovering] = useState(false) // set a new password with the recovery token
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [recovered, setRecovered] = useState(null) // signed in after recovery, until the new token is saved
   const passwordRef = useRef(null)
   const usernameRef = useRef(null)
   // Functional update: a password manager fills both fields in one go, and spreading
@@ -74,11 +75,26 @@ function Login({ onLogin, onSkip }) {
       const username = usernameRef.current?.value ?? form.username
       const password = passwordRef.current?.value ?? form.password
       if ((creating || recovering) && password.length < 4) throw new Error('Pick a password of at least 4 characters.')
-      onLogin(await (recovering ? recover(server, form.token, password) : (creating ? register : login)(server, username, password)))
+      if (recovering) {
+        const r = await recover(server, form.token, password)
+        if (r.token) setRecovered(r)
+        else onLogin(r.session)
+      } else {
+        onLogin(await (creating ? register : login)(server, username, password))
+      }
     } catch (err) {
       setError(err.status === 401 ? 'Wrong username or password.' : err.message)
     }
     setBusy(false)
+  }
+
+  // The password is changed either way; if signing in failed, go back to sign-in with the new password.
+  function afterRecovery() {
+    if (recovered.session) return onLogin(recovered.session)
+    setRecovered(null)
+    setRecovering(false)
+    setForm((f) => ({ ...f, username: recovered.username ?? f.username, token: '' }))
+    setError(`Your password is changed, but signing in failed (${recovered.loginError?.message || 'network error'}). Sign in with your new password.`)
   }
 
   return (
@@ -95,6 +111,7 @@ function Login({ onLogin, onSkip }) {
         </div>
       </div>
 
+      {recovered && <SaveRecoveryToken token={recovered.token} onDone={afterRecovery} />}
       <form
         onSubmit={submit}
         className="flex flex-1 flex-col px-5 pt-4 pb-5 md:max-w-md md:justify-center md:px-10 lg:max-w-lg lg:px-16"

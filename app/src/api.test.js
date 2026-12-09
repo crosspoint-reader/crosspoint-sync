@@ -7,7 +7,7 @@ const fetchMock = vi.fn()
 vi.stubGlobal('fetch', fetchMock)
 // Node's experimental localStorage can shadow jsdom's storage in Vitest.
 vi.stubGlobal('localStorage', new JSDOM('', { url: 'https://app.test' }).window.localStorage)
-const { api, cached, loadSession, login, logout, saveSession, hostedServerUrl, setShowUntitled, showUntitled, withServerCovers } = await import('./api.js')
+const { api, cached, loadSession, login, recover, logout, saveSession, hostedServerUrl, setShowUntitled, showUntitled, withServerCovers } = await import('./api.js')
 const session = (username, server = 'https://sync.test') => ({ server, username, key: 'key' })
 const prefix = (s) => `crosspoint-offline:v2:${s.username}@${s.server}`
 const progress = '/api/v1/progress?limit=500'
@@ -17,6 +17,17 @@ beforeEach(async () => {
   await logout()
   localStorage.clear()
   fetchMock.mockReset()
+})
+
+it('keeps the new recovery token when signing in after recovery fails', async () => {
+  fetchMock.mockImplementation(async (url) => {
+    if (String(url).endsWith('/auth/recover')) return response({ username: 'reader', token: 'xp1_new' })
+    if (String(url).endsWith('/users/auth')) throw new TypeError('Network down')
+    return response({ status: 'ok' })
+  })
+  const r = await recover('https://sync.test', 'xp1_old', 'new-pass')
+  expect(r).toMatchObject({ session: null, token: 'xp1_new', username: 'reader' })
+  expect(r.loginError.message).toBeTruthy()
 })
 
 it('saves Kagi categories using the reader timezone', async () => {

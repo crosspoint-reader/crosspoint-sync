@@ -5,12 +5,11 @@ import { withTransaction, type DB } from '../db/db.js';
 import type { Config } from '../config.js';
 import type { AppEnv } from '../auth/middleware.js';
 import { hashKey, verifyKey } from '../auth/password.js';
-import { invalidateAuthCache, rateLimiter, USERS_BY_NAME_SQL } from '../auth/middleware.js';
+import { invalidateAuthCache, rateLimiter, sessionAccount, tokenFingerprint, USERS_BY_NAME_SQL } from '../auth/middleware.js';
 import {
   SESSION_COOKIE,
   SESSION_TTL_SECONDS,
   signSession,
-  verifySession,
 } from '../auth/session.js';
 import { nowSeconds } from '../models/sync.js';
 import { USERNAME_RE } from './kosync.js';
@@ -33,7 +32,10 @@ function md5(s: string): string {
   return crypto.createHash('md5').update(s).digest('hex');
 }
 
-/** Issue a new master token for the account (revoking the old one) and return it. */
+/**
+ * Issue a new master token for the account and return it. The old token stops
+ * working and so does every browser signed in with it.
+ */
 export function issueMasterToken(db: DB, accountId: number): string {
   const token = `xp1_${accountId}_${crypto.randomBytes(16).toString('hex')}`;
   db.prepare('UPDATE accounts SET token_hash = ?, token_enc = ? WHERE id = ?')
@@ -86,10 +88,11 @@ function tokenAccount(db: DB, token: string | null): number | null {
   return row && verifyKey(md5(token), row.token_hash) ? Number(parsed[1]) : null;
 }
 
-function setSessionCookie(c: Context<AppEnv>, accountId: number, basePath: string) {
+export function setSessionCookie(c: Context<AppEnv>, db: DB, accountId: number, basePath: string) {
   const proto = c.req.header('x-forwarded-proto');
   const secure = proto ? proto.split(',')[0].trim() === 'https' : false;
-  setCookie(c, SESSION_COOKIE, signSession(accountId), {
+  const { token_hash } = db.prepare('SELECT token_hash FROM accounts WHERE id = ?').get(accountId) as { token_hash: string };
+  setCookie(c, SESSION_COOKIE, signSession(accountId, SESSION_TTL_SECONDS, process.env, '', tokenFingerprint(token_hash)), {
     httpOnly: true,
     sameSite: 'Lax',
     secure,
@@ -124,7 +127,7 @@ export function authRoutes(db: DB, config: Config): Hono<AppEnv> {
       .run(handle, '', nowSeconds());
     const accountId = Number(info.lastInsertRowid);
     const token = issueMasterToken(db, accountId);
-    setSessionCookie(c, accountId, config.basePath);
+    setSessionCookie(c, db, accountId, config.basePath);
     return c.json({ handle, token });
   });
 
@@ -139,7 +142,7 @@ export function authRoutes(db: DB, config: Config): Hono<AppEnv> {
     }
     const accountId = tokenAccount(db, token);
     if (!accountId) return c.json({ error: 'Invalid token' }, 401);
-    setSessionCookie(c, accountId, config.basePath);
+    setSessionCookie(c, db, accountId, config.basePath);
     return c.json({ ok: true });
   });
 
@@ -164,9 +167,15 @@ export function authRoutes(db: DB, config: Config): Hono<AppEnv> {
       .prepare('SELECT id, username FROM users WHERE account_id = ?')
       .get(accountId) as { id: number; username: string } | undefined;
     if (!user) return c.json({ error: 'No sync account is linked to this token' }, 404);
-    db.prepare('UPDATE users SET key_hash = ? WHERE id = ?').run(hashKey(key.toLowerCase()), user.id);
+    let next = '';
+    withTransaction(db, () => {
+      db.prepare('UPDATE users SET key_hash = ? WHERE id = ?').run(hashKey(key.toLowerCase()), user.id);
+      // Whoever had the old password could have read the token.
+      next = issueMasterToken(db, accountId);
+    });
     invalidateAuthCache(user.username);
-    return c.json({ username: user.username });
+    // The token just used is replaced; the sign-in screen shows the new one.
+    return c.json({ username: user.username, token: next });
   });
 
   // Sign in with the kosync sync account (username + password). This is the
@@ -192,7 +201,7 @@ export function authRoutes(db: DB, config: Config): Hono<AppEnv> {
     if (!row) {
       return c.json({ error: 'Invalid sync account credentials' }, 401);
     }
-    setSessionCookie(c, claimMasterAccount(db, row), config.basePath);
+    setSessionCookie(c, db, claimMasterAccount(db, row), config.basePath);
     return c.json({ ok: true });
   });
 
@@ -202,23 +211,18 @@ export function authRoutes(db: DB, config: Config): Hono<AppEnv> {
   });
 
   app.get('/me', (c) => {
-    const session = verifySession(getCookie(c, SESSION_COOKIE));
-    if (!session) return c.json({ error: 'Not signed in' }, 401);
-    const row = db
-      .prepare('SELECT handle FROM accounts WHERE id = ?')
-      .get(session.uid) as { handle: string } | undefined;
-    if (!row) return c.json({ error: 'Not signed in' }, 401);
-    return c.json({ handle: row.handle });
+    const account = sessionAccount(db, getCookie(c, SESSION_COOKIE));
+    if (!account) return c.json({ error: 'Not signed in' }, 401);
+    return c.json({ handle: account.handle });
   });
 
-  // Rotate the master login token (revokes the old one).
+  // Rotate the master login token (revokes the old one) and sign out other browsers.
   app.post('/token/rotate', (c) => {
-    const session = verifySession(getCookie(c, SESSION_COOKIE));
-    if (!session) return c.json({ error: 'Not signed in' }, 401);
-    if (!db.prepare('SELECT 1 FROM accounts WHERE id = ?').get(session.uid)) {
-      return c.json({ error: 'Not signed in' }, 401);
-    }
-    return c.json({ token: issueMasterToken(db, session.uid) });
+    const account = sessionAccount(db, getCookie(c, SESSION_COOKIE));
+    if (!account) return c.json({ error: 'Not signed in' }, 401);
+    const token = issueMasterToken(db, account.id);
+    setSessionCookie(c, db, account.id, config.basePath);
+    return c.json({ token });
   });
 
   return app;
