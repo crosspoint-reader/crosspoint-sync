@@ -33,6 +33,7 @@ export function StarRating({ session, book, onChange }) {
   async function rate(n) {
     const next = value === n ? null : n
     const before = value
+    setHover(null) // a tap leaves focus (and WebKit's emulated hover) on the star
     setValue(next)
     setPop(next)
     try {
@@ -68,7 +69,7 @@ export function StarRating({ session, book, onChange }) {
               aria-checked={whole === n}
               aria-label={`${n} star${n > 1 ? 's' : ''}${value === n ? ', press again to clear' : ''}`}
               onMouseEnter={() => setHover(n)}
-              onFocus={() => setHover(n)}
+              onFocus={(e) => e.target.matches(':focus-visible') && setHover(n)}
               onBlur={() => setHover(null)}
               onClick={() => rate(n)}
               className={`relative grid size-11 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-brand-500/60 motion-safe:transition motion-safe:active:scale-90`}
