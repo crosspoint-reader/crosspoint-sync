@@ -998,7 +998,7 @@ export default function Stats({ session, tab = '', summary, activity, books, goa
                   ]
                 : []),
               ['Time read', duration(summary.seconds)],
-              ['Pages turned', summary.pages.toLocaleString()],
+              ...(summary.pages ? [['Pages turned', summary.pages.toLocaleString()]] : []),
               ['Sessions', summary.sessions.toLocaleString()],
               ['Books finished', countFinishedBooks(books, includeCrossPaper)],
             ]}
