@@ -21,7 +21,7 @@ import { resolveDocument, statsAliases, statsDocuments } from '../../models/merg
 import type { HttpTransport } from '../../connectors/types.js';
 import { bookorbitExclusions, readBookorbitStats } from '../../models/bookorbit-stats.js';
 
-import { SEED_UTC_OFFSET, storeReadingSessions } from '../../models/reading-sessions.js';
+import { SEED_UTC_OFFSET, sessionDays, storeReadingSessions, type MeasuredSession } from '../../models/reading-sessions.js';
 import { combineReadingStreak } from '../../models/reading-streak.js';
 import { importBookorbitStats } from '../../connectors/bookorbit-stats.js';
 import { seedStatsCounters, storeStatsDays, storeStatsSnapshot } from '../../models/stats-counters.js';
@@ -411,9 +411,25 @@ export function statsRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
     for (const list of [...days.values(), imported.daily]) {
       for (const d of list) combinedDays.set(d.date, (combinedDays.get(d.date) ?? 0) + d.seconds);
     }
+    const combined = combineBookStats(snapshots);
+    // Readers that upload only measured sessions (CrossPoint 2.1) have no snapshot. Sessions and
+    // snapshots measure the same reading, so take whichever saw more, in total and per day, as the overview does.
+    const sessions = db.prepare(`SELECT started_at, ended_at, seconds, utc_offset_minutes FROM reading_sessions
+      WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})`).all(user.id, ...documents) as MeasuredSession[];
+    if (sessions.length) {
+      const perDay = new Map<string, number>();
+      for (const session of sessions) {
+        for (const d of sessionDays(session)) perDay.set(d.date, (perDay.get(d.date) ?? 0) + d.seconds);
+      }
+      combined.seconds = Math.max(combined.seconds, sessions.reduce((n, session) => n + session.seconds, 0));
+      combined.sessions = Math.max(combined.sessions, sessions.length);
+      for (const [date, seconds] of perDay) combinedDays.set(date, Math.max(combinedDays.get(date) ?? 0, seconds));
+      const first = Date.parse(`${[...perDay.keys()].sort()[0]}T00:00:00Z`) / 1000;
+      if (first && (!combined.start_date || first < combined.start_date)) combined.start_date = first;
+    }
     return c.json({
       document,
-      combined: { ...combineBookStats(snapshots), daily: sortedDays(combinedDays) },
+      combined: { ...combined, daily: sortedDays(combinedDays) },
       bookorbit: bookorbitExclusions(imported),
       devices: [...rows.map((r) => ({
         device_id: r.device_id,

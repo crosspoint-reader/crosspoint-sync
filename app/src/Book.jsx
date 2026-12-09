@@ -73,9 +73,9 @@ function Stats({ session, doc, aliases, activity: a, wide = false, revision = 0 
       ['Time read', duration(c.seconds)],
       ['Sessions', c.sessions],
       ['Pages turned', c.pages],
-      // Dates set by hand win over the device's.
-      ['Started', a?.start_manual ? date(a.started_at) : calendarDate(c.start_date)],
-      ['Finished', a?.finish_manual ? date(a.finished_at) : calendarDate(c.finished_date)],
+      // Dates set by hand win over the device's; without a device date, the synced one.
+      ['Started', a?.start_manual || !c.start_date ? date(a?.started_at) : calendarDate(c.start_date)],
+      ['Finished', a?.finish_manual || !c.finished_date ? date(a?.finished_at) : calendarDate(c.finished_date)],
     ]
   } else if (a) {
     const days = a.days_to_finish ?? (a.started_at && (!a.completed || a.finished_at) ? Math.max(1, Math.round(((a.finished_at ?? Date.now() / 1000) - a.started_at) / 86400)) : null)

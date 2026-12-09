@@ -305,4 +305,22 @@ describe('account-wide measured reading sessions', () => {
       .toMatchObject({ refused: [{ session_id: 'taken', reason: 'conflict' }] });
     expect((await f.get('summary')).daily).toMatchObject([{ date: '2026-10-23', seconds: 600 }, { date: '2026-10-24', seconds: 300 }]);
   });
+
+  it('shows a book read only on a sessions-only reader with its time and sessions', async () => {
+    const f = await fixture();
+    await f.put('sessions', { device_id: 'stock', items: [
+      f.session('a', '2026-10-22T20:00:00Z', 1800), f.session('b', '2026-10-24T01:00:00Z', 1200, -300),
+    ] });
+    const book = async () => (await f.get('books/' + DOC)).combined;
+    expect(await book()).toMatchObject({ seconds: 3000, sessions: 2,
+      start_date: Date.parse('2026-10-22T00:00:00Z') / 1000,
+      daily: [{ date: '2026-10-22', seconds: 1800 }, { date: '2026-10-23', seconds: 1200 }] });
+
+    // A snapshot that saw more of the same reading wins; it doesn't add to the sessions.
+    await f.put('books', { device_id: 'crossink', items: [{ document: DOC, v: 5, sessions: 3, seconds: 3600, pages: 40,
+      completed: false, avg_fwd: 0, pace_n: 0, eta: 0, start_manual: false, finish_manual: false,
+      start_date: Date.parse('2026-10-21T00:00:00Z') / 1000, finished_date: 0, tod: [0, 0, 0, 0], dow: [0, 0, 0, 0, 0, 0, 0] }] });
+    expect(await book()).toMatchObject({ seconds: 3600, sessions: 3, pages: 40,
+      start_date: Date.parse('2026-10-21T00:00:00Z') / 1000 });
+  });
 });
