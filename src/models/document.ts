@@ -35,6 +35,25 @@ export function hasDocumentData(db: DB, userId: number, document: string): boole
   return false;
 }
 
+/** The tables above that hold the user's own reading, not connector bookkeeping. */
+const READING_TABLES = DOCUMENT_TABLES.filter(
+  (t) => !t.startsWith('connector_') && !t.startsWith('microblog_')
+);
+
+/**
+ * True when the user has read or synced this document: progress, metadata, stats,
+ * highlights or bookmarks. Connector matches and queued events alone don't count.
+ */
+export function hasReadingData(db: DB, userId: number, document: string): boolean {
+  for (const table of READING_TABLES) {
+    const row = db
+      .prepare(`SELECT 1 FROM ${table} WHERE user_id = ? AND document = ? LIMIT 1`)
+      .get(userId, document);
+    if (row) return true;
+  }
+  return false;
+}
+
 /**
  * Permanently delete one book's synced data for a user: kosync progress (all
  * devices), position samples, bookmarks, clippings, per-book stats, connector
