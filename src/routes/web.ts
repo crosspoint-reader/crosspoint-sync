@@ -489,7 +489,13 @@ async function renderKosync() {
       $('ksPwSave').onclick = async () => {
         $('ksPwErr').textContent = '';
         const r = await jsend('${basePath}/account/kosync/password', 'POST', { password: $('ksNewPw').value });
-        if (r.ok) { $('ksPwBox').innerHTML = readerSetup(data.username); }
+        if (r.ok) {
+          $('ksPwBox').innerHTML = readerSetup(data.username)
+            + '<p style="margin:14px 0 4px"><b>Your login token changed.</b> Save the new one now; the old one no longer works.</p>'
+            + '<code class="token" id="ksTok"></code><button class="ghost" id="ksCopyTok">Copy token</button>';
+          $('ksTok').textContent = r.data.token;
+          $('ksCopyTok').onclick = () => copyWithFeedback($('ksCopyTok'), $('ksTok').textContent);
+        }
         else { $('ksPwErr').textContent = r.data.error || 'Could not update'; }
       };
     };

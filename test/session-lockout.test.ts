@@ -57,6 +57,12 @@ describe('a credential change signs out other sessions', () => {
     expect(renewed).toBeTruthy();
     expect((await app.request('/auth/me', { headers: { cookie: renewed } })).status).toBe(200);
     expect((await app.request('/auth/me', { headers: { cookie: other.cookie } })).status).toBe(401);
+    // The web page shows the new token, since the saved one stops working.
+    const { token } = await res.json();
+    expect(token).toMatch(/^xp1_/);
+    expect(token).not.toBe(mine.token);
+    expect((await app.request('/auth/login', { method: 'POST', headers: json, body: JSON.stringify({ token }) })).status).toBe(200);
+    expect((await app.request('/auth/login', { method: 'POST', headers: json, body: JSON.stringify({ token: mine.token }) })).status).toBe(401);
   });
 
   it('keeps the web app signed in after a password change made with its session', async () => {

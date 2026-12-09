@@ -203,14 +203,16 @@ export function accountRoutes(db: DB, config: Config): Hono<AppEnv> {
     }
     // The token may have been replaced while the body was arriving.
     if (!sessionStillValid(db, c)) return c.json({ error: 'Not signed in' }, 401);
+    let token = '';
     withTransaction(db, () => {
       db.prepare('UPDATE users SET key_hash = ? WHERE id = ?').run(hashKey(md5(password!)), row.id);
       // Whoever had the old password could have read the token.
-      issueMasterToken(db, account.id);
+      token = issueMasterToken(db, account.id);
     });
     invalidateAuthCache(row.username);
     setSessionCookie(c, db, account.id, config.basePath);
-    return c.json({ username: row.username });
+    // The page shows the new token: the one the user saved no longer works.
+    return c.json({ username: row.username, token });
   });
 
   return app;

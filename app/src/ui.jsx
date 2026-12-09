@@ -102,8 +102,6 @@ export function Sheet({ title, onClose, children }) {
   )
 }
 
-// Async confirmations and text entry must work in native WebViews too.
-/** Copy text to the clipboard and say so. */
 /** True when the text reached the clipboard. */
 export async function writeClipboard(text) {
   try {
@@ -114,6 +112,7 @@ export async function writeClipboard(text) {
   }
 }
 
+/** Copy text to the clipboard and say so. */
 export async function copyText(text, title) {
   if (await writeClipboard(text)) notify({ title })
   else notify({ error: true, title: "Couldn't copy", detail: 'Select the text and copy it instead.' })
@@ -149,6 +148,7 @@ export function SaveRecoveryToken({ token, onDone }) {
   )
 }
 
+// Async confirmations and text entry must work in native WebViews too.
 export function ActionSheet({ title, children, actionLabel, pendingLabel, onConfirm, onClose, inputLabel, initialValue = '', isValid = () => true, danger = false }) {
   const [value, setValue] = useState(initialValue)
   const [busy, setBusy] = useState(false)
