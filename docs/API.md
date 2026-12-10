@@ -552,7 +552,7 @@ Response: `{"until": 1752345678}`.
 Uploads measured reading-session checkpoints alongside the existing counters.
 
 ```json
-{"device_id":"reader-id","items":[{"session_id":"stable-session-id","document":"0123456789abcdef0123456789abcdef","started_at":1609502400,"ended_at":1609503000,"seconds":600,"utc_offset_minutes":0}]}
+{"device_id":"reader-id","device_time":1609503100,"items":[{"session_id":"stable-session-id","document":"0123456789abcdef0123456789abcdef","started_at":1609502400,"ended_at":1609503000,"seconds":600,"utc_offset_minutes":0}]}
 ```
 
 Accepts 1–20 records. IDs are scoped to the authenticated user and device;
@@ -563,6 +563,11 @@ records the device's local timezone at capture. Active seconds must be at least
 A batch with a session that ends after the server's clock comes from a reader whose
 clock runs ahead: every session in it is stored moved back by that much, so the batch
 ends at the server's clock and its sessions keep their order and spacing.
+`device_time` (optional) is the reader's clock, the one that stamped the sessions, read
+as it builds the request. When it runs at least a minute and at most a day ahead of the
+server's clock, the batch moves back by that lead even when every session already ends
+in the past, or by the lead of its newest session when that is larger. A `device_time`
+behind the server's clock moves nothing.
 A session the account already holds from another device (such as history restored
 from the export) is recognized by the times the reader sent, before any move.
 Sessions ending more than a day ahead come from a faulty clock and are not stored. Undated reading remains in legacy

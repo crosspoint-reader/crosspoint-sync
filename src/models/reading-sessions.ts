@@ -78,6 +78,18 @@ const SESSION_ID = /^[a-zA-Z0-9_-]{1,64}$/;
 // sessions are moved back so the batch ends at the server's clock instead of being dropped; a clock further
 // ahead than any time zone can explain is a fault, and its sessions are refused.
 export const MAX_CLOCK_LEAD_SECONDS = 86400;
+// A reader's own clock (device_time) closer to the server's than this is taken as right: the gap is the
+// time the request took, not a clock running ahead.
+export const MIN_DEVICE_CLOCK_LEAD_SECONDS = 60;
+
+// How far ahead of the server the clock that stamped a batch runs, from the reader's own reading of it.
+// Only a clock ahead moves sessions: one behind may have been reset at boot after the sessions were
+// stamped, and moving them forward could carry them past the present.
+export function deviceClockLead(deviceTime: unknown, now: number): number {
+  if (!Number.isSafeInteger(deviceTime)) return 0;
+  const lead = (deviceTime as number) - now;
+  return lead >= MIN_DEVICE_CLOCK_LEAD_SECONDS && lead <= MAX_CLOCK_LEAD_SECONDS ? lead : 0;
+}
 
 // Times are the reader's own; storeReadingSessions moves a batch from a clock running ahead back.
 export function checkReadingSession(raw: unknown, now: number): ReadingSession | Exclude<SessionRefusal, 'conflict'> {
@@ -115,7 +127,8 @@ export interface StoredSessions {
 // acknowledged would block every later session from that reader; refused IDs are acknowledged and listed.
 // Checkpoints of one session (same ID and book, starts no further apart than a clock moved back can
 // explain) keep the larger duration and end, and the start stored first.
-export function storeReadingSessions(db: DB, userId: number, deviceId: string, items: unknown[], now: number): StoredSessions {
+export function storeReadingSessions(db: DB, userId: number, deviceId: string, items: unknown[], now: number,
+  deviceTime?: unknown): StoredSessions {
   const acknowledged = new Set<string>();
   const refused: StoredSessions['refused'] = [];
   const documents = new Set<string>();
@@ -149,9 +162,10 @@ export function storeReadingSessions(db: DB, userId: number, deviceId: string, i
     !!old && (old.document !== s.document || Math.abs(Number(old.started_at) - s.started_at) > MAX_CLOCK_LEAD_SECONDS);
   const checked = items.map((raw) => ({ raw, s: checkReadingSession(raw, now) }));
   // One request comes from one reader at one moment, so its sessions share one clock: the whole batch moves
-  // back by the same amount, which keeps distinct sessions distinct and in order. A record that will be
-  // refused moves nothing.
-  const clockLead = Math.max(0, ...checked.map(({ s }) =>
+  // back by the same amount, which keeps distinct sessions distinct and in order. The reader's own clock
+  // reading says how far ahead it runs even when every session already looks past; otherwise the lead is
+  // seen only in a session that ends ahead of the server. A record that will be refused moves nothing.
+  const clockLead = Math.max(deviceClockLead(deviceTime, now), ...checked.map(({ s }) =>
     typeof s === 'string' || s.utc_offset_minutes === SEED_UTC_OFFSET || conflicts(s, held(s)) ? 0 : s.ended_at - now));
   withTransaction(db, () => {
     for (const { raw, s: sent } of checked) {
