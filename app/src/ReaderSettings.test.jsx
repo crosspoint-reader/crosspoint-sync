@@ -81,6 +81,18 @@ it('does not add an unpreviewed setting if the reader changes before confirmatio
   expect(updateReaderSettings).toHaveBeenCalledWith('http://reader', { fontSize: 0 })
 })
 
+it('requires another review if a previewed setting changes before confirmation', async () => {
+  api.readerSettings.mockResolvedValue({ snapshot: { version: 1, settings: [{ key: 'fontSize', type: 'enum', value: 0, option: '12 pt' }] }, source_device: 'X3' })
+  listReaderSettings.mockResolvedValueOnce(settings).mockResolvedValueOnce(settings)
+    .mockResolvedValueOnce([{ ...settings[0], value: 0, options: ['14 pt', '12 pt'] }, ...settings.slice(1)])
+  render(<ReaderSettings device={reader} session={{ username: 'me' }} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Apply saved settings' }))
+  expect(within(await screen.findByRole('dialog', { name: 'Apply saved settings' })).getByText('14 pt → 12 pt')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Apply 1 setting' }))
+  expect(await screen.findByText(/Reader settings changed since the preview/)).toBeTruthy()
+  expect(updateReaderSettings).not.toHaveBeenCalled()
+})
+
 it('explains when the firmware has no settings endpoint', async () => {
   listReaderSettings.mockResolvedValue(null)
   render(<ReaderSettings device={reader} />)
@@ -108,6 +120,28 @@ it('does not send a numeric value outside the reader step', async () => {
   fireEvent.change(input, { target: { value: '12' } })
   fireEvent.blur(input)
   expect(updateReaderSettings).not.toHaveBeenCalled()
+  expect(input.value).toBe('10')
+})
+
+it('does not turn a cleared numeric field into zero', async () => {
+  listReaderSettings.mockResolvedValue([{ key: 'screenMargin', name: 'Screen margin', category: 'Reader', type: 'value', value: 5, min: 0, max: 10, step: 1 }])
+  render(<ReaderSettings device={reader} />)
+  const input = await screen.findByRole('spinbutton', { name: 'Screen margin' })
+  fireEvent.change(input, { target: { value: '' } })
+  fireEvent.blur(input)
+  expect(updateReaderSettings).not.toHaveBeenCalled()
+  expect(input.value).toBe('5')
+})
+
+it('restores a text draft when the reader rejects the change', async () => {
+  listReaderSettings.mockResolvedValue([{ key: 'opdsDownloadFolder', name: 'Download folder', category: 'OPDS', type: 'string', value: '/Books' }])
+  updateReaderSettings.mockRejectedValueOnce(new Error('Reader rejected folder'))
+  render(<ReaderSettings device={reader} />)
+  const input = await screen.findByRole('textbox', { name: 'Download folder' })
+  fireEvent.change(input, { target: { value: '/Other' } })
+  fireEvent.blur(input)
+  expect(await screen.findByText(/Reader rejected folder/)).toBeTruthy()
+  expect(input.value).toBe('/Books')
 })
 
 it('warns when a write cannot be verified after the reader disconnects', async () => {

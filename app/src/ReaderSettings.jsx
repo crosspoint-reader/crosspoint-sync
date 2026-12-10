@@ -38,11 +38,17 @@ export default function ReaderSettings({ device, session }) {
   async function change(key, value) {
     setBusy(true)
     setError('')
+    setMessage('')
     try {
       await updateReaderSettings(base, { [key]: value })
-      await reload()
+      const next = await reload()
+      if (next?.find(item => item.key === key)?.value !== value) {
+        setError('Reader did not apply the requested setting.')
+        return false
+      }
       setMessage('Reader setting updated')
-    } catch (e) { setError(e.message) }
+      return true
+    } catch (e) { setError(e.message); return false }
     finally { setBusy(false) }
   }
   async function save() {
@@ -74,6 +80,7 @@ export default function ReaderSettings({ device, session }) {
       setPreview({ ...plan, apply: plan.apply.map(x => {
         const current = byKey.get(x.key)
         return { ...x, name: current?.name ?? x.key,
+          currentValue: current.value,
           before: settingValueLabel(current, current.value), after: settingValueLabel(current, x.value) }
       }) })
     }
@@ -84,8 +91,22 @@ export default function ReaderSettings({ device, session }) {
     setBusy(true)
     setError('')
     try {
-      const plan = planSettingsApply(saved.snapshot, await reload())
+      const live = await reload()
+      const plan = planSettingsApply(saved.snapshot, live)
       const reviewed = new Map(preview.apply.map(x => [x.key, x]))
+      const currentByKey = new Map(live.map(x => [x.key, x]))
+      const plannedByKey = new Map(plan.apply.map(x => [x.key, x]))
+      if (preview.apply.some(x => {
+        const current = currentByKey.get(x.key)
+        const next = plannedByKey.get(x.key)
+        return !current || !next || current.value !== x.currentValue || current.name !== x.name ||
+          next.value !== x.value || settingValueLabel(current, current.value) !== x.before ||
+          settingValueLabel(current, next.value) !== x.after
+      })) {
+        setPreview(null)
+        setMessage('Reader settings changed since the preview. Review the changes again before applying.')
+        return
+      }
       const selected = plan.apply.filter(x => reviewed.has(x.key))
       const patch = Object.fromEntries(selected.map(x => [x.key, plan.patch[x.key]]))
       let writeError
@@ -137,7 +158,7 @@ export default function ReaderSettings({ device, session }) {
       {Object.entries(categories).map(([category, settings]) => <div key={category}>
         <h2 className="font-display text-xl font-semibold text-stone-900">{category}</h2>
         <div className="mt-2 divide-y divide-stone-100 rounded-2xl bg-surface px-4 ring-1 ring-stone-950/10">
-          {settings.map(item => <SettingRow key={item.key} item={item} disabled={busy} onChange={value => change(item.key, value)} />)}
+          {settings.map(item => <SettingRow key={item.key} item={item} disabled={busy} onChange={value => change(item.key, value)} onInvalid={() => setError(`Choose a whole number from ${item.min} to ${item.max} in steps of ${item.step}.`)} />)}
         </div>
       </div>)}
       {session ? <div className="space-y-3 border-t border-stone-200 pt-5">
@@ -188,15 +209,25 @@ function settingValueLabel(item, value) {
   return String(value)
 }
 
-function SettingRow({ item, disabled, onChange }) {
+function SettingRow({ item, disabled, onChange, onInvalid }) {
   const [draft, setDraft] = useState(item.value)
   useEffect(() => setDraft(item.value), [item.value])
   return <div className="flex min-h-12 items-center gap-3 py-2 text-sm">
     <label htmlFor={`reader-setting-${item.key}`} className="min-w-0 flex-1 text-stone-900">{item.name}</label>
     {item.type === 'toggle' ? <input id={`reader-setting-${item.key}`} aria-label={item.name} type="checkbox" checked={item.value === 1} disabled={disabled} onChange={e => onChange(e.target.checked ? 1 : 0)} />
       : item.type === 'enum' ? <select id={`reader-setting-${item.key}`} aria-label={item.name} value={item.value} disabled={disabled} onChange={e => onChange(Number(e.target.value))} className="max-w-[55%] bg-transparent text-right text-stone-600">{item.options?.map((label, i) => <option key={i} value={i}>{label}</option>)}</select>
-      : item.type === 'value' ? <input id={`reader-setting-${item.key}`} aria-label={item.name} type="number" min={item.min} max={item.max} step={item.step} value={draft} disabled={disabled} onChange={e => setDraft(e.target.value)} onBlur={() => { const n = Number(draft); if (n !== item.value && Number.isInteger(n) && n >= item.min && n <= item.max && Number.isInteger((n - item.min) / item.step)) onChange(n) }} className="w-20 rounded-lg bg-stone-50 p-2 text-right" />
-      : item.type === 'string' ? <input id={`reader-setting-${item.key}`} aria-label={item.name} type="text" value={draft} disabled={disabled} onChange={e => setDraft(e.target.value)} onBlur={() => { if (draft !== item.value) onChange(draft) }} className="w-1/2 rounded-lg bg-stone-50 p-2" />
+      : item.type === 'value' ? <input id={`reader-setting-${item.key}`} aria-label={item.name} type="number" min={item.min} max={item.max} step={item.step} value={draft} disabled={disabled} onChange={e => setDraft(e.target.value)} onBlur={async () => {
+        const n = Number(draft)
+        if (draft === '') { setDraft(item.value); onInvalid(); return }
+        if (n === item.value) { setDraft(item.value); return }
+        if (!Number.isInteger(n) || n < item.min || n > item.max || !Number.isInteger((n - item.min) / item.step)) {
+          setDraft(item.value)
+          onInvalid()
+          return
+        }
+        if (!await onChange(n)) setDraft(item.value)
+      }} className="w-20 rounded-lg bg-stone-50 p-2 text-right" />
+      : item.type === 'string' ? <input id={`reader-setting-${item.key}`} aria-label={item.name} type="text" value={draft} disabled={disabled} onChange={e => setDraft(e.target.value)} onBlur={async () => { if (draft !== item.value && !await onChange(draft)) setDraft(item.value) }} className="w-1/2 rounded-lg bg-stone-50 p-2" />
       : <span className="text-stone-500">{String(item.value ?? '')}</span>}
   </div>
 }
