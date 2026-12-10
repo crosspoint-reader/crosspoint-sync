@@ -166,6 +166,22 @@ it('clears a stale loading error after Retry succeeds', async () => {
   expect(screen.queryByRole('alert')).toBeNull()
 })
 
+it('blocks edits while retrying a reader settings load', async () => {
+  updateReaderSettings.mockRejectedValueOnce(new Error('Write rejected'))
+  render(<ReaderSettings device={reader} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Hyphenation' }))
+  expect(await screen.findByText(/Write rejected/)).toBeTruthy()
+  let finishRetry
+  listReaderSettings.mockReturnValueOnce(new Promise(resolve => { finishRetry = resolve }))
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  const checkbox = screen.getByRole('checkbox', { name: 'Hyphenation' })
+  expect(checkbox.disabled).toBe(true)
+  fireEvent.click(checkbox)
+  expect(updateReaderSettings).toHaveBeenCalledTimes(1)
+  finishRetry(settings)
+  await waitFor(() => expect(checkbox.disabled).toBe(false))
+})
+
 it('keeps a newly saved snapshot when an older account load finishes later', async () => {
   let finishLoad
   api.readerSettings.mockReturnValue(new Promise(resolve => { finishLoad = resolve }))

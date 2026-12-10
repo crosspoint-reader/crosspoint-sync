@@ -22,6 +22,12 @@ export default function ReaderSettings({ device, session }) {
     setItems(next)
     return next
   }
+  async function retryLocal() {
+    setBusy(true)
+    try { await reload() }
+    catch (e) { setError(e.message) }
+    finally { setBusy(false) }
+  }
   useEffect(() => {
     let live = true
     setItems(undefined)
@@ -178,14 +184,14 @@ export default function ReaderSettings({ device, session }) {
     <p className="text-sm text-stone-500">Settings on this connected reader. Some settings may not sync across different hardware devices.</p>
     {items === undefined && !error && <p role="status" className="text-sm text-stone-500">Loading reader settings…</p>}
     {items === null && <p className="text-sm text-amber-700">Update your reader firmware to manage settings in the app.</p>}
-    {error && <p role="alert" className="text-sm text-red-700">{error} <button onClick={() => reload().catch(e => setError(e.message))} className="underline">Retry</button></p>}
+    {error && <p role="alert" className="text-sm text-red-700">{error} <button disabled={busy} onClick={retryLocal} className="underline disabled:opacity-50">Retry</button></p>}
     {accountError && <p role="alert" className="text-sm text-red-700">{accountError} <button onClick={loadSaved} className="underline">Retry saved settings</button></p>}
     {message && <p role="status" className="text-sm text-brand-700">{message}</p>}
     {items?.length > 0 && <>
       {Object.entries(categories).map(([category, settings]) => <div key={category}>
         <h2 className="font-display text-xl font-semibold text-stone-900">{category}</h2>
         <div className="mt-2 divide-y divide-stone-100 rounded-2xl bg-surface px-4 ring-1 ring-stone-950/10">
-          {settings.map(item => <SettingRow key={item.key} item={item} disabled={busy} onChange={value => change(item.key, value)} onInvalid={() => setError(`Choose a whole number from ${item.min} to ${item.max} in steps of ${item.step}.`)} />)}
+          {settings.map(item => <SettingRow key={item.key} item={item} disabled={busy} onChange={value => busy ? null : change(item.key, value)} onInvalid={() => setError(`Choose a whole number from ${item.min} to ${item.max} in steps of ${item.step}.`)} />)}
         </div>
       </div>)}
       {session ? <div className="space-y-3 border-t border-stone-200 pt-5">
