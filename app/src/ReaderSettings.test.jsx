@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 vi.mock('./device.js', () => ({ listReaderSettings: vi.fn(), updateReaderSettings: vi.fn() }))
-vi.mock('./api.js', () => ({ api: { readerSettings: vi.fn(), saveReaderSettings: vi.fn() } }))
+vi.mock('./api.js', () => ({ api: { readerSettings: vi.fn(), saveReaderSettings: vi.fn(), deleteReaderSettings: vi.fn() } }))
 import ReaderSettings from './ReaderSettings.jsx'
 import { listReaderSettings, updateReaderSettings } from './device.js'
 import { api } from './api.js'
@@ -20,6 +20,7 @@ beforeEach(() => {
   updateReaderSettings.mockResolvedValue(undefined)
   api.readerSettings.mockResolvedValue({ snapshot: null })
   api.saveReaderSettings.mockImplementation(async (_, payload) => ({ ...payload, saved_at: 123 }))
+  api.deleteReaderSettings.mockResolvedValue({ snapshot: null })
 })
 afterEach(cleanup)
 
@@ -42,6 +43,19 @@ it('saves a portable snapshot and requires a second tap to apply it', async () =
   fireEvent.click(screen.getByRole('button', { name: 'Sync settings' }))
   await waitFor(() => expect(api.saveReaderSettings).toHaveBeenCalled())
   expect(JSON.stringify(api.saveReaderSettings.mock.calls[0][1])).not.toContain('koServerUrl')
+})
+
+it('explains and confirms deletion of the saved copy without changing the reader', async () => {
+  api.readerSettings.mockResolvedValue({ snapshot: { version: 1, settings: [{ key: 'hyphenationEnabled', type: 'toggle', value: 1 }] }, source_device: 'X3' })
+  const session = { username: 'me' }
+  render(<ReaderSettings device={reader} session={session} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete saved settings' }))
+  expect(within(screen.getByRole('dialog', { name: 'Delete saved settings confirmation' })).getByText(/Settings already on this reader stay unchanged/)).toBeTruthy()
+  expect(api.deleteReaderSettings).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Delete from sync account' }))
+  await waitFor(() => expect(api.deleteReaderSettings).toHaveBeenCalledWith(session))
+  expect(screen.queryByRole('button', { name: 'Apply saved settings' })).toBeNull()
+  expect(updateReaderSettings).not.toHaveBeenCalled()
 })
 
 it('does not add an unpreviewed setting if the reader changes before confirmation', async () => {

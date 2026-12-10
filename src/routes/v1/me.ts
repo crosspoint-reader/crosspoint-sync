@@ -54,6 +54,11 @@ export function meRoutes(db: DB, basePath = ''): Hono<AppEnv> {
       .run(c.get('user').id, JSON.stringify(snapshot), String(body.source_device), String(body.firmware_family), String(body.firmware_version), savedAt);
     return c.json({ snapshot, source_device: body.source_device, firmware_family: body.firmware_family, firmware_version: body.firmware_version, saved_at: savedAt });
   });
+  app.delete('/account/reader-settings', (c) => {
+    c.header('Cache-Control', 'no-store');
+    db.prepare('DELETE FROM reader_settings_snapshot WHERE user_id=?').run(c.get('user').id);
+    return c.json({ snapshot: null });
+  });
 
   app.get('/account/reading-goals', (c) => c.json(readingGoals(db, c.get('user').id, goalTimezone(c.req.query('tz')))));
   app.put('/account/reading-goals/:year', async (c) => {

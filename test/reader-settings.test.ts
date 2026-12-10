@@ -7,6 +7,24 @@ const snapshot = { version: 1, settings: [
 ] };
 
 describe('reader settings snapshot', () => {
+  it('deletes only the signed-in account snapshot', async () => {
+    const s = makeTestApp();
+    const owner = await registerUser(s.app);
+    const other = await registerUser(s.app);
+    const path = '/api/v1/account/reader-settings';
+    const save = (headers: Record<string, string>) => s.app.request(path, {
+      method: 'PUT', headers,
+      body: JSON.stringify({ snapshot, source_device: 'X4', firmware_family: 'crosspoint', firmware_version: '2.0' }),
+    });
+    expect((await save(owner.headers)).status).toBe(200);
+    expect((await save(other.headers)).status).toBe(200);
+    expect((await s.app.request(path, { method: 'DELETE' })).status).toBe(401);
+    expect((await s.app.request(path, { method: 'DELETE', headers: owner.headers })).status).toBe(200);
+    expect(await (await s.app.request(path, { headers: owner.headers })).json()).toEqual({ snapshot: null });
+    expect((await (await s.app.request(path, { headers: other.headers })).json()).snapshot).toEqual(snapshot);
+    s.db.close();
+  });
+
   it('accepts the move finished books setting in account snapshots', async () => {
     const s = makeTestApp();
     const u = await registerUser(s.app);

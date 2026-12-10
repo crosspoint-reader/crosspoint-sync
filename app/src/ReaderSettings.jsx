@@ -7,6 +7,7 @@ export default function ReaderSettings({ device, session }) {
   const [items, setItems] = useState()
   const [saved, setSaved] = useState(null)
   const [preview, setPreview] = useState(null)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
@@ -56,11 +57,13 @@ export default function ReaderSettings({ device, session }) {
       })
       setSaved(result)
       setPreview(null)
+      setConfirmDelete(false)
       setMessage(`Saved ${snapshot.settings.length} settings to your account${omitted ? `; ${omitted} device-specific or private settings omitted` : ''}.`)
     } catch (e) { setError(e.message) }
     finally { setBusy(false) }
   }
   async function openPreview() {
+    setConfirmDelete(false)
     setBusy(true)
     setError('')
     try {
@@ -104,6 +107,18 @@ export default function ReaderSettings({ device, session }) {
     } catch (e) { setError(e.message) }
     finally { setBusy(false) }
   }
+  async function deleteSaved() {
+    setBusy(true)
+    setError('')
+    try {
+      await api.deleteReaderSettings(session)
+      setSaved({ snapshot: null })
+      setPreview(null)
+      setConfirmDelete(false)
+      setMessage('Saved settings deleted from your sync server account. Settings on this reader are unchanged.')
+    } catch (e) { setError(e.message) }
+    finally { setBusy(false) }
+  }
 
   if (!base) return <p className="mt-5 text-sm text-stone-500">Open File Transfer on your reader, then connect it on the same Wi-Fi.</p>
   const categories = Object.groupBy?.(items ?? [], x => x.category || 'Other') ?? (items ?? []).reduce((a, x) => { (a[x.category || 'Other'] ??= []).push(x); return a }, {})
@@ -126,8 +141,22 @@ export default function ReaderSettings({ device, session }) {
             <button type="button" disabled={busy} onClick={save} className="h-11 rounded-xl bg-brand-500 px-4 text-sm font-semibold text-white disabled:opacity-50">Sync settings</button>
             <p className="mt-2 max-w-sm text-sm text-stone-500">Save compatible settings from this reader to your sync server account. You can apply them to another reader later.</p>
           </div>
-          {saved?.snapshot && <button type="button" disabled={busy} onClick={openPreview} className="h-11 rounded-xl px-3 text-sm font-semibold text-brand-700 disabled:opacity-50">Apply saved settings</button>}
+          {saved?.snapshot && <div>
+            <button type="button" disabled={busy} onClick={openPreview} className="h-11 rounded-xl px-3 text-sm font-semibold text-brand-700 disabled:opacity-50">Apply saved settings</button>
+            <p className="mt-2 max-w-sm text-sm text-stone-500">Send settings previously saved to your sync server account to this reader. You’ll review changes before applying them.</p>
+          </div>}
+          {saved?.snapshot && <div>
+            <button type="button" disabled={busy} onClick={() => { setPreview(null); setConfirmDelete(true) }} className="h-11 rounded-xl px-3 text-sm font-semibold text-red-700 disabled:opacity-50">Delete saved settings</button>
+            <p className="mt-2 max-w-sm text-sm text-stone-500">Remove the saved copy from your sync server account. Settings already on this reader stay unchanged.</p>
+          </div>}
         </div>
+        {confirmDelete && <div role="dialog" aria-label="Delete saved settings confirmation" className="rounded-xl bg-stone-50 p-4 text-sm">
+          <p>Delete saved settings from your sync server account? Settings already on this reader stay unchanged.</p>
+          <div className="mt-3 flex gap-2">
+            <button type="button" disabled={busy} onClick={deleteSaved} className="rounded-lg bg-red-700 px-3 py-2 font-semibold text-white disabled:opacity-50">Delete from sync account</button>
+            <button type="button" disabled={busy} onClick={() => setConfirmDelete(false)} className="px-3 py-2">Cancel</button>
+          </div>
+        </div>}
         {preview && <div className="rounded-xl bg-stone-50 p-4 text-sm" role="dialog" aria-label="Apply saved settings preview">
           <p className="font-semibold">Apply settings from {saved.source_device}?</p>
           <p className="mt-1 text-stone-500">{preview.apply.length} compatible settings; {preview.skipped.length} skipped. Some settings may not sync across different hardware devices.</p>

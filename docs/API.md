@@ -1226,7 +1226,10 @@ that account's previous snapshot:
 }
 ```
 
-The response also has `saved_at` (Unix seconds). Both routes require normal
+`DELETE /api/v1/account/reader-settings` removes the signed-in account's saved
+snapshot and returns `{ "snapshot": null }`; it does not contact or change a
+reader. The `GET` and `PUT` responses also have `saved_at` (Unix seconds) when
+a snapshot exists. All three routes require normal
 account authentication and use `Cache-Control: no-store`. Only an explicit
 allowlist of portable display, reading, library, and system preferences is accepted.
 It includes `moveFinishedToReadFolder`, other Library behavior, file display,
