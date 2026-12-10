@@ -202,6 +202,38 @@ describe('account-wide measured reading sessions', () => {
     expect(await f.get('summary')).toMatchObject({ sessions: 1 });
   });
 
+  it('moves sessions that already look past back by the lead of the clock the reader reports', async () => {
+    const f = await fixture();
+    // Server 18:00Z; the reader's clock runs two hours ahead. 11:00-11:30Z read, stamped 13:00-13:30Z.
+    const morning = f.session('morning', '2026-10-24T13:00:00Z', 1800);
+    const deviceTime = Date.parse('2026-10-24T20:00:00Z') / 1000;
+    expect(await f.put('sessions', { device_id: 'stock', device_time: deviceTime, items: [morning] }))
+      .toMatchObject({ accepted_session_ids: ['morning'], refused: [] });
+    expect(await f.get('summary')).toMatchObject({ seconds: 1800, sessions: 1, tod: [1800, 0, 0, 0] });
+  });
+
+  it('moves nothing for a reported clock that is right, behind or a fault', async () => {
+    const f = await fixture();
+    const now = Date.parse('2026-10-24T18:00:00Z') / 1000;
+    // Each batch one 30-minute afternoon session; afternoon is where it stays.
+    const cases = [now + 30, now - 7200, now + 2 * 86400, 'soon'];
+    for (const [i, deviceTime] of cases.entries()) {
+      expect(await f.put('sessions', { device_id: 'stock', device_time: deviceTime,
+        items: [f.session(`s${i}`, `2026-10-24T1${2 + i}:00:00Z`, 1800)] }))
+        .toMatchObject({ refused: [] });
+    }
+    expect(await f.get('summary')).toMatchObject({ seconds: 7200, sessions: 4, tod: [0, 7200, 0, 0] });
+  });
+
+  it('moves a batch by the larger of the reported lead and its newest session\'s', async () => {
+    const f = await fixture();
+    // The reader reports a clock 30 minutes ahead, yet its session seems to end at 19:00Z: an hour ahead.
+    const late = f.session('late', '2026-10-24T18:30:00Z', 1800);
+    await f.put('sessions', { device_id: 'stock', device_time: Date.parse('2026-10-24T18:30:00Z') / 1000, items: [late] });
+    // Stored as 17:30-18:00Z.
+    expect(await f.get('summary')).toMatchObject({ seconds: 1800, tod: [0, 1800, 0, 0] });
+  });
+
   it('moves a whole batch back by one amount so equal sessions from a clock ahead stay distinct', async () => {
     const f = await fixture();
     // Server 18:00Z. Two 60-second sessions of one book that seem to end 90 and 210 seconds ahead.

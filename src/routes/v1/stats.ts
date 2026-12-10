@@ -140,7 +140,7 @@ export function statsRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
       return kosyncError(c, 403, 2003, 'Invalid request');
     }
     const userId = c.get('user').id;
-    const result = storeReadingSessions(db, userId, deviceId, body.items, now);
+    const result = storeReadingSessions(db, userId, deviceId, body.items, now, body.device_time);
     if (result.refused.length) {
       const reasons: Record<string, number> = {};
       for (const r of result.refused) reasons[r.reason] = (reasons[r.reason] ?? 0) + 1;
@@ -148,7 +148,8 @@ export function statsRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
     }
     if (result.clockLead > 0) {
       console.warn(JSON.stringify({ msg: 'reading sessions moved back to the server clock', user_id: userId,
-        device_id: deviceId, clock_lead_seconds: result.clockLead }));
+        device_id: deviceId, clock_lead_seconds: result.clockLead,
+        device_time_lead_seconds: Number.isSafeInteger(body.device_time) ? body.device_time - now : null }));
     }
     for (const document of new Set<string>(result.documents.map((d) => resolveDocument(db, userId, d)))) {
       void importBookorbitStats(db, userId, http, { document }).catch(() => {});
