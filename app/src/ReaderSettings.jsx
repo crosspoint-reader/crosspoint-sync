@@ -73,7 +73,6 @@ export default function ReaderSettings({ device, session }) {
     finally { setBusy(false) }
   }
   async function save() {
-    accountReadSeq.current++
     setBusy(true)
     setError('')
     try {
@@ -84,6 +83,7 @@ export default function ReaderSettings({ device, session }) {
         firmware_family: String(device.status.firmwareFamily ?? 'crosspoint'),
         firmware_version: String(device.status.version ?? 'unknown'),
       })
+      accountReadSeq.current++
       setSaved(result)
       setAccountError('')
       setPreview(null)
@@ -140,7 +140,8 @@ export default function ReaderSettings({ device, session }) {
       let after
       try { after = await reload() }
       catch (e) {
-        setMessage(`Reader settings may have changed, but the connection was lost before verification: ${e.message}`)
+        setItems(undefined)
+        setError(`Reader settings may have changed, but the connection was lost before verification: ${e.message}`)
         setPreview(null)
         return
       }
@@ -157,11 +158,11 @@ export default function ReaderSettings({ device, session }) {
     finally { setBusy(false) }
   }
   async function deleteSaved() {
-    accountReadSeq.current++
     setBusy(true)
     setError('')
     try {
       await api.deleteReaderSettings(session)
+      accountReadSeq.current++
       setSaved({ snapshot: null })
       setAccountError('')
       setPreview(null)

@@ -153,6 +153,9 @@ it('warns when a write cannot be verified after the reader disconnects', async (
   fireEvent.click(await screen.findByRole('button', { name: 'Apply 1 setting' }))
   expect(await screen.findByText(/may have changed, but the connection was lost before verification/)).toBeTruthy()
   expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.queryByRole('checkbox', { name: 'Hyphenation' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(await screen.findByRole('checkbox', { name: 'Hyphenation' })).toBeTruthy()
 })
 
 it('clears a stale loading error after Retry succeeds', async () => {
@@ -170,6 +173,17 @@ it('keeps a newly saved snapshot when an older account load finishes later', asy
   fireEvent.click(await screen.findByRole('button', { name: 'Sync settings' }))
   await screen.findByText(/Saved 2 settings/)
   finishLoad({ snapshot: null })
+  expect(await screen.findByRole('button', { name: 'Apply saved settings' })).toBeTruthy()
+})
+
+it('keeps a pending account load when saving fails before the account write', async () => {
+  let finishLoad
+  api.readerSettings.mockReturnValue(new Promise(resolve => { finishLoad = resolve }))
+  listReaderSettings.mockResolvedValueOnce(settings).mockRejectedValueOnce(new Error('Reader disconnected'))
+  render(<ReaderSettings device={reader} session={{ username: 'me' }} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Sync settings' }))
+  expect(await screen.findByText(/Reader disconnected/)).toBeTruthy()
+  finishLoad({ snapshot: { version: 1, settings: [] }, source_device: 'X3' })
   expect(await screen.findByRole('button', { name: 'Apply saved settings' })).toBeTruthy()
 })
 

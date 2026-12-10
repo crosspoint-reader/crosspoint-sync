@@ -62,6 +62,25 @@ describe('reader settings snapshot', () => {
     s.db.close();
   });
 
+  it('imports into an empty reading library that only has saved reader settings', async () => {
+    const source = makeTestApp();
+    const sourceUser = await registerUser(source.app);
+    const archive = await (await source.app.request('/api/v1/account/export', { headers: sourceUser.headers })).json();
+    const target = makeTestApp();
+    const targetUser = await registerUser(target.app);
+    expect((await target.app.request('/api/v1/account/reader-settings', {
+      method: 'PUT', headers: targetUser.headers,
+      body: JSON.stringify({ snapshot, source_device: 'X4', firmware_family: 'crosspoint', firmware_version: '2.0' }),
+    })).status).toBe(200);
+    expect((await target.app.request('/api/v1/account/import', {
+      method: 'POST', headers: targetUser.headers,
+      body: JSON.stringify({ archive, mode: 'empty' }),
+    })).status).toBe(200);
+    expect(await (await target.app.request('/api/v1/account/reader-settings', { headers: targetUser.headers })).json()).toEqual({ snapshot: null });
+    target.db.close();
+    source.db.close();
+  });
+
   it('rejects secret and unknown keys and exports, imports, and clears snapshots', async () => {
     const s = makeTestApp();
     const u = await registerUser(s.app);
