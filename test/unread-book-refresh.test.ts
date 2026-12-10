@@ -7,6 +7,7 @@ import { saveMatch, upsertAccount } from '../src/connectors/store.js';
 import { upsertProgress } from '../src/routes/kosync.js';
 
 const SEEKQUEL = 'https://api.seekquel.app/koreader';
+const MIRROR = 'https://mirror.test';
 
 function fakeTransport() {
   const calls: string[] = [];
@@ -25,8 +26,9 @@ async function setup() {
   const { app, db } = makeTestApp({}, { connectorTransport: fake.transport });
   const { username, headers } = await registerUser(app);
   const { id } = db.prepare('SELECT id FROM users WHERE username = ?').get(username) as { id: number };
-  // One connector keyed by our document hash, one that searches by title.
+  // Connectors keyed by our document hash (Seekquel, a kosync mirror), and one that searches by title.
   upsertAccount(db, id, 'seekquel', { server: SEEKQUEL, key: 'ABCD-EFGH-IJKL-MNOP' }, 'Seekquel');
+  upsertAccount(db, id, 'kosync', { server: MIRROR, username: 'reader', password: 'pw' }, null);
   upsertAccount(db, id, 'audiobookshelf', { server: 'abs.test', token: 'k' }, null);
   const matches = (document = DOC) =>
     db.prepare('SELECT connector_id, source FROM connector_matches WHERE user_id = ? AND document = ? ORDER BY connector_id')
@@ -49,21 +51,23 @@ describe('progress requests for a book the server has never seen', () => {
 
     expect(matches()).toEqual([]);
     expect(fake.calls.filter((u) => u.includes('abs.test'))).toEqual([]);
-    // Seekquel can still be asked: it knows books by our hash.
-    expect(fake.calls.filter((u) => u.startsWith(`${SEEKQUEL}/syncs/progress/${DOC}`))).toHaveLength(2);
+    // Seekquel only holds a place for a copy we sent it, so it isn't asked either.
+    expect(fake.calls.filter((u) => u.startsWith(SEEKQUEL))).toEqual([]);
+    // A kosync mirror can know a book first, so it still is.
+    expect(fake.calls.filter((u) => u.startsWith(`${MIRROR}/syncs/progress/${DOC}`))).toHaveLength(2);
   });
 
   it('keeps the match when the pull brings the book in', async () => {
     const { app, headers, fake, matches } = await setup();
-    fake.answer(`/syncs/progress/${DOC}`, {
-      document: DOC, progress: 'seekquel-linked-copy', percentage: 0.5, device: 'Seekquel', device_id: 'seekquel',
-      timestamp: 1_760_000_000,
+    fake.answer(`${MIRROR}/syncs/progress/${DOC}`, {
+      document: DOC, progress: '/body/DocFragment[4]/body/p[2]', percentage: 0.5, device: 'KOReader',
+      device_id: 'koreader-boox', timestamp: 1_760_000_000,
     });
 
     const got = (await (await app.request(`/syncs/progress/${DOC}`, { headers })).json()) as { percentage: number };
 
     expect(got.percentage).toBe(0.5);
-    expect(matches()).toEqual([{ connector_id: 'seekquel', source: 'auto' }]);
+    expect(matches()).toContainEqual({ connector_id: 'kosync', source: 'auto' });
   });
 
   it('drops a match an earlier request left for an unread book', async () => {
@@ -76,7 +80,7 @@ describe('progress requests for a book the server has never seen', () => {
   });
 
   it('still matches a book the user has read', async () => {
-    const { app, db, headers, userId, matches } = await setup();
+    const { app, db, headers, userId, fake, matches } = await setup();
     upsertProgress(db, {
       userId, document: DOC, deviceId: 'crosspoint-a1b2c3', device: 'CrossPoint', percentage: 0.2,
       progress: '/body/p[2]', position: null, metadata: null, updatedAt: 1_760_000_000,
@@ -85,6 +89,7 @@ describe('progress requests for a book the server has never seen', () => {
     await app.request(`/syncs/progress/${DOC}`, { headers });
 
     expect(matches().map((m) => m.connector_id)).toContain('seekquel');
+    expect(fake.calls.filter((u) => u.startsWith(`${SEEKQUEL}/syncs/progress/${DOC}`))).toHaveLength(1);
   });
 });
 
