@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { limitedCrossPaperCredit } from '../models/crosspaper-attribution.js';
+import { hasReadingData } from '../models/document.js';
 import { documentMeta, getMatchSnapshot, hasPathOnlyReader, setMatchSnapshot } from './store.js';
 import { ConnectorOperationError } from './types.js';
 import type {
@@ -335,6 +336,9 @@ async function pullProgress(
   if (!c) return null;
   const stockReaderSynced = () => ctx !== undefined && hasPathOnlyReader(ctx.db, ctx.userId, ctx.document ?? m.externalId);
   if (stockReaderSynced()) return null;
+  // Seekquel hands back a place only for a copy we sent it, so a book with no reading
+  // data here has none. Asking anyway costs a request per book a client looks up.
+  if (ctx && !hasReadingData(ctx.db, ctx.userId, ctx.document ?? m.externalId)) return null;
   const res = await http(`${c.server}/syncs/progress/${encodeURIComponent(m.externalId)}`, {
     method: 'GET',
     headers: headers(c),

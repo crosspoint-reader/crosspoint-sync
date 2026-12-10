@@ -404,6 +404,17 @@ describe('seekquel connector (end to end)', () => {
     expect(got.percentage).toBe(0.5);
   });
 
+  it('does not ask about a book with no reading data here', async () => {
+    const fake = fakeTransport();
+    const { db } = await linkSeekquel(fake);
+    const userId = (db.prepare('SELECT id FROM users LIMIT 1').get() as { id: number }).id;
+    fake.on(`/syncs/progress/${DOC}`, 200, { document: DOC, progress: 'seekquel-linked-copy', percentage: 0.5, device: 'Seekquel', device_id: 'seekquel', timestamp: 1_760_000_000 });
+    const linkCalls = fake.calls.length;
+
+    expect(await seekquelConnector.pullProgress!(CRED, MATCH, fake.transport, 0, { db, userId, document: DOC })).toBeNull();
+    expect(fake.calls).toHaveLength(linkCalls);
+  });
+
   it('checks the book under our own id, and again once Seekquel has answered', async () => {
     const fake = fakeTransport();
     const { db } = await linkSeekquel(fake);
@@ -411,6 +422,7 @@ describe('seekquel connector (end to end)', () => {
     const OTHER = 'f'.repeat(32);
     const stock = (document: string) => upsertProgress(db, { userId, document, deviceId: 'kindle-paperwhite-uuid', device: 'Kindle', percentage: 0.2, progress: '/body/p[2]', position: null, metadata: null, updatedAt: 1_760_000_000 });
     fake.on(`/syncs/progress/${DOC}`, 200, { document: DOC, progress: 'seekquel-linked-copy', percentage: 0.5, device: 'Seekquel', device_id: 'seekquel', timestamp: 1_760_000_000 });
+    upsertProgress(db, { userId, document: DOC, deviceId: 'crosspoint-a1b2c3', device: 'CrossPoint', percentage: 0.2, progress: '/body/p[2]', position: null, metadata: null, updatedAt: 1_760_000_000 });
 
     const linkCalls = fake.calls.length;
 
