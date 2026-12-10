@@ -159,3 +159,5 @@ models; account credentials, network addresses, hardware controls, and
 installed SD-card assets are never copied. The app reports settings the target
 cannot accept. The server stores one latest snapshot per sync account and
 includes it in account exports.
+The portable subset includes Library preferences such as **Move Finished Books
+to Read Folder**, along with display and reading preferences.

@@ -1228,9 +1228,12 @@ that account's previous snapshot:
 
 The response also has `saved_at` (Unix seconds). Both routes require normal
 account authentication and use `Cache-Control: no-store`. Only an explicit
-allowlist of portable display/reading settings is accepted. Credentials,
-network URLs, hardware controls, fonts, dictionaries, and arbitrary firmware
-keys are rejected. The app matches enum values by option label, checks the
+allowlist of portable display, reading, library, and system preferences is accepted.
+It includes `moveFinishedToReadFolder`, other Library behavior, file display,
+sleep timeout, status bar display, and OPDS filename format. Credentials,
+network URLs, hardware controls, installed font or dictionary choices,
+SD-card paths, location-specific clock settings, and arbitrary firmware keys
+are rejected. The app matches enum values by option label, checks the
 target's available keys and numeric ranges, previews skips, and applies only
 after confirmation. Reader firmware POST is not guaranteed atomic; the app
 reads settings back to report the result. The snapshot is included in account

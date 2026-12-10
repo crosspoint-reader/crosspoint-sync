@@ -3,9 +3,17 @@ export const PORTABLE_READER_SETTINGS = new Set([
   'sleepScreen', 'sleepScreenCoverMode', 'sleepScreenCoverFilter', 'quickResumeSleepScreen',
   'hideBatteryPercentage', 'refreshFrequency', 'uiTheme', 'screenInverted',
   'fontSize', 'lineHeight', 'wordSpacing', 'characterSpacing', 'screenMargin',
-  'paragraphAlignment', 'embeddedStyle', 'focusReadingEnabled', 'hyphenationEnabled',
+  'paragraphAlignment', 'embeddedStyle', 'publisherFonts', 'focusReadingEnabled', 'hyphenationEnabled',
+  'orientation',
   'extraParagraphSpacing', 'paragraphIndentSpaces', 'textAntiAliasing',
   'imageRendering', 'readerMenuStyle', 'vocabularyHistoryEnabled',
+  'sleepTimeoutMinutes', 'showHiddenFiles', 'showFileExtensions',
+  'libraryUseMetadata', 'libraryRecentOpenedOnly', 'removeReadBooksFromRecents',
+  'moveFinishedToReadFolder', 'opdsFilenameFormat',
+  'statusBarChapterPageCount', 'statusBarBookProgressPercentage',
+  'statusBarProgressBar', 'statusBarProgressBarThickness', 'statusBarTitle',
+  'statusBarBattery', 'xtcStatusBarMode', 'statusBarClock', 'clockFormat',
+  'clockShowHeader',
 ]);
 
 export type SavedSetting = { key: string; type: 'toggle' | 'enum' | 'value'; value: number; option?: string };

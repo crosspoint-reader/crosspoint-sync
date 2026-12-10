@@ -7,6 +7,26 @@ const snapshot = { version: 1, settings: [
 ] };
 
 describe('reader settings snapshot', () => {
+  it('accepts the move finished books setting in account snapshots', async () => {
+    const s = makeTestApp();
+    const u = await registerUser(s.app);
+    const snapshot = { version: 1, settings: [
+      { key: 'moveFinishedToReadFolder', type: 'toggle', value: 1 },
+      { key: 'libraryUseMetadata', type: 'toggle', value: 1 },
+      { key: 'showFileExtensions', type: 'toggle', value: 1 },
+      { key: 'sleepTimeoutMinutes', type: 'value', value: 15 },
+      { key: 'statusBarBattery', type: 'toggle', value: 1 },
+      { key: 'opdsFilenameFormat', type: 'enum', value: 1, option: 'Title — Author' },
+    ] };
+    const response = await s.app.request('/api/v1/account/reader-settings', {
+      method: 'PUT', headers: u.headers,
+      body: JSON.stringify({ snapshot, source_device: 'X4', firmware_family: 'crosspoint', firmware_version: '2.0' }),
+    });
+    expect(response.status).toBe(200);
+    expect((await (await s.app.request('/api/v1/account/reader-settings', { headers: u.headers })).json()).snapshot).toEqual(snapshot);
+    s.db.close();
+  });
+
   it('saves one private snapshot and replaces it', async () => {
     const s = makeTestApp();
     const owner = await registerUser(s.app);
