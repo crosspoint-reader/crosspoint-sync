@@ -12,7 +12,7 @@ import { goalTarget, goalYear, goalTimezone, readingGoals } from '../../models/r
 import { includeCrossPaperFinished, setIncludeCrossPaperFinished } from '../../models/crosspaper-counts.js';
 import { claimMasterAccount, issueMasterToken, setSessionCookie } from '../auth.js';
 import { decryptSecret } from '../../crypto/secrets.js';
-import { validateSnapshot } from '../../models/reader-settings.js';
+import { validateSnapshot, validReaderSettingsMetadata } from '../../models/reader-settings.js';
 
 /**
  * The signed-in sync account, for the app (which signs in with the sync
@@ -44,7 +44,7 @@ export function meRoutes(db: DB, basePath = ''): Hono<AppEnv> {
     if (!body || typeof body !== 'object' || Array.isArray(body)) return c.json({ message: 'Invalid settings snapshot.' }, 400);
     const snapshot = validateSnapshot(body.snapshot);
     const fields = ['source_device', 'firmware_family', 'firmware_version'] as const;
-    if (!snapshot || JSON.stringify(snapshot).length > 12_000 || fields.some(k => typeof body[k] !== 'string' || !body[k] || String(body[k]).length > 80 || /[\p{Cc}]/u.test(String(body[k])))) {
+    if (!snapshot || JSON.stringify(snapshot).length > 12_000 || fields.some(k => !validReaderSettingsMetadata(body[k]))) {
       return c.json({ message: 'Invalid settings snapshot.' }, 400);
     }
     const savedAt = Math.floor(Date.now() / 1000);

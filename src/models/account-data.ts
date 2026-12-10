@@ -6,7 +6,7 @@ import { goalTarget, goalYear } from './reading-goals.js';
 import { cleanDisplayName } from '../routes/profile.js';
 import { seedStatsCounters } from './stats-counters.js';
 import { parseCounterId } from './stats.js';
-import { validateSnapshot } from './reader-settings.js';
+import { validateSnapshot, validReaderSettingsMetadata } from './reader-settings.js';
 
 // Only portable reading data belongs here; never authentication, secrets, queues or caches.
 export const ACCOUNT_TABLES = [
@@ -92,7 +92,7 @@ export function importAccountData(db: DB, userId: number, input: unknown, replac
       if (table === 'reader_settings_snapshot') {
         let parsed: unknown;
         try { parsed = JSON.parse(String(row.snapshot)); } catch { return invalid('Invalid reader settings snapshot.'); }
-        if (rows.length > 1 || typeof row.snapshot !== 'string' || row.snapshot.length > 12_000 || !validateSnapshot(parsed) || typeof row.source_device !== 'string' || row.source_device.length > 80 || typeof row.firmware_family !== 'string' || row.firmware_family.length > 80 || typeof row.firmware_version !== 'string' || row.firmware_version.length > 80) return invalid('Invalid reader settings snapshot.');
+        if (rows.length > 1 || typeof row.snapshot !== 'string' || row.snapshot.length > 12_000 || !validateSnapshot(parsed) || !['source_device', 'firmware_family', 'firmware_version'].every(key => validReaderSettingsMetadata(row[key]))) return invalid('Invalid reader settings snapshot.');
       }
       if ('seconds' in row && (Number(row.seconds) < 0 || Number(row.seconds) > 4294967295)) return invalid(`Invalid seconds in ${table}.`);
       if ('date' in row && (typeof row.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(row.date) || !Number.isFinite(Date.parse(row.date)) || new Date(row.date).toISOString().slice(0, 10) !== row.date)) return invalid(`Invalid date in ${table}.`);

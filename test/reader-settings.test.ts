@@ -92,9 +92,16 @@ describe('reader settings snapshot', () => {
     const put = (value: unknown) => s.app.request(path, { method: 'PUT', headers: u.headers, body: JSON.stringify({ snapshot: value, source_device: 'X4', firmware_family: 'crosspoint', firmware_version: '2.0' }) });
     expect((await put({ ...snapshot, password: 'secret' })).status).toBe(400);
     expect((await put({ version: 1, settings: [{ key: 'fontSize', type: 'enum', value: 0 }] })).status).toBe(400);
+    for (const type of [['toggle'], { toString: null }]) {
+      expect((await put({ version: 1, settings: [{ key: 'hyphenationEnabled', type, value: 1 }] })).status).toBe(400);
+    }
     const archive = await (await s.app.request('/api/v1/account/export', { headers: u.headers })).json();
     archive.data.reader_settings_snapshot = [{ snapshot: '{broken', source_device: 'X4', firmware_family: 'crosspoint', firmware_version: '2.0', saved_at: 1 }];
     expect((await s.app.request('/api/v1/account/import', { method: 'POST', headers: u.headers, body: JSON.stringify({ archive, mode: 'replace' }) })).status).toBe(400);
+    for (const source_device of ['', 'X4\n']) {
+      archive.data.reader_settings_snapshot = [{ snapshot: JSON.stringify(snapshot), source_device, firmware_family: 'crosspoint', firmware_version: '2.0', saved_at: 1 }];
+      expect((await s.app.request('/api/v1/account/import', { method: 'POST', headers: u.headers, body: JSON.stringify({ archive, mode: 'replace' }) })).status).toBe(400);
+    }
     s.db.close();
   });
 });

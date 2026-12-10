@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from './api.js'
 import { listReaderSettings, updateReaderSettings } from './device.js'
 import { makeSnapshot, planSettingsApply } from './readerSettings.js'
@@ -12,6 +12,8 @@ export default function ReaderSettings({ device, session }) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  const [accountError, setAccountError] = useState('')
+  const accountReadSeq = useRef(0)
   const base = device.state === 'ok' ? device.base : null
 
   async function reload() {
@@ -28,30 +30,50 @@ export default function ReaderSettings({ device, session }) {
     if (base) listReaderSettings(base).then(v => { if (live) setItems(v) }, e => { if (live) setError(e.message) })
     return () => { live = false }
   }, [base])
+  async function loadSaved() {
+    const seq = ++accountReadSeq.current
+    setAccountError('')
+    try {
+      const value = await api.readerSettings(session)
+      if (seq === accountReadSeq.current) setSaved(value)
+    } catch (e) {
+      if (seq === accountReadSeq.current) setAccountError(e.message)
+    }
+  }
   useEffect(() => {
-    let live = true
     setSaved(null)
-    if (session) api.readerSettings(session).then(v => { if (live) setSaved(v) }, e => { if (live) setError(e.message) })
-    return () => { live = false }
+    setAccountError('')
+    if (session) loadSaved()
+    return () => { accountReadSeq.current++ }
   }, [session?.username, session?.server])
 
   async function change(key, value) {
     setBusy(true)
     setError('')
     setMessage('')
+    let writeError
+    try { await updateReaderSettings(base, { [key]: value }) }
+    catch (e) { writeError = e }
     try {
-      await updateReaderSettings(base, { [key]: value })
       const next = await reload()
-      if (next?.find(item => item.key === key)?.value !== value) {
-        setError('Reader did not apply the requested setting.')
-        return false
+      const current = next?.find(item => item.key === key)
+      if (!current) {
+        setItems(undefined)
+        setError('Could not verify the reader setting. Retry to load current settings.')
+        return null
       }
-      setMessage('Reader setting updated')
-      return true
-    } catch (e) { setError(e.message); return false }
+      if (current.value !== value) setError(writeError?.message ?? 'Reader did not apply the requested setting.')
+      else setMessage('Reader setting updated')
+      return current.value
+    } catch (e) {
+      setItems(undefined)
+      setError(`Reader settings may have changed, but the connection was lost before verification: ${e.message}`)
+      return null
+    }
     finally { setBusy(false) }
   }
   async function save() {
+    accountReadSeq.current++
     setBusy(true)
     setError('')
     try {
@@ -63,6 +85,7 @@ export default function ReaderSettings({ device, session }) {
         firmware_version: String(device.status.version ?? 'unknown'),
       })
       setSaved(result)
+      setAccountError('')
       setPreview(null)
       setConfirmDelete(false)
       setMessage(`Saved ${snapshot.settings.length} settings to your account${omitted ? `; ${omitted} device-specific or private settings omitted` : ''}.`)
@@ -134,11 +157,13 @@ export default function ReaderSettings({ device, session }) {
     finally { setBusy(false) }
   }
   async function deleteSaved() {
+    accountReadSeq.current++
     setBusy(true)
     setError('')
     try {
       await api.deleteReaderSettings(session)
       setSaved({ snapshot: null })
+      setAccountError('')
       setPreview(null)
       setConfirmDelete(false)
       setMessage('Saved settings deleted from your sync server account. Settings on this reader are unchanged.')
@@ -153,6 +178,7 @@ export default function ReaderSettings({ device, session }) {
     {items === undefined && !error && <p role="status" className="text-sm text-stone-500">Loading reader settings…</p>}
     {items === null && <p className="text-sm text-amber-700">Update your reader firmware to manage settings in the app.</p>}
     {error && <p role="alert" className="text-sm text-red-700">{error} <button onClick={() => reload().catch(e => setError(e.message))} className="underline">Retry</button></p>}
+    {accountError && <p role="alert" className="text-sm text-red-700">{accountError} <button onClick={loadSaved} className="underline">Retry saved settings</button></p>}
     {message && <p role="status" className="text-sm text-brand-700">{message}</p>}
     {items?.length > 0 && <>
       {Object.entries(categories).map(([category, settings]) => <div key={category}>
@@ -172,12 +198,13 @@ export default function ReaderSettings({ device, session }) {
             <p className="mt-2 max-w-sm text-sm text-stone-500">Send settings previously saved to your sync server account to this reader. You’ll review changes before applying them.</p>
           </div>}
           {saved?.snapshot && <div>
-            <button type="button" disabled={busy} onClick={() => { setPreview(null); setConfirmDelete(true) }} className="h-11 rounded-xl px-3 text-sm font-semibold text-red-700 disabled:opacity-50">Delete saved settings</button>
+            <button type="button" disabled={busy} onClick={() => { setError(''); setPreview(null); setConfirmDelete(true) }} className="h-11 rounded-xl px-3 text-sm font-semibold text-red-700 disabled:opacity-50">Delete saved settings</button>
             <p className="mt-2 max-w-sm text-sm text-stone-500">Remove the saved copy from your sync server account. Settings already on this reader stay unchanged.</p>
           </div>}
         </div>
         {confirmDelete && <Sheet title="Delete saved settings" onClose={() => { if (!busy) setConfirmDelete(false) }}>
           <p className="mt-2 text-sm text-stone-600">Delete the saved copy from your sync server account? Settings already on this reader stay unchanged.</p>
+          {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
           <div className="sticky bottom-0 -mx-5 mt-5 flex gap-2 border-t border-stone-200 bg-stone-50 px-5 pt-3 pb-2 md:-mx-6 md:px-6">
             <button type="button" disabled={busy} onClick={deleteSaved} className="rounded-lg bg-red-700 px-3 py-2 font-semibold text-white disabled:opacity-50">Delete from sync account</button>
             <button type="button" disabled={busy} onClick={() => setConfirmDelete(false)} className="px-3 py-2">Cancel</button>
@@ -185,6 +212,7 @@ export default function ReaderSettings({ device, session }) {
         </Sheet>}
         {preview && <Sheet title="Apply saved settings" onClose={() => { if (!busy) setPreview(null) }}>
           <p className="mt-2 text-sm text-stone-500">From {saved.source_device} to this reader. Only these changes will be sent.</p>
+          {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
           {preview.apply.length > 0
             ? <ul className="mt-4 divide-y divide-stone-200 rounded-xl bg-white px-4 text-sm text-stone-900">{preview.apply.map(x => <li key={x.key} className="flex justify-between gap-4 py-3"><span>{x.name}</span><span className="text-right font-semibold">{x.before} → {x.after}</span></li>)}</ul>
             : <p className="mt-4 text-sm text-stone-600">No compatible changes to apply.</p>}
@@ -225,9 +253,10 @@ function SettingRow({ item, disabled, onChange, onInvalid }) {
           onInvalid()
           return
         }
-        if (!await onChange(n)) setDraft(item.value)
+        const actual = await onChange(n)
+        if (actual !== null) setDraft(actual)
       }} className="w-20 rounded-lg bg-stone-50 p-2 text-right" />
-      : item.type === 'string' ? <input id={`reader-setting-${item.key}`} aria-label={item.name} type="text" value={draft} disabled={disabled} onChange={e => setDraft(e.target.value)} onBlur={async () => { if (draft !== item.value && !await onChange(draft)) setDraft(item.value) }} className="w-1/2 rounded-lg bg-stone-50 p-2" />
+      : item.type === 'string' ? <input id={`reader-setting-${item.key}`} aria-label={item.name} type="text" value={draft} disabled={disabled} onChange={e => setDraft(e.target.value)} onBlur={async () => { if (draft !== item.value) { const actual = await onChange(draft); if (actual !== null) setDraft(actual) } }} className="w-1/2 rounded-lg bg-stone-50 p-2" />
       : <span className="text-stone-500">{String(item.value ?? '')}</span>}
   </div>
 }

@@ -614,7 +614,7 @@ export default function Send({ tab = '', session }) {
             <div className="max-w-3xl">
               <Device prefs={prefs} setPrefs={setPrefs} device={device} onRetry={() => setAttempt((a) => a + 1)} books={!tab} />
               {tab === 'settings' ? (
-                <ReaderSettings device={device} session={session} />
+                <ReaderSettings key={`${device.base ?? device.state}:${session?.server ?? ''}:${session?.username ?? ''}`} device={device} session={session} />
               ) : tab === 'fonts' ? (
                 <ReaderFonts base={device.base} device={device.status?.device} />
               ) : tab === 'plugins' ? (

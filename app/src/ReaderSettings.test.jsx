@@ -162,3 +162,66 @@ it('clears a stale loading error after Retry succeeds', async () => {
   await screen.findByText('Reader Font Size')
   expect(screen.queryByRole('alert')).toBeNull()
 })
+
+it('keeps a newly saved snapshot when an older account load finishes later', async () => {
+  let finishLoad
+  api.readerSettings.mockReturnValue(new Promise(resolve => { finishLoad = resolve }))
+  render(<ReaderSettings device={reader} session={{ username: 'me' }} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Sync settings' }))
+  await screen.findByText(/Saved 2 settings/)
+  finishLoad({ snapshot: null })
+  expect(await screen.findByRole('button', { name: 'Apply saved settings' })).toBeTruthy()
+})
+
+it('retries a failed account load', async () => {
+  api.readerSettings.mockRejectedValueOnce(new Error('Account unavailable'))
+    .mockResolvedValueOnce({ snapshot: { version: 1, settings: [] }, source_device: 'X3' })
+  render(<ReaderSettings device={reader} session={{ username: 'me' }} />)
+  expect(await screen.findByText(/Account unavailable/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Retry saved settings' }))
+  await screen.findByRole('button', { name: 'Apply saved settings' })
+  expect(api.readerSettings).toHaveBeenCalledTimes(2)
+})
+
+it('reads the actual setting after an ambiguous write failure', async () => {
+  const before = [{ ...settings[2] }]
+  const after = [{ ...settings[2], value: 'https://new.example' }]
+  listReaderSettings.mockResolvedValueOnce(before).mockResolvedValueOnce(after)
+  updateReaderSettings.mockRejectedValueOnce(new Error('Write timed out'))
+  render(<ReaderSettings device={reader} />)
+  const input = await screen.findByRole('textbox', { name: 'Sync server' })
+  fireEvent.change(input, { target: { value: 'https://new.example' } })
+  fireEvent.blur(input)
+  await waitFor(() => expect(input.value).toBe('https://new.example'))
+  expect(listReaderSettings).toHaveBeenCalledTimes(2)
+})
+
+it('hides unverified values when write and readback both fail', async () => {
+  listReaderSettings.mockResolvedValueOnce(settings).mockRejectedValueOnce(new Error('Reader disconnected'))
+  updateReaderSettings.mockRejectedValueOnce(new Error('Write timed out'))
+  render(<ReaderSettings device={reader} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Hyphenation' }))
+  expect(await screen.findByText(/may have changed/)).toBeTruthy()
+  expect(screen.queryByRole('checkbox', { name: 'Hyphenation' })).toBeNull()
+})
+
+it('shows deletion errors inside the confirmation sheet', async () => {
+  api.readerSettings.mockResolvedValue({ snapshot: { version: 1, settings: [] }, source_device: 'X3' })
+  api.deleteReaderSettings.mockRejectedValueOnce(new Error('Delete failed'))
+  render(<ReaderSettings device={reader} session={{ username: 'me' }} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete saved settings' }))
+  const sheet = screen.getByRole('dialog', { name: 'Delete saved settings' })
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Delete from sync account' }))
+  expect(await within(sheet).findByText('Delete failed')).toBeTruthy()
+})
+
+it('shows apply preflight errors inside the review sheet', async () => {
+  api.readerSettings.mockResolvedValue({ snapshot: { version: 1, settings: [{ key: 'fontSize', type: 'enum', value: 0, option: '12 pt' }] }, source_device: 'X3' })
+  listReaderSettings.mockResolvedValueOnce(settings).mockResolvedValueOnce(settings)
+    .mockRejectedValueOnce(new Error('Reader disconnected'))
+  render(<ReaderSettings device={reader} session={{ username: 'me' }} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Apply saved settings' }))
+  const sheet = await screen.findByRole('dialog', { name: 'Apply saved settings' })
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Apply 1 setting' }))
+  expect(await within(sheet).findByText('Reader disconnected')).toBeTruthy()
+})
