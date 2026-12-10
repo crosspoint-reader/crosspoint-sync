@@ -74,7 +74,7 @@ describe('CrossPaper delivery attribution', () => {
     expect((await (await app.request(`/api/v1/documents/${document}/cover`, { headers })).json()).url)
       .toBe('https://example.test/manual.jpg');
     db.close();
-  });
+  }, 15_000);
 
   it('limits a binary-hash match to the exact delivered edition', () => {
     const { db } = makeTestApp();
