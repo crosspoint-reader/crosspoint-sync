@@ -121,8 +121,13 @@ export default function ReaderSettings({ device, session }) {
         </div>
       </div>)}
       {session ? <div className="space-y-3 border-t border-stone-200 pt-5">
-        <button type="button" disabled={busy} onClick={save} className="h-11 rounded-xl bg-brand-500 px-4 text-sm font-semibold text-white disabled:opacity-50">Sync settings</button>
-        {saved?.snapshot && <button type="button" disabled={busy} onClick={openPreview} className="ml-2 h-11 rounded-xl px-3 text-sm font-semibold text-brand-700 disabled:opacity-50">Apply saved settings</button>}
+        <div className="flex flex-wrap items-start gap-3">
+          <div>
+            <button type="button" disabled={busy} onClick={save} className="h-11 rounded-xl bg-brand-500 px-4 text-sm font-semibold text-white disabled:opacity-50">Sync settings</button>
+            <p className="mt-2 max-w-sm text-sm text-stone-500">Save compatible settings from this reader to your sync server account. You can apply them to another reader later.</p>
+          </div>
+          {saved?.snapshot && <button type="button" disabled={busy} onClick={openPreview} className="h-11 rounded-xl px-3 text-sm font-semibold text-brand-700 disabled:opacity-50">Apply saved settings</button>}
+        </div>
         {preview && <div className="rounded-xl bg-stone-50 p-4 text-sm" role="dialog" aria-label="Apply saved settings preview">
           <p className="font-semibold">Apply settings from {saved.source_device}?</p>
           <p className="mt-1 text-stone-500">{preview.apply.length} compatible settings; {preview.skipped.length} skipped. Some settings may not sync across different hardware devices.</p>
