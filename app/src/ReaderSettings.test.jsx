@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 vi.mock('./device.js', () => ({ listReaderSettings: vi.fn(), updateReaderSettings: vi.fn() }))
-vi.mock('./api.js', () => ({ api: { readerSettings: vi.fn(), saveReaderSettings: vi.fn(), deleteReaderSettings: vi.fn() } }))
+vi.mock('./api.js', () => ({ isApp: false, api: { readerSettings: vi.fn(), saveReaderSettings: vi.fn(), deleteReaderSettings: vi.fn() } }))
 import ReaderSettings from './ReaderSettings.jsx'
 import { listReaderSettings, updateReaderSettings } from './device.js'
 import { api } from './api.js'
@@ -16,13 +16,14 @@ const settings = [
 ]
 beforeEach(() => {
   vi.resetAllMocks()
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
   listReaderSettings.mockResolvedValue(settings)
   updateReaderSettings.mockResolvedValue(undefined)
   api.readerSettings.mockResolvedValue({ snapshot: null })
   api.saveReaderSettings.mockImplementation(async (_, payload) => ({ ...payload, saved_at: 123 }))
   api.deleteReaderSettings.mockResolvedValue({ snapshot: null })
 })
-afterEach(cleanup)
+afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 it('shows a connected reader settings and changes one key in guest mode', async () => {
   render(<ReaderSettings device={reader} />)
@@ -36,7 +37,10 @@ it('saves a portable snapshot and requires a second tap to apply it', async () =
   api.readerSettings.mockResolvedValue({ snapshot: { version: 1, settings: [{ key: 'fontSize', type: 'enum', value: 0, option: '12 pt' }] }, source_device: 'X3' })
   render(<ReaderSettings device={reader} session={{ username: 'me' }} />)
   fireEvent.click(await screen.findByRole('button', { name: 'Apply saved settings' }))
-  expect(within(await screen.findByRole('dialog')).getByText(/Reader Font Size: 12 pt/)).toBeTruthy()
+  const review = await screen.findByRole('dialog', { name: 'Apply saved settings' })
+  expect(review.getAttribute('aria-modal')).toBe('true')
+  expect(within(review).getByText('Reader Font Size')).toBeTruthy()
+  expect(within(review).getByText('14 pt → 12 pt')).toBeTruthy()
   expect(updateReaderSettings).toHaveBeenCalledTimes(0)
   fireEvent.click(await screen.findByRole('button', { name: 'Apply 1 setting' }))
   await waitFor(() => expect(updateReaderSettings).toHaveBeenCalledWith('http://reader', { fontSize: 0 }))
@@ -50,7 +54,9 @@ it('explains and confirms deletion of the saved copy without changing the reader
   const session = { username: 'me' }
   render(<ReaderSettings device={reader} session={session} />)
   fireEvent.click(await screen.findByRole('button', { name: 'Delete saved settings' }))
-  expect(within(screen.getByRole('dialog', { name: 'Delete saved settings confirmation' })).getByText(/Settings already on this reader stay unchanged/)).toBeTruthy()
+  const confirmation = screen.getByRole('dialog', { name: 'Delete saved settings' })
+  expect(confirmation.getAttribute('aria-modal')).toBe('true')
+  expect(within(confirmation).getByText(/Settings already on this reader stay unchanged/)).toBeTruthy()
   expect(api.deleteReaderSettings).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: 'Delete from sync account' }))
   await waitFor(() => expect(api.deleteReaderSettings).toHaveBeenCalledWith(session))
@@ -67,7 +73,9 @@ it('does not add an unpreviewed setting if the reader changes before confirmatio
   listReaderSettings.mockResolvedValueOnce(initial).mockResolvedValueOnce(initial).mockResolvedValueOnce(settings)
   render(<ReaderSettings device={reader} session={{ username: 'me' }} />)
   fireEvent.click(await screen.findByRole('button', { name: 'Apply saved settings' }))
-  expect(within(await screen.findByRole('dialog')).getByText(/hyphenationEnabled: Already set/)).toBeTruthy()
+  const review = await screen.findByRole('dialog', { name: 'Apply saved settings' })
+  fireEvent.click(within(review).getByText('1 skipped setting'))
+  expect(within(review).getByText(/hyphenationEnabled: Already set/)).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Apply 1 setting' }))
   await waitFor(() => expect(updateReaderSettings).toHaveBeenCalled())
   expect(updateReaderSettings).toHaveBeenCalledWith('http://reader', { fontSize: 0 })

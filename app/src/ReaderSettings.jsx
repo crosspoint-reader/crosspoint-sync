@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from './api.js'
 import { listReaderSettings, updateReaderSettings } from './device.js'
 import { makeSnapshot, planSettingsApply } from './readerSettings.js'
+import { Sheet } from './ui.jsx'
 
 export default function ReaderSettings({ device, session }) {
   const [items, setItems] = useState()
@@ -68,9 +69,13 @@ export default function ReaderSettings({ device, session }) {
     setError('')
     try {
       const live = await reload()
-      const names = new Map(live.map(x => [x.key, x.name]))
+      const byKey = new Map(live.map(x => [x.key, x]))
       const plan = planSettingsApply(saved.snapshot, live)
-      setPreview({ ...plan, apply: plan.apply.map(x => ({ ...x, name: names.get(x.key) ?? x.key })) })
+      setPreview({ ...plan, apply: plan.apply.map(x => {
+        const current = byKey.get(x.key)
+        return { ...x, name: current?.name ?? x.key,
+          before: settingValueLabel(current, current.value), after: settingValueLabel(current, x.value) }
+      }) })
     }
     catch (e) { setError(e.message) }
     finally { setBusy(false) }
@@ -150,26 +155,37 @@ export default function ReaderSettings({ device, session }) {
             <p className="mt-2 max-w-sm text-sm text-stone-500">Remove the saved copy from your sync server account. Settings already on this reader stay unchanged.</p>
           </div>}
         </div>
-        {confirmDelete && <div role="dialog" aria-label="Delete saved settings confirmation" className="rounded-xl bg-stone-50 p-4 text-sm">
-          <p>Delete saved settings from your sync server account? Settings already on this reader stay unchanged.</p>
-          <div className="mt-3 flex gap-2">
+        {confirmDelete && <Sheet title="Delete saved settings" onClose={() => { if (!busy) setConfirmDelete(false) }}>
+          <p className="mt-2 text-sm text-stone-600">Delete the saved copy from your sync server account? Settings already on this reader stay unchanged.</p>
+          <div className="sticky bottom-0 -mx-5 mt-5 flex gap-2 border-t border-stone-200 bg-stone-50 px-5 pt-3 pb-2 md:-mx-6 md:px-6">
             <button type="button" disabled={busy} onClick={deleteSaved} className="rounded-lg bg-red-700 px-3 py-2 font-semibold text-white disabled:opacity-50">Delete from sync account</button>
             <button type="button" disabled={busy} onClick={() => setConfirmDelete(false)} className="px-3 py-2">Cancel</button>
           </div>
-        </div>}
-        {preview && <div className="rounded-xl bg-stone-50 p-4 text-sm" role="dialog" aria-label="Apply saved settings preview">
-          <p className="font-semibold">Apply settings from {saved.source_device}?</p>
-          <p className="mt-1 text-stone-500">{preview.apply.length} compatible settings; {preview.skipped.length} skipped. Some settings may not sync across different hardware devices.</p>
-          {preview.apply.length > 0 && <ul className="mt-2 list-inside list-disc text-stone-900">{preview.apply.map(x => <li key={x.key}>{x.name}: {x.type === 'enum' ? x.option : x.type === 'toggle' ? (x.value ? 'On' : 'Off') : x.value}</li>)}</ul>}
-          {preview.skipped.length > 0 && <ul className="mt-2 list-inside list-disc text-stone-600">{preview.skipped.map(x => <li key={x.key}>{x.key}: {x.reason}</li>)}</ul>}
-          <div className="mt-3 flex gap-2">
+        </Sheet>}
+        {preview && <Sheet title="Apply saved settings" onClose={() => { if (!busy) setPreview(null) }}>
+          <p className="mt-2 text-sm text-stone-500">From {saved.source_device} to this reader. Only these changes will be sent.</p>
+          {preview.apply.length > 0
+            ? <ul className="mt-4 divide-y divide-stone-200 rounded-xl bg-white px-4 text-sm text-stone-900">{preview.apply.map(x => <li key={x.key} className="flex justify-between gap-4 py-3"><span>{x.name}</span><span className="text-right font-semibold">{x.before} → {x.after}</span></li>)}</ul>
+            : <p className="mt-4 text-sm text-stone-600">No compatible changes to apply.</p>}
+          {preview.skipped.length > 0 && <details className="mt-4 text-sm text-stone-600">
+            <summary className="cursor-pointer">{preview.skipped.length} skipped {preview.skipped.length === 1 ? 'setting' : 'settings'}</summary>
+            <p className="mt-2">Some settings may not sync across different hardware devices.</p>
+            <ul className="mt-2 list-inside list-disc">{preview.skipped.map(x => <li key={x.key}>{x.key}: {x.reason}</li>)}</ul>
+          </details>}
+          <div className="sticky bottom-0 -mx-5 mt-5 flex gap-2 border-t border-stone-200 bg-stone-50 px-5 pt-3 pb-2 md:-mx-6 md:px-6">
             <button type="button" disabled={busy || !preview.apply.length} onClick={apply} className="rounded-lg bg-brand-500 px-3 py-2 font-semibold text-white disabled:opacity-50">Apply {preview.apply.length} {preview.apply.length === 1 ? 'setting' : 'settings'}</button>
-            <button type="button" onClick={() => setPreview(null)} className="px-3 py-2">Cancel</button>
+            <button type="button" disabled={busy} onClick={() => setPreview(null)} className="px-3 py-2">Cancel</button>
           </div>
-        </div>}
+        </Sheet>}
       </div> : <p className="text-sm text-stone-500">Sign in to save settings to your account and apply them to another reader.</p>}
     </>}
   </section>
+}
+
+function settingValueLabel(item, value) {
+  if (item.type === 'enum') return item.options?.[value] ?? String(value)
+  if (item.type === 'toggle') return value ? 'On' : 'Off'
+  return String(value)
 }
 
 function SettingRow({ item, disabled, onChange }) {
