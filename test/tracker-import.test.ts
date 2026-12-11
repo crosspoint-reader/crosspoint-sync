@@ -192,3 +192,8 @@ it('accepts every two-decimal rating, despite float rounding', () => {
   for (const n of [4.02, 4.25, 3.33, 0.07, 5]) expect(isValidRating(n)).toBe(true)
   for (const n of [4.025, 5.01, -1]) expect(isValidRating(n)).toBe(false)
 })
+
+it('imports a StoryGraph rating of 0 as not rated', () => {
+  const zero = Buffer.from(storyGraphSingleDates.toString().replace(',5.0,"Astonishing book."', ',0.0,"Astonishing book."'));
+  expect(readTrackerCsv(zero).books[1].user_rating).toBeNull();
+});

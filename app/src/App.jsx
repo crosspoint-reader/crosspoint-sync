@@ -574,7 +574,7 @@ function Home({ session, onSession, onLogout, theme }) {
         }}
       />
     )
-  else page = <Library session={session} books={books} summary={summary} activity={activity} tab={route === 'library' ? id : undefined} />
+  else page = <Library session={session} books={books} summary={summary} activity={activity} tab={route === 'library' ? id : undefined} onChange={reloadBooks} />
 
   return (
     <div className="app-layout min-h-screen-safe md:flex md:pl-60 lg:pl-64">

@@ -185,4 +185,14 @@ describe('ratings on the Finished shelf', () => {
     await waitFor(() => expect(queryByRole('radiogroup')).toBeNull())
     expect(getByRole('button', { name: 'Your rating for Finished on CrossInk: 5 of 5. Change' })).toBeTruthy()
   })
+
+  it('tells the app to reload books after a rating is saved', async () => {
+    api.setRating.mockResolvedValue({})
+    const onChange = vi.fn()
+    const { getByRole } = render(<Library session={session} books={[finished]} activity={{ books: [] }} onChange={onChange} />)
+    fireEvent.click(getByRole('button', { name: /^Finished/ }))
+    fireEvent.click(getByRole('button', { name: 'Rate Finished on CrossInk' }))
+    fireEvent.click(getByRole('radio', { name: 'Rate 3 stars, Liked it' }))
+    await waitFor(() => expect(onChange).toHaveBeenCalled())
+  })
 })

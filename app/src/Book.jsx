@@ -18,38 +18,56 @@ const calendarDate = (unix) => date(unix, { timeZone: 'UTC' })
 
 const RATING_WORDS = ['Not for me', 'It was okay', 'Liked it', 'Really liked it', 'Loved it']
 
+// One queue per book, outside the component: closing and reopening a rating sheet must not
+// let a newer save overtake an older one, since the server keeps whichever arrives last.
+const ratingSaves = new Map()
+function saveRating(session, document, rating) {
+  const save = (ratingSaves.get(document) ?? Promise.resolve()).catch(() => {}).then(() => api.setRating(session, document, rating))
+  ratingSaves.set(document, save)
+  save.finally(() => { if (ratingSaves.get(document) === save) ratingSaves.delete(document) }).catch(() => {})
+  return save
+}
+
 // The user's own rating: tap a star to set it, tap the same star again to clear it.
 // Imported halves and quarters show as partly filled stars. One Tab stop; arrow keys
 // move between stars, Enter or Space saves. Only a mouse hover previews: focus (keyboard,
 // VoiceOver) must not look like a saved rating.
 export function StarRating({ session, book, onChange }) {
-  const [value, setValue] = useState(book.user_rating ?? null)
+  // 0 is no rating: StoryGraph exports unrated books as 0.
+  const saved = book.user_rating || null
+  const [value, setValue] = useState(saved)
   const [hover, setHover] = useState(null)
   const [pop, setPop] = useState(null)
   const [announce, setAnnounce] = useState('')
   const stars = useRef([])
   const saving = useRef(0)
-  const queue = useRef(Promise.resolve()) // saves run one at a time, so the server keeps the last tap
-  useEffect(() => setValue(book.user_rating ?? null), [book.document, book.user_rating])
+  const docShown = useRef(book.document)
+  docShown.current = book.document
+  const confirmed = useRef(saved) // the last rating the server accepted: failures roll back to it
+  useEffect(() => {
+    setValue(saved)
+    confirmed.current = saved
+  }, [book.document, saved])
+  // Leaving the book or closing the sheet: late results must not touch what is shown next.
+  useEffect(() => () => { saving.current++ }, [book.document])
   const shown = hover ?? value ?? 0
   const whole = value === null ? null : Math.max(1, Math.floor(value))
   async function rate(n) {
-    const next = value === n ? null : n
-    const before = value
+    const next = whole === n ? null : n // the checked star clears, also for an imported 3.5
     setHover(null) // a tap leaves focus (and WebKit's emulated hover) on the star
     setValue(next)
     setPop(next)
     const seq = ++saving.current
+    const doc = book.document
     try {
-      const save = queue.current.catch(() => {}).then(() => api.setRating(session, book.document, next))
-      queue.current = save
-      await save
+      await saveRating(session, doc, next)
+      if (docShown.current === doc) confirmed.current = next // saves land in tap order, so each success is the server's value
       if (seq !== saving.current) return // a later tap owns the outcome
       setAnnounce(next ? `Rated ${next} star${next > 1 ? 's' : ''}, ${RATING_WORDS[next - 1]}` : 'Rating cleared')
       onChange?.(next)
     } catch (err) {
       if (seq !== saving.current) return
-      setValue(before)
+      setValue(confirmed.current)
       notify({ error: true, title: "Couldn't save your rating", detail: err.message })
     }
   }
@@ -77,7 +95,7 @@ export function StarRating({ session, book, onChange }) {
               role="radio"
               tabIndex={n === (whole ?? 1) ? 0 : -1}
               aria-checked={whole === n}
-              aria-label={value === n ? `${n} star${n > 1 ? 's' : ''}, ${RATING_WORDS[n - 1]}, tap again to clear` : `Rate ${n} star${n > 1 ? 's' : ''}, ${RATING_WORDS[n - 1]}`}
+              aria-label={whole === n ? `${n} star${n > 1 ? 's' : ''}, ${RATING_WORDS[n - 1]}, tap again to clear` : `Rate ${n} star${n > 1 ? 's' : ''}, ${RATING_WORDS[n - 1]}`}
               onMouseEnter={() => setHover(n)}
               onClick={() => rate(n)}
               className={`relative grid size-11 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-brand-500/60 motion-safe:transition motion-safe:active:scale-90`}
@@ -86,10 +104,13 @@ export function StarRating({ session, book, onChange }) {
               <span
                 aria-hidden
                 className={`absolute inset-0 grid place-items-center motion-safe:transition-transform motion-safe:duration-300 ${pop !== null && n <= pop ? 'motion-safe:scale-110' : ''}`}
-                style={{ clipPath: `inset(0 ${(1 - fill) * 100}% 0 0)`, transitionDelay: `${(n - 1) * 30}ms` }}
+                style={{ transitionDelay: `${(n - 1) * 30}ms` }}
                 onTransitionEnd={() => setPop(null)}
               >
-                <Star className={`size-6 ${hover ? 'text-amber-400' : 'text-amber-500'}`} fill="currentColor" strokeWidth={1.5} />
+                {/* Clipped at the star's own size, so 3.25 fills a quarter of the star. */}
+                <span className="block size-6" style={{ clipPath: `inset(0 ${(1 - fill) * 100}% 0 0)` }}>
+                  <Star className={`size-6 ${hover ? 'text-amber-400' : 'text-amber-500'}`} fill="currentColor" strokeWidth={1.5} />
+                </span>
               </span>
             </button>
           )

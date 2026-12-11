@@ -357,3 +357,73 @@ it('builds the progress card from the book, its activity and device stats', asyn
     pages: 'Page 124 of 200', left: null, tiles: [['days reading', '9'], ['started', expect.any(String)]],
   })
 })
+
+it('rolls back to the last saved rating when queued saves fail', async () => {
+  let failFirst
+  api.setRating.mockReturnValueOnce(new Promise((_, reject) => { failFirst = reject })).mockRejectedValueOnce(new Error('offline'))
+  render(<Book session={{}} book={{ ...book, status: 'finished' }} books={[book]} onChange={vi.fn()} />)
+  fireEvent.click(screen.getByRole('radio', { name: 'Rate 2 stars, It was okay' }))
+  fireEvent.click(screen.getByRole('radio', { name: 'Rate 4 stars, Really liked it' }))
+  failFirst(new Error('offline'))
+  await waitFor(() => expect(screen.getByText('Not rated yet')).toBeTruthy()) // not the unsaved 2
+})
+
+it('rolls back to a queued save that did succeed', async () => {
+  api.setRating.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('offline'))
+  render(<Book session={{}} book={{ ...book, status: 'finished' }} books={[book]} onChange={vi.fn()} />)
+  fireEvent.click(screen.getByRole('radio', { name: 'Rate 2 stars, It was okay' }))
+  fireEvent.click(screen.getByRole('radio', { name: 'Rate 4 stars, Really liked it' }))
+  await waitFor(() => expect(api.setRating).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(screen.getByText('Your rating: 2 of 5 stars, It was okay')).toBeTruthy())
+})
+
+it('clears an imported half rating with its checked star', async () => {
+  api.setRating.mockResolvedValue({})
+  render(<Book session={{}} book={{ ...book, status: 'finished', user_rating: 3.5 }} books={[book]} onChange={vi.fn()} />)
+  const checked = screen.getByRole('radio', { name: '3 stars, Liked it, tap again to clear' })
+  expect(checked.getAttribute('aria-checked')).toBe('true')
+  fireEvent.click(checked)
+  await waitFor(() => expect(api.setRating).toHaveBeenLastCalledWith({}, 'book', null))
+})
+
+it('treats an imported 0 as not rated', () => {
+  render(<Book session={{}} book={{ ...book, status: 'finished', user_rating: 0 }} books={[book]} onChange={vi.fn()} />)
+  expect(screen.getByText('Not rated yet')).toBeTruthy()
+  expect(screen.getAllByRole('radio').some((r) => r.getAttribute('aria-checked') === 'true')).toBe(false)
+})
+
+it('clips a quarter star at the star size, not the button size', () => {
+  const { container } = render(<Book session={{}} book={{ ...book, status: 'finished', user_rating: 3.25 }} books={[book]} onChange={vi.fn()} />)
+  const clips = [...container.querySelectorAll('[role="radio"] [style*="clip-path"]')]
+  expect(clips[3].style.clipPath).toBe('inset(0 75% 0 0)')
+  expect(clips[3].className).toContain('size-6')
+})
+
+it('keeps tap order when the sheet is closed and reopened mid-save', async () => {
+  let finishFirst
+  api.setRating.mockReturnValueOnce(new Promise((resolve) => { finishFirst = resolve })).mockResolvedValueOnce({})
+  const b = { ...book, document: 'reopen', status: 'finished' }
+  const first = render(<Book session={{}} book={b} books={[b]} onChange={vi.fn()} />)
+  fireEvent.click(screen.getByRole('radio', { name: 'Rate 2 stars, It was okay' }))
+  first.unmount()
+  render(<Book session={{}} book={b} books={[b]} onChange={vi.fn()} />)
+  fireEvent.click(screen.getByRole('radio', { name: 'Rate 4 stars, Really liked it' }))
+  await new Promise((r) => setTimeout(r, 0))
+  expect(api.setRating).toHaveBeenCalledTimes(1)
+  finishFirst({})
+  await waitFor(() => expect(api.setRating).toHaveBeenLastCalledWith({}, 'reopen', 4))
+})
+
+it('ignores a late result for the book shown before', async () => {
+  let failA
+  api.setRating.mockReturnValueOnce(new Promise((_, reject) => { failA = reject }))
+  const a = { ...book, document: 'a', status: 'finished' }
+  const b = { ...book, document: 'b', status: 'finished', user_rating: 4 }
+  const view = render(<Book session={{}} book={a} books={[a]} onChange={vi.fn()} />)
+  fireEvent.click(screen.getByRole('radio', { name: 'Rate 2 stars, It was okay' }))
+  view.rerender(<Book session={{}} book={b} books={[b]} onChange={vi.fn()} />)
+  failA(new Error('offline'))
+  await new Promise((r) => setTimeout(r, 0))
+  expect(screen.getByText('Your rating: 4 of 5 stars, Really liked it')).toBeTruthy()
+  expect(screen.queryByRole('alert')).toBeNull()
+})

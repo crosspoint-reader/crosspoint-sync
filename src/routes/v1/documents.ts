@@ -160,7 +160,7 @@ export function documentRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
       return kosyncError(c, 403, 2003, 'Invalid request');
     }
     const rating = (body as Record<string, unknown> | null)?.rating;
-    const valid = rating === null || (typeof rating === 'number' && rating > 0 && isValidRating(rating));
+    const valid = rating === null || (typeof rating === 'number' && rating >= 0.5 && isValidRating(rating));
     if (!isValidDocument(param) || !valid) return kosyncError(c, 403, 2003, 'Invalid request');
     const user = c.get('user');
     const document = resolveDocument(db, user.id, param);

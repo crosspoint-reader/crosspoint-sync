@@ -59,10 +59,10 @@ function MiniStars({ value }) {
 
 // Finished and abandoned books show your rating (or a "Rate" button) on the author line.
 // Rating happens in a sheet with the book page's full-size stars.
-function RowRating({ session, book }) {
-  const [rating, setRating] = useState(book.user_rating ?? null)
+function RowRating({ session, book, onChange }) {
+  const [rating, setRating] = useState(book.user_rating || null)
   const [open, setOpen] = useState(false)
-  useEffect(() => setRating(book.user_rating ?? null), [book.user_rating])
+  useEffect(() => setRating(book.user_rating || null), [book.user_rating])
   const title = book.title || 'this book'
   return (
     <>
@@ -79,14 +79,14 @@ function RowRating({ session, book }) {
       {open && (
         <Sheet title={title} onClose={() => setOpen(false)}>
           <p className="text-sm text-stone-500">How was it?</p>
-          <StarRating session={session} book={{ ...book, user_rating: rating }} onChange={(next) => { setRating(next); if (next) setOpen(false) }} />
+          <StarRating session={session} book={{ ...book, user_rating: rating }} onChange={(next) => { setRating(next); if (next) setOpen(false); onChange?.() }} />
         </Sheet>
       )}
     </>
   )
 }
 
-function Row({ session, book }) {
+function Row({ session, book, onChange }) {
   const rate = book.status === 'finished' || book.status === 'dnf'
   return (
     // The link covers the whole row; the stars sit above it so they stay tappable.
@@ -100,7 +100,7 @@ function Row({ session, book }) {
           <span className="w-9 text-right font-mono text-[0.7rem] text-stone-500">{pct(book.percentage)}</span>
         </div>}
       </div>
-      {rate && <RowRating session={session} book={book} />}
+      {rate && <RowRating session={session} book={book} onChange={onChange} />}
     </div>
   )
 }
@@ -118,7 +118,7 @@ function sortForTab(list, tab, activity) {
   return [...list].sort((a, b) => key(b) - key(a))
 }
 
-export default function Library({ session, books, summary, activity, tab: initialTab }) {
+export default function Library({ session, books, summary, activity, tab: initialTab, onChange }) {
   const includeCrossPaper = useIncludeCrossPaperInFinishedBooks(session)
   const [tab, setTabState] = useState(STATUS.some((s) => s.id === initialTab) ? initialTab : 'reading')
   // The Library nav link (#/) keeps this page mounted: follow the URL back to Reading.
@@ -206,7 +206,7 @@ export default function Library({ session, books, summary, activity, tab: initia
         {tab !== 'reading' && shown.length > 0 && (
           <div className="divide-y divide-stone-200 md:mt-8 md:grid md:grid-cols-4 md:gap-x-6 md:gap-y-8 md:divide-y-0 lg:grid-cols-5 xl:grid-cols-6">
             {shown.map((b) => (
-              <Row key={b.document} session={session} book={b} />
+              <Row key={b.document} session={session} book={b} onChange={onChange} />
             ))}
           </div>
         )}

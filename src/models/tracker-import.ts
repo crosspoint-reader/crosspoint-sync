@@ -119,7 +119,7 @@ export function readTrackerCsv(bytes: Buffer): Tracker {
     if (Number(r['Read Count']) > 1) warnings.add('For reread books, only the latest available reading period is imported.');
     if (status !== 'finished') finished_date = null;
     const rawRating = (source === 'Goodreads' ? r['My Rating'] : r['Star Rating']) || '';
-    const user_rating = rawRating && !(source === 'Goodreads' && Number(rawRating) === 0) ? Number(rawRating) : null;
+    const user_rating = rawRating && Number(rawRating) !== 0 ? Number(rawRating) : null; // 0 is "not rated" in Goodreads and StoryGraph
     if (user_rating !== null && (!/^\d(?:\.\d{1,2})?$/.test(rawRating) || !isValidRating(user_rating))) fail(`Invalid rating on CSV row ${index + 2}.`);
     const rawPages = r['Number of Pages'] || '';
     const page_count = rawPages ? Number(rawPages) : null;
