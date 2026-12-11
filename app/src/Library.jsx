@@ -71,7 +71,7 @@ function RowRating({ session, book }) {
         onClick={() => setOpen(true)}
         aria-label={rating ? `Your rating for ${title}: ${rating} of 5. Change` : `Rate ${title}`}
         className={`relative z-10 inline-flex h-8 shrink-0 items-center gap-1 self-center rounded-full text-xs font-medium outline-none transition focus-visible:ring-2 focus-visible:ring-brand-500/60 md:self-start ${
-          rating ? 'px-1.5 active:bg-stone-100' : 'border border-stone-200 bg-white/60 px-3 text-stone-600 active:bg-stone-100 md:hover:border-stone-300'
+          rating ? 'px-1.5 active:bg-stone-100' : 'border border-stone-200 bg-surface/60 px-3 text-stone-600 active:bg-stone-100 md:hover:border-stone-300'
         }`}
       >
         {rating ? <MiniStars value={rating} /> : <><Star className="size-3.5 text-stone-400" strokeWidth={1.75} />Rate</>}
