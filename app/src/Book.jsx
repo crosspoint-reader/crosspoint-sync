@@ -21,6 +21,7 @@ const RATING_WORDS = ['Not for me', 'It was okay', 'Liked it', 'Really liked it'
 // One queue per book, outside the component: closing and reopening a rating sheet must not
 // let a newer save overtake an older one, since the server keeps whichever arrives last.
 const ratingSaves = new Map()
+const lastTap = new Map() // per book: only the newest tap reports back, even from a closed sheet
 function saveRating(session, document, rating) {
   const save = (ratingSaves.get(document) ?? Promise.resolve()).catch(() => {}).then(() => api.setRating(session, document, rating))
   ratingSaves.set(document, save)
@@ -59,15 +60,22 @@ export function StarRating({ session, book, onChange }) {
     setPop(next)
     const seq = ++saving.current
     const doc = book.document
+    const tap = {}
+    lastTap.set(doc, tap)
+    // here: still the control's newest tap, on screen. A closed sheet still reports the
+    // result to its parent and shows a failure, but leaves the screen alone.
+    const outcome = () => ({ latest: lastTap.get(doc) === tap, here: seq === saving.current })
     try {
       await saveRating(session, doc, next)
       if (docShown.current === doc) confirmed.current = next // saves land in tap order, so each success is the server's value
-      if (seq !== saving.current) return // a later tap owns the outcome
-      setAnnounce(next ? `Rated ${next} star${next > 1 ? 's' : ''}, ${RATING_WORDS[next - 1]}` : 'Rating cleared')
-      onChange?.(next)
+      const { latest, here } = outcome()
+      if (!latest) return // a later tap owns the outcome
+      if (here) setAnnounce(next ? `Rated ${next} star${next > 1 ? 's' : ''}, ${RATING_WORDS[next - 1]}` : 'Rating cleared')
+      onChange?.(next, here)
     } catch (err) {
-      if (seq !== saving.current) return
-      setValue(confirmed.current)
+      const { latest, here } = outcome()
+      if (!latest) return
+      if (here) setValue(confirmed.current)
       notify({ error: true, title: "Couldn't save your rating", detail: err.message })
     }
   }

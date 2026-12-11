@@ -79,7 +79,7 @@ function RowRating({ session, book, onChange }) {
       {open && (
         <Sheet title={title} onClose={() => setOpen(false)}>
           <p className="text-sm text-stone-500">How was it?</p>
-          <StarRating session={session} book={{ ...book, user_rating: rating }} onChange={(next) => { setRating(next); if (next) setOpen(false); onChange?.() }} />
+          <StarRating session={session} book={{ ...book, user_rating: rating }} onChange={(next, here) => { setRating(next); if (next && here) setOpen(false); onChange?.() }} />
         </Sheet>
       )}
     </>
