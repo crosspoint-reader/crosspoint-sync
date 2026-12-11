@@ -276,8 +276,11 @@ function useHash() {
   const [hash, setHash] = useState(location.hash)
   const from = useRef(isBook(location.hash) ? '#/' : location.hash || '#/')
   useEffect(() => {
-    const on = () => {
+    const on = (e) => {
+      // A page can update its own URL without a hashchange (Library tabs): take the URL just left.
+      const left = e?.oldURL ? new URL(e.oldURL).hash : ''
       if (!isBook(location.hash)) from.current = location.hash || '#/'
+      else if (!isBook(left)) from.current = left || '#/'
       setHash(location.hash)
       window.scrollTo(0, 0)
     }
@@ -571,7 +574,7 @@ function Home({ session, onSession, onLogout, theme }) {
         }}
       />
     )
-  else page = <Library session={session} books={books} summary={summary} activity={activity} />
+  else page = <Library session={session} books={books} summary={summary} activity={activity} tab={route === 'library' ? id : undefined} />
 
   return (
     <div className="app-layout min-h-screen-safe md:flex md:pl-60 lg:pl-64">
@@ -583,7 +586,7 @@ function Home({ session, onSession, onLogout, theme }) {
           </div>
         )}
         {/* Settings opens from the Library only; sub-screens have a back link instead. */}
-        {parts.length < 2 && NAV[0].active(route) && <SettingsLink />}
+        {(parts.length < 2 || route === 'library') && NAV[0].active(route) && <SettingsLink />}
         <RefreshPill active={booksLoading && !!books && !pulling} />
         <Toaster />
         {page}
