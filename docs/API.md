@@ -1208,3 +1208,47 @@ values are KOReader XPointers; PDF values are decimal page-number strings.
 The optional firmware `si`/`pc`/`pp` layout hints are absent for KOReader
 bookmarks. Firmware must handle those missing hints and the document's location
 format; server storage alone does not implement firmware navigation.
+
+## Reader settings snapshot
+
+The mobile app reads and edits a connected reader through the reader firmware's
+`GET /api/settings` and `POST /api/settings` while File Transfer or Calibre Wireless
+is open. These calls stay on the local network; this server never contacts the
+reader. Older reader firmware without the settings API cannot show settings in
+the app.
+
+`GET /api/v1/account/reader-settings` returns `{ "snapshot": null }` until the
+signed-in account has saved one. `PUT` accepts a versioned snapshot and replaces
+that account's previous snapshot:
+
+```json
+{
+  "snapshot": { "version": 1, "settings": [
+    { "key": "fontSize", "type": "enum", "value": 1, "option": "14 pt" },
+    { "key": "hyphenationEnabled", "type": "toggle", "value": 1 }
+  ] },
+  "source_device": "X4", "firmware_family": "crosspoint", "firmware_version": "2.0"
+}
+```
+
+`DELETE /api/v1/account/reader-settings` removes the signed-in account's saved
+snapshot and returns `{ "snapshot": null }`; it does not contact or change a
+reader. The `GET` and `PUT` responses also have `saved_at` (Unix seconds) when
+a snapshot exists. All three routes require normal
+account authentication and use `Cache-Control: no-store`. Only an explicit
+allowlist of portable display, reading, library, and system preferences is accepted.
+It includes `moveFinishedToReadFolder`, other Library behavior, file display,
+sleep timeout, status bar display, and OPDS filename format. Credentials,
+network URLs, hardware controls, installed font or dictionary choices,
+SD-card paths, location-specific clock settings, and arbitrary firmware keys
+are rejected. The app matches enum values by option label, checks the
+target's available keys and numeric ranges, previews skips, and applies only
+after confirmation. Reader firmware POST is not guaranteed atomic; the app
+reads settings back to report the result. The snapshot is included in account
+export/import and deleted with account data.
+
+Current CrossPoint/CrossInk firmware documents the local settings API. A
+future firmware enhancement could mark each setting as portable, sensitive,
+or hardware-specific and provide stable enum option IDs. That would let the
+app sync more settings across models and firmware languages safely; it is not
+required for this initial feature.

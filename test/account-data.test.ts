@@ -22,6 +22,10 @@ async function seed(s: Awaited<ReturnType<typeof fixture>>) {
   s.db.prepare('UPDATE users SET auto_pause_days = 7, profile_slug = ?, display_name = ? WHERE id = ?').run('source-profile', 'Jane Reader', s.id);
   s.db.prepare('INSERT INTO reading_goals (user_id,year,target) VALUES (?,2026,24)').run(s.id);
   s.db.prepare('INSERT INTO reader_history_pages VALUES (?, ?, 1, 100, 1760000000, 30)').run(s.id, DOC);
+  s.db.prepare('INSERT INTO reader_settings_snapshot VALUES (?, ?, ?, ?, ?, ?)').run(
+    s.id, JSON.stringify({ version: 1, settings: [{ key: 'hyphenationEnabled', type: 'toggle', value: 1 }] }),
+    'X4', 'crosspoint', '2.0', 1760000000,
+  );
   seedStatsCounters(s.db, s.id);
 }
 const archiveOf = async (s: Awaited<ReturnType<typeof fixture>>) => (await s.app.request('/api/v1/account/export', { headers: s.headers })).json();

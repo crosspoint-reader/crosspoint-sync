@@ -20,6 +20,7 @@ export function deleteKosyncUserData(db: DB, userId: number, username: string, {
     for (const table of [
       'sleep_backgrounds',
       'reading_goals',
+      'reader_settings_snapshot',
       'microblog_clipping_selections',
       'microblog_clipping_posts',
       'bookorbit_session_exports',

@@ -124,3 +124,22 @@ export async function readText(base, path) {
   const res = await downloadFile(base, path)
   return res.text()
 }
+
+export async function listReaderSettings(base) {
+  const res = await http(`${base}/api/settings`, { signal: AbortSignal.timeout(8000) })
+  if (res.status === 404) return null
+  if (!res.ok) throw new Error(`Couldn't load reader settings (${res.status})`)
+  const items = await res.json()
+  if (!Array.isArray(items) || !items.every(item => item && typeof item.key === 'string' && typeof item.name === 'string' && typeof item.type === 'string')) {
+    throw new Error('Reader returned invalid settings')
+  }
+  return items
+}
+
+export async function updateReaderSettings(base, patch) {
+  const res = await http(`${base}/api/settings`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch),
+    signal: AbortSignal.timeout(8000),
+  })
+  if (!res.ok) throw new Error((await res.text()).trim() || `Couldn't update reader settings (${res.status})`)
+}
