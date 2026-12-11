@@ -9,7 +9,10 @@ const logs = (progress) => progress.mock.calls.filter(([p]) => p.log).map(([p]) 
 
 it('returns the repaired file under the same name and logs what changed', async () => {
   const report = { issues: [{ field: 'title', problem: 'differs', was: 'hobbit_final_v2', now: 'The Hobbit' }, { field: 'isbn', problem: 'missing', was: null, now: null }], notes: ['Identified by ISBN'] }
-  http.mockResolvedValue(new Response('fixed', { headers: { 'x-report': encodeURIComponent(JSON.stringify(report)) } }))
+  const res = new Response('fixed', { headers: { 'x-report': encodeURIComponent(JSON.stringify(report)) } })
+  // Node's Response makes a Node Blob, which jsdom's File can't read (it stores "[object Blob]").
+  res.blob = async () => new Blob(['fixed'])
+  http.mockResolvedValue(res)
   const progress = vi.fn()
   const file = new File(['original'], 'hobbit.epub')
   const fixed = await repairEpub(file, progress)
