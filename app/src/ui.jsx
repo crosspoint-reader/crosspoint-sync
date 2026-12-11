@@ -85,7 +85,7 @@ export function Sheet({ title, onClose, children }) {
   }, [])
   return (
     <div className="sheet-layer fixed inset-0 z-40 flex items-end justify-center md:items-center" style={visible ?? undefined}>
-      <div className="absolute inset-0 bg-stone-950/40" onClick={onClose} />
+      <div className="absolute inset-0 bg-black/40" onClick={onClose} />
       <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} style={{
           ...(visible && { maxHeight: 'calc(100% - env(safe-area-inset-top) - 0.75rem)' }),
           // Over the keyboard the last row sits close to its bar; the home-indicator inset is hidden anyway.
