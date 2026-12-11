@@ -61,6 +61,18 @@ it('sets, clears and rolls back the user rating', async () => {
   await waitFor(() => expect(screen.getByText('Tap to rate')).toBeTruthy())
 })
 
+it('keeps the last tap when an earlier save fails late', async () => {
+  let failFirst
+  api.setRating.mockReturnValueOnce(new Promise((_, reject) => { failFirst = reject })).mockResolvedValueOnce({})
+  render(<Book session={{}} book={{ ...book, status: 'finished' }} books={[book]} onChange={vi.fn()} />)
+  fireEvent.click(screen.getByRole('radio', { name: '2 stars' }))
+  fireEvent.click(screen.getByRole('radio', { name: '4 stars' }))
+  await waitFor(() => expect(screen.getByText('Rated 4 stars')).toBeTruthy())
+  failFirst(new Error('offline'))
+  await new Promise((r) => setTimeout(r, 0))
+  expect(screen.getByText('Really liked it')).toBeTruthy()
+})
+
 it('shows the stars for finished and abandoned books, and books already rated', () => {
   const { rerender } = render(<Book session={{}} book={book} books={[book]} onChange={vi.fn()} />)
   expect(screen.queryByRole('radiogroup', { name: 'Your rating' })).toBeNull()

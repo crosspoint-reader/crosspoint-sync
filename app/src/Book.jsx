@@ -27,6 +27,7 @@ export function StarRating({ session, book, onChange }) {
   const [pop, setPop] = useState(null)
   const [announce, setAnnounce] = useState('')
   const stars = useRef([])
+  const saving = useRef(0)
   useEffect(() => setValue(book.user_rating ?? null), [book.document, book.user_rating])
   const shown = hover ?? value ?? 0
   const whole = value === null ? null : Math.max(1, Math.floor(value))
@@ -36,11 +37,14 @@ export function StarRating({ session, book, onChange }) {
     setHover(null) // a tap leaves focus (and WebKit's emulated hover) on the star
     setValue(next)
     setPop(next)
+    const seq = ++saving.current
     try {
       await api.setRating(session, book.document, next)
+      if (seq !== saving.current) return // a later tap owns the outcome
       setAnnounce(next ? `Rated ${next} star${next > 1 ? 's' : ''}` : 'Rating cleared')
       onChange?.(next)
     } catch (err) {
+      if (seq !== saving.current) return
       setValue(before)
       notify({ error: true, title: "Couldn't save your rating", detail: err.message })
     }
