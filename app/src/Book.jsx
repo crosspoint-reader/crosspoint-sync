@@ -20,7 +20,8 @@ const RATING_WORDS = ['Not for me', 'It was okay', 'Liked it', 'Really liked it'
 
 // The user's own rating: tap a star to set it, tap the same star again to clear it.
 // Imported halves and quarters show as partly filled stars. One Tab stop; arrow keys
-// move between stars, Enter or Space saves.
+// move between stars, Enter or Space saves. Only a mouse hover previews: focus (keyboard,
+// VoiceOver) must not look like a saved rating.
 export function StarRating({ session, book, onChange }) {
   const [value, setValue] = useState(book.user_rating ?? null)
   const [hover, setHover] = useState(null)
@@ -71,10 +72,8 @@ export function StarRating({ session, book, onChange }) {
               role="radio"
               tabIndex={n === (whole ?? 1) ? 0 : -1}
               aria-checked={whole === n}
-              aria-label={`${n} star${n > 1 ? 's' : ''}${value === n ? ', press again to clear' : ''}`}
+              aria-label={value === n ? `${n} star${n > 1 ? 's' : ''}, tap again to clear` : `Rate ${n} star${n > 1 ? 's' : ''}`}
               onMouseEnter={() => setHover(n)}
-              onFocus={(e) => e.target.matches(':focus-visible') && setHover(n)}
-              onBlur={() => setHover(null)}
               onClick={() => rate(n)}
               className={`relative grid size-11 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-brand-500/60 motion-safe:transition motion-safe:active:scale-90`}
             >
