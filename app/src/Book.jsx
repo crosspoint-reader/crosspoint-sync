@@ -42,7 +42,7 @@ export function StarRating({ session, book, onChange }) {
     try {
       await api.setRating(session, book.document, next)
       if (seq !== saving.current) return // a later tap owns the outcome
-      setAnnounce(next ? `Rated ${next} star${next > 1 ? 's' : ''}` : 'Rating cleared')
+      setAnnounce(next ? `Rated ${next} star${next > 1 ? 's' : ''}, ${RATING_WORDS[next - 1]}` : 'Rating cleared')
       onChange?.(next)
     } catch (err) {
       if (seq !== saving.current) return
@@ -72,7 +72,7 @@ export function StarRating({ session, book, onChange }) {
               role="radio"
               tabIndex={n === (whole ?? 1) ? 0 : -1}
               aria-checked={whole === n}
-              aria-label={value === n ? `${n} star${n > 1 ? 's' : ''}, tap again to clear` : `Rate ${n} star${n > 1 ? 's' : ''}`}
+              aria-label={value === n ? `${n} star${n > 1 ? 's' : ''}, ${RATING_WORDS[n - 1]}, tap again to clear` : `Rate ${n} star${n > 1 ? 's' : ''}, ${RATING_WORDS[n - 1]}`}
               onMouseEnter={() => setHover(n)}
               onClick={() => rate(n)}
               className={`relative grid size-11 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-brand-500/60 motion-safe:transition motion-safe:active:scale-90`}
