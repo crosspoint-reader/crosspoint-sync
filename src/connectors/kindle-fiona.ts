@@ -40,6 +40,8 @@ export interface FionaDevice {
   privateKey: string;
   deviceSerial: string;
   deviceName: string;
+  /** The software version of the registration; Amazon compares it on a download. Default `softwareRevision()`. */
+  softwareRev?: string;
 }
 
 export class FionaError extends Error {
@@ -365,6 +367,6 @@ export async function fetchContent(
 ): Promise<Buffer> {
   const path =
     `/FionaCDEServiceEngine/FSDownloadContent?type=${encodeURIComponent(type)}` +
-    `&key=${encodeURIComponent(asin)}&is_archived_items=1&software_rev=${softwareRevision()}`;
+    `&key=${encodeURIComponent(asin)}&is_archived_items=1&software_rev=${device.softwareRev ?? softwareRevision()}`;
   return fionaGet(http, device, 'cde', path);
 }

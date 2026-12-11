@@ -1,12 +1,23 @@
 {
   "manifest_version": 3,
   "name": "CrossPoint Sync — Kindle Link",
-  "version": "0.4.0",
-  "description": "Links your Kindle to your crosspoint-sync server. Registers a scoped device credential inside your browser — your Amazon password never leaves this machine.",
-  "permissions": ["storage"],
+  "version": "0.5.1",
+  "description": "Links your Kindle to your crosspoint-sync server. Registers a scoped device credential inside your browser — your Amazon password never leaves this machine, and 2-step verification (including SMS) works through Amazon's own sign-in page.",
+  "permissions": ["storage", "alarms"],
   "optional_host_permissions": ["https://*/*", "http://*/*"],
   "host_permissions": [
-    "https://firs-ta-g7g.amazon.com/*"
+    "https://firs-ta-g7g.amazon.com/*",
+    "https://api.amazon.de/*",
+    "https://api.amazon.com/*",
+    "https://api.amazon.co.uk/*",
+    "https://api.amazon.fr/*",
+    "https://api.amazon.it/*",
+    "https://api.amazon.es/*",
+    "https://api.amazon.ca/*",
+    "https://api.amazon.com.au/*",
+    "https://api.amazon.co.jp/*",
+    "https://api.amazon.in/*",
+    "https://api.amazon.com.br/*"
   ],
   "background": { "service_worker": "background.js", "type": "module" },
   "action": { "default_popup": "popup.html", "default_title": "CrossPoint Kindle Link" }

@@ -49,6 +49,8 @@ interface KindleCred extends Credential {
   device_serial: string;
   device_name?: string;
   library?: KindleLibraryBook[];
+  /** The software version the device was registered with; the delivery check compares it. */
+  software_rev?: string;
 }
 
 function parseCred(cred: Credential): KindleCred | null {
@@ -73,6 +75,7 @@ function parseCred(cred: Credential): KindleCred | null {
     private_key: c.private_key,
     device_serial: c.device_serial,
     device_name: typeof c.device_name === 'string' ? c.device_name : undefined,
+    software_rev: typeof c.software_rev === 'string' && /^\d{1,12}$/.test(c.software_rev) ? c.software_rev : undefined,
     library,
   };
 }
@@ -83,6 +86,7 @@ function deviceOf(c: KindleCred): FionaDevice {
     privateKey: c.private_key,
     deviceSerial: c.device_serial,
     deviceName: c.device_name ?? 'CrossPoint Sync',
+    softwareRev: c.software_rev,
   };
 }
 
@@ -103,7 +107,12 @@ export function parseExternalId(externalId: string): { type: FionaContentType; a
 // (e.g. after a KINDLE_SOFTWARE_REV change or re-registration).
 const rulerCache = new Map<string, number>();
 const RULER_CACHE_MAX = 500;
+// Keyed by device registration AND asin: a refusal can depend on the identity
+// that asked (its registered software_rev), so one device's 403 must not block
+// another device or a re-link that would succeed.
 const rulerFailures = new Map<string, string>();
+const failureKey = (device: FionaDevice, asin: string) =>
+  `${device.deviceSerial}|${device.softwareRev ?? ''}|${asin}`;
 
 class RulerUnavailableError extends Error {
   constructor(message: string) {
@@ -128,7 +137,7 @@ async function rulerFor(
     rulerCache.set(asin, hit);
     return hit;
   }
-  const priorFailure = rulerFailures.get(asin);
+  const priorFailure = rulerFailures.get(failureKey(device, asin));
   if (priorFailure) throw new RulerUnavailableError(priorFailure);
 
   let content: Buffer;
@@ -137,7 +146,7 @@ async function rulerFor(
   } catch (err) {
     if (err instanceof FionaError && (err.status === 403 || err.status === 404)) {
       const msg = `kindle: cannot download the converted book (${asin}): ${err.message}`;
-      rulerFailures.set(asin, msg);
+      rulerFailures.set(failureKey(device, asin), msg);
       throw new RulerUnavailableError(msg);
     }
     throw err; // transient (network, 429, 5xx) — not cached, retried next time
@@ -147,7 +156,7 @@ async function rulerFor(
     length = palmDocTextLength(content);
   } catch (err) {
     const msg = `kindle: cannot read the converted book's position space (${asin}: ${err instanceof MobiError ? err.message : 'unparseable content'})`;
-    rulerFailures.set(asin, msg);
+    rulerFailures.set(failureKey(device, asin), msg);
     throw new RulerUnavailableError(msg);
   }
   if (rulerCache.size >= RULER_CACHE_MAX) {
@@ -388,7 +397,7 @@ async function pullProgress(
   // FIRST failure): skip quietly instead of re-downloading just to fail again.
   const hasUsableRuler =
     (m.externalEdition != null && Number(m.externalEdition) > 0) || rulerCache.has(asin);
-  if (!hasUsableRuler && rulerFailures.has(asin)) return null;
+  if (!hasUsableRuler && rulerFailures.has(failureKey(device, asin))) return null;
 
   const total = await rulerFor(http, device, type, asin, m.externalEdition);
   // GATE (position spaces): pos indexes the reporter's converted format. Our ruler

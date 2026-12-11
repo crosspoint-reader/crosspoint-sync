@@ -280,6 +280,17 @@ describe('kindle connector', () => {
     expect(fake.calls.filter((u) => u.includes('FSDownloadContent')).length).toBe(1);
   });
 
+  it('keys the ruler failure cache by device: another registration still tries the download', async () => {
+    const fake = fionaFake({ contentStatus: 403 });
+    const m = { externalId: 'PDOC:B0TWODEVS1', confidence: 1 };
+    await kindleConnector.pullProgress!(testCred(), m, fake.transport, 0).catch(() => undefined);
+    const downloads = () => fake.calls.filter((u) => u.includes('FSDownloadContent')).length;
+    expect(downloads()).toBe(1);
+    // A different registration (new serial) is not blocked by the first one's refusal.
+    await kindleConnector.pullProgress!(testCred(), m, fake.transport, 0).catch(() => undefined);
+    expect(downloads()).toBe(2);
+  });
+
   it('accepts undated annotations as furthest-read-only changes', async () => {
     const fake = fionaFake({
       rulerLength: 100000,

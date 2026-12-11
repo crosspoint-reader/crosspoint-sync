@@ -1,5 +1,7 @@
 /** CrossPoint Kindle Link popup. Thin shell over background.js messages. */
 
+import { MARKETPLACES } from './lib.mjs';
+
 const $ = (id) => document.getElementById(id);
 const send = (msg) => chrome.runtime.sendMessage(msg);
 
@@ -25,6 +27,33 @@ async function guard(btn, fn) {
   }
 }
 
+let passwordMode = false;
+let pollTimer = null;
+let pollGen = 0; // bumped by stopPolling so an in-flight tick cannot reschedule itself
+let confirmUrl = null;
+
+function stopPolling() {
+  pollGen++;
+  if (pollTimer) clearTimeout(pollTimer);
+  pollTimer = null;
+}
+
+function showCode({ publicCode, interval, confirmUrl: url }) {
+  confirmUrl = url;
+  $('codeValue').textContent = publicCode;
+  $('codeUrl').textContent = new URL(url).host + new URL(url).pathname;
+  if (pollTimer) return;
+  const gen = pollGen;
+  const tick = async () => {
+    const r = await send({ type: 'codepair-poll' }).catch((e) => ({ ok: false, error: e?.message }));
+    if (gen !== pollGen) return; // cancelled while the request was in flight
+    if (!r?.ok) { showError(r?.error ?? 'sign-in failed'); stopPolling(); await refresh(); return; }
+    if (r.state === 'registered' || r.state === 'cancelled') { stopPolling(); await refresh(); return; }
+    pollTimer = setTimeout(tick, Math.max(3, interval) * 1000);
+  };
+  pollTimer = setTimeout(tick, Math.max(3, interval) * 1000);
+}
+
 async function refresh() {
   const st = await send({ type: 'status' });
   const configured = !!st?.configured;
@@ -32,15 +61,23 @@ async function refresh() {
   $('connectSec').hidden = configured;
   $('registerSec').hidden = !configured || registered;
   $('statusSec').hidden = !configured || !registered;
-  // A pending Amazon registration outlives the popup: show the code form again.
-  $('regForm').hidden = !!st?.otpPending;
+  // A pending Amazon registration outlives the popup: show the waiting or code form again.
+  const waiting = !!st?.codePending;
+  $('codeWait').hidden = !waiting;
+  $('codeForm').hidden = waiting || !!st?.otpPending || passwordMode;
+  $('regForm').hidden = waiting || !!st?.otpPending || !passwordMode;
   $('otpForm').hidden = !st?.otpPending;
+  if (waiting) showCode(st.codePending);
+  else stopPolling();
   if (!configured) return;
   if (registered) {
     $('stDevice').textContent = st.deviceName ?? 'registered';
     $('stServer').textContent = `${st.username} @ ${st.server}`;
     $('stUpload').textContent = st.lastUpload ? new Date(st.lastUpload).toLocaleString() : 'not yet';
     if (st.lastError) showError(st.lastError);
+  } else if (st.lastError) {
+    // e.g. a rejected sign-in the background alarm hit while the popup was closed
+    showError(st.lastError);
   }
 }
 
@@ -59,6 +96,39 @@ $('connectBtn').addEventListener('click', (e) =>
     return r;
   })
 );
+
+for (const [tld, label] of Object.entries(MARKETPLACES)) {
+  const o = document.createElement('option');
+  o.value = tld;
+  o.textContent = label;
+  $('marketplace').append(o);
+}
+$('marketplace').value = /^de\b/i.test(navigator.language) ? 'de' : 'com';
+
+$('codeBtn').addEventListener('click', (e) =>
+  guard(e.target, async () => {
+    const r = await send({ type: 'codepair-begin', marketplace: $('marketplace').value, profile: $('profile').value });
+    if (r?.ok) await refresh();
+    return r;
+  })
+);
+
+$('codeOpen').addEventListener('click', () => { if (confirmUrl) chrome.tabs.create({ url: confirmUrl }); });
+
+$('codeCancel').addEventListener('click', (e) =>
+  guard(e.target, async () => {
+    stopPolling();
+    const r = await send({ type: 'codepair-cancel' });
+    await refresh();
+    return r;
+  })
+);
+
+$('showPassword').addEventListener('click', (e) => {
+  e.preventDefault();
+  passwordMode = true;
+  refresh();
+});
 
 $('registerBtn').addEventListener('click', (e) =>
   guard(e.target, async () => {
