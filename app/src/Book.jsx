@@ -61,6 +61,8 @@ export function StarRating({ session, book, onChange }) {
   return (
     // The label moves under the stars when they fill the line.
     <div className="mt-2 flex flex-wrap items-center gap-x-1">
+      {/* Read first, so VoiceOver hears the saved rating without finding the checked star. */}
+      <span className="sr-only">{value ? `Your rating: ${value} of 5 stars, ${RATING_WORDS[whole - 1]}` : 'Not rated yet'}</span>
       <div role="radiogroup" aria-label="Your rating" className="-ml-2.5 flex" onMouseLeave={() => setHover(null)} onKeyDown={onKeyDown}>
         {[1, 2, 3, 4, 5].map((n) => {
           const fill = Math.min(1, Math.max(0, shown - (n - 1)))

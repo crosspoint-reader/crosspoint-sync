@@ -61,6 +61,13 @@ it('sets, clears and rolls back the user rating', async () => {
   await waitFor(() => expect(screen.getByText('Tap to rate')).toBeTruthy())
 })
 
+it('reads the saved rating before the stars', () => {
+  const { rerender } = render(<Book session={{}} book={{ ...book, status: 'finished', user_rating: 4 }} books={[book]} onChange={vi.fn()} />)
+  expect(screen.getByText('Your rating: 4 of 5 stars, Really liked it')).toBeTruthy()
+  rerender(<Book session={{}} book={{ ...book, status: 'finished', user_rating: null }} books={[book]} onChange={vi.fn()} />)
+  expect(screen.getByText('Not rated yet')).toBeTruthy()
+})
+
 it('moving focus over the stars does not look like a rating', () => {
   render(<Book session={{}} book={{ ...book, status: 'finished', user_rating: 2 }} books={[book]} onChange={vi.fn()} />)
   fireEvent.focus(screen.getByRole('radio', { name: 'Rate 5 stars, Loved it' }))
