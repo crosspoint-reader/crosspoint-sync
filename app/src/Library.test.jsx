@@ -141,3 +141,26 @@ describe('long lists', () => {
     expect(api.cover).toHaveBeenCalledTimes(12)
   })
 })
+
+describe('Library tab in the URL', () => {
+  it('keeps the tab in the URL so back from a book returns to it', () => {
+    history.replaceState(null, '', '#/')
+    const { getByRole, getByText } = render(<Library session={session} books={[finished, reading]} activity={{ books: [] }} />)
+    fireEvent.click(getByRole('button', { name: /Finished 1/ }))
+    expect(location.hash).toBe('#/library/finished')
+    expect(getByText('Finished on CrossInk')).toBeTruthy()
+    fireEvent.click(getByRole('button', { name: /Reading 1/ }))
+    expect(location.hash).toBe('#/')
+  })
+
+  it('opens on the tab from the URL', () => {
+    const { getByRole, getByText } = render(<Library session={session} books={[finished, reading]} activity={{ books: [] }} tab="finished" />)
+    expect(getByRole('button', { name: /Finished 1/ }).getAttribute('aria-pressed')).toBe('true')
+    expect(getByText('Finished on CrossInk')).toBeTruthy()
+  })
+
+  it('falls back to Reading for an unknown tab', () => {
+    const { getByRole } = render(<Library session={session} books={[finished, reading]} activity={{ books: [] }} tab="nope" />)
+    expect(getByRole('button', { name: /Reading 1/ }).getAttribute('aria-pressed')).toBe('true')
+  })
+})

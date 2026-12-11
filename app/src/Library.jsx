@@ -69,9 +69,15 @@ function sortForTab(list, tab, activity) {
   return [...list].sort((a, b) => key(b) - key(a))
 }
 
-export default function Library({ session, books, summary, activity }) {
+export default function Library({ session, books, summary, activity, tab: initialTab }) {
   const includeCrossPaper = useIncludeCrossPaperInFinishedBooks(session)
-  const [tab, setTab] = useState('reading')
+  const [tab, setTabState] = useState(STATUS.some((s) => s.id === initialTab) ? initialTab : 'reading')
+  // In the URL (#/library/<tab>), so back from a book returns here. replaceState: switching
+  // tabs adds no history entries.
+  const setTab = (id) => {
+    setTabState(id)
+    history.replaceState(history.state, '', id === 'reading' ? '#/' : `#/library/${id}`)
+  }
   useSwipeTabs(STATUS.map((s) => s.id), tab, setTab)
   const counts = Object.fromEntries(STATUS.map((s) => [s.id, books.filter((b) => b.status === s.id).length]))
   const finishedCount = countFinishedBooks(books, includeCrossPaper)
