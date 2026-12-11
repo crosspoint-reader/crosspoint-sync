@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { readTrackerCsv, parseCsv, normalizeIsbn } from '../src/models/tracker-import.js';
+import { isValidRating, readTrackerCsv, parseCsv, normalizeIsbn } from '../src/models/tracker-import.js';
 import { readingActivity } from '../src/models/activity.js';
 import { exportAccountData, importAccountData } from '../src/models/account-data.js';
 import { mergeDocuments } from '../src/models/merge.js';
@@ -187,3 +187,8 @@ describe('tracker import API', () => {
     expect(target.db.prepare('SELECT isbn, user_rating FROM documents WHERE document = ?').get(DOC)).toEqual({ isbn: '9780306406157', user_rating: 4 });
   });
 });
+
+it('accepts every two-decimal rating, despite float rounding', () => {
+  for (const n of [4.02, 4.25, 3.33, 0.07, 5]) expect(isValidRating(n)).toBe(true)
+  for (const n of [4.025, 5.01, -1]) expect(isValidRating(n)).toBe(false)
+})

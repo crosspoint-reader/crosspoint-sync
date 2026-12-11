@@ -29,6 +29,7 @@ export function StarRating({ session, book, onChange }) {
   const [announce, setAnnounce] = useState('')
   const stars = useRef([])
   const saving = useRef(0)
+  const queue = useRef(Promise.resolve()) // saves run one at a time, so the server keeps the last tap
   useEffect(() => setValue(book.user_rating ?? null), [book.document, book.user_rating])
   const shown = hover ?? value ?? 0
   const whole = value === null ? null : Math.max(1, Math.floor(value))
@@ -40,7 +41,9 @@ export function StarRating({ session, book, onChange }) {
     setPop(next)
     const seq = ++saving.current
     try {
-      await api.setRating(session, book.document, next)
+      const save = queue.current.catch(() => {}).then(() => api.setRating(session, book.document, next))
+      queue.current = save
+      await save
       if (seq !== saving.current) return // a later tap owns the outcome
       setAnnounce(next ? `Rated ${next} star${next > 1 ? 's' : ''}, ${RATING_WORDS[next - 1]}` : 'Rating cleared')
       onChange?.(next)

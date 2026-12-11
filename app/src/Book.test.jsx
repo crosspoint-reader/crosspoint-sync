@@ -49,12 +49,12 @@ it('sets, clears and rolls back the user rating', async () => {
   expect(screen.getByText('Liked it')).toBeTruthy()
   api.setRating.mockResolvedValue({})
   fireEvent.click(screen.getByRole('radio', { name: 'Rate 5 stars, Loved it' }))
-  expect(api.setRating).toHaveBeenLastCalledWith({}, 'book', 5)
+  await waitFor(() => expect(api.setRating).toHaveBeenLastCalledWith({}, 'book', 5))
   await waitFor(() => expect(onChange).toHaveBeenCalled())
   expect(screen.getByText('Loved it')).toBeTruthy()
   expect(screen.getByText('Rated 5 stars, Loved it').getAttribute('aria-live')).toBe('polite')
   fireEvent.click(screen.getByRole('radio', { name: '5 stars, Loved it, tap again to clear' }))
-  expect(api.setRating).toHaveBeenLastCalledWith({}, 'book', null)
+  await waitFor(() => expect(api.setRating).toHaveBeenLastCalledWith({}, 'book', null))
   await waitFor(() => expect(screen.getByText('Tap to rate')).toBeTruthy())
   api.setRating.mockRejectedValue(new Error('offline'))
   fireEvent.click(screen.getByRole('radio', { name: 'Rate 2 stars, It was okay' }))
@@ -75,15 +75,17 @@ it('moving focus over the stars does not look like a rating', () => {
   expect(api.setRating).not.toHaveBeenCalled()
 })
 
-it('keeps the last tap when an earlier save fails late', async () => {
+it('saves taps one at a time and keeps the last one when an earlier save fails', async () => {
   let failFirst
   api.setRating.mockReturnValueOnce(new Promise((_, reject) => { failFirst = reject })).mockResolvedValueOnce({})
   render(<Book session={{}} book={{ ...book, status: 'finished' }} books={[book]} onChange={vi.fn()} />)
   fireEvent.click(screen.getByRole('radio', { name: 'Rate 2 stars, It was okay' }))
   fireEvent.click(screen.getByRole('radio', { name: 'Rate 4 stars, Really liked it' }))
-  await waitFor(() => expect(screen.getByText('Rated 4 stars, Really liked it')).toBeTruthy())
-  failFirst(new Error('offline'))
   await new Promise((r) => setTimeout(r, 0))
+  expect(api.setRating).toHaveBeenCalledTimes(1) // the second save waits for the first
+  failFirst(new Error('offline'))
+  await waitFor(() => expect(screen.getByText('Rated 4 stars, Really liked it')).toBeTruthy())
+  expect(api.setRating).toHaveBeenLastCalledWith({}, book.document, 4)
   expect(screen.getByText('Really liked it')).toBeTruthy()
 })
 

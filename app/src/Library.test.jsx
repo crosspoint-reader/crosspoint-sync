@@ -181,7 +181,7 @@ describe('ratings on the Finished shelf', () => {
     expect(getByRole('button', { name: 'Your rating for Rated: 4 of 5. Change' })).toBeTruthy()
     fireEvent.click(getByRole('button', { name: 'Rate Finished on CrossInk' }))
     fireEvent.click(getByRole('radio', { name: 'Rate 5 stars, Loved it' }))
-    expect(api.setRating).toHaveBeenCalledWith(session, 'finished', 5)
+    await waitFor(() => expect(api.setRating).toHaveBeenCalledWith(session, 'finished', 5))
     await waitFor(() => expect(queryByRole('radiogroup')).toBeNull())
     expect(getByRole('button', { name: 'Your rating for Finished on CrossInk: 5 of 5. Change' })).toBeTruthy()
   })

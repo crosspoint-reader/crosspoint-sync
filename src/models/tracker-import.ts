@@ -9,7 +9,7 @@ const normalized = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[^\
 type Status = typeof STATUSES[number];
 /** A personal star rating: 0 to 5, at most two decimals (StoryGraph rates in quarters). */
 export function isValidRating(n: number): boolean {
-  return Number.isFinite(n) && n >= 0 && n <= 5 && Math.round(n * 100) === n * 100;
+  return Number.isFinite(n) && n >= 0 && n <= 5 && Math.abs(Math.round(n * 100) - n * 100) < 1e-9 // 4.02 * 100 is 401.99999999999994;
 }
 
 type TrackerBook = { source_id: string; title: string; author: string; isbn: string | null; user_rating: number | null;
