@@ -586,7 +586,7 @@ function Home({ session, onSession, onLogout, theme }) {
           </div>
         )}
         {/* Settings opens from the Library only; sub-screens have a back link instead. */}
-        {parts.length < 2 && NAV[0].active(route) && <SettingsLink />}
+        {(parts.length < 2 || route === 'library') && NAV[0].active(route) && <SettingsLink />}
         <RefreshPill active={booksLoading && !!books && !pulling} />
         <Toaster />
         {page}

@@ -1,5 +1,5 @@
 import { hasReadingTime, readingStreak } from './readingHistory.js'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { BookOpen, ChevronRight, Merge } from 'lucide-react'
 import { isApp } from './api.js'
 import { countFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
@@ -72,6 +72,15 @@ function sortForTab(list, tab, activity) {
 export default function Library({ session, books, summary, activity, tab: initialTab }) {
   const includeCrossPaper = useIncludeCrossPaperInFinishedBooks(session)
   const [tab, setTabState] = useState(STATUS.some((s) => s.id === initialTab) ? initialTab : 'reading')
+  // The Library nav link (#/) keeps this page mounted: follow the URL back to Reading.
+  useEffect(() => {
+    const on = () => {
+      const m = /^#\/library\/([\w-]+)$/.exec(location.hash)
+      if (m || location.hash === '#/' || location.hash === '') setTabState(STATUS.some((s) => s.id === m?.[1]) ? m[1] : 'reading')
+    }
+    addEventListener('hashchange', on)
+    return () => removeEventListener('hashchange', on)
+  }, [])
   // In the URL (#/library/<tab>), so back from a book returns here. replaceState: switching
   // tabs adds no history entries.
   const setTab = (id) => {

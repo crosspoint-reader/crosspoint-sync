@@ -159,6 +159,13 @@ describe('Library tab in the URL', () => {
     expect(getByText('Finished on CrossInk')).toBeTruthy()
   })
 
+  it('goes back to Reading when the Library link changes the URL to #/', () => {
+    history.replaceState(null, '', '#/library/finished')
+    const { getByRole } = render(<Library session={session} books={[finished, reading]} activity={{ books: [] }} tab="finished" />)
+    act(() => { history.replaceState(null, '', '#/'); dispatchEvent(new HashChangeEvent('hashchange')) })
+    expect(getByRole('button', { name: /Reading 1/ }).getAttribute('aria-pressed')).toBe('true')
+  })
+
   it('falls back to Reading for an unknown tab', () => {
     const { getByRole } = render(<Library session={session} books={[finished, reading]} activity={{ books: [] }} tab="nope" />)
     expect(getByRole('button', { name: /Reading 1/ }).getAttribute('aria-pressed')).toBe('true')
