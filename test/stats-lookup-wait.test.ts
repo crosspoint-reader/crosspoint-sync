@@ -38,6 +38,10 @@ describe('page count lookups during stats', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect((await again).status).toBe(200);
     expect(calls.length).toBe(started);
+    // The overview digest says its page total is still missing a book too.
+    const overview = app.request('/api/v1/stats/overview', { headers });
+    await vi.advanceTimersByTimeAsync(0);
+    expect((await (await overview).json()).page_counts_pending).toBe(1);
     vi.useRealTimers();
 
     // The catalog answers: the page count is there on the next load.

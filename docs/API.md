@@ -713,8 +713,11 @@ the Stats page shows, from every source: syncs, chosen start and finish dates, a
 ```json
 {"anchor_day": 9793, "days": 365, "history_b64": "...", "reading_days": 53,
  "current_streak": 2, "longest_streak": 6, "books_finished": 496, "finished_this_year": 31,
- "pages_read": 142177, "seconds": 2880, "sessions": 0, "today_seconds": 420, "week_seconds": 2880}
+ "pages_read": 142177, "page_counts_pending": 0, "seconds": 2880, "sessions": 0, "today_seconds": 420,
+ "week_seconds": 2880}
 ```
+
+- `page_counts_pending` works as in `/stats/activity`: above 0, `pages_read` is still missing some books.
 
 - `tz` is the caller's UTC offset in minutes as JS `getTimezoneOffset()` gives it. It decides what "today" and "this year" are.
 - `anchor_day` is today, as days since 2000-01-01. In `history_b64`, bit N (LSB-first per byte) is set when day

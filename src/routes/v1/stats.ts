@@ -600,6 +600,7 @@ export function statsRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
         books_finished: countable.filter(b => b.completed || b.finished_at).length,
         finished_this_year: finished.filter((b) => new Date((b.finished_at! - tz * 60) * 1000).getUTCFullYear() === year).length,
         pages_read: pages,
+        page_counts_pending: activity.page_counts_pending,
         // Reading time as the reader measured it (devices that upload stats); none for synced-only books.
         seconds: time.seconds,
         sessions: time.sessions,
