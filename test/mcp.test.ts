@@ -127,4 +127,24 @@ describe('MCP endpoint', () => {
     const unknown = (await (await rpc(app, alice, 'tools/call', { name: 'delete_everything' })).json()) as any;
     expect(unknown.error.code).toBe(-32602);
   });
+
+  it('filters the list by any text in the title, also when a title matches exactly', async () => {
+    const { app, alice } = await setup();
+    await addBook(app, alice, BOOK_B, 'Foundryside Two', 'Someone Else', 0.2);
+    const hits = await call(app, alice, 'list_books', { query: 'foundryside' });
+    expect(hits.structuredContent.books.map((b: any) => b.title).sort()).toEqual(['Foundryside', 'Foundryside Two']);
+  });
+
+  it('rejects a request whose method is not text, and offers no batch-era protocol', async () => {
+    const { app, alice } = await setup();
+    const res = await app.request('/api/v1/mcp', {
+      method: 'POST',
+      headers: { ...alice, 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 42 }),
+    });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as any).error.code).toBe(-32600);
+    const init = (await (await rpc(app, alice, 'initialize', { protocolVersion: '2025-03-26' })).json()) as any;
+    expect(init.result.protocolVersion).toBe('2025-11-25');
+  });
 });

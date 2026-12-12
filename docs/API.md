@@ -1101,7 +1101,7 @@ stats, the books being read and the finished ones, embeddable in an iframe. 404 
 
 A read-only [MCP](https://modelcontextprotocol.io) server for AI assistants (Streamable HTTP,
 JSON answers only). It signs in with the sync login headers `x-auth-user` and `x-auth-key`,
-like a reader. A browser session cookie alone gets 401. The tools only read, but the key in
+like a reader. A browser session cookie alone gets 401. The tools don't change anything themselves. Listing the library runs auto-pause, as opening the app does. The key in
 the client config can do anything the sync login can, so keep that config private. Tools:
 `list_books`, `get_book`, `search_highlights`, `get_reading_stats`. Each one calls the
 `/api/v1` routes above, so it sees exactly what the app sees. Example client config (for a self-hosted server, use its address):

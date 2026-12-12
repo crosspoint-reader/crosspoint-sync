@@ -8,7 +8,8 @@ import type { AppEnv } from '../auth/middleware.js';
  * with those headers, so it adds no queries or rules of its own.
  */
 
-const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
+// One message per request: 2025-03-26 required JSON-RPC batches, later versions dropped them.
+const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18'];
 
 type Json = Record<string, unknown>;
 type Api = (path: string) => Promise<Json | null>;
@@ -95,7 +96,8 @@ const TOOLS: Record<string, Tool> = {
       const query = str(args, 'query');
       let books = await library(api);
       if (status) books = books.filter((b) => b.status === status);
-      if (query) books = findBooks(books, query);
+      const q = query?.toLowerCase();
+      if (q) books = books.filter((b) => [b.title, b.author, b.filename].some((v) => v?.toLowerCase().includes(q)));
       const { items, ...rest } = page(books, args);
       return { books: items.map(summary), ...rest };
     },
@@ -183,7 +185,7 @@ const TOOLS: Record<string, Tool> = {
   },
 
   get_reading_stats: {
-    description: 'Reading totals over the whole history, as on the Stats page: reading days, pages, books finished (all time and this year), current and longest streak, and reading time (all time, today, last 7 days). CrossPaper newspaper editions are not counted as finished books.',
+    description: 'Reading totals over the whole history, as on the Stats page: reading days, pages, books finished (all time and this year), current and longest streak, and reading time (all time, today, last 7 days). Whether finished CrossPaper newspaper editions count as finished books follows the account setting.',
     inputSchema: {
       type: 'object',
       properties: { utc_offset_minutes: { type: 'integer', minimum: -720, maximum: 840, description: 'The user\'s UTC offset, e.g. 60 for UTC+1. Decides what today and this year are. UTC without it.' } },
@@ -233,8 +235,9 @@ export function mcpRoutes(v1: Hono<AppEnv>, version: string): Hono<AppEnv> {
     let msg: { jsonrpc?: unknown; id?: unknown; method?: unknown; params?: Json };
     try { msg = await c.req.json(); } catch { return c.json(rpcError(null, -32700, 'Parse error'), 400); }
     if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0') return c.json(rpcError(null, -32600, 'Invalid request'), 400);
+    if (typeof msg.method !== 'string') return c.json(rpcError(msg.id ?? null, -32600, 'Invalid request'), 400);
     // A notification such as notifications/initialized: nothing to answer.
-    if (msg.id === undefined || typeof msg.method !== 'string') return c.body(null, 202);
+    if (msg.id === undefined) return c.body(null, 202);
     const id = msg.id;
     const params = (msg.params ?? {}) as Json;
 
