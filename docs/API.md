@@ -887,8 +887,9 @@ CrossPoint, KOReader). Every progress change is logged server-side. `tz` is the 
 ```
 
 A book's `page_count` is looked up online the first time it is needed, up to 25 books per request.
-The answer waits at most 1.5 seconds for that; a slower lookup finishes in the background and its
-page count shows on a later request.
+The answer waits at most 3 seconds for that; a slower lookup keeps running on the server and its
+page count is in a later answer. `page_counts_pending` is how many books are still waiting for a
+lookup: while it is above 0, ask again after a few seconds.
 
 Pages are print pages (furthest percent x page count), not screen pages. A day's `pages` counts only
 forward progress after a book's first logged sync, as a running max across devices; `syncs` counts

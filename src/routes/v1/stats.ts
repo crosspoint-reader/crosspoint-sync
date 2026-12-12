@@ -35,7 +35,7 @@ const DEFAULT_BOOK_PAGE = 50;
 const MAX_BOOK_PAGE = 200;
 const MAX_INFO_LOOKUPS = 25;
 // How long a stats answer waits for those lookups; slower ones finish after it.
-const LOOKUP_WAIT_MS = 1500;
+const LOOKUP_WAIT_MS = 3000;
 // Estimated reading time per print page (about 300 words at 240 words a minute) for days known only
 // from progress syncs, in the session log export.
 const SECONDS_PER_PAGE = 75;
@@ -123,13 +123,11 @@ export function statsRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
   async function activityFor(userId: number, tz: number) {
     // Books never looked up yet get their page count (bounded per request). A slow book catalog
     // finishes in the background: the answer waits at most LOOKUP_WAIT_MS for it.
+    // As in documentInfo: a book with a cover and a page count (e.g. from Hardcover) needs no search.
+    const unchecked = `FROM documents WHERE user_id = ? AND (title IS NOT NULL OR filename IS NOT NULL) AND cover_checked_at IS NULL
+      AND (cover_url IS NULL OR page_count IS NULL)`;
     if (!lookingUp.has(userId)) {
-      const pending = db
-        .prepare(
-          `SELECT document FROM documents WHERE user_id = ? AND (title IS NOT NULL OR filename IS NOT NULL)
-             AND cover_checked_at IS NULL LIMIT ?`
-        )
-        .all(userId, MAX_INFO_LOOKUPS) as { document: string }[];
+      const pending = db.prepare(`SELECT document ${unchecked} LIMIT ?`).all(userId, MAX_INFO_LOOKUPS) as { document: string }[];
       if (pending.length) {
         lookingUp.add(userId);
         const lookups = Promise.all(pending.map((d) => documentInfo(db, userId, d.document, http).catch(() => null)))
@@ -140,7 +138,9 @@ export function statsRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
       }
     }
 
-    return readingActivity(db, userId, tz);
+    // Books whose page count is still being searched for: the app says so and asks again.
+    const { n } = db.prepare(`SELECT COUNT(*) AS n ${unchecked}`).get(userId) as { n: number };
+    return { ...readingActivity(db, userId, tz), page_counts_pending: n };
   }
 
 

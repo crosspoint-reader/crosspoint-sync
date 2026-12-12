@@ -486,6 +486,19 @@ function Home({ session, onSession, onLogout, theme }) {
     () => api.activity(session), [session], undefined, () => cached.activity(session),
     { retries: 2, reportRefreshErrors: true, initialUpdatedAt: () => cached.activityUpdatedAt(session) }
   )
+  // The server is still finding page counts: ask again until it's done. A set of searches can take
+  // half a minute, so give up only after a minute without progress.
+  const counting = useRef({ last: null, stuck: 0 })
+  useEffect(() => {
+    const pending = activity?.page_counts_pending ?? 0
+    const c = counting.current
+    c.stuck = c.last !== null && pending >= c.last ? c.stuck + 1 : 0
+    c.last = pending || null
+    if (!pending || c.stuck >= 20) return
+    const timer = setTimeout(reloadActivity, 3000)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activity])
   useEffect(() => {
     updateWidget({ session, books, summary, activity, goals })
   }, [session, books, summary, activity, goals, includeCrossPaper])

@@ -24,10 +24,12 @@ describe('page count lookups during stats', () => {
 
     vi.useFakeTimers();
     const first = app.request('/api/v1/stats/activity', { headers });
-    await vi.advanceTimersByTimeAsync(1500);
+    await vi.advanceTimersByTimeAsync(3000);
     const res = await first;
     expect(res.status).toBe(200);
-    expect((await res.json()).books[0].page_count).toBeNull();
+    const body = await res.json();
+    expect(body.books[0].page_count).toBeNull();
+    expect(body.page_counts_pending).toBe(1);
     const started = calls.length;
     expect(started).toBeGreaterThan(0);
 
@@ -41,8 +43,26 @@ describe('page count lookups during stats', () => {
     // The catalog answers: the page count is there on the next load.
     while (answers.length) answers.shift()!();
     await vi.waitFor(async () => {
-      const book = (await (await app.request('/api/v1/stats/activity', { headers })).json()).books[0];
-      expect(book.page_count).toBe(500);
+      const body = await (await app.request('/api/v1/stats/activity', { headers })).json();
+      expect(body.books[0].page_count).toBe(500);
+      expect(body.page_counts_pending).toBe(0);
     });
+  });
+
+  it('does not search for a book that already has a cover and a page count', async () => {
+    const calls: string[] = [];
+    const http: HttpTransport = async (url) => { calls.push(url); return json({ results: [], docs: [] }) as never; };
+    const { app, db } = makeTestApp({}, { connectorTransport: http });
+    const { headers } = await registerUser(app);
+    await app.request('/syncs/progress', {
+      method: 'PUT', headers,
+      body: JSON.stringify({ document: DOC, progress: '/p[1]', percentage: 0.5, device: 'X4', device_id: 'D', metadata: { title: 'Foundryside', authors: 'Robert Jackson Bennett' } }),
+    });
+    // Filled in by Hardcover, never by the catalog search: cover_checked_at stays empty.
+    db.prepare('UPDATE documents SET cover_url = ?, page_count = 500, cover_checked_at = NULL WHERE document = ?').run('https://example.com/c.jpg', DOC);
+    const body = await (await app.request('/api/v1/stats/activity', { headers })).json();
+    expect(body.page_counts_pending).toBe(0);
+    expect(body.books[0].page_count).toBe(500);
+    expect(calls).toHaveLength(0);
   });
 });
