@@ -87,7 +87,8 @@ const list = (items) => new Intl.ListFormat('en').format(items)
 const longDate = (day) => new Date(`${day}T12:00`).toLocaleDateString('en', { month: 'long', day: 'numeric' })
 
 // The year in the same week grid and shades as Reading days on Stats.
-// Each picture on this page is hidden from VoiceOver and paired with a sentence that says what it shows.
+// Each picture on this page is one VoiceOver item (role="img") with a sentence that says what it shows,
+// so the focus ring outlines the picture.
 function Calendar({ year, days, pages, streak }) {
   const read = new Set(days)
   const { level } = shadeLevels(pages, { fallback: FALLBACK_PAGES })
@@ -103,8 +104,7 @@ function Calendar({ year, days, pages, streak }) {
   }
   return (
     <div className="-mt-3">
-      <p className="sr-only">{`Calendar of ${year}: ${plural(days.length, 'reading day')}${streak.length > 1 ? `, the longest run from ${longDate(streak[0])} to ${longDate(streak.at(-1))}` : ''}.`}</p>
-      <div aria-hidden="true">
+      <div role="img" aria-label={`Calendar of ${year}: ${plural(days.length, 'reading day')}${streak.length > 1 ? `, the longest run from ${longDate(streak[0])} to ${longDate(streak.at(-1))}` : ''}.`}>
         <WeekGrid weeks={weeks} cell={cell} year locale="en" />
         {pages.size > 0 && <div className="mt-3"><ShadeLegend /></div>}
       </div>
@@ -125,8 +125,7 @@ function Ribbon({ session, books }) {
     // relative: overflow-hidden only clips absolute children of a positioned box.
     // On phones under 380px the fan is drawn smaller so the outer covers stay on screen.
     <div className="relative -mx-6 h-60 overflow-hidden">
-      <p className="sr-only">{`Covers of ${list(books.map(title))}.`}</p>
-      <div aria-hidden="true" className="flex h-full items-center justify-center max-[380px]:scale-[0.85]">
+      <div role="img" aria-label={`Covers of ${list(books.map(title))}.`} className="flex h-full items-center justify-center max-[380px]:scale-[0.85]">
         {books.map((b, i) => {
           const d = i - mid
           const fanned = `translateX(${d * 58}px) translateY(${d * d * 5 - 14}px) rotate(${d * 6}deg)`
@@ -260,8 +259,7 @@ export default function YearInBooks({ session, books, activity, summary }) {
           lead={<><Em>{day}</Em> was your reading day.</>}
           note={y.averageDays && <>A book usually took you about {plural(y.averageDays, 'day')}.{r.fastest && r.fastest.days_to_finish < y.averageDays && <> {title(r.fastest)} took just {plural(r.fastest.days_to_finish, 'day')}.</>}</>}
         >
-          <p className="sr-only">{`Pages read by weekday: ${list(y.weekdays.map((v, i) => `${weekdayName(i)} ${v.toLocaleString('en')}`))}.`}</p>
-          <div className="flex h-24 items-end justify-between" aria-hidden="true">
+          <div role="img" aria-label={`Pages read by weekday: ${list(y.weekdays.map((v, i) => `${weekdayName(i)} ${v.toLocaleString('en')}`))}.`} className="flex h-24 items-end justify-between">
             {y.weekdays.map((v, i) => (
               <div key={i} className="flex w-7 flex-col items-center gap-2">
                 <div className={`w-full rounded-[3px] ${i === y.bestWeekday ? TONE.high : TONE.on}`} style={{ height: Math.max(6, (v / maxWeekday) * 72) }} />
@@ -277,8 +275,7 @@ export default function YearInBooks({ session, books, activity, summary }) {
           lead={<><Em wrap>{y.topAuthor.name}</Em> kept you company most, with {plural(y.topAuthor.books, 'book')}.</>}
           note={y.newAuthors > 0 && <>And {plural(y.newAuthors, 'author')} you had never read before.</>}
         >
-          <p className="sr-only">{`Covers of ${list(authorCovers.map(title))}.`}</p>
-          <div className="grid grid-cols-4 gap-3" aria-hidden="true">
+          <div role="img" aria-label={`Covers of ${list(authorCovers.map(title))}.`} className="grid grid-cols-4 gap-3">
             {authorCovers.map((b) => (
               <span key={b.document} className={COVER}><Cover session={session} book={b} small className="rounded-[3px]" /></span>
             ))}
@@ -291,8 +288,7 @@ export default function YearInBooks({ session, books, activity, summary }) {
           lead={<>The longest book you finished was <Em wrap>{title(r.longest)}</Em>. The shortest was <Em wrap>{title(r.shortest)}</Em>.</>}
         >
           {/* Big book, small book: the size difference is the point. */}
-          <p className="sr-only">{`${title(r.longest)}, ${plural(r.longest.page_count, 'page')}, next to ${title(r.shortest)}, ${plural(r.shortest.page_count, 'page')}.`}</p>
-          <div className="flex items-end gap-5" aria-hidden="true">
+          <div role="img" aria-label={`${title(r.longest)}, ${plural(r.longest.page_count, 'page')}, next to ${title(r.shortest)}, ${plural(r.shortest.page_count, 'page')}.`} className="flex w-fit items-end gap-5">
             {[[r.longest, 'w-24'], [r.shortest, 'w-14']].map(([b, w]) => (
               <div key={b.document}>
                 <span className={`block ${w} ${COVER}`}><Cover session={session} book={b} small className="rounded-[3px]" /></span>
