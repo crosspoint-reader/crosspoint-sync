@@ -625,7 +625,7 @@ function PagesAndBooks({ activity: all, books, includeCrossPaper }) {
       <Tiles tiles={tiles} />
       {all.page_counts_pending > 0 && (
         <p role="status" className="mt-2 text-xs/5 text-stone-500">
-          Looking up page counts for {all.page_counts_pending} new {all.page_counts_pending === 1 ? 'book' : 'books'}. Pages read goes up as they are found.
+          Counting pages for {all.page_counts_pending} new {all.page_counts_pending === 1 ? 'book' : 'books'}…
         </p>
       )}
       <WeeklyPages days={activity.days} />

@@ -520,7 +520,7 @@ it('pins every year-calendar day to its weekday row', () => {
 
 it('says page counts are still being looked up', () => {
   const { getByRole, queryByRole, rerender } = render(<Stats session={{}} books={[]} activity={{ ...activity, page_counts_pending: 12 }} />)
-  expect(getByRole('status').textContent).toBe('Looking up page counts for 12 new books. Pages read goes up as they are found.')
+  expect(getByRole('status').textContent).toBe('Counting pages for 12 new books…')
   rerender(<Stats session={{}} books={[]} activity={{ ...activity, page_counts_pending: 0 }} />)
   expect(queryByRole('status')).toBeNull()
 })
