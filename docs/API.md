@@ -1108,7 +1108,7 @@ the client config can do anything the sync login can, so keep that config privat
 
 ```json
 { "url": "https://sync.crosspointreader.com/api/v1/mcp",
-  "headers": { "x-auth-user": "alice", "x-auth-key": "<your password, or its MD5>" } }
+  "headers": { "x-auth-user": "<your username>", "x-auth-key": "<your password, or its MD5>" } }
 ```
 
 ### GET /healthz
