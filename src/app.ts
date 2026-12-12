@@ -23,6 +23,7 @@ import { kindleRegisterRoutes } from './routes/v1/kindle-register.js';
 import { newspaperOpdsRoutes, newspaperRoutes } from './routes/v1/newspaper.js';
 import { catalogRoutes } from './routes/catalog.js';
 import { opdsRoutes } from './routes/opds.js';
+import { mcpRoutes } from './routes/mcp.js';
 import { safeFetch, streamingGet } from './safe-fetch.js';
 import { createProgressRefresh } from './connectors/refresh.js';
 import type { HttpTransport } from './connectors/types.js';
@@ -146,6 +147,7 @@ export function createApp(db: DB, config: Config, opts: AppOptions = {}): Hono<A
   if (config.kindleServerRegistration) {
     v1.route('/', kindleRegisterRoutes(db, opts.connectorTransport, config.trustProxy));
   }
+  v1.route('/', mcpRoutes(v1, VERSION));
   app.route('/api/v1', v1);
   // Operator export for an external metadata catalog (off unless a token is set).
   if (config.catalogExportToken) app.route('/api/catalog', catalogRoutes(db, config.catalogExportToken));

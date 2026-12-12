@@ -1097,6 +1097,20 @@ another host its feeds link or redirect to. 502 with a plain-text reason when th
 on makes a new one). The public page is `GET /u/{slug}`: no auth, HTML with reading
 stats, the books being read and the finished ones, embeddable in an iframe. 404 when off.
 
+### POST /api/v1/mcp
+
+A read-only [MCP](https://modelcontextprotocol.io) server for AI assistants (Streamable HTTP,
+JSON answers only). It signs in with the sync login headers `x-auth-user` and `x-auth-key`,
+like a reader. A browser session cookie alone gets 401. The tools only read, but the key in
+the client config can do anything the sync login can, so keep that config private. Tools:
+`list_books`, `get_book`, `search_highlights`, `get_reading_stats`. Each one calls the
+`/api/v1` routes above, so it sees exactly what the app sees. Example client config:
+
+```json
+{ "url": "https://sync.example.com/api/v1/mcp",
+  "headers": { "x-auth-user": "alice", "x-auth-key": "<MD5 of the password>" } }
+```
+
 ### GET /healthz
 
 Unauthenticated. `{"status": "ok", "version": "0.1.0"}`.
