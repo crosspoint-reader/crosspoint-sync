@@ -2,7 +2,10 @@ import { crc32 } from 'node:zlib';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { clearBookFusionEpubCache, epubXPath } from '../src/connectors/bookfusion-epub.js';
 import { audiobookshelfConnector, clearAbsNoEpubCache } from '../src/connectors/audiobookshelf.js';
-import type { HttpTransport } from '../src/connectors/types.js';
+import type { ConnectorContext, HttpTransport } from '../src/connectors/types.js';
+import { upsertProgress } from '../src/routes/kosync.js';
+import { saveMatch, setMatchSnapshot } from '../src/connectors/store.js';
+import { DOC, makeTestApp } from './helpers.js';
 
 // Stored-ZIP EPUB fixture (same shape as bookfusion-position.test.ts).
 function archive(files: Record<string, string>): Buffer {
@@ -150,7 +153,7 @@ describe('audiobookshelf ebook position (pull)', () => {
       progress: { libraryItemId: 'li_1', duration: 1000, currentTime: 600, progress: 0.6, ebookProgress: 0.1, ebookLocation: CFI, isFinished: false, lastUpdate: 2000 },
     });
     const change = await audiobookshelfConnector.pullProgress!(CRED, MATCH, abs.http, 1000);
-    expect(change).toEqual({ externalId: 'li_1', percentage: 0.6, finished: false, updatedAtMs: 2000 });
+    expect(change).toEqual({ externalId: 'li_1', percentage: 0.6, finished: false, precise: true, updatedAtMs: 2000 });
     expect(abs.ebookFetches()).toBe(0);
   });
 
@@ -161,5 +164,94 @@ describe('audiobookshelf ebook position (pull)', () => {
     });
     const change = await audiobookshelfConnector.pullProgress!(CRED, MATCH, abs.http, 1000);
     expect(change).toEqual({ externalId: 'li_1', percentage: 0.7, finished: false, updatedAtMs: 2000 });
+  });
+});
+
+describe('audiobookshelf ebook position (pull, against our own position)', () => {
+  const CH1 = '/body/DocFragment[1]/body/p[1]/text()[1].2';
+  // Start of the paragraph that holds XPATH: where ABS's reader saves the page it shows.
+  const PAGE_START_CFI = 'epubcfi(/8/4!/6/4/1:0)';
+
+  function ours(progress: string, percentage: number): ConnectorContext {
+    const { db } = makeTestApp();
+    db.prepare("INSERT INTO users (id, username, key_hash, created_at) VALUES (1, 'u', 'x', 0)").run();
+    upsertProgress(db, { userId: 1, document: DOC, deviceId: 'crosspoint-reader-1', device: 'CrossPoint',
+      percentage, progress, position: null, metadata: null, updatedAt: 1 });
+    return { db, userId: 1, document: DOC };
+  }
+  const pull = (abs: ReturnType<typeof absServer>, ctx: ConnectorContext) =>
+    audiobookshelfConnector.pullProgress!(CRED, MATCH, abs.http, 1000, ctx);
+
+  it('ignores ABS re-saving the start of the page that holds our spot', async () => {
+    const abs = absServer({
+      ebook: epub(),
+      progress: { duration: 0, ebookProgress: 0.45, ebookLocation: PAGE_START_CFI, isFinished: false, lastUpdate: 2000 },
+    });
+    expect(await pull(abs, ours(XPATH, 0.5))).toBeNull();
+  });
+
+  it('ignores a reader spot our own push left in place', async () => {
+    const abs = absServer({
+      ebook: epub(),
+      progress: { duration: 0, ebookProgress: 0.5, ebookLocation: CFI, isFinished: false, lastUpdate: 2000 },
+    });
+    expect(await pull(abs, ours(CH1, 0.5))).toBeNull();
+    expect(abs.ebookFetches()).toBe(0);
+  });
+
+  it('takes a reader spot past our page', async () => {
+    const abs = absServer({
+      ebook: epub(),
+      progress: { duration: 0, ebookProgress: 0.8, ebookLocation: CFI, isFinished: false, lastUpdate: 2000 },
+    });
+    expect(await pull(abs, ours(CH1, 0.2)))
+      .toEqual({ externalId: 'li_1', percentage: 0.8, finished: false, progress: XPATH, updatedAtMs: 2000 });
+  });
+
+  it('takes the exact reader spot for an item with audio when only the reading moved', async () => {
+    const abs = absServer({
+      ebook: epub(),
+      progress: { duration: 1000, currentTime: 200, progress: 0.2, ebookProgress: 0.8, ebookLocation: CFI, isFinished: false, lastUpdate: 2000 },
+    });
+    expect(await pull(abs, ours(CH1, 0.2)))
+      .toEqual({ externalId: 'li_1', percentage: 0.8, finished: false, progress: XPATH, updatedAtMs: 2000 });
+  });
+
+  it('takes the listening time for an item with audio when the reader spot is still ours', async () => {
+    const abs = absServer({
+      ebook: epub(),
+      progress: { duration: 1000, currentTime: 312, progress: 0.3, ebookProgress: 0.2, ebookLocation: CFI, isFinished: false, lastUpdate: 2000 },
+    });
+    // currentTime is newer than the derived `progress` field.
+    expect(await pull(abs, ours(CH1, 0.2)))
+      .toEqual({ externalId: 'li_1', percentage: 0.312, finished: false, precise: true, updatedAtMs: 2000 });
+  });
+
+  it('keeps following the reader while the listening time stays behind', async () => {
+    const ctx = ours(CH1, 0.2);
+    saveMatch(ctx.db, 1, 'audiobookshelf', DOC, { externalId: 'li_1', confidence: 1 }, 'manual');
+    // Our push left both sides at 20%.
+    setMatchSnapshot(ctx.db, 1, 'audiobookshelf', 'li_1', { listen: 0.2, ebook: 0.2 });
+    const record = (ebookProgress: number, ebookLocation: string) => absServer({
+      ebook: epub(),
+      progress: { duration: 1000, currentTime: 200, progress: 0.2, ebookProgress, ebookLocation, isFinished: false, lastUpdate: 2000 },
+    });
+    const store = (change: any, updatedAt: number) => {
+      upsertProgress(ctx.db, { userId: 1, document: DOC, deviceId: 'audiobookshelf', device: 'Audiobookshelf',
+        percentage: change.percentage, progress: change.progress, position: null, metadata: null, updatedAt });
+      audiobookshelfConnector.progressStored!(MATCH, change, ctx);
+    };
+
+    const first = await pull(record(0.3, CFI), ctx);
+    expect(first).toEqual({ externalId: 'li_1', percentage: 0.3, finished: false, progress: XPATH, updatedAtMs: 2000 });
+    store(first, 2);
+    // Reading on: the listening time still says 20%, which is not a move.
+    const later = 'epubcfi(/8/4!/6/4/3:8)';
+    const second = await pull(record(0.31, later), ctx);
+    expect(second).toEqual({ externalId: 'li_1', percentage: 0.31, finished: false,
+      progress: '/body/DocFragment[2]/body/p[1]/text()[2].8', updatedAtMs: 2000 });
+    store(second, 3);
+    // ABS touching the record with nothing moved changes nothing.
+    expect(await pull(record(0.31, later), ctx)).toBeNull();
   });
 });

@@ -108,6 +108,12 @@ export interface InboundChange {
    * higher value from anywhere else, so a lower-or-equal value is always stale.
    */
   furthestReadOnly?: boolean;
+  /**
+   * A percentage-only position exact to well under a page (an audiobook's listening
+   * time). Fan-in treats only a near-identical value as an echo, and doesn't swap in
+   * a recorded page from nearby, which is usually one already read past.
+   */
+  precise?: boolean;
 }
 
 /** A highlight pulled FROM a connector, positioned in chapter codepoints like a clipping. */
