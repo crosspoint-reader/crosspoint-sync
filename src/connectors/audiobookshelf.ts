@@ -2,7 +2,7 @@ import { ConnectorOperationError } from './types.js';
 import { cachedEpub, epubPosition, epubTextOffset, epubXPath, withEpubMap, type TextEpub } from './bookfusion-epub.js';
 import { decideMatch, extractTitleAuthor, type Candidate } from './matching.js';
 import { audioToText, textToAudio } from './spotify.js';
-import { getMatchAnchor, latestProgress } from './store.js';
+import { getMatchAnchor, getMatchSnapshot, latestProgress, setMatchSnapshot } from './store.js';
 import type {
   Connector,
   ConnectorContext,
@@ -368,19 +368,46 @@ async function pullProgress(
   if (!ctx) return change(listened, { precise: true });
   // "Not the right spot?" calibration: listening % -> reading %.
   const listenPct = audioToText(Math.max(0, Math.min(1, listened)), getMatchAnchor(ctx.db, ctx.userId, 'audiobookshelf', m.externalId));
-  const listening = change(listenPct, { precise: true });
-  // An item with both: the reader's spot counts when it moved off our page and the
-  // listening moved less. Without our own page to compare, listening wins as before.
-  if (!cfi || ebookPct === null || finished || !ours || readerUnmoved) return listening;
-  const listenMove = Math.abs(listenPct - ours.percentage);
-  if (listenMove > PRECISE_MOVE && listenMove >= Math.abs(ebookPct - ours.percentage)) return listening;
-  const spot = await absReadingSpot(http, c, m, cfi, ctx, ours);
-  if (!spot || spot.samePage !== false) return listening;
-  return change(ebookPct, { progress: spot.xpath });
+  const sides: AbsSides = { listen: listened, ebook: ebookPct };
+  const remember = (ch: InboundChange) => { observed.set(ch, sides); return ch; };
+  const listening = remember(change(listenPct, { precise: true }));
+  if (finished || !ours) return listening;
+
+  // An item with both: each side moved if it changed since we last saw or set it,
+  // since the side that didn't move keeps an older spot (we don't push back to ABS
+  // what ABS sent us). Before we have seen both, compare against our position.
+  const seen = getMatchSnapshot<AbsSides>(ctx.db, ctx.userId, 'audiobookshelf', m.externalId);
+  const listenMove = seen ? Math.abs(listened - seen.listen) : Math.abs(listenPct - ours.percentage);
+  const readMove = !cfi || ebookPct === null ? 0
+    : seen?.ebook != null ? Math.abs(ebookPct - seen.ebook)
+    : readerUnmoved ? 0 : Math.abs(ebookPct - ours.percentage);
+  const readMoved = readMove > 0.000001;
+  if (!readMoved || (listenMove > PRECISE_MOVE && listenMove >= readMove)) {
+    // Nothing moved: ABS only touched the record, and its older listening time isn't news.
+    return seen && listenMove <= PRECISE_MOVE ? null : listening;
+  }
+  const spot = await absReadingSpot(http, c, m, cfi!, ctx, ours);
+  const listenMoved = listenMove > PRECISE_MOVE;
+  // Opening ABS's reader at our spot saves the start of its page: not a reading move.
+  if (spot?.samePage) return listenMoved ? listening : null;
+  // Without a record of both sides, a spot we can't compare with ours may just be old.
+  if (!seen && spot?.samePage !== false) return listening;
+  return remember(change(ebookPct!, spot ? { progress: spot.xpath } : {}));
 }
 
 /** A listening move under this is our own push coming back (see fan-in's precise echo window). */
 const PRECISE_MOVE = 0.0001;
+
+/** Both sides of an ABS progress record: listening fraction and reader ebookProgress. */
+interface AbsSides { listen: number; ebook: number | null }
+
+/** The sides each pulled change was read from, saved once fan-in stores the change. */
+const observed = new WeakMap<InboundChange, AbsSides>();
+
+function progressStored(m: Match, ch: InboundChange, ctx: ConnectorContext): void {
+  const sides = observed.get(ch);
+  if (sides) setMatchSnapshot(ctx.db, ctx.userId, 'audiobookshelf', m.externalId, sides);
+}
 
 async function push(
   cred: Credential,
@@ -431,7 +458,11 @@ async function push(
   }
   if (res.status === 429) return { ok: false, retryable: true, error: 'rate limited' };
   if (res.status >= 500) return { ok: false, retryable: true, error: `server ${res.status}` };
-  if (res.status >= 200 && res.status < 300) return { ok: true };
+  if (res.status >= 200 && res.status < 300) {
+    // Both sides now hold our position, so a later pull can tell which one moves.
+    if (ctx) setMatchSnapshot(ctx.db, ctx.userId, 'audiobookshelf', m.externalId, { listen: finished ? 1 : audio, ebook: finished ? 1 : pct } satisfies AbsSides);
+    return { ok: true };
+  }
   return { ok: false, retryable: false, error: `unexpected status ${res.status}` };
 }
 
@@ -450,4 +481,5 @@ export const audiobookshelfConnector: Connector = {
   search,
   resolveEdition,
   pullProgress,
+  progressStored,
 };
