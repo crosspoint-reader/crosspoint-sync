@@ -241,7 +241,7 @@ export default function YearInBooks({ session, books, activity, summary, notice 
       {notice}
       {/* Without activity there is nothing to count yet: never call that an empty year. */}
       {!activity ? (
-        !notice && <p className="mt-10 text-sm text-stone-500">Loading…</p>
+        !notice && <p role="status" className="mt-10 text-sm text-stone-500">Loading…</p>
       ) : (
       <>
       <header className="mt-10 mb-10">
