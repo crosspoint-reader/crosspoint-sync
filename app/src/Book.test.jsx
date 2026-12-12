@@ -414,6 +414,25 @@ it('keeps tap order when the sheet is closed and reopened mid-save', async () =>
   await waitFor(() => expect(api.setRating).toHaveBeenLastCalledWith({}, 'reopen', 4))
 })
 
+it('keeps rating saves of two accounts apart', async () => {
+  let finishOld, failNew
+  api.setRating
+    .mockReturnValueOnce(new Promise((resolve) => { finishOld = resolve }))
+    .mockReturnValueOnce(new Promise((_, reject) => { failNew = reject }))
+  const b = { ...book, document: 'shared', status: 'finished' }
+  const first = render(<Book session={{ username: 'old' }} book={b} books={[b]} onChange={vi.fn()} />)
+  fireEvent.click(screen.getByRole('radio', { name: 'Rate 2 stars, It was okay' }))
+  first.unmount()
+  render(<Book session={{ username: 'new' }} book={b} books={[b]} onChange={vi.fn()} />)
+  fireEvent.click(screen.getByRole('radio', { name: 'Rate 4 stars, Really liked it' }))
+  // Not queued behind the other account's save.
+  await waitFor(() => expect(api.setRating).toHaveBeenCalledTimes(2))
+  finishOld({})
+  await new Promise((r) => setTimeout(r, 0))
+  failNew(new Error('offline'))
+  await waitFor(() => expect(screen.getByText('Not rated yet')).toBeTruthy())
+})
+
 it('ignores a late result for the book shown before', async () => {
   let failA
   api.setRating.mockReturnValueOnce(new Promise((_, reject) => { failA = reject }))

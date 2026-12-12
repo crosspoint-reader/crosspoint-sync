@@ -21,13 +21,15 @@ const RATING_WORDS = ['Not for me', 'It was okay', 'Liked it', 'Really liked it'
 // One queue per book, outside the component: closing and reopening a rating sheet must not
 // let a newer save overtake an older one, since the server keeps whichever arrives last.
 const ratingSaves = new Map()
-const lastTap = new Map() // per book: only the newest tap reports back, even from a closed sheet
-const accepted = new Map() // per book: the last rating the server accepted in the current run of saves
-function saveRating(session, document, rating) {
-  if (!ratingSaves.has(document)) accepted.delete(document)
-  const save = (ratingSaves.get(document) ?? Promise.resolve()).catch(() => {}).then(() => api.setRating(session, document, rating))
-  ratingSaves.set(document, save)
-  save.finally(() => { if (ratingSaves.get(document) === save) ratingSaves.delete(document) }).catch(() => {})
+const lastTap = new Map() // per account and book: only the newest tap reports back, even from a closed sheet
+const accepted = new Map() // per account and book: the last rating the server accepted in the current run of saves
+// Keyed by account and book: the same book in another account has its own saves.
+const ratingKey = (session, document) => `${session?.server ?? ''}\n${session?.username ?? ''}\n${document}`
+function saveRating(session, key, document, rating) {
+  if (!ratingSaves.has(key)) accepted.delete(key)
+  const save = (ratingSaves.get(key) ?? Promise.resolve()).catch(() => {}).then(() => api.setRating(session, document, rating))
+  ratingSaves.set(key, save)
+  save.finally(() => { if (ratingSaves.get(key) === save) ratingSaves.delete(key) }).catch(() => {})
   return save
 }
 
@@ -62,14 +64,15 @@ export function StarRating({ session, book, onChange }) {
     setPop(next)
     const seq = ++saving.current
     const doc = book.document
+    const key = ratingKey(session, doc)
     const tap = {}
-    lastTap.set(doc, tap)
+    lastTap.set(key, tap)
     // here: still the control's newest tap, on screen. A closed sheet still reports the
     // result to its parent and shows a failure, but leaves the screen alone.
-    const outcome = () => ({ latest: lastTap.get(doc) === tap, here: seq === saving.current })
+    const outcome = () => ({ latest: lastTap.get(key) === tap, here: seq === saving.current })
     try {
-      await saveRating(session, doc, next)
-      accepted.set(doc, next)
+      await saveRating(session, key, doc, next)
+      accepted.set(key, next)
       if (docShown.current === doc) confirmed.current = next // saves land in tap order, so each success is the server's value
       const { latest, here } = outcome()
       if (!latest) return // a later tap owns the outcome
@@ -79,9 +82,9 @@ export function StarRating({ session, book, onChange }) {
       const { latest, here } = outcome()
       if (!latest) return
       // A save from a closed sheet may have landed since this sheet opened.
-      const back = accepted.has(doc) ? accepted.get(doc) : confirmed.current
+      const back = accepted.has(key) ? accepted.get(key) : confirmed.current
       if (here) setValue(back)
-      if (accepted.has(doc)) onChange?.(back, false)
+      if (accepted.has(key)) onChange?.(back, false)
       notify({ error: true, title: "Couldn't save your rating", detail: err.message })
     }
   }
