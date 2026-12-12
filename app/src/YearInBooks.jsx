@@ -2,27 +2,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, ChevronLeft, ChevronRight, Shuffle } from 'lucide-react'
 import { api, cached } from './api.js'
 import { includeInFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
-import { localDay, shadeLevels } from './readingHistory.js'
-import { Card, Cover, useLoad } from './ui.jsx'
+import { localDay, longestRun, shadeLevels } from './readingHistory.js'
+import { Card, Cover, arrowButton, useLoad } from './ui.jsx'
 import { useNativeBack, useNativeButton } from './tabbar.js'
 import WeekGrid, { FALLBACK_PAGES, SHADES, ShadeLegend } from './WeekGrid.jsx'
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const dayOf = (unix) => localDay(new Date(unix * 1000))
-
-// The longest stretch of consecutive days, as its list of days.
-function longestRun(days) {
-  let best = []
-  let run = []
-  let prev = null
-  for (const day of [...days].sort()) {
-    const t = new Date(`${day}T12:00`).getTime()
-    run = prev !== null && Math.round((t - prev) / 86400000) === 1 ? [...run, day] : [day]
-    if (run.length > best.length) best = run
-    prev = t
-  }
-  return best
-}
 
 /** One year of reading, from data the app already has. */
 export function yearInBooks({ year, books, activity, clippings = [], daily = [], includeCrossPaper }) {
@@ -38,9 +23,6 @@ export function yearInBooks({ year, books, activity, clippings = [], daily = [],
   const pages = (activity?.days ?? []).filter((d) => inYear(d.day)).reduce((n, d) => n + d.pages, 0)
   const seconds = daily.filter((d) => inYear(d.date)).reduce((n, d) => n + d.seconds, 0)
 
-  const months = MONTHS.map(() => [])
-  for (const b of finished) months[new Date(b.finished_at * 1000).getMonth()].push(b)
-
   const paged = finished.filter((b) => b.page_count)
   // Without synced reading (books marked finished by hand or imported), the books' own lengths.
   const bookPages = paged.reduce((n, b) => n + b.page_count, 0)
@@ -49,7 +31,6 @@ export function yearInBooks({ year, books, activity, clippings = [], daily = [],
   const kept = clippings.filter((c) => c.created_at && inYear(dayOf(c.created_at)) && info.has(c.document))
   const perBook = new Map()
   for (const c of kept) perBook.set(c.document, (perBook.get(c.document) ?? 0) + 1)
-  const [mostDoc, mostCount] = [...perBook].sort((a, b) => b[1] - a[1])[0] ?? []
 
   // A line from the best-loved book with highlights: short enough to read at a glance.
   const fits = kept.filter((c) => c.text && c.text.length >= 30 && c.text.length <= 220)
@@ -91,15 +72,12 @@ export function yearInBooks({ year, books, activity, clippings = [], daily = [],
     readingDays,
     dayPages: new Map((activity?.days ?? []).filter((d) => inYear(d.day) && d.pages > 0).map((d) => [d.day, d.pages])),
     streak: longestRun(readingDays),
-    months,
     records: {
       longest: byPages[0],
       shortest: byPages.length > 1 ? byPages.at(-1) : undefined,
       fastest,
-      mostHighlighted: mostDoc ? { book: info.get(mostDoc), count: mostCount } : undefined,
     },
     lines: lines.map((c) => ({ ...c, book: info.get(c.document) })),
-    line: lines[0] ? { ...lines[0], book: info.get(lines[0].document) } : null,
   }
 }
 
@@ -128,13 +106,6 @@ function Calendar({ year, days, pages }) {
   )
 }
 
-// Muted colours for books without cover art.
-const CLOTH = ['#6e3b34', '#3d4f63', '#4a5a48', '#8a6d42', '#5c4b5e', '#7a5540', '#41504f', '#94805c', '#57423a', '#4b5870']
-const clothOf = (id) => {
-  let h = 0
-  for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) | 0
-  return CLOTH[Math.abs(h) % CLOTH.length]
-}
 // The year's covers, dealt out from a stack into a fan when the page opens.
 function Ribbon({ session, books }) {
   const [open, setOpen] = useState(false)
@@ -203,16 +174,6 @@ const QuoteMark = ({ className }) => (
 )
 const Em = ({ children, wrap }) => <span className={`${wrap ? '' : 'whitespace-nowrap '}text-brand-700 italic`}>{children}</span>
 
-// A cover, or a colour block with the title when there is no cover art.
-function Thumb({ session, book }) {
-  if (book.cover_url) return <Cover session={session} book={book} small className="rounded-[3px]" />
-  return (
-    <span className="flex aspect-[2/3] items-end overflow-hidden rounded-[3px] p-1.5 font-display text-[0.6rem]/tight text-white" style={{ background: clothOf(book.document) }}>
-      {title(book)}
-    </span>
-  )
-}
-
 export default function YearInBooks({ session, books, activity, summary }) {
   const includeCrossPaper = useIncludeCrossPaperInFinishedBooks(session)
   const [clippings] = useLoad(() => api.allClippings(session, books), [session, books], `clippings:${session.username}`, () => cached.clippings(session))
@@ -241,11 +202,10 @@ export default function YearInBooks({ session, books, activity, summary }) {
     setPick(0)
     window.scrollTo({ top: 0 })
   }, [year])
-  const quote = y.lines[pick] ?? y.line
+  const quote = y.lines[pick]
   const hours = Math.round(y.seconds / 3600)
   const n = y.finished.length
   const r = y.records
-  const arrow = 'grid size-9 place-items-center rounded-full text-stone-500 active:bg-stone-100 disabled:opacity-25 md:hover:bg-stone-100'
   const weekdayName = (i) => new Date(2024, 0, 1 + i).toLocaleDateString('en', { weekday: 'long' }) // 1 Jan 2024 is a Monday
   const streak = y.streak
   // Small facts, each a figure and a sentence. Only the ones the data supports are shown.
@@ -267,8 +227,8 @@ export default function YearInBooks({ session, books, activity, summary }) {
           <ArrowLeft className="size-4" /> Stats
         </a>
         <div className="flex">
-          <button type="button" aria-label="Previous year" disabled={at <= 0} onClick={() => setYear(years[at - 1])} className={arrow}><ChevronLeft className="size-5" /></button>
-          <button type="button" aria-label="Next year" disabled={at >= years.length - 1} onClick={() => setYear(years[at + 1])} className={arrow}><ChevronRight className="size-5" /></button>
+          <button type="button" aria-label="Previous year" disabled={at <= 0} onClick={() => setYear(years[at - 1])} className={arrowButton}><ChevronLeft className="size-5" /></button>
+          <button type="button" aria-label="Next year" disabled={at >= years.length - 1} onClick={() => setYear(years[at + 1])} className={arrowButton}><ChevronRight className="size-5" /></button>
         </div>
       </nav>
 
@@ -313,7 +273,7 @@ export default function YearInBooks({ session, books, activity, summary }) {
         >
           <div className="grid grid-cols-4 gap-3" aria-hidden="true">
             {authorCovers.map((b) => (
-              <span key={b.document} className={COVER}><Thumb session={session} book={b} /></span>
+              <span key={b.document} className={COVER}><Cover session={session} book={b} small className="rounded-[3px]" /></span>
             ))}
           </div>
         </Chapter>
@@ -327,7 +287,7 @@ export default function YearInBooks({ session, books, activity, summary }) {
           <div className="flex items-end gap-5">
             {[[r.longest, 'w-24'], [r.shortest, 'w-14']].map(([b, w]) => (
               <div key={b.document}>
-                <span className={`block ${w} ${COVER}`}><Thumb session={session} book={b} /></span>
+                <span className={`block ${w} ${COVER}`}><Cover session={session} book={b} small className="rounded-[3px]" /></span>
                 <span className={`mt-2 block ${T.meta}`}><span className="sr-only">{title(b)}, </span>{plural(b.page_count, 'page')}</span>
               </div>
             ))}

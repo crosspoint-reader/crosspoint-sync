@@ -30,8 +30,6 @@ it('counts only the chosen year', () => {
   const y = yearInBooks({ year: 2026, books, activity, clippings, daily: [{ date: '2026-01-01', seconds: 7200 }, { date: '2025-01-01', seconds: 3600 }], includeCrossPaper: true })
   expect(y.finished.map((b) => b.document)).toEqual(['a', 'b'])
   expect([y.pages, y.seconds, y.readingDays.length, y.streak.length]).toEqual([50, 7200, 4, 3])
-  expect(y.months[2].map((b) => b.title)).toEqual(['Middlemarch'])
-  expect(y.months[6].map((b) => b.title)).toEqual(['Kindred'])
 })
 
 it('finds the records and a line to show', () => {
@@ -39,14 +37,13 @@ it('finds the records and a line to show', () => {
   expect(y.records.longest.title).toBe('Middlemarch')
   expect(y.records.shortest.title).toBe('Kindred')
   expect(y.records.fastest.title).toBe('Kindred')
-  expect(y.records.mostHighlighted).toMatchObject({ book: { title: 'Middlemarch' }, count: 2 })
   // From the best-rated book, and not a highlight too short to stand alone.
-  expect(y.line.text).toMatch(/^The growing good/)
+  expect(y.lines[0].text).toMatch(/^The growing good/)
 })
 
 it('has nothing to show for an empty year', () => {
   const y = yearInBooks({ year: 2024, books, activity, includeCrossPaper: true })
-  expect([y.finished.length, y.pages, y.line, y.records.longest]).toEqual([0, 0, null, undefined])
+  expect([y.finished.length, y.pages, y.lines.length, y.records.longest]).toEqual([0, 0, 0, undefined])
 })
 
 it('finds the favourite author, new authors, weekday and pace', () => {

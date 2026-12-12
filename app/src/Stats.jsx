@@ -5,10 +5,10 @@ import ShareSheet from './ShareSheet.jsx'
 import WeekGrid, { FALLBACK_PAGES, SHADES, ShadeLegend, UNKNOWN_SHADE, WEEKDAYS } from './WeekGrid.jsx'
 import { ReadingGoalCard } from './ReadingGoals.jsx'
 import { renderCalendarCard, renderStatsCard } from './shareCard.js'
-import { Card, Cover, EmptyState, ProgressBar, ShareIcon, Tabs, ViaHardcover, duration, pct } from './ui.jsx'
+import { Card, Cover, EmptyState, arrowButton, ProgressBar, ShareIcon, Tabs, ViaHardcover, duration, pct } from './ui.jsx'
 import { isPace, moodEmoji } from './moods.js'
 import { countFinishedBooks, includeInFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
-import { decodeHistory, hasReadingTime, localDay, longestReadingStreak, readingStreak, shadeLevels } from './readingHistory.js'
+import { decodeHistory, hasReadingTime, localDay, longestReadingStreak, longestRun, readingStreak, shadeLevels } from './readingHistory.js'
 
 export { decodeHistory } from './readingHistory.js'
 
@@ -279,8 +279,7 @@ const SCALES = [
 ]
 const mondayOf = (d) => new Date(d.getTime() - ((d.getDay() + 6) % 7) * DAY_MS)
 const fmt = (d, o) => d.toLocaleDateString(undefined, o)
-// Earlier / later arrows for the timeline and the share sheet's period.
-const arrow = 'grid size-9 place-items-center rounded-full text-stone-600 active:bg-stone-100 md:hover:bg-stone-100 disabled:opacity-30'
+const arrow = arrowButton
 
 // Weeks (Monday dates) shown for a scale, `back` periods before now, plus the visible day range.
 function calendarRange(scale, back, today) {
@@ -619,18 +618,6 @@ export function sharePeriod(period, now = new Date(), back = 0) {
   }
 }
 
-// Longest run of consecutive reading days among sorted YYYY-MM-DD days.
-export function longestRun(days) {
-  let longest = 0, run = 0, previous
-  for (const day of days) {
-    const time = Date.parse(`${day}T00:00:00Z`)
-    run = time - previous === DAY_MS ? run + 1 : 1
-    longest = Math.max(longest, run)
-    previous = time
-  }
-  return longest
-}
-
 function StatsShare({ summary, activity, books, onClose, includeCrossPaper }) {
   const [period, setPeriod] = useState('year')
   const [back, setBack] = useState(0) // periods before the current one
@@ -655,7 +642,7 @@ function StatsShare({ summary, activity, books, onClose, includeCrossPaper }) {
     ...(daily.length
       ? [
           ['hours read', Math.round(seconds / 3600).toLocaleString()],
-          back ? ['longest streak', longestRun(days.filter((d) => d.pages > 0).map((d) => d.day).sort())] : ['day streak', readingStreak(summary, activity)],
+          back ? ['longest streak', longestRun(days.filter((d) => d.pages > 0).map((d) => d.day)).length] : ['day streak', readingStreak(summary, activity)],
         ]
       : [['days read', days.filter((d) => d.pages > 0).length]]),
   ]
