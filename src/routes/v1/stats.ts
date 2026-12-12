@@ -34,6 +34,8 @@ const MAX_ACTIVITY_BOOKS = 50;
 const DEFAULT_BOOK_PAGE = 50;
 const MAX_BOOK_PAGE = 200;
 const MAX_INFO_LOOKUPS = 25;
+// How long a stats answer waits for those lookups; slower ones finish after it.
+const LOOKUP_WAIT_MS = 3000;
 // Estimated reading time per print page (about 300 words at 240 words a minute) for days known only
 // from progress syncs, in the session log export.
 const SECONDS_PER_PAGE = 75;
@@ -115,17 +117,30 @@ function deviceIdFrom(o: Record<string, unknown>): string | null {
 export function statsRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
-  async function activityFor(userId: number, tz: number) {
-    // Books never looked up yet get their page count now (bounded per request).
-    const pending = db
-      .prepare(
-        `SELECT document FROM documents WHERE user_id = ? AND (title IS NOT NULL OR filename IS NOT NULL)
-           AND cover_checked_at IS NULL LIMIT ?`
-      )
-      .all(userId, MAX_INFO_LOOKUPS) as { document: string }[];
-    await Promise.all(pending.map((d) => documentInfo(db, userId, d.document, http).catch(() => null)));
+  // Users whose page count lookups are still running, so a reload doesn't start the same ones again.
+  const lookingUp = new Set<number>();
 
-    return readingActivity(db, userId, tz);
+  async function activityFor(userId: number, tz: number) {
+    // Books never looked up yet get their page count (bounded per request). A slow book catalog
+    // finishes in the background: the answer waits at most LOOKUP_WAIT_MS for it.
+    // As in documentInfo: a book with a cover and a page count (e.g. from Hardcover) needs no search.
+    const unchecked = `FROM documents WHERE user_id = ? AND (title IS NOT NULL OR filename IS NOT NULL) AND cover_checked_at IS NULL
+      AND (cover_url IS NULL OR page_count IS NULL)`;
+    if (!lookingUp.has(userId)) {
+      const pending = db.prepare(`SELECT document ${unchecked} LIMIT ?`).all(userId, MAX_INFO_LOOKUPS) as { document: string }[];
+      if (pending.length) {
+        lookingUp.add(userId);
+        const lookups = Promise.all(pending.map((d) => documentInfo(db, userId, d.document, http).catch(() => null)))
+          .finally(() => lookingUp.delete(userId));
+        let timer: NodeJS.Timeout | undefined;
+        await Promise.race([lookups, new Promise((resolve) => { timer = setTimeout(resolve, LOOKUP_WAIT_MS); })]);
+        clearTimeout(timer);
+      }
+    }
+
+    // Books whose page count is still being searched for: the app says so and asks again.
+    const { n } = db.prepare(`SELECT COUNT(*) AS n ${unchecked}`).get(userId) as { n: number };
+    return { ...readingActivity(db, userId, tz), page_counts_pending: n };
   }
 
 
@@ -585,6 +600,7 @@ export function statsRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
         books_finished: countable.filter(b => b.completed || b.finished_at).length,
         finished_this_year: finished.filter((b) => new Date((b.finished_at! - tz * 60) * 1000).getUTCFullYear() === year).length,
         pages_read: pages,
+        page_counts_pending: activity.page_counts_pending,
         // Reading time as the reader measured it (devices that upload stats); none for synced-only books.
         seconds: time.seconds,
         sessions: time.sessions,

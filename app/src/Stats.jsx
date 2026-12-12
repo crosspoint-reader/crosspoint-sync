@@ -623,6 +623,11 @@ function PagesAndBooks({ activity: all, books, includeCrossPaper }) {
   return (
     <section>
       <Tiles tiles={tiles} />
+      {all.page_counts_pending > 0 && (
+        <p role="status" className="mt-2 text-xs/5 text-stone-500">
+          Counting pages for {all.page_counts_pending} new {all.page_counts_pending === 1 ? 'book' : 'books'}…
+        </p>
+      )}
       <WeeklyPages days={activity.days} />
       <Finished list={finished} titles={titles} />
       <p className="mt-3 text-xs/5 text-stone-500">

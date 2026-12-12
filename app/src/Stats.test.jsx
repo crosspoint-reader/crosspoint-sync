@@ -517,3 +517,10 @@ it('pins every year-calendar day to its weekday row', () => {
   const rows = { Mon: '1', Tue: '2', Wed: '3', Thu: '4', Fri: '5', Sat: '6', Sun: '7' }
   for (const el of cells) expect(el.style.gridRow).toBe(rows[el.dataset.tip.slice(0, 3)])
 })
+
+it('says page counts are still being looked up', () => {
+  const { getByRole, queryByRole, rerender } = render(<Stats session={{}} books={[]} activity={{ ...activity, page_counts_pending: 12 }} />)
+  expect(getByRole('status').textContent).toBe('Counting pages for 12 new books…')
+  rerender(<Stats session={{}} books={[]} activity={{ ...activity, page_counts_pending: 0 }} />)
+  expect(queryByRole('status')).toBeNull()
+})
