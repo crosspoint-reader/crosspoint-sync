@@ -282,6 +282,20 @@ async function withChapter<T>(
 
 /** Resolve the device's XPath in the actual EPUB, including absolute sibling indices. */
 export async function epubPosition(bytes: Epub, xpath: string): Promise<BookFusionPosition> {
+  const { before: _before, ...position } = await locateXPath(bytes, xpath);
+  return position;
+}
+
+/**
+ * Where an XPath sits in its chapter: the spine index and the UTF-16 characters of
+ * body text before it. Two positions in the same chapter compare by `offset`.
+ */
+export async function epubTextOffset(bytes: Epub, xpath: string): Promise<{ chapter: number; offset: number }> {
+  const at = await locateXPath(bytes, xpath);
+  return { chapter: at.chapter_index, offset: at.before };
+}
+
+async function locateXPath(bytes: Epub, xpath: string): Promise<BookFusionPosition & { before: number }> {
   // Newer KOReader writes the first sibling as body[1], so accept both spellings.
   const match = /^\/body(?:\[1\])?\/DocFragment(?:\[(\d+)\])?\/body(?:\[1\])?(?:\/(.*))?$/.exec(xpath);
   if (!match || xpath.length > 4096) invalid('expected a KOReader XPath');
@@ -342,6 +356,7 @@ export async function epubPosition(bytes: Epub, xpath: string): Promise<BookFusi
       chapter_index: index,
       page_position_in_book: (index + (total ? before / total : 0)) / spineItems.length,
       cfi: `epubcfi(/${packageStep}/${itemStep}!/${steps.join('/')}${suffix})`,
+      before,
     };
   });
 }

@@ -417,6 +417,31 @@ describe('audiobookshelf fan-in (audiobook -> ebook)', () => {
     const applied = await pollConnector(db, userId, 'audiobookshelf', fake.transport);
     expect(applied).toBe(0); // within epsilon -> ignored
   });
+
+  it('applies a small listening move exactly, without borrowing a page the reader already passed', async () => {
+    const fake = fakeTransport();
+    fake.on('/api/me', 200, { username: 'julia' });
+    const { app, db } = makeTestApp({}, { connectorTransport: fake.transport });
+    const { headers } = await registerUser(app);
+    const userId = 1;
+    await app.request('/api/v1/connectors/audiobookshelf', {
+      method: 'PUT', headers, body: JSON.stringify({ credential: { server: 'abs.test', token: 'k' } }),
+    });
+    saveMatch(db, userId, 'audiobookshelf', DOC, { externalId: 'li_1', confidence: 1 }, 'manual');
+    await app.request('/syncs/progress', {
+      method: 'PUT', headers,
+      body: JSON.stringify({ document: DOC, progress: '/body/DocFragment[9]/body/p[3]/text().0', percentage: 0.4, device_id: 'crosspoint-reader-1' }),
+    });
+    // Our own push coming back exactly is an echo.
+    fake.on('/api/me/progress/li_1', 200, { libraryItemId: 'li_1', duration: 1000, currentTime: 400, progress: 0.4, isFinished: false, lastUpdate: Date.now() + 5000 });
+    expect(await pollConnector(db, userId, 'audiobookshelf', fake.transport)).toBe(0);
+    // A couple of minutes of listening is a real move, even though it is under half a percent.
+    fake.on('/api/me/progress/li_1', 200, { libraryItemId: 'li_1', duration: 1000, currentTime: 402, progress: 0.402, isFinished: false, lastUpdate: Date.now() + 9000 });
+    expect(await pollConnector(db, userId, 'audiobookshelf', fake.transport)).toBe(1);
+    const got = await (await app.request(`/syncs/progress/${DOC}`, { headers })).json();
+    expect(got.percentage).toBe(0.402);
+    expect(got.progress).toBe('audiobookshelf:402000');
+  });
 });
 
 describe('candidates-first matching + metadata backfill', () => {

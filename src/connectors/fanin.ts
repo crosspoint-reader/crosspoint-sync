@@ -12,6 +12,7 @@ import {
   documentForExternal,
   getAccount,
   getPullCursor,
+  hasPathOnlyReader,
   latestProgress,
   listMatches,
   getMatch,
@@ -31,6 +32,9 @@ import { ConnectorOperationError, type InboundChange, type InboundHighlight, typ
 // (within this window). This suppresses the echo of a value we just pushed OUT
 // to the same service, so read->push->pull doesn't loop.
 const ECHO_EPSILON = 0.005;
+// A precise source echoes our push back almost exactly, so anything further is a real
+// move, however small (a few minutes of listening is a fraction of a percent).
+const PRECISE_ECHO_EPSILON = 0.0001;
 
 /**
  * Pull position changes from one connector and apply them to canonical progress.
@@ -77,11 +81,15 @@ export async function pollConnector(
     // behind when the user has read further anywhere — so this also covers
     // undated annotations, which can't be ordered by timestamp at all.
     if (ch.furthestReadOnly && current && pct <= current.percentage) return 0;
-    const samePosition = current && Math.abs(current.percentage - pct) < (exact ? 0.000001 : ECHO_EPSILON) &&
+    const echoWindow = exact ? 0.000001 : ch.precise ? PRECISE_ECHO_EPSILON : ECHO_EPSILON;
+    const samePosition = current && Math.abs(current.percentage - pct) < echoWindow &&
       (!exact || current.progress.replace(/\[1\]/g, '') === ch.progress!.replace(/\[1\]/g, ''));
     if (samePosition && !exact) return 0;
     // Percentage-only providers use recorded samples; exact providers never borrow a stale page.
-    const sample = exact ? null : nearestProgressSample(db, userId, document, pct);
+    // A precise percentage lands on its own page on CrossPoint readers, so it borrows one
+    // only when a stock KOReader (which can't open a bare percentage) reads the book.
+    const borrow = !exact && (!ch.precise || hasPathOnlyReader(db, userId, document));
+    const sample = borrow ? nearestProgressSample(db, userId, document, pct) : null;
     const progress = ch.progress ?? sample?.progress ?? `${connectorId}:${Math.round(pct * 1_000_000)}`;
     const position = sample?.position ?? null;
     upsertProgress(db, {
