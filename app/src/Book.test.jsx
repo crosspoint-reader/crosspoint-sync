@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 vi.hoisted(() => {
   window.matchMedia = vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
 })
-vi.mock('./api.js', () => ({ isApp: false, untitled: (b) => !b.title && !b.filename, api: { setStatus: vi.fn(), merge: vi.fn(), unmerge: vi.fn(), removeBook: vi.fn(), syncBook: vi.fn(), setInfo: vi.fn() } }))
+vi.mock('./api.js', () => ({ isApp: false, untitled: (b) => !b.title && !b.filename, api: { setStatus: vi.fn(), setRating: vi.fn(), merge: vi.fn(), unmerge: vi.fn(), removeBook: vi.fn(), syncBook: vi.fn(), setInfo: vi.fn() } }))
 const loads = vi.hoisted(() => ({}))
 vi.mock('./ui.jsx', async (original) => ({ ...await original(), useLoad: (fn, deps, memo) => [loads[memo] ?? null] }))
 vi.mock('./tabbar.js', () => ({ useSheet() {}, useNativeBack() {}, useNativeButton() {} }))
@@ -41,6 +41,74 @@ it('shows a failed sync and allows retry without reporting success', async () =>
   expect(screen.getByRole('button', { name: 'Sync now' }).disabled).toBe(false)
   expect(onChange).not.toHaveBeenCalled()
   delete loads['matches book']
+})
+
+it('sets, clears and rolls back the user rating', async () => {
+  const onChange = vi.fn()
+  render(<Book session={{}} book={{ ...book, status: 'finished', user_rating: 3.5 }} books={[book]} onChange={onChange} />)
+  expect(screen.getByText('Liked it')).toBeTruthy()
+  api.setRating.mockResolvedValue({})
+  fireEvent.click(screen.getByRole('radio', { name: 'Rate 5 stars, Loved it' }))
+  await waitFor(() => expect(api.setRating).toHaveBeenLastCalledWith({}, 'book', 5))
+  await waitFor(() => expect(onChange).toHaveBeenCalled())
+  expect(screen.getByText('Loved it')).toBeTruthy()
+  expect(screen.getByText('Rated 5 stars, Loved it').getAttribute('aria-live')).toBe('polite')
+  fireEvent.click(screen.getByRole('radio', { name: '5 stars, Loved it, tap again to clear' }))
+  await waitFor(() => expect(api.setRating).toHaveBeenLastCalledWith({}, 'book', null))
+  await waitFor(() => expect(screen.getByText('Tap to rate')).toBeTruthy())
+  api.setRating.mockRejectedValue(new Error('offline'))
+  fireEvent.click(screen.getByRole('radio', { name: 'Rate 2 stars, It was okay' }))
+  await waitFor(() => expect(screen.getByText('Tap to rate')).toBeTruthy())
+})
+
+it('reads the saved rating before the stars', () => {
+  const { rerender } = render(<Book session={{}} book={{ ...book, status: 'finished', user_rating: 4 }} books={[book]} onChange={vi.fn()} />)
+  expect(screen.getByText('Your rating: 4 of 5 stars, Really liked it')).toBeTruthy()
+  rerender(<Book session={{}} book={{ ...book, status: 'finished', user_rating: null }} books={[book]} onChange={vi.fn()} />)
+  expect(screen.getByText('Not rated yet')).toBeTruthy()
+})
+
+it('moving focus over the stars does not look like a rating', () => {
+  render(<Book session={{}} book={{ ...book, status: 'finished', user_rating: 2 }} books={[book]} onChange={vi.fn()} />)
+  fireEvent.focus(screen.getByRole('radio', { name: 'Rate 5 stars, Loved it' }))
+  expect(screen.getByText('It was okay')).toBeTruthy()
+  expect(api.setRating).not.toHaveBeenCalled()
+})
+
+it('saves taps one at a time and keeps the last one when an earlier save fails', async () => {
+  let failFirst
+  api.setRating.mockReturnValueOnce(new Promise((_, reject) => { failFirst = reject })).mockResolvedValueOnce({})
+  render(<Book session={{}} book={{ ...book, status: 'finished' }} books={[book]} onChange={vi.fn()} />)
+  fireEvent.click(screen.getByRole('radio', { name: 'Rate 2 stars, It was okay' }))
+  fireEvent.click(screen.getByRole('radio', { name: 'Rate 4 stars, Really liked it' }))
+  await new Promise((r) => setTimeout(r, 0))
+  expect(api.setRating).toHaveBeenCalledTimes(1) // the second save waits for the first
+  failFirst(new Error('offline'))
+  await waitFor(() => expect(screen.getByText('Rated 4 stars, Really liked it')).toBeTruthy())
+  expect(api.setRating).toHaveBeenLastCalledWith({}, book.document, 4)
+  expect(screen.getByText('Really liked it')).toBeTruthy()
+})
+
+it('shows the stars for finished and abandoned books, and books already rated', () => {
+  const { rerender } = render(<Book session={{}} book={book} books={[book]} onChange={vi.fn()} />)
+  expect(screen.queryByRole('radiogroup', { name: 'Your rating' })).toBeNull()
+  for (const b of [{ ...book, status: 'finished' }, { ...book, status: 'dnf' }, { ...book, user_rating: 4 }]) {
+    rerender(<Book session={{}} book={b} books={[b]} onChange={vi.fn()} />)
+    expect(screen.getByRole('radiogroup', { name: 'Your rating' })).toBeTruthy()
+  }
+})
+
+it('makes the stars one Tab stop with arrow keys between them', () => {
+  render(<Book session={{}} book={{ ...book, user_rating: 3 }} books={[book]} onChange={vi.fn()} />)
+  const radios = screen.getAllByRole('radio')
+  expect(radios.map((r) => r.tabIndex)).toEqual([-1, -1, 0, -1, -1])
+  radios[2].focus()
+  fireEvent.keyDown(radios[2], { key: 'ArrowRight' })
+  expect(document.activeElement).toBe(radios[3])
+  fireEvent.keyDown(radios[3], { key: 'Home' })
+  expect(document.activeElement).toBe(radios[0])
+  fireEvent.keyDown(radios[0], { key: 'ArrowLeft' })
+  expect(document.activeElement).toBe(radios[0])
 })
 
 it('saves the chosen status and refreshes the book', async () => {
@@ -288,4 +356,114 @@ it('builds the progress card from the book, its activity and device stats', asyn
   expect(progressCard({ ...book, page_count: 200 }, { started_at: 1_700_000_000 }, null)).toMatchObject({
     pages: 'Page 124 of 200', left: null, tiles: [['days reading', '9'], ['started', expect.any(String)]],
   })
+})
+
+it('rolls back to the last saved rating when queued saves fail', async () => {
+  let failFirst
+  api.setRating.mockReturnValueOnce(new Promise((_, reject) => { failFirst = reject })).mockRejectedValueOnce(new Error('offline'))
+  render(<Book session={{}} book={{ ...book, status: 'finished' }} books={[book]} onChange={vi.fn()} />)
+  fireEvent.click(screen.getByRole('radio', { name: 'Rate 2 stars, It was okay' }))
+  fireEvent.click(screen.getByRole('radio', { name: 'Rate 4 stars, Really liked it' }))
+  failFirst(new Error('offline'))
+  await waitFor(() => expect(screen.getByText('Not rated yet')).toBeTruthy()) // not the unsaved 2
+})
+
+it('rolls back to a queued save that did succeed', async () => {
+  api.setRating.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('offline'))
+  render(<Book session={{}} book={{ ...book, status: 'finished' }} books={[book]} onChange={vi.fn()} />)
+  fireEvent.click(screen.getByRole('radio', { name: 'Rate 2 stars, It was okay' }))
+  fireEvent.click(screen.getByRole('radio', { name: 'Rate 4 stars, Really liked it' }))
+  await waitFor(() => expect(api.setRating).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(screen.getByText('Your rating: 2 of 5 stars, It was okay')).toBeTruthy())
+})
+
+it('clears an imported half rating with its checked star', async () => {
+  api.setRating.mockResolvedValue({})
+  render(<Book session={{}} book={{ ...book, status: 'finished', user_rating: 3.5 }} books={[book]} onChange={vi.fn()} />)
+  const checked = screen.getByRole('radio', { name: '3 stars, Liked it, tap again to clear' })
+  expect(checked.getAttribute('aria-checked')).toBe('true')
+  fireEvent.click(checked)
+  await waitFor(() => expect(api.setRating).toHaveBeenLastCalledWith({}, 'book', null))
+})
+
+it('treats an imported 0 as not rated', () => {
+  render(<Book session={{}} book={{ ...book, status: 'finished', user_rating: 0 }} books={[book]} onChange={vi.fn()} />)
+  expect(screen.getByText('Not rated yet')).toBeTruthy()
+  expect(screen.getAllByRole('radio').some((r) => r.getAttribute('aria-checked') === 'true')).toBe(false)
+})
+
+it('clips a quarter star at the star size, not the button size', () => {
+  const { container } = render(<Book session={{}} book={{ ...book, status: 'finished', user_rating: 3.25 }} books={[book]} onChange={vi.fn()} />)
+  const clips = [...container.querySelectorAll('[role="radio"] [style*="clip-path"]')]
+  expect(clips[3].style.clipPath).toBe('inset(0 75% 0 0)')
+  expect(clips[3].className).toContain('size-6')
+})
+
+it('keeps tap order when the sheet is closed and reopened mid-save', async () => {
+  let finishFirst
+  api.setRating.mockReturnValueOnce(new Promise((resolve) => { finishFirst = resolve })).mockResolvedValueOnce({})
+  const b = { ...book, document: 'reopen', status: 'finished' }
+  const first = render(<Book session={{}} book={b} books={[b]} onChange={vi.fn()} />)
+  fireEvent.click(screen.getByRole('radio', { name: 'Rate 2 stars, It was okay' }))
+  first.unmount()
+  render(<Book session={{}} book={b} books={[b]} onChange={vi.fn()} />)
+  fireEvent.click(screen.getByRole('radio', { name: 'Rate 4 stars, Really liked it' }))
+  await new Promise((r) => setTimeout(r, 0))
+  expect(api.setRating).toHaveBeenCalledTimes(1)
+  finishFirst({})
+  await waitFor(() => expect(api.setRating).toHaveBeenLastCalledWith({}, 'reopen', 4))
+})
+
+it('keeps rating saves of two accounts apart', async () => {
+  let finishOld, failNew
+  api.setRating
+    .mockReturnValueOnce(new Promise((resolve) => { finishOld = resolve }))
+    .mockReturnValueOnce(new Promise((_, reject) => { failNew = reject }))
+  const b = { ...book, document: 'shared', status: 'finished' }
+  const first = render(<Book session={{ username: 'old' }} book={b} books={[b]} onChange={vi.fn()} />)
+  fireEvent.click(screen.getByRole('radio', { name: 'Rate 2 stars, It was okay' }))
+  first.unmount()
+  render(<Book session={{ username: 'new' }} book={b} books={[b]} onChange={vi.fn()} />)
+  fireEvent.click(screen.getByRole('radio', { name: 'Rate 4 stars, Really liked it' }))
+  // Not queued behind the other account's save.
+  await waitFor(() => expect(api.setRating).toHaveBeenCalledTimes(2))
+  finishOld({})
+  await new Promise((r) => setTimeout(r, 0))
+  failNew(new Error('offline'))
+  await waitFor(() => expect(screen.getByText('Not rated yet')).toBeTruthy())
+})
+
+it('ignores a late result for the book shown before', async () => {
+  let failA
+  api.setRating.mockReturnValueOnce(new Promise((_, reject) => { failA = reject }))
+  const a = { ...book, document: 'a', status: 'finished' }
+  const b = { ...book, document: 'b', status: 'finished', user_rating: 4 }
+  const view = render(<Book session={{}} book={a} books={[a]} onChange={vi.fn()} />)
+  fireEvent.click(screen.getByRole('radio', { name: 'Rate 2 stars, It was okay' }))
+  view.rerender(<Book session={{}} book={b} books={[b]} onChange={vi.fn()} />)
+  failA(new Error('offline'))
+  await new Promise((r) => setTimeout(r, 0))
+  expect(screen.getByText('Your rating: 4 of 5 stars, Really liked it')).toBeTruthy()
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+it('hides the stars on a book in progress with an imported 0', () => {
+  render(<Book session={{}} book={{ ...book, user_rating: 0 }} books={[book]} onChange={vi.fn()} />)
+  expect(screen.queryByRole('radiogroup', { name: 'Your rating' })).toBeNull()
+})
+
+it('keeps the newest tap when a reload from an older save arrives', async () => {
+  let finishFour
+  api.setRating.mockResolvedValueOnce({}).mockReturnValueOnce(new Promise((r) => { finishFour = r }))
+  const b = { ...book, status: 'finished' }
+  const { rerender } = render(<Book session={{}} book={b} books={[b]} onChange={vi.fn()} />)
+  fireEvent.click(screen.getByRole('radio', { name: 'Rate 2 stars, It was okay' }))
+  await waitFor(() => expect(api.setRating).toHaveBeenCalledTimes(1))
+  fireEvent.click(screen.getByRole('radio', { name: 'Rate 4 stars, Really liked it' }))
+  // The reload after the first save comes back with 2 while 4 is still being saved.
+  rerender(<Book session={{}} book={{ ...b, user_rating: 2 }} books={[b]} onChange={vi.fn()} />)
+  expect(screen.getByText('Your rating: 4 of 5 stars, Really liked it')).toBeTruthy()
+  finishFour({})
+  await waitFor(() => expect(api.setRating).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(screen.getByText('Your rating: 4 of 5 stars, Really liked it')).toBeTruthy())
 })

@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import Library from './Library.jsx'
 import { setIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
 import { localDay } from './readingHistory.js'
 
-vi.mock('./api.js', () => ({ isApp: false, api: { cover: vi.fn() } }))
+vi.mock('./api.js', () => ({ isApp: false, api: { cover: vi.fn(), setRating: vi.fn() } }))
 import { api } from './api.js'
 vi.hoisted(() => {
   window.matchMedia = vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
@@ -169,5 +169,64 @@ describe('Library tab in the URL', () => {
   it('falls back to Reading for an unknown tab', () => {
     const { getByRole } = render(<Library session={session} books={[finished, reading]} activity={{ books: [] }} tab="nope" />)
     expect(getByRole('button', { name: /Reading 1/ }).getAttribute('aria-pressed')).toBe('true')
+  })
+})
+
+describe('ratings on the Finished shelf', () => {
+  it('shows Rate for an unrated book and rates it in a sheet', async () => {
+    api.setRating.mockResolvedValue({})
+    const rated = { ...finished, document: 'rated', title: 'Rated', user_rating: 4 }
+    const { getByRole, queryByRole } = render(<Library session={session} books={[finished, rated]} activity={{ books: [] }} />)
+    fireEvent.click(getByRole('button', { name: /^Finished/ }))
+    expect(getByRole('button', { name: 'Your rating for Rated: 4 of 5. Change' })).toBeTruthy()
+    fireEvent.click(getByRole('button', { name: 'Rate Finished on CrossInk' }))
+    fireEvent.click(getByRole('radio', { name: 'Rate 5 stars, Loved it' }))
+    await waitFor(() => expect(api.setRating).toHaveBeenCalledWith(session, 'finished', 5))
+    await waitFor(() => expect(queryByRole('radiogroup')).toBeNull())
+    expect(getByRole('button', { name: 'Your rating for Finished on CrossInk: 5 of 5. Change' })).toBeTruthy()
+  })
+
+  it('tells the app to reload books after a rating is saved', async () => {
+    api.setRating.mockResolvedValue({})
+    const onChange = vi.fn()
+    const { getByRole } = render(<Library session={session} books={[finished]} activity={{ books: [] }} onChange={onChange} />)
+    fireEvent.click(getByRole('button', { name: /^Finished/ }))
+    fireEvent.click(getByRole('button', { name: 'Rate Finished on CrossInk' }))
+    fireEvent.click(getByRole('radio', { name: 'Rate 3 stars, Liked it' }))
+    await waitFor(() => expect(onChange).toHaveBeenCalled())
+  })
+
+  it('keeps a rating saved after the sheet was closed', async () => {
+    let finish
+    api.setRating.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+    const onChange = vi.fn()
+    const late = { ...finished, document: 'late' }
+    const { getByRole } = render(<Library session={session} books={[late]} activity={{ books: [] }} onChange={onChange} />)
+    fireEvent.click(getByRole('button', { name: /^Finished/ }))
+    fireEvent.click(getByRole('button', { name: 'Rate Finished on CrossInk' }))
+    fireEvent.click(getByRole('radio', { name: 'Rate 4 stars, Really liked it' }))
+    fireEvent.click(getByRole('button', { name: 'Close' }))
+    finish({})
+    await waitFor(() => expect(getByRole('button', { name: 'Your rating for Finished on CrossInk: 4 of 5. Change' })).toBeTruthy())
+    expect(onChange).toHaveBeenCalled()
+  })
+
+  it('keeps an older accepted rating when a newer one from a reopened sheet fails', async () => {
+    let finishA, failB
+    api.setRating
+      .mockReturnValueOnce(new Promise((resolve) => { finishA = resolve }))
+      .mockReturnValueOnce(new Promise((_, reject) => { failB = reject }))
+    const reopened = { ...finished, document: 'reopened' }
+    const { getByRole } = render(<Library session={session} books={[reopened]} activity={{ books: [] }} onChange={vi.fn()} />)
+    fireEvent.click(getByRole('button', { name: /^Finished/ }))
+    fireEvent.click(getByRole('button', { name: 'Rate Finished on CrossInk' }))
+    fireEvent.click(getByRole('radio', { name: 'Rate 4 stars, Really liked it' }))
+    fireEvent.click(getByRole('button', { name: 'Close' }))
+    fireEvent.click(getByRole('button', { name: 'Rate Finished on CrossInk' }))
+    fireEvent.click(getByRole('radio', { name: 'Rate 2 stars, It was okay' }))
+    finishA({})
+    await waitFor(() => expect(api.setRating).toHaveBeenLastCalledWith(session, 'reopened', 2))
+    failB(new Error('offline'))
+    await waitFor(() => expect(getByRole('button', { name: 'Your rating for Finished on CrossInk: 4 of 5. Change' })).toBeTruthy())
   })
 })

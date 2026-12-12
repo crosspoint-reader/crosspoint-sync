@@ -12,6 +12,7 @@ import { fanOutProgress, fanOutStatus } from '../../connectors/fanout.js';
 import type { HttpTransport } from '../../connectors/types.js';
 import { fetchTransport } from '../../connectors/registry.js';
 import { MANUAL_DETAILS, type ManualFlag } from '../../models/manual-details.js';
+import { isValidRating } from '../../models/tracker-import.js';
 
 const MAX_BATCH = 50;
 const DOCUMENTS_PAGE = 500;
@@ -147,6 +148,28 @@ export function documentRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
     // Pausing or resuming by hand moves the book on Hardcover too, like an automatic pause.
     else if ((before?.status === 'paused') !== (status === 'paused')) fanOutStatus(db, user.id, document, now);
     return c.json({ document, status, status_at: now });
+  });
+
+  // The user's own star rating, 0.5 to 5 (imports may hold quarters); null clears it.
+  app.put('/documents/:document/rating', async (c) => {
+    const param = c.req.param('document');
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return kosyncError(c, 403, 2003, 'Invalid request');
+    }
+    const rating = (body as Record<string, unknown> | null)?.rating;
+    const valid = rating === null || (typeof rating === 'number' && rating >= 0.5 && isValidRating(rating));
+    if (!isValidDocument(param) || !valid) return kosyncError(c, 403, 2003, 'Invalid request');
+    const user = c.get('user');
+    const document = resolveDocument(db, user.id, param);
+    const now = nowSeconds();
+    db.prepare(
+      `INSERT INTO documents (user_id, document, user_rating, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(user_id, document) DO UPDATE SET user_rating = excluded.user_rating`
+    ).run(user.id, document, rating as number | null, now);
+    return c.json({ document, user_rating: rating });
   });
 
   // Manual reading dates as YYYY-MM-DD calendar dates; null clears one back to the

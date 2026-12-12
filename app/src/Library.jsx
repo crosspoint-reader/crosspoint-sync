@@ -1,10 +1,10 @@
 import { hasReadingTime, readingStreak } from './readingHistory.js'
 import { useEffect, useMemo, useState } from 'react'
-import { BookOpen, ChevronRight, Merge } from 'lucide-react'
+import { BookOpen, ChevronRight, Merge, Star } from 'lucide-react'
 import { isApp } from './api.js'
 import { countFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
-import { firstDuplicate } from './Book.jsx'
-import { STATUS, Cover, EmptyAction, EmptyState, ProgressBar, ago, duration, pct, useSwipeTabs } from './ui.jsx'
+import { StarRating, firstDuplicate } from './Book.jsx'
+import { STATUS, Sheet, Cover, EmptyAction, EmptyState, ProgressBar, ago, duration, pct, useSwipeTabs } from './ui.jsx'
 
 function greeting() {
   const now = new Date()
@@ -40,19 +40,68 @@ function ReadingCard({ session, book }) {
   )
 }
 
-function Row({ session, book }) {
+// Your rating as small display-only stars; partial fills for imported halves.
+function MiniStars({ value }) {
   return (
-    <a href={`#/book/${book.document}`} className="group flex items-center gap-3 py-3 active:bg-stone-100 md:flex-col md:items-stretch md:gap-2.5 md:py-0 md:active:bg-transparent">
+    <span className="inline-flex gap-px">
+      {[1, 2, 3, 4, 5].map((n) => {
+        const fill = Math.min(1, Math.max(0, value - (n - 1)))
+        return (
+          <span key={n} className="relative">
+            <Star className="size-3.5 text-stone-300" strokeWidth={1.5} />
+            <Star className="absolute inset-0 size-3.5 text-amber-500" fill="currentColor" strokeWidth={1.5} style={{ clipPath: `inset(0 ${(1 - fill) * 100}% 0 0)` }} />
+          </span>
+        )
+      })}
+    </span>
+  )
+}
+
+// Finished and abandoned books show your rating (or a "Rate" button) on the author line.
+// Rating happens in a sheet with the book page's full-size stars.
+function RowRating({ session, book, onChange }) {
+  const [rating, setRating] = useState(book.user_rating || null)
+  const [open, setOpen] = useState(false)
+  useEffect(() => setRating(book.user_rating || null), [book.user_rating])
+  const title = book.title || 'this book'
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label={rating ? `Your rating for ${title}: ${rating} of 5. Change` : `Rate ${title}`}
+        className={`relative z-10 inline-flex h-8 shrink-0 items-center gap-1 self-center rounded-full text-xs font-medium outline-none transition focus-visible:ring-2 focus-visible:ring-brand-500/60 md:self-start ${
+          rating ? 'px-1.5 active:bg-stone-100' : 'border border-stone-200 bg-surface/60 px-3 text-stone-600 active:bg-stone-100 md:hover:border-stone-300'
+        }`}
+      >
+        {rating ? <MiniStars value={rating} /> : <><Star className="size-3.5 text-stone-400" strokeWidth={1.75} />Rate</>}
+      </button>
+      {open && (
+        <Sheet title={title} onClose={() => setOpen(false)}>
+          <p className="text-sm text-stone-500">How was it?</p>
+          <StarRating session={session} book={{ ...book, user_rating: rating }} onChange={(next, here) => { setRating(next); if (next && here) setOpen(false); onChange?.() }} />
+        </Sheet>
+      )}
+    </>
+  )
+}
+
+function Row({ session, book, onChange }) {
+  const rate = book.status === 'finished' || book.status === 'dnf'
+  return (
+    // The link covers the whole row; the stars sit above it so they stay tappable.
+    <div className="group relative flex items-center gap-3 py-3 active:bg-stone-100 md:flex-col md:items-stretch md:gap-2.5 md:py-0 md:active:bg-transparent">
       <Cover session={session} book={book} small className="w-12 transition md:w-full md:group-hover:-translate-y-0.5 md:group-hover:shadow-md" />
       <div className="min-w-0 flex-1">
-        <p className="truncate font-display md:text-sm text-[0.95rem] font-semibold text-stone-900">{book.title || book.filename || 'Untitled book'}</p>
+        <a href={`#/book/${book.document}`} className="block truncate font-display md:text-sm text-[0.95rem] font-semibold text-stone-900 outline-none after:absolute after:inset-0 focus-visible:underline">{book.title || book.filename || 'Untitled book'}</a>
         <p className="truncate text-xs text-stone-500">{book.author}</p>
-        {book.history_only ? <p className="mt-2 text-xs text-stone-500">Historical reading</p> : <div className="mt-2 flex items-center gap-2">
+        {book.status === 'finished' ? null : book.history_only ? <p className="mt-2 text-xs text-stone-500">Historical reading</p> : <div className="mt-2 flex items-center gap-2">
           <ProgressBar value={book.percentage} className="flex-1" />
           <span className="w-9 text-right font-mono text-[0.7rem] text-stone-500">{pct(book.percentage)}</span>
         </div>}
       </div>
-    </a>
+      {rate && <RowRating session={session} book={book} onChange={onChange} />}
+    </div>
   )
 }
 
@@ -69,7 +118,7 @@ function sortForTab(list, tab, activity) {
   return [...list].sort((a, b) => key(b) - key(a))
 }
 
-export default function Library({ session, books, summary, activity, tab: initialTab }) {
+export default function Library({ session, books, summary, activity, tab: initialTab, onChange }) {
   const includeCrossPaper = useIncludeCrossPaperInFinishedBooks(session)
   const [tab, setTabState] = useState(STATUS.some((s) => s.id === initialTab) ? initialTab : 'reading')
   // The Library nav link (#/) keeps this page mounted: follow the URL back to Reading.
@@ -157,7 +206,7 @@ export default function Library({ session, books, summary, activity, tab: initia
         {tab !== 'reading' && shown.length > 0 && (
           <div className="divide-y divide-stone-200 md:mt-8 md:grid md:grid-cols-4 md:gap-x-6 md:gap-y-8 md:divide-y-0 lg:grid-cols-5 xl:grid-cols-6">
             {shown.map((b) => (
-              <Row key={b.document} session={session} book={b} />
+              <Row key={b.document} session={session} book={b} onChange={onChange} />
             ))}
           </div>
         )}

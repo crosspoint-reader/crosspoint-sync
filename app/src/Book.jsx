@@ -16,6 +16,133 @@ const date = (unix, opts) =>
 // CrossInk stats dates are calendar dates sent as UTC midnight: show them in UTC so they don't slip a day.
 const calendarDate = (unix) => date(unix, { timeZone: 'UTC' })
 
+const RATING_WORDS = ['Not for me', 'It was okay', 'Liked it', 'Really liked it', 'Loved it']
+
+// One queue per book, outside the component: closing and reopening a rating sheet must not
+// let a newer save overtake an older one, since the server keeps whichever arrives last.
+const ratingSaves = new Map()
+const lastTap = new Map() // per account and book: only the newest tap reports back, even from a closed sheet
+const accepted = new Map() // per account and book: the last rating the server accepted in the current run of saves
+// Keyed by account and book: the same book in another account has its own saves.
+const ratingKey = (session, document) => `${session?.server ?? ''}\n${session?.username ?? ''}\n${document}`
+function saveRating(session, key, document, rating) {
+  if (!ratingSaves.has(key)) accepted.delete(key)
+  const save = (ratingSaves.get(key) ?? Promise.resolve()).catch(() => {}).then(() => api.setRating(session, document, rating))
+  ratingSaves.set(key, save)
+  save.finally(() => { if (ratingSaves.get(key) === save) ratingSaves.delete(key) }).catch(() => {})
+  return save
+}
+
+// The user's own rating: tap a star to set it, tap the same star again to clear it.
+// Imported halves and quarters show as partly filled stars. One Tab stop; arrow keys
+// move between stars, Enter or Space saves. Only a mouse hover previews: focus (keyboard,
+// VoiceOver) must not look like a saved rating.
+export function StarRating({ session, book, onChange }) {
+  // 0 is no rating: StoryGraph exports unrated books as 0.
+  const saved = book.user_rating || null
+  const [value, setValue] = useState(saved)
+  const [hover, setHover] = useState(null)
+  const [pop, setPop] = useState(null)
+  const [announce, setAnnounce] = useState('')
+  const stars = useRef([])
+  const saving = useRef(0)
+  const docShown = useRef(book.document)
+  docShown.current = book.document
+  const confirmed = useRef(saved) // the last rating the server accepted: failures roll back to it
+  useEffect(() => {
+    // A reload that started before a tap still being saved carries an older rating: the tap wins.
+    if (ratingSaves.has(ratingKey(session, book.document))) return
+    setValue(saved)
+    confirmed.current = saved
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [book.document, saved])
+  // Leaving the book or closing the sheet: late results must not touch what is shown next.
+  useEffect(() => () => { saving.current++ }, [book.document])
+  const shown = hover ?? value ?? 0
+  const whole = value === null ? null : Math.max(1, Math.floor(value))
+  async function rate(n) {
+    const next = whole === n ? null : n // the checked star clears, also for an imported 3.5
+    setHover(null) // a tap leaves focus (and WebKit's emulated hover) on the star
+    setValue(next)
+    setPop(next)
+    const seq = ++saving.current
+    const doc = book.document
+    const key = ratingKey(session, doc)
+    const tap = {}
+    lastTap.set(key, tap)
+    // here: still the control's newest tap, on screen. A closed sheet still reports the
+    // result to its parent and shows a failure, but leaves the screen alone.
+    const outcome = () => ({ latest: lastTap.get(key) === tap, here: seq === saving.current })
+    try {
+      await saveRating(session, key, doc, next)
+      accepted.set(key, next)
+      if (docShown.current === doc) confirmed.current = next // saves land in tap order, so each success is the server's value
+      const { latest, here } = outcome()
+      if (!latest) return // a later tap owns the outcome
+      if (here) setValue(next)
+      if (here) setAnnounce(next ? `Rated ${next} star${next > 1 ? 's' : ''}, ${RATING_WORDS[next - 1]}` : 'Rating cleared')
+      onChange?.(next, here)
+    } catch (err) {
+      const { latest, here } = outcome()
+      if (!latest) return
+      // A save from a closed sheet may have landed since this sheet opened.
+      const back = accepted.has(key) ? accepted.get(key) : confirmed.current
+      if (here) setValue(back)
+      if (accepted.has(key)) onChange?.(back, false)
+      notify({ error: true, title: "Couldn't save your rating", detail: err.message })
+    }
+  }
+  function onKeyDown(e) {
+    const at = stars.current.indexOf(document.activeElement) + 1
+    const to = { ArrowRight: at + 1, ArrowUp: at + 1, ArrowLeft: at - 1, ArrowDown: at - 1, Home: 1, End: 5 }[e.key]
+    if (!to || at === 0) return
+    e.preventDefault()
+    stars.current[Math.min(5, Math.max(1, to)) - 1]?.focus()
+  }
+  const words = hover ? RATING_WORDS[hover - 1] : whole ? RATING_WORDS[whole - 1] : 'Tap to rate'
+  return (
+    // The label moves under the stars when they fill the line.
+    <div className="mt-2 flex flex-wrap items-center gap-x-1">
+      {/* Read first, so VoiceOver hears the saved rating without finding the checked star. */}
+      <span className="sr-only">{value ? `Your rating: ${value} of 5 stars, ${RATING_WORDS[whole - 1]}` : 'Not rated yet'}</span>
+      <div role="radiogroup" aria-label="Your rating" className="-ml-2.5 flex" onMouseLeave={() => setHover(null)} onKeyDown={onKeyDown}>
+        {[1, 2, 3, 4, 5].map((n) => {
+          const fill = Math.min(1, Math.max(0, shown - (n - 1)))
+          return (
+            <button
+              key={n}
+              ref={(el) => { stars.current[n - 1] = el }}
+              type="button"
+              role="radio"
+              tabIndex={n === (whole ?? 1) ? 0 : -1}
+              aria-checked={whole === n}
+              aria-label={whole === n ? `${n} star${n > 1 ? 's' : ''}, ${RATING_WORDS[n - 1]}, tap again to clear` : `Rate ${n} star${n > 1 ? 's' : ''}, ${RATING_WORDS[n - 1]}`}
+              onMouseEnter={() => setHover(n)}
+              onClick={() => rate(n)}
+              className={`relative grid size-11 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-brand-500/60 motion-safe:transition motion-safe:active:scale-90`}
+            >
+              <Star aria-hidden className="size-6 text-stone-300" strokeWidth={1.5} />
+              <span
+                aria-hidden
+                className={`absolute inset-0 grid place-items-center motion-safe:transition-transform motion-safe:duration-300 ${pop !== null && n <= pop ? 'motion-safe:scale-110' : ''}`}
+                style={{ transitionDelay: `${(n - 1) * 30}ms` }}
+                onTransitionEnd={() => setPop(null)}
+              >
+                {/* Clipped at the star's own size, so 3.25 fills a quarter of the star. */}
+                <span className="block size-6" style={{ clipPath: `inset(0 ${(1 - fill) * 100}% 0 0)` }}>
+                  <Star className={`size-6 ${hover ? 'text-amber-400' : 'text-amber-500'}`} fill="currentColor" strokeWidth={1.5} />
+                </span>
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      <span aria-hidden className={`whitespace-nowrap text-sm ${hover || value ? 'font-medium text-stone-700' : 'text-stone-500'}`}>{words}</span>
+      <span aria-live="polite" className="sr-only">{announce}</span>
+    </div>
+  )
+}
+
 function StatusPicker({ session, book, onChange }) {
   const [busy, setBusy] = useState(null)
   const [error, setError] = useState(null)
@@ -1060,7 +1187,8 @@ export default function Book({ session, book, books, activity, back = { href: '#
                 </div>
               )}
               {seriesLabel(book) && <p className="mt-1 text-xs text-stone-500">{seriesLabel(book)}</p>}
-              {book.user_rating != null && <p className="mt-1 text-sm text-stone-600">Your rating: {book.user_rating} / 5</p>}
+              {/* Rated once read; a book in progress keeps a rating it already has (an import, a reread). */}
+              {(book.status === 'finished' || book.status === 'dnf' || book.user_rating > 0) && <StarRating session={session} book={book} onChange={onChange} />}
               {book.rating && (
                 <p className="mt-1 flex items-center gap-1 text-xs text-stone-500">
                   <Star className="size-3.5 fill-current text-amber-500" strokeWidth={0} />
