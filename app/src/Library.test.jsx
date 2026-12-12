@@ -210,4 +210,23 @@ describe('ratings on the Finished shelf', () => {
     await waitFor(() => expect(getByRole('button', { name: 'Your rating for Finished on CrossInk: 4 of 5. Change' })).toBeTruthy())
     expect(onChange).toHaveBeenCalled()
   })
+
+  it('keeps an older accepted rating when a newer one from a reopened sheet fails', async () => {
+    let finishA, failB
+    api.setRating
+      .mockReturnValueOnce(new Promise((resolve) => { finishA = resolve }))
+      .mockReturnValueOnce(new Promise((_, reject) => { failB = reject }))
+    const reopened = { ...finished, document: 'reopened' }
+    const { getByRole } = render(<Library session={session} books={[reopened]} activity={{ books: [] }} onChange={vi.fn()} />)
+    fireEvent.click(getByRole('button', { name: /^Finished/ }))
+    fireEvent.click(getByRole('button', { name: 'Rate Finished on CrossInk' }))
+    fireEvent.click(getByRole('radio', { name: 'Rate 4 stars, Really liked it' }))
+    fireEvent.click(getByRole('button', { name: 'Close' }))
+    fireEvent.click(getByRole('button', { name: 'Rate Finished on CrossInk' }))
+    fireEvent.click(getByRole('radio', { name: 'Rate 2 stars, It was okay' }))
+    finishA({})
+    await waitFor(() => expect(api.setRating).toHaveBeenLastCalledWith(session, 'reopened', 2))
+    failB(new Error('offline'))
+    await waitFor(() => expect(getByRole('button', { name: 'Your rating for Finished on CrossInk: 4 of 5. Change' })).toBeTruthy())
+  })
 })

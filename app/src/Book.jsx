@@ -22,7 +22,9 @@ const RATING_WORDS = ['Not for me', 'It was okay', 'Liked it', 'Really liked it'
 // let a newer save overtake an older one, since the server keeps whichever arrives last.
 const ratingSaves = new Map()
 const lastTap = new Map() // per book: only the newest tap reports back, even from a closed sheet
+const accepted = new Map() // per book: the last rating the server accepted in the current run of saves
 function saveRating(session, document, rating) {
+  if (!ratingSaves.has(document)) accepted.delete(document)
   const save = (ratingSaves.get(document) ?? Promise.resolve()).catch(() => {}).then(() => api.setRating(session, document, rating))
   ratingSaves.set(document, save)
   save.finally(() => { if (ratingSaves.get(document) === save) ratingSaves.delete(document) }).catch(() => {})
@@ -67,6 +69,7 @@ export function StarRating({ session, book, onChange }) {
     const outcome = () => ({ latest: lastTap.get(doc) === tap, here: seq === saving.current })
     try {
       await saveRating(session, doc, next)
+      accepted.set(doc, next)
       if (docShown.current === doc) confirmed.current = next // saves land in tap order, so each success is the server's value
       const { latest, here } = outcome()
       if (!latest) return // a later tap owns the outcome
@@ -75,7 +78,10 @@ export function StarRating({ session, book, onChange }) {
     } catch (err) {
       const { latest, here } = outcome()
       if (!latest) return
-      if (here) setValue(confirmed.current)
+      // A save from a closed sheet may have landed since this sheet opened.
+      const back = accepted.has(doc) ? accepted.get(doc) : confirmed.current
+      if (here) setValue(back)
+      if (accepted.has(doc)) onChange?.(back, false)
       notify({ error: true, title: "Couldn't save your rating", detail: err.message })
     }
   }
