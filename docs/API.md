@@ -1104,11 +1104,11 @@ JSON answers only). It signs in with the sync login headers `x-auth-user` and `x
 like a reader. A browser session cookie alone gets 401. The tools only read, but the key in
 the client config can do anything the sync login can, so keep that config private. Tools:
 `list_books`, `get_book`, `search_highlights`, `get_reading_stats`. Each one calls the
-`/api/v1` routes above, so it sees exactly what the app sees. Example client config:
+`/api/v1` routes above, so it sees exactly what the app sees. Example client config (for a self-hosted server, use its address):
 
 ```json
-{ "url": "https://sync.example.com/api/v1/mcp",
-  "headers": { "x-auth-user": "alice", "x-auth-key": "<MD5 of the password>" } }
+{ "url": "https://sync.crosspointreader.com/api/v1/mcp",
+  "headers": { "x-auth-user": "alice", "x-auth-key": "<your password, or its MD5>" } }
 ```
 
 ### GET /healthz
