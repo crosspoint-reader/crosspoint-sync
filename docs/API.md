@@ -886,6 +886,10 @@ CrossPoint, KOReader). Every progress change is logged server-side. `tz` is the 
            "books": [{"document": "...", "pages": 56, "syncs": 4, "from": 0.41, "to": 0.55}]}]}
 ```
 
+A book's `page_count` is looked up online the first time it is needed, up to 25 books per request.
+The answer waits at most 1.5 seconds for that; a slower lookup finishes in the background and its
+page count shows on a later request.
+
 Pages are print pages (furthest percent x page count), not screen pages. A day's `pages` counts only
 forward progress after a book's first logged sync, as a running max across devices; `syncs` counts
 every logged sync that day, so any day with a sync is a reading day. `books` breaks the day down per
