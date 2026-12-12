@@ -123,3 +123,25 @@ it('uses the books’ lengths when nothing was synced, and never says 0 pages', 
   expect(text()).toContain('You finished 1 book.')
   expect(text()).not.toMatch(/\b0 pages/)
 })
+
+it('waits for activity instead of calling the year empty', () => {
+  render(<YearInBooks session={{}} books={[book('a')]} activity={undefined} summary={{ daily: [] }} />)
+  expect(text()).toContain('Loading…')
+  expect(text()).not.toContain('Nothing finished')
+  cleanup()
+  render(<YearInBooks session={{}} books={[book('a')]} activity={undefined} summary={{ daily: [] }} notice={<p>Reading activity is unavailable.</p>} />)
+  expect(text()).toContain('Reading activity is unavailable.')
+  expect(text()).not.toContain('Loading…')
+  expect(text()).not.toContain('Nothing finished')
+})
+
+it('keeps showing a passage when a refresh brings fewer of them', () => {
+  const long = (n) => `Passage number ${n}, long enough to stand on its own as a line.`
+  loads.clippings = [1, 2].map((n) => ({ document: 'a', text: long(n), created_at: at('03-0' + n) }))
+  const props = { session: {}, books: [book('a')], activity: { books: [finished('a', '03-05')], days: [], reading_days: [] }, summary: { daily: [] } }
+  const { rerender } = render(<YearInBooks {...props} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Show another passage' }))
+  loads.clippings = [loads.clippings[0]]
+  rerender(<YearInBooks {...props} books={[...props.books]} />)
+  expect(text()).toContain(long(1))
+})

@@ -851,26 +851,28 @@ export default function Stats({ session, tab = '', summary, activity, books, goa
   // Reveal daily tiles and calendar time labels together after any history, even a zero counter.
   const daily = summary?.daily?.length ? dailyReading(summary.daily) : null
   const [sharing, setSharing] = useState(false)
+  // Stale or missing activity, with a retry. The year page shows it too.
+  const notice = activityError && (
+    <div role={activity ? 'status' : 'alert'} className="mt-4 flex items-center gap-3 rounded-lg bg-surface px-3 py-1 text-xs text-stone-500 ring-1 ring-stone-950/10">
+      <p className="min-w-0 flex-1">{activity
+        ? activityUpdatedAt
+          ? <>Showing data from <time dateTime={new Date(activityUpdatedAt).toISOString()}>{new Date(activityUpdatedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time>.</>
+          : 'Showing saved activity.'
+        : 'Reading activity is unavailable.'}</p>
+      <button type="button" onClick={onRetryActivity} disabled={activityLoading}
+        className="min-h-11 shrink-0 rounded-md px-2 font-semibold text-brand-600 disabled:opacity-50">
+        {activityLoading ? 'Retrying…' : 'Retry'}
+      </button>
+    </div>
+  )
   const header = (
     <>
       <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight text-stone-900 md:mt-0 md:flex md:h-11 md:items-center md:text-4xl">How you read</h1>
       <Tabs route="stats" tabs={TABS} tab={tab} />
-      {activityError && (
-        <div role={activity ? 'status' : 'alert'} className="mt-4 flex items-center gap-3 rounded-lg bg-surface px-3 py-1 text-xs text-stone-500 ring-1 ring-stone-950/10">
-          <p className="min-w-0 flex-1">{activity
-            ? activityUpdatedAt
-              ? <>Showing data from <time dateTime={new Date(activityUpdatedAt).toISOString()}>{new Date(activityUpdatedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time>.</>
-              : 'Showing saved activity.'
-            : 'Reading activity is unavailable.'}</p>
-          <button type="button" onClick={onRetryActivity} disabled={activityLoading}
-            className="min-h-11 shrink-0 rounded-md px-2 font-semibold text-brand-600 disabled:opacity-50">
-            {activityLoading ? 'Retrying…' : 'Retry'}
-          </button>
-        </div>
-      )}
+      {notice}
     </>
   )
-  if (tab === 'year') return <YearInBooks session={session} books={books} activity={activity} summary={summary} />
+  if (tab === 'year') return <YearInBooks session={session} books={books} activity={activity} summary={summary} notice={notice} />
   if (tab === 'timeline') {
     return (
       <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">

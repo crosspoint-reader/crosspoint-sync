@@ -69,3 +69,11 @@ it('finds the favourite author, new authors, weekday and pace', () => {
   expect(y.bestWeekday).toBe(6) // Sunday, counting from Monday
   expect(y.averageDays).toBe(15)
 })
+
+it('does not count an excluded edition as having read its author before', () => {
+  const edition = { document: 'old', title: 'CrossPaper May 1 2025', author: 'New Voice', page_count: 10 }
+  const now = { document: 'now', title: 'Novel', author: 'New Voice', page_count: 300 }
+  const acts = { books: [{ document: 'old', finished_at: at('2025-05-01') }, { document: 'now', finished_at: at('2026-05-01') }] }
+  expect(yearInBooks({ year: 2026, books: [edition, now], activity: acts, includeCrossPaper: false }).newAuthors).toBe(1)
+  expect(yearInBooks({ year: 2026, books: [edition, now], activity: acts, includeCrossPaper: true }).newAuthors).toBe(0)
+})

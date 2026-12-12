@@ -45,7 +45,7 @@ export function yearInBooks({ year, books, activity, clippings = [], daily = [],
   const [topName, topCount] = [...byAuthor].sort((a, b) => b[1] - a[1])[0] ?? []
   const before = new Set(
     (activity?.books ?? [])
-      .filter((b) => b.finished_at && dayOf(b.finished_at) < `${year}-` && info.has(b.document))
+      .filter((b) => b.finished_at && dayOf(b.finished_at) < `${year}-` && info.has(b.document) && includeInFinishedBooks(info.get(b.document), includeCrossPaper))
       .map((b) => authorOf(info.get(b.document)))
   )
   const newAuthors = [...byAuthor.keys()].filter((a) => !before.has(a)).length
@@ -179,7 +179,7 @@ const QuoteMark = ({ className }) => (
 )
 const Em = ({ children, wrap }) => <span className={`${wrap ? '' : 'whitespace-nowrap '}text-brand-700 italic`}>{children}</span>
 
-export default function YearInBooks({ session, books, activity, summary }) {
+export default function YearInBooks({ session, books, activity, summary, notice }) {
   const includeCrossPaper = useIncludeCrossPaperInFinishedBooks(session)
   const [clippings] = useLoad(() => api.allClippings(session, books), [session, books], `clippings:${session.username}`, () => cached.clippings(session))
   const years = useMemo(() => {
@@ -207,7 +207,8 @@ export default function YearInBooks({ session, books, activity, summary }) {
     setPick(0)
     window.scrollTo({ top: 0 })
   }, [year])
-  const quote = y.lines[pick]
+  // A refresh can bring fewer passages than the one picked.
+  const quote = y.lines[pick % (y.lines.length || 1)]
   const hours = Math.round(y.seconds / 3600)
   const n = y.finished.length
   const r = y.records
@@ -237,6 +238,12 @@ export default function YearInBooks({ session, books, activity, summary }) {
         </div>
       </nav>
 
+      {notice}
+      {/* Without activity there is nothing to count yet: never call that an empty year. */}
+      {!activity ? (
+        !notice && <p className="mt-10 text-sm text-stone-500">Loading…</p>
+      ) : (
+      <>
       <header className="mt-10 mb-10">
         {/* Set like a book's title page: the year is the title, the rest a subtitle. */}
         {/* Polite: switching the year reads the new title once. */}
@@ -318,7 +325,7 @@ export default function YearInBooks({ session, books, activity, summary }) {
                 <button
                   type="button"
                   aria-label="Show another passage"
-                  onClick={() => setPick((n) => (n + 1) % y.lines.length)}
+                  onClick={() => setPick((n) => ((n % y.lines.length) + 1) % y.lines.length)}
                   className="-my-2.5 -mr-2.5 grid size-11 place-items-center rounded-full text-stone-500 active:bg-stone-100 md:hover:bg-stone-100"
                 >
                   <Shuffle className="size-4" strokeWidth={1.75} />
@@ -336,6 +343,8 @@ export default function YearInBooks({ session, books, activity, summary }) {
       <footer className="mt-10">
         <p className={`${T.lead} italic`}>On to {year + 1}.</p>
       </footer>
+      </>
+      )}
     </div>
   )
 }
