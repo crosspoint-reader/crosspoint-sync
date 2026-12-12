@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { BookOpen, CalendarDays, ChevronLeft, ChevronRight, CircleCheck } from 'lucide-react'
+import YearInBooks from './YearInBooks.jsx'
 import ShareSheet from './ShareSheet.jsx'
+import WeekGrid, { FALLBACK_PAGES, SHADES, ShadeLegend, UNKNOWN_SHADE, WEEKDAYS } from './WeekGrid.jsx'
 import { ReadingGoalCard } from './ReadingGoals.jsx'
 import { renderCalendarCard, renderStatsCard } from './shareCard.js'
 import { Card, Cover, EmptyState, ProgressBar, ShareIcon, Tabs, ViaHardcover, duration, pct } from './ui.jsx'
@@ -10,33 +12,8 @@ import { decodeHistory, hasReadingTime, localDay, longestReadingStreak, readingS
 
 export { decodeHistory } from './readingHistory.js'
 
-// Shades for the reading calendar, light to dark; levels 1-4 are relative to your median day.
-const SHADES = ['bg-stone-100', 'bg-brand-200', 'bg-brand-300', 'bg-brand-400', 'bg-brand-500']
 const FALLBACK_SECONDS = 30 * 60 // median assumed until there is enough history
-const FALLBACK_PAGES = 20
-// A day the reader marked read but recorded no amount for: outlined, not shaded.
-const UNKNOWN_SHADE = 'bg-stone-100 ring-1 ring-inset ring-brand-400'
 const UNMEASURED = 'read, no time recorded'
-
-function ShadeLegend({ unknown }) {
-  return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[0.65rem] text-stone-400">
-      <div className="flex items-center gap-1">
-        Less
-        {SHADES.map((c) => (
-          <span key={c} aria-hidden="true" className={`size-2.5 rounded-[2px] ${c}`} />
-        ))}
-        More
-      </div>
-      {unknown && (
-        <div className="flex items-center gap-1">
-          <span aria-hidden="true" className={`size-2.5 rounded-[2px] ${UNKNOWN_SHADE}`} />
-          {unknown}
-        </div>
-      )}
-    </div>
-  )
-}
 
 // A tooltip for grid cells carrying data-tip: follows the mouse on hover, and on
 // touch shows while a finger is held down (sliding across cells updates it).
@@ -221,7 +198,8 @@ function WhatYouRead({ books }) {
   )
 }
 
-function Tiles({ tiles }) {
+// footer: an optional full-width row under the tiles.
+function Tiles({ tiles, footer }) {
   // Four columns keep eight tiles from leaving an empty cell.
   const cols = tiles.length % 4 === 0 ? 'md:grid-cols-4' : 'md:grid-cols-3'
   return (
@@ -232,6 +210,7 @@ function Tiles({ tiles }) {
           <p className="mt-0.5 font-display text-xl font-semibold text-stone-900 md:text-2xl">{v}</p>
         </div>
       ))}
+      {footer && <div className="col-span-full bg-surface px-4 py-3">{footer}</div>}
     </Card>
   )
 }
@@ -293,7 +272,6 @@ function WeeklyPages({ days, weeks = 12 }) {
 
 // Calendar of reading days: one square per day, shaded by pages or reading time
 // against your median day. Weekday rows (Monday first), weeks run left to right.
-const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const SCALES = [
   ['month', 'Month'],
   ['quarter', '3 months'],
@@ -358,7 +336,6 @@ function ReadingCalendar({ summary, activity, books = [] }) {
   const [scale, setScale] = useState('year')
   const [back, setBack] = useState(0)
   const [sharing, setSharing] = useState(false)
-  const scroller = useRef(null)
   const pages = pagesByDay(activity?.days ?? [], activity?.reading_days)
   const time = timeByDay(summary ?? {}, activity)
   const byDay = new Set([...pages.keys(), ...time.keys()])
@@ -394,10 +371,6 @@ function ReadingCalendar({ summary, activity, books = [] }) {
   }
   const month = scale === 'month'
   const year = scale === 'year'
-  // The newest weeks sit on the right; start the (phone-scrollable) year there.
-  useEffect(() => {
-    if (scroller.current) scroller.current.scrollLeft = scroller.current.scrollWidth
-  }, [scale, back])
   const pick = (v) => {
     setScale(v)
     setBack(0)
@@ -528,45 +501,7 @@ function ReadingCalendar({ summary, activity, books = [] }) {
             {weeks.map((monday) => WEEKDAYS.map((w, r) => cell(new Date(monday.getTime() + r * DAY_MS), 'rounded-md')))}
           </div>
         ) : (
-          <div ref={scroller} className="mt-3 overflow-x-auto">
-            <div
-              // Phones scroll a year at 11px squares; wider screens fit it to the card.
-              className={`grid ${year ? 'w-max min-w-full [--cell-min:11px] md:w-full md:[--cell-min:0px]' : 'w-full'}`}
-              style={{
-                gridAutoFlow: 'column',
-                gridTemplateRows: 'repeat(7, auto) auto',
-                gridTemplateColumns: `auto repeat(${weeks.length}, minmax(${year ? 'var(--cell-min)' : '0'}, ${year ? '1fr' : '2.25rem'}))`,
-                gap: 3,
-                justifyContent: year ? undefined : 'center',
-              }}
-            >
-              {WEEKDAYS.map((w, r) => (
-                <p key={w} style={{ gridRow: r + 1, gridColumn: 1 }} className="sticky left-0 z-10 flex min-w-6 items-center self-stretch bg-surface pr-1.5 font-mono text-[0.6rem] leading-none text-stone-400 shadow-[4px_0_0_white]">
-                  {!year || r % 2 === 0 ? w[0] : ''}
-                </p>
-              ))}
-              {/* Explicit cells: month labels leave gaps in row 8 that auto-placement would fill with days. */}
-              {weeks.map((monday, i) => (
-                <Fragment key={monday.getTime()}>
-                  {WEEKDAYS.map((w, r) => cell(new Date(monday.getTime() + r * DAY_MS), 'rounded-[2px]', { gridRow: r + 1, gridColumn: i + 2 }))}
-                </Fragment>
-              ))}
-              {/* Labels span weeks so their text fits; keep the last month inside the grid. */}
-              {weeks.map((monday, i) => (monday.getDate() <= 7 || i === 0) && (
-                <p
-                  key={monday.getTime()}
-                  className="w-max pt-1 font-mono text-[0.6rem] whitespace-nowrap text-stone-400"
-                  style={{
-                    gridRow: 8,
-                    gridColumn: `${i + 2} / span ${Math.min(4, weeks.length - i)}`,
-                    justifySelf: i > weeks.length - 4 ? 'end' : 'start',
-                  }}
-                >
-                  {fmt(monday, { month: 'short' })}
-                </p>
-              ))}
-            </div>
-          </div>
+          <WeekGrid weeks={weeks} cell={cell} year={year} />
         )}
       </div>
       {(hasPages || hasDaily) && <div className="mt-3"><ShadeLegend unknown={anyUnmeasured ? UNMEASURED : null} /></div>}
@@ -603,7 +538,7 @@ function Finished({ list, titles }) {
   )
 }
 
-function PagesAndBooks({ activity: all, books, includeCrossPaper }) {
+function PagesAndBooks({ activity: all, books, includeCrossPaper, footer }) {
   const titles = new Map(books.map((b) => [b.document, b.title || b.filename || 'Untitled book']))
   const counted = new Set(books.filter((b) => includeInFinishedBooks(b, includeCrossPaper)).map((b) => b.document))
   // Only books the library shows (metadata-less ones are hidden everywhere unless Settings shows them).
@@ -622,7 +557,7 @@ function PagesAndBooks({ activity: all, books, includeCrossPaper }) {
   ]
   return (
     <section>
-      <Tiles tiles={tiles} />
+      <Tiles tiles={tiles} footer={footer} />
       <WeeklyPages days={activity.days} />
       <Finished list={finished} titles={titles} />
       <p className="mt-3 text-xs/5 text-stone-500">
@@ -948,6 +883,7 @@ export default function Stats({ session, tab = '', summary, activity, books, goa
       )}
     </>
   )
+  if (tab === 'year') return <YearInBooks session={session} books={books} activity={activity} summary={summary} />
   if (tab === 'timeline') {
     return (
       <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
@@ -956,6 +892,11 @@ export default function Stats({ session, tab = '', summary, activity, books, goa
       </div>
     )
   }
+  const yearLink = (
+    <a href="#/stats/year" className="-my-3 inline-flex min-h-11 items-center gap-0.5 text-sm font-semibold text-brand-600">
+      Your year in books <ChevronRight className="size-4" />
+    </a>
+  )
   return (
     <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
       {header}
@@ -976,7 +917,7 @@ export default function Stats({ session, tab = '', summary, activity, books, goa
           </button>
         )}
       </div>
-      {activity ? <PagesAndBooks activity={activity} books={books} includeCrossPaper={includeCrossPaper} /> : !activityError && <p className="py-6 text-sm text-stone-500">Loading…</p>}
+      {activity ? <PagesAndBooks activity={activity} books={books} includeCrossPaper={includeCrossPaper} footer={yearLink} /> : !activityError && <p className="py-6 text-sm text-stone-500">Loading…</p>}
       <WhatYouRead books={books} />
 
       {summary?.bookorbit?.excluded_sessions > 0 && (

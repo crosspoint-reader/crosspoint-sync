@@ -1,0 +1,74 @@
+// @vitest-environment jsdom
+import { expect, it } from 'vitest'
+import { yearInBooks } from './YearInBooks.jsx'
+
+const at = (day) => new Date(`${day}T12:00`).getTime() / 1000
+const books = [
+  { document: 'a', title: 'Middlemarch', page_count: 880, user_rating: 5, cover_url: '/a.jpg' },
+  { document: 'b', title: 'Kindred', page_count: 260, user_rating: 4 },
+  { document: 'c', title: 'Last year', page_count: 300 },
+  { document: 'd', title: 'Reading', page_count: 400 },
+]
+const activity = {
+  books: [
+    { document: 'a', finished_at: at('2026-03-10'), days_to_finish: 30 },
+    { document: 'b', finished_at: at('2026-07-02'), days_to_finish: 3 },
+    { document: 'c', finished_at: at('2025-12-30'), days_to_finish: 2 },
+    { document: 'd' },
+  ],
+  reading_days: ['2025-12-31', '2026-01-01', '2026-01-02', '2026-01-03', '2026-01-05'],
+  days: [{ day: '2025-12-31', pages: 50 }, { day: '2026-01-01', pages: 20 }, { day: '2026-01-02', pages: 30 }],
+}
+const clippings = [
+  { document: 'b', text: 'A line that is long enough to keep.', created_at: at('2026-07-01') },
+  { document: 'a', text: 'The growing good of the world is partly dependent on unhistoric acts.', created_at: at('2026-03-01') },
+  { document: 'a', text: 'Too short', created_at: at('2026-03-02') },
+  { document: 'a', text: 'A line from the year before, long enough.', created_at: at('2025-03-02') },
+]
+
+it('counts only the chosen year', () => {
+  const y = yearInBooks({ year: 2026, books, activity, clippings, daily: [{ date: '2026-01-01', seconds: 7200 }, { date: '2025-01-01', seconds: 3600 }], includeCrossPaper: true })
+  expect(y.finished.map((b) => b.document)).toEqual(['a', 'b'])
+  expect([y.pages, y.seconds, y.readingDays.length, y.streak.length]).toEqual([50, 7200, 4, 3])
+  expect(y.months[2].map((b) => b.title)).toEqual(['Middlemarch'])
+  expect(y.months[6].map((b) => b.title)).toEqual(['Kindred'])
+})
+
+it('finds the records and a line to show', () => {
+  const y = yearInBooks({ year: 2026, books, activity, clippings, includeCrossPaper: true })
+  expect(y.records.longest.title).toBe('Middlemarch')
+  expect(y.records.shortest.title).toBe('Kindred')
+  expect(y.records.fastest.title).toBe('Kindred')
+  expect(y.records.mostHighlighted).toMatchObject({ book: { title: 'Middlemarch' }, count: 2 })
+  // From the best-rated book, and not a highlight too short to stand alone.
+  expect(y.line.text).toMatch(/^The growing good/)
+})
+
+it('has nothing to show for an empty year', () => {
+  const y = yearInBooks({ year: 2024, books, activity, includeCrossPaper: true })
+  expect([y.finished.length, y.pages, y.line, y.records.longest]).toEqual([0, 0, null, undefined])
+})
+
+it('finds the favourite author, new authors, weekday and pace', () => {
+  const withAuthors = [
+    { document: 'a', title: 'Middlemarch', author: 'George Eliot', page_count: 880 },
+    { document: 'b', title: 'Silas Marner', author: 'George Eliot', page_count: 200 },
+    { document: 'c', title: 'Last year', author: 'Octavia Butler', page_count: 300 },
+    { document: 'e', title: 'Kindred', author: 'Octavia Butler', page_count: 260 },
+  ]
+  const acts = {
+    books: [
+      { document: 'a', finished_at: at('2026-03-10'), days_to_finish: 30 },
+      { document: 'b', finished_at: at('2026-04-10'), days_to_finish: 10 },
+      { document: 'c', finished_at: at('2025-12-30'), days_to_finish: 2 },
+      { document: 'e', finished_at: at('2026-05-01'), days_to_finish: 5 },
+    ],
+    reading_days: [],
+    days: [{ day: '2026-01-04', pages: 90 }, { day: '2026-01-05', pages: 20 }], // a Sunday, then a Monday
+  }
+  const y = yearInBooks({ year: 2026, books: withAuthors, activity: acts, includeCrossPaper: true })
+  expect(y.topAuthor).toEqual({ name: 'George Eliot', books: 2 })
+  expect(y.newAuthors).toBe(1) // Octavia Butler was read in 2025
+  expect(y.bestWeekday).toBe(6) // Sunday, counting from Monday
+  expect(y.averageDays).toBe(15)
+})

@@ -1,0 +1,125 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+
+const loads = vi.hoisted(() => ({ clippings: [] }))
+vi.mock('./api.js', () => ({ api: { allClippings: vi.fn() }, cached: { clippings: () => [] } }))
+vi.mock('./crossPaperCounts.js', () => ({ includeInFinishedBooks: () => true, useIncludeCrossPaperInFinishedBooks: () => true }))
+vi.mock('./ui.jsx', async (original) => ({
+  ...(await original()),
+  useLoad: () => [loads.clippings],
+  Cover: ({ book }) => <span data-testid="cover">{book.title}</span>,
+}))
+import YearInBooks from './YearInBooks.jsx'
+
+afterEach(() => { cleanup(); loads.clippings = [] })
+
+// The screen opens on the current year, so the data is built for it.
+const Y = new Date().getFullYear()
+const at = (md) => new Date(`${Y}-${md}T12:00`).getTime() / 1000
+const book = (id, extra) => ({ document: id, title: `Book ${id}`, page_count: 200, ...extra })
+const finished = (id, md, extra) => ({ document: id, finished_at: at(md), days_to_finish: 5, ...extra })
+const show = ({ books = [], acts = [], days = [], reading = [] } = {}) =>
+  render(<YearInBooks session={{}} books={books} activity={{ books: acts, days, reading_days: reading }} summary={{ daily: [] }} />)
+const text = () => document.body.textContent
+
+it('shows only the title and the closing line for an empty year', () => {
+  show()
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(`${Y} Your year in books`)
+  expect(text()).toContain('Nothing finished yet this year.')
+  expect(text()).toContain(`On to ${Y + 1}.`)
+  for (const absent of ['reading day', 'longest', 'You read on', 'underlined', 'kept you company']) expect(text()).not.toContain(absent)
+})
+
+it('does not call a single book the longest', () => {
+  show({ books: [book('a')], acts: [finished('a', '03-01')] })
+  expect(text()).toContain('You finished 1 book, 200 pages in all.')
+  expect(text()).not.toContain('longest')
+})
+
+it('shows longest and shortest with page counts, and skips books without one', () => {
+  show({
+    books: [book('a', { page_count: 900 }), book('b', { page_count: 90 }), book('c', { page_count: null })],
+    acts: [finished('a', '03-01'), finished('b', '04-01'), finished('c', '05-01')],
+  })
+  expect(text()).toContain('The longest book you finished was Book a. The shortest was Book b.')
+  expect(text()).toContain('900 pages')
+  expect(text()).toContain('90 pages')
+})
+
+it('names the fastest book only when it beat the average', () => {
+  const books = [book('a'), book('b')]
+  show({ books, acts: [finished('a', '03-01', { days_to_finish: 20 }), finished('b', '04-01', { days_to_finish: 2 })], days: [{ day: `${Y}-03-02`, pages: 10 }] })
+  expect(text()).toContain('A book usually took you about 11 days. Book b took just 2 days.')
+  cleanup()
+  show({ books, acts: [finished('a', '03-01', { days_to_finish: 4 }), finished('b', '04-01', { days_to_finish: 4 })], days: [{ day: `${Y}-03-02`, pages: 10 }] })
+  expect(text()).toContain('A book usually took you about 4 days.')
+  expect(text()).not.toContain('took just')
+})
+
+it('leaves out the streak for a single reading day', () => {
+  show({ reading: [`${Y}-02-03`] })
+  expect(text()).toContain('You read on 1 day.')
+  expect(text()).not.toContain('in a row')
+})
+
+it('describes the longest run of consecutive days', () => {
+  show({ reading: [`${Y}-02-03`, `${Y}-02-04`, `${Y}-02-05`, `${Y}-03-01`] })
+  expect(text()).toContain('Once, you kept going for 3 days in a row.')
+})
+
+it('words a single highlight on its own', () => {
+  loads.clippings = [{ document: 'a', text: 'A single line long enough to show on its own.', created_at: at('03-02') }]
+  show({ books: [book('a')], acts: [finished('a', '03-01')] })
+  expect(text()).toContain('From Book a, the one passage you underlined.')
+  expect(screen.queryByRole('button', { name: 'Show another passage' })).toBeNull()
+})
+
+it('steps through other passages and wraps around', () => {
+  loads.clippings = [
+    { document: 'a', text: 'The first passage, long enough to show here.', created_at: at('03-02') },
+    { document: 'a', text: 'The second passage, also long enough to show.', created_at: at('03-03') },
+  ]
+  show({ books: [book('a')], acts: [finished('a', '03-01')] })
+  const another = screen.getByRole('button', { name: 'Show another passage' })
+  expect(text()).toContain('The first passage')
+  fireEvent.click(another)
+  expect(text()).toContain('The second passage')
+  fireEvent.click(another)
+  expect(text()).toContain('The first passage')
+})
+
+it('has no links on the year screen apart from the way back', () => {
+  show({ books: [book('a', { page_count: 900 }), book('b', { page_count: 90 })], acts: [finished('a', '03-01'), finished('b', '04-01')] })
+  expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['#/stats'])
+})
+
+it('uses the file name for a book without a title, and lets long names wrap', () => {
+  const name = 'Johann Wolfgang von Goethe und seine Freunde aus Weimar'
+  show({
+    books: [book('a', { title: '', filename: 'faust.epub', author: name, page_count: 500 }), book('b', { author: name, page_count: 100 })],
+    acts: [finished('a', '03-01'), finished('b', '04-01')],
+  })
+  expect(text()).toContain('The longest book you finished was faust.epub.')
+  expect(screen.getByText(name).className).not.toContain('whitespace-nowrap')
+})
+
+it('fans covers only when there are more than three with art', () => {
+  const books = [1, 2, 3].map((i) => book(`b${i}`, { cover_url: `/${i}.jpg` }))
+  const fan = () => within(document.querySelector('header')).queryAllByTestId('cover')
+  show({ books, acts: books.map((b, i) => finished(b.document, `0${i + 1}-01`)) })
+  expect(fan()).toHaveLength(0)
+  cleanup()
+  const more = [1, 2, 3, 4, 5, 6, 7].map((i) => book(`b${i}`, { cover_url: `/${i}.jpg` }))
+  show({ books: more, acts: more.map((b, i) => finished(b.document, `0${i + 1}-01`)) })
+  expect(fan()).toHaveLength(5)
+})
+
+it('uses the books’ lengths when nothing was synced, and never says 0 pages', () => {
+  show({ books: [book('a'), book('b', { page_count: 150 })], acts: [finished('a', '03-01'), finished('b', '04-01')] })
+  expect(text()).toContain('You finished 2 books, 350 pages in all.')
+  cleanup()
+  show({ books: [book('c', { page_count: null })], acts: [finished('c', '03-01')] })
+  expect(text()).toContain('You finished 1 book.')
+  expect(text()).not.toMatch(/\b0 pages/)
+})
