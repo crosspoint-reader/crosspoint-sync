@@ -318,12 +318,7 @@ export default function YearInBooks({ session, books, activity, summary }) {
                 <button
                   type="button"
                   aria-label="Show another passage"
-                  onClick={(e) => {
-                    setPick((n) => (n + 1) % y.lines.length)
-                    // A tap or VoiceOver double-tap leaves WebKit's focus ring behind after VoiceOver moves on.
-                    // Keyboard presses (detail 0) keep focus.
-                    if (e.detail > 0) e.currentTarget.blur()
-                  }}
+                  onClick={() => setPick((n) => (n + 1) % y.lines.length)}
                   className="-my-2.5 -mr-2.5 grid size-11 place-items-center rounded-full text-stone-500 active:bg-stone-100 md:hover:bg-stone-100"
                 >
                   <Shuffle className="size-4" strokeWidth={1.75} />
