@@ -138,16 +138,15 @@ function Ribbon({ session, books }) {
   )
 }
 
-// Type scale for this page: four roles, nothing in between.
-// Shared marks: every cover casts the same shadow; every bar or dot uses the
-// same three tones (your highlight, an ordinary value, nothing).
+// Every cover casts the same shadow.
 const COVER = 'shadow-[0_8px_16px_-8px_rgba(0,0,0,0.45)]'
-// Each step differs in lightness, not only hue, so the levels stay apart for colour-blind readers.
-const TONE = { high: 'bg-brand-600', on: 'bg-brand-300', off: 'bg-stone-100' }
+// The weekday bars: your day and the others differ in lightness, not only hue, for colour-blind readers.
+const TONE = { high: 'bg-brand-600', on: 'bg-brand-300' }
+
+// Type scale for this page: three roles, nothing in between.
 
 const T = {
   lead: 'font-display text-[1.375rem]/[1.4] text-pretty text-stone-900',
-  item: 'font-display text-[1.0625rem]/snug text-stone-900',
   body: 'text-[0.9375rem]/6 text-stone-600',
   meta: 'text-xs text-stone-500',
 }
@@ -232,7 +231,7 @@ export default function YearInBooks({ session, books, activity, summary }) {
         </div>
       </nav>
 
-      <header className="mt-10">
+      <header className="mt-10 mb-10">
         {/* Set like a book's title page: the year is the title, the rest a subtitle. */}
         {/* Polite: switching the year reads the new title once. */}
         <h1 aria-live="polite">
@@ -249,7 +248,6 @@ export default function YearInBooks({ session, books, activity, summary }) {
         </p>
       </header>
 
-      <div className="mt-10" />
       {day && (
         <Chapter
           lead={<><Em>{day}</Em> was your reading day.</>}
