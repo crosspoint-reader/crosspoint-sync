@@ -228,8 +228,8 @@ export default function YearInBooks({ session, books, activity, summary }) {
   return (
     <div className="mx-auto max-w-2xl px-6 pt-5 pb-20 md:pt-8">
       <nav className="native-hide -mx-2 flex items-center justify-between text-stone-500">
-        <a href="#/stats" className="inline-flex min-h-9 items-center gap-1.5 px-2 text-sm">
-          <ArrowLeft className="size-4" /> Stats
+        <a href="#/stats" className="flex h-11 items-center gap-1.5 rounded-full pr-4 pl-2 text-lg font-semibold text-brand-600 transition active:bg-stone-200/70 md:hover:bg-stone-100">
+          <ArrowLeft className="size-6" strokeWidth={2} /> Stats
         </a>
         <div className="flex">
           <button type="button" aria-label="Previous year" disabled={at <= 0} onClick={() => setYear(years[at - 1])} className={arrowButton}><ChevronLeft className="size-5" /></button>
