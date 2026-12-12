@@ -446,3 +446,24 @@ it('ignores a late result for the book shown before', async () => {
   expect(screen.getByText('Your rating: 4 of 5 stars, Really liked it')).toBeTruthy()
   expect(screen.queryByRole('alert')).toBeNull()
 })
+
+it('hides the stars on a book in progress with an imported 0', () => {
+  render(<Book session={{}} book={{ ...book, user_rating: 0 }} books={[book]} onChange={vi.fn()} />)
+  expect(screen.queryByRole('radiogroup', { name: 'Your rating' })).toBeNull()
+})
+
+it('keeps the newest tap when a reload from an older save arrives', async () => {
+  let finishFour
+  api.setRating.mockResolvedValueOnce({}).mockReturnValueOnce(new Promise((r) => { finishFour = r }))
+  const b = { ...book, status: 'finished' }
+  const { rerender } = render(<Book session={{}} book={b} books={[b]} onChange={vi.fn()} />)
+  fireEvent.click(screen.getByRole('radio', { name: 'Rate 2 stars, It was okay' }))
+  await waitFor(() => expect(api.setRating).toHaveBeenCalledTimes(1))
+  fireEvent.click(screen.getByRole('radio', { name: 'Rate 4 stars, Really liked it' }))
+  // The reload after the first save comes back with 2 while 4 is still being saved.
+  rerender(<Book session={{}} book={{ ...b, user_rating: 2 }} books={[b]} onChange={vi.fn()} />)
+  expect(screen.getByText('Your rating: 4 of 5 stars, Really liked it')).toBeTruthy()
+  finishFour({})
+  await waitFor(() => expect(api.setRating).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(screen.getByText('Your rating: 4 of 5 stars, Really liked it')).toBeTruthy())
+})

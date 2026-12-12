@@ -50,8 +50,11 @@ export function StarRating({ session, book, onChange }) {
   docShown.current = book.document
   const confirmed = useRef(saved) // the last rating the server accepted: failures roll back to it
   useEffect(() => {
+    // A reload that started before a tap still being saved carries an older rating: the tap wins.
+    if (ratingSaves.has(ratingKey(session, book.document))) return
     setValue(saved)
     confirmed.current = saved
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [book.document, saved])
   // Leaving the book or closing the sheet: late results must not touch what is shown next.
   useEffect(() => () => { saving.current++ }, [book.document])
@@ -76,6 +79,7 @@ export function StarRating({ session, book, onChange }) {
       if (docShown.current === doc) confirmed.current = next // saves land in tap order, so each success is the server's value
       const { latest, here } = outcome()
       if (!latest) return // a later tap owns the outcome
+      if (here) setValue(next)
       if (here) setAnnounce(next ? `Rated ${next} star${next > 1 ? 's' : ''}, ${RATING_WORDS[next - 1]}` : 'Rating cleared')
       onChange?.(next, here)
     } catch (err) {
@@ -1184,7 +1188,7 @@ export default function Book({ session, book, books, activity, back = { href: '#
               )}
               {seriesLabel(book) && <p className="mt-1 text-xs text-stone-500">{seriesLabel(book)}</p>}
               {/* Rated once read; a book in progress keeps a rating it already has (an import, a reread). */}
-              {(book.status === 'finished' || book.status === 'dnf' || book.user_rating != null) && <StarRating session={session} book={book} onChange={onChange} />}
+              {(book.status === 'finished' || book.status === 'dnf' || book.user_rating > 0) && <StarRating session={session} book={book} onChange={onChange} />}
               {book.rating && (
                 <p className="mt-1 flex items-center gap-1 text-xs text-stone-500">
                   <Star className="size-3.5 fill-current text-amber-500" strokeWidth={0} />
