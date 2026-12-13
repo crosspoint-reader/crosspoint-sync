@@ -8,6 +8,7 @@ import type { DB } from '../db/db.js';
 import { SESSION_COOKIE, verifySession } from '../auth/session.js';
 import { extensionZip } from '../kindle-zip.js';
 import { HARDCOVER_NEW_KEY_URL, HARDCOVER_SCOPES } from '../connectors/hardcover.js';
+import { KOSYNC_IDS } from '../connectors/registry.js';
 import { landingPage, metaTags } from './landing.js';
 import { GUIDES, SITE, guidePage, guidesIndex, llmsTxt, sitemapXml } from './guides.js';
 
@@ -64,6 +65,7 @@ for (const f of fs.readdirSync(path.join(ASSETS_DIR, 'landing'))) {
 
 // Readwise Reader shares the Readwise icon.
 if (SERVICE_ICONS.has('readwise')) SERVICE_ICONS.set('readwise-reader', SERVICE_ICONS.get('readwise')!);
+for (const id of KOSYNC_IDS.slice(1)) if (SERVICE_ICONS.has('kosync')) SERVICE_ICONS.set(id, SERVICE_ICONS.get('kosync')!);
 
 const STYLE = `
   :root {
@@ -678,7 +680,7 @@ const TOKEN_HELP = {
   if (!conn) { location.href = '${basePath}/account'; return; }
   $('title').textContent = 'Link ' + conn.name;
   CONN_NAME = conn.name;
-  $('desc').textContent = HINTS[ID] || '';
+  $('desc').textContent = HINTS[ID] || HINTS[conn.credential_kind] || '';
   if (conn.beta) $('eyebrow').textContent = 'Beta';
   render(conn);
 })();

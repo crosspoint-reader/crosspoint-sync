@@ -56,6 +56,14 @@ export function baseUrl(server: string): string {
   return url;
 }
 
+/** Komga answers 403 for a wrong API key. */
+const isUnauthorized = (status: number) => status === 401 || status === 403;
+
+/** Same server and user, however the URL is typed. */
+export function kosyncAccountKey(cred: Credential): string {
+  return `${baseUrl(String(cred.server).trim()).toLowerCase()} ${String(cred.username).trim()}`;
+}
+
 function authHeaders(c: KosyncCred): Record<string, string> {
   // Calibre-Web (Automated) serves kosync under /kosync and only accepts Basic auth.
   // Only send the plaintext password there; stock kosync servers get the md5 key alone.
@@ -79,8 +87,9 @@ async function validate(cred: Credential, http: HttpTransport): Promise<Validate
       method: 'GET',
       headers: authHeaders(c),
     });
-    if (res.status === 200) return { ok: true, accountLabel: `${c.username} @ ${c.server}` };
-    if (res.status === 401) return { ok: false, error: 'invalid sync credentials' };
+    // Not the username: for Komga that is an API key.
+    if (res.status === 200) return { ok: true, accountLabel: c.server.replace(/^https?:\/\//i, '') };
+    if (isUnauthorized(res.status)) return { ok: false, error: 'invalid sync credentials' };
     return { ok: false, error: `unexpected status ${res.status}` };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -130,7 +139,9 @@ async function push(
       body: JSON.stringify(body),
     });
     if (res.status === 200 || res.status === 202) return { ok: true };
-    if (res.status === 401) return { ok: false, retryable: false, needsReauth: true, error: 'unauthorized' };
+    // Komga answers 404 for a book it doesn't have: normal when each server holds different books.
+    if (res.status === 404) return { ok: true, note: 'This server does not have this book.' };
+    if (isUnauthorized(res.status)) return { ok: false, retryable: false, needsReauth: true, error: 'unauthorized' };
     if (res.status === 429) return { ok: false, retryable: true, error: 'rate limited' };
     if (res.status >= 500) return { ok: false, retryable: true, error: `server ${res.status}` };
     return { ok: false, retryable: false, error: `unexpected status ${res.status}` };
@@ -148,7 +159,7 @@ async function pullProgress(cred: Credential, m: Match, http: HttpTransport): Pr
     // (two instances mirroring each other would otherwise wait on one another).
     headers: { ...authHeaders(c), 'x-crosspoint-mirror': '1' },
   });
-  if (res.status === 401) throw new ConnectorOperationError('unauthorized', false, true);
+  if (isUnauthorized(res.status)) throw new ConnectorOperationError('unauthorized', false, true);
   if (res.status >= 500 || res.status === 429) throw new ConnectorOperationError(`server ${res.status}`, true);
   if (res.status !== 200) return null;
   // A book the target has never seen is 200 with an empty object.

@@ -520,7 +520,7 @@ function Service({ session, conn, onChange }) {
             {conn.beta && <span className="rounded-full bg-stone-100 px-1.5 py-0.5 text-[0.6rem] font-medium text-stone-500">Beta</span>}
           </p>
           <p className={`truncate text-xs ${needsRelink ? 'text-red-700' : 'text-stone-500'}`}>
-            {needsRelink ? 'Needs to be linked again' : conn.linked ? `Linked${conn.account ? ` as ${conn.account}` : ''}` : (HINTS[conn.id] ?? 'Not linked')}
+            {needsRelink ? 'Needs to be linked again' : conn.linked ? `Linked${conn.account ? ` as ${conn.account}` : ''}` : (HINTS[conn.id] ?? HINTS[conn.credential_kind] ?? 'Not linked')}
           </p>
         </div>
         {conn.linked && !needsRelink ? (

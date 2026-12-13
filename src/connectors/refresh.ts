@@ -1,6 +1,6 @@
 import type { DB } from '../db/db.js';
 import { pollConnector } from './fanin.js';
-import { fetchTransport, getConnector } from './registry.js';
+import { KOSYNC_IDS, fetchTransport, getConnector } from './registry.js';
 import { resolveMatch } from './runner.js';
 import { getAccount, getMatch } from './store.js';
 import type { HttpTransport } from './types.js';
@@ -40,7 +40,7 @@ const PER_BOOK_PULLERS: { id: string; sidecarOnly: boolean; matchOnDemand?: bool
   { id: 'audiobookshelf', sidecarOnly: false, matchOnDemand: true },
   { id: 'seekquel', sidecarOnly: false, matchOnDemand: true },
   { id: 'readest', sidecarOnly: false, matchOnDemand: true },
-  { id: 'kosync', sidecarOnly: false, matchOnDemand: true },
+  ...KOSYNC_IDS.map((id) => ({ id, sidecarOnly: false, matchOnDemand: true })),
   // Matching lists the whole Reader library, too slow for a progress request; pull matched books only.
   { id: 'readwise-reader', sidecarOnly: false },
 ];

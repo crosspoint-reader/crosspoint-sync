@@ -153,6 +153,39 @@ describe('kosync mirror fan-out (end to end)', () => {
     expect(library.items).toEqual([expect.objectContaining({ title: 'Piranesi', author: 'Susanna Clarke', filename: 'piranesi.epub' })]);
     expect(claimReady(db, 10)).toHaveLength(0);
   });
+
+  it('offers a second server once the first is linked, and pushes to both', async () => {
+    const fake = fakeTransport();
+    fake.on('/users/auth', 200, {});
+    const { app, db } = makeTestApp({}, { connectorTransport: fake.transport });
+    const { headers } = await registerUser(app);
+    const ids = async () => ((await (await app.request('/api/v1/connectors', { headers })).json()) as { connectors: { id: string }[] })
+      .connectors.map((c) => c.id).filter((id) => id.startsWith('kosync'));
+    expect(await ids()).toEqual(['kosync']);
+    const link = (id: string, server: string) => app.request(`/api/v1/connectors/${id}`, {
+      method: 'PUT', headers, body: JSON.stringify({ credential: { server, username: 'u', password: 'p' } }),
+    });
+    expect((await link('kosync', 'komga.test')).status).toBe(200);
+    expect(await ids()).toEqual(['kosync', 'kosync-2']);
+    expect((await link('kosync-2', 'books.test')).status).toBe(200);
+    expect(await ids()).toEqual(['kosync', 'kosync-2', 'kosync-3']);
+    const names = ((await (await app.request('/api/v1/connectors', { headers })).json()) as { connectors: { id: string; name: string }[] })
+      .connectors.filter((c) => c.id.startsWith('kosync')).map((c) => c.name);
+    expect(names).toEqual(['Another KOSync server', 'KOSync server 2', 'KOSync server 3']);
+    await app.request('/syncs/progress', {
+      method: 'PUT', headers, body: JSON.stringify({ document: DOC, progress: '/body/p[2]', percentage: 0.5, device_id: 'd1' }),
+    });
+    fake.on('/syncs/progress', 200, {});
+    await drainQueue(db, fake.transport, 10);
+    const puts = fake.calls.filter((c) => c.url.includes('/syncs/progress') && c.method === 'PUT').map((c) => new URL(c.url).host);
+    expect(puts.sort()).toEqual(['books.test', 'komga.test']);
+    // The same server is not linked twice.
+    const dup = await link('kosync-3', 'https://komga.test/');
+    expect(dup.status).toBe(400);
+    // Unlinking the first leaves one free slot, not two.
+    await app.request('/api/v1/connectors/kosync', { method: 'DELETE', headers });
+    expect(await ids()).toEqual(['kosync', 'kosync-2']);
+  });
 });
 
 describe('audiobookshelf connector', () => {
