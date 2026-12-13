@@ -1192,6 +1192,10 @@ export default function Settings({ session, theme, onSession, onLogout, onSignIn
             <CrossPaperShown session={session} />
             {isApp && <CatalogsLink />}
           </Card>
+          {isApp && <>
+            <h3 className={sub}>Reader</h3>
+            <Card className="mt-3"><a href="#/send/settings" className="flex items-center gap-3 px-4 py-3 text-sm font-medium text-stone-800"><Monitor className="size-5 text-stone-500" /><span className="flex-1">Reader settings</span><ChevronRight className="size-4 text-stone-400" /></a></Card>
+          </>}
           <h3 className={sub}>Appearance</h3>
           <div className="mt-2">
             <Appearance theme={theme} />
@@ -1343,6 +1347,8 @@ function GuestSettings({ theme, onSignIn }) {
           <Card className="mt-3">
             <CatalogsLink />
           </Card>
+          <h2 className={section}>Reader</h2>
+          <Card className="mt-3"><a href="#/send/settings" className="flex items-center gap-3 px-4 py-3 text-sm font-medium text-stone-800"><Monitor className="size-5 text-stone-500" /><span className="flex-1">Reader settings</span><ChevronRight className="size-4 text-stone-400" /></a></Card>
         </>
       )}
 
