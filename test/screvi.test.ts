@@ -5,6 +5,7 @@ import type { HttpTransport, OutboundEvent } from '../src/connectors/types.js';
 import { drainQueue } from '../src/connectors/runner.js';
 import { getConnector } from '../src/connectors/registry.js';
 import { screviBase, screviConnector } from '../src/connectors/screvi.js';
+import { mergeDocuments } from '../src/models/merge.js';
 
 function fakeTransport() {
   const calls: { url: string; method: string; headers?: Record<string, string>; body?: string }[] = [];
@@ -55,8 +56,9 @@ describe('screvi connector (unit)', () => {
     expect(screviConnector).toMatchObject({
       id: 'screvi', displayName: 'Screvi', tier: 1, beta: true, credentialKind: 'device_code',
       capabilities: { read: false, write: true }, carries: ['highlight'], matchBy: 'document',
-      highlightsAppendOnly: true,
     });
+    // Screvi drops a highlight it already has, so sending one again is safe and a new link gets them all.
+    expect(screviConnector.highlightsAppendOnly).toBeUndefined();
   });
 
   it('points at Screvi unless SCREVI_URL says otherwise', async () => {
@@ -318,7 +320,7 @@ describe('screvi connector (end to end)', () => {
       .toMatchObject({ status: 'pending', last_error: expect.stringContaining('title') });
   });
 
-  it('does not send a delivered clipping again on Sync now', async () => {
+  it('sends delivered clippings to the new account when the link is replaced', async () => {
     const fake = fakeTransport();
     const { app, db, headers } = await linkScrevi(fake);
     fake.on('/api/crosspoint/clippings', 200, ACCEPTED);
@@ -330,9 +332,40 @@ describe('screvi connector (end to end)', () => {
     await drainQueue(db, fake.transport, 10);
     expect(clippingCalls(fake)).toHaveLength(1);
 
+    const begin = await app.request('/api/v1/connectors/screvi/link/begin', { method: 'POST', headers });
+    const { device_code } = await begin.json();
+    fake.on('/api/device-pairing/poll', 200, { status: 'approved', api_key: 'sk_live_other' });
+    const poll = await app.request('/api/v1/connectors/screvi/link/poll', { method: 'POST', headers, body: JSON.stringify({ device_code }) });
+    expect((await poll.json()).linked).toBe(true);
+
     expect((await app.request('/api/v1/connectors/screvi/sync', { method: 'POST', headers })).status).toBe(200);
     await drainQueue(db, fake.transport, 10);
-    expect(clippingCalls(fake)).toHaveLength(1);
+    const sent = clippingCalls(fake);
+    expect(sent).toHaveLength(2);
+    expect(sent[1].headers?.['x-api-key']).toBe('sk_live_other');
+    expect(body(sent[1]).books[0].clippings[0].text).toBe('A clipping');
+  });
+
+  it('names a queued clipping from the book it was merged into', async () => {
+    const fake = fakeTransport();
+    const { app, db, headers } = await linkScrevi(fake);
+    fake.on('/api/crosspoint/clippings', 200, ACCEPTED);
+    await putClipping(app, headers, CLIPPING);
+    await drainQueue(db, fake.transport, 10);
+    expect(clippingCalls(fake)).toHaveLength(0);
+
+    const titled = 'b'.repeat(32);
+    await app.request('/syncs/progress', {
+      method: 'PUT', headers,
+      body: JSON.stringify({ document: titled, progress: 'p', percentage: 0.2, device_id: 'd1', metadata: { title: 'Piranesi', authors: 'Susanna Clarke' } }),
+    });
+    const { userId } = db.prepare('SELECT user_id AS userId FROM connector_accounts WHERE connector_id = ?').get('screvi') as { userId: number };
+    mergeDocuments(db, userId, DOC, titled, 1_764_000_100);
+    db.prepare("UPDATE connector_queue SET next_try_at = 0 WHERE connector_id = 'screvi'").run();
+    await drainQueue(db, fake.transport, 10);
+    const sent = clippingCalls(fake);
+    expect(sent).toHaveLength(1);
+    expect(body(sent[0]).books[0]).toMatchObject({ title: 'Piranesi', author: 'Susanna Clarke' });
   });
 
   it('sends a clipping again on Sync now once its book is back from the Screvi trash', async () => {

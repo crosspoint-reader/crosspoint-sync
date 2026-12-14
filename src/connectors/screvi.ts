@@ -109,9 +109,12 @@ async function match(_cred: Credential, doc: DocumentMeta): Promise<Match | null
   return { externalId: doc.document, confidence: 1, title: doc.title, author: doc.author };
 }
 
-/** The freshest metadata we hold: a document's title often arrives after its first sync. */
+/**
+ * The freshest metadata we hold: a document's title often arrives after its first sync.
+ * A queued event keeps the document id it was made with, so after a merge the context's id is the one to read.
+ */
 function bookFor(m: Match, ev: OutboundEvent, ctx?: ConnectorContext): Record<string, string> {
-  const meta = ctx ? documentMeta(ctx.db, ctx.userId, ev.document) : null;
+  const meta = ctx ? documentMeta(ctx.db, ctx.userId, ctx.document ?? ev.document) : null;
   const fields: Record<string, string | null> = {
     title: clip(meta?.title ?? m.title ?? ev.highlight?.title),
     author: clip(meta?.author ?? m.author ?? ev.highlight?.author),
@@ -245,8 +248,6 @@ export const screviConnector: Connector = {
   beta: true,
   // Screvi places the book from our document id, or from its title and author: always send.
   matchBy: 'document',
-  // Screvi never updates a highlight it has, so one that was delivered is not queued again.
-  highlightsAppendOnly: true,
   validate,
   match,
   push,
