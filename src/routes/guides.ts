@@ -223,7 +223,7 @@ export function llmsTxt(): string {
     '',
     '- Progress: KOReader built-in Progress sync, custom server https://sync.crosspointreader.com. No plugin needed. Progress is stored per device; the newest position wins.',
     '- Highlights, notes, bookmarks and reading stats from KOReader: the CrossPoint Sync KOReader plugin (crosspoint.koplugin), uploaded after each progress sync.',
-    '- Connectors: Hardcover, Readwise, Readwise Reader, Audiobookshelf, BookFusion, Readest, Micro.blog, Jellyfin, BookOrbit, Seekquel, Spotify.',
+    '- Connectors: Hardcover, Readwise, Readwise Reader, Audiobookshelf, BookFusion, Readest, Micro.blog, Jellyfin, BookOrbit, Seekquel, Screvi, Spotify.',
     '- Price: free. Source (MIT): ' + GITHUB,
     '- Not the same product as the "CrossPoint Sync" Wi-Fi file-transfer app for Xteink readers at crosspointsync.com.',
     '',

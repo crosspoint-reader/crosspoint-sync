@@ -1014,7 +1014,7 @@ Body `{"external_id": "…"}`. `{"found": true, "book": {"externalId", "title",
 **Matching** is server-side from the document's title/author (the EPUB metadata the firmware sends —
 so connectors need "Send Metadata" on). **Fan-out** is automatic: a progress PUT enqueues a
 progress/finished event to write-connectors that carry it; a clippings PUT enqueues highlight events
-to highlight-connectors (Readwise, BookOrbit, and Hardcover when its `highlights` option is on). A background worker delivers them with retry/backoff.
+to highlight-connectors (Readwise, BookOrbit, Seekquel, Screvi, and Hardcover when its `highlights` option is on). A background worker delivers them with retry/backoff.
 **Fan-in** (read connectors: Audiobookshelf, Jellyfin, BookOrbit, Readwise Reader, BookFusion) is pulled on a
 background interval for library-wide providers, and on-demand — when a device asks for progress on a
 matched book — for per-book providers. Jellyfin and Spotify also run an hourly per-match pull for users
