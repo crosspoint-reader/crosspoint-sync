@@ -57,7 +57,7 @@ export default function ReaderSettings({ device }) {
   if (!base) return <p className="mt-5 text-sm text-stone-500">Open File Transfer on your reader, then connect it on the same Wi-Fi.</p>
   const categories = Object.groupBy?.(items ?? [], x => x.category || 'Other') ?? (items ?? []).reduce((a, x) => { (a[x.category || 'Other'] ??= []).push(x); return a }, {})
   return <section className="mt-5 space-y-5">
-    <p className="text-sm text-stone-500">Settings on this connected reader. Changes take effect on this reader.</p>
+    <p className="text-sm text-stone-500">Settings on this connected reader. Changes take effect on this reader. Tap Save after editing text or numbers.</p>
     {items === undefined && !error && <p role="status" className="text-sm text-stone-500">Loading reader settings…</p>}
     {items === null && <p className="text-sm text-amber-700">Update your reader firmware to manage settings in the app.</p>}
     {error && <p role="alert" className="text-sm text-red-700">{error} <button type="button" disabled={busy} onClick={retryLocal} className="underline disabled:opacity-50">Retry</button></p>}
@@ -74,23 +74,30 @@ export default function ReaderSettings({ device }) {
 function SettingRow({ item, disabled, onChange, onInvalid }) {
   const [draft, setDraft] = useState(item.value)
   useEffect(() => setDraft(item.value), [item.value])
+  const editable = item.type === 'value' || item.type === 'string'
+  const changed = editable && String(draft) !== String(item.value)
+  async function saveDraft() {
+    if (item.type === 'value') {
+      const n = Number(draft)
+      if (draft === '' || !Number.isInteger(n) || n < item.min || n > item.max || !Number.isInteger((n - item.min) / item.step)) {
+        setDraft(item.value)
+        onInvalid()
+        return
+      }
+      const actual = await onChange(n)
+      if (actual !== null) setDraft(actual)
+    } else {
+      const actual = await onChange(draft)
+      if (actual !== null) setDraft(actual)
+    }
+  }
   return <div className="flex min-h-12 items-center gap-3 py-2 text-sm">
     <label htmlFor={`reader-setting-${item.key}`} className="min-w-0 flex-1 text-stone-900">{item.name}</label>
     {item.type === 'toggle' ? <input id={`reader-setting-${item.key}`} aria-label={item.name} type="checkbox" checked={item.value === 1} disabled={disabled} onChange={e => onChange(e.target.checked ? 1 : 0)} />
       : item.type === 'enum' ? <select id={`reader-setting-${item.key}`} aria-label={item.name} value={item.value} disabled={disabled} onChange={e => onChange(Number(e.target.value))} className="max-w-[55%] bg-transparent text-right text-stone-600">{item.options?.map((label, i) => <option key={i} value={i}>{label}</option>)}</select>
-      : item.type === 'value' ? <input id={`reader-setting-${item.key}`} aria-label={item.name} type="number" min={item.min} max={item.max} step={item.step} value={draft} disabled={disabled} onChange={e => setDraft(e.target.value)} onBlur={async () => {
-        const n = Number(draft)
-        if (draft === '') { setDraft(item.value); onInvalid(); return }
-        if (n === item.value) { setDraft(item.value); return }
-        if (!Number.isInteger(n) || n < item.min || n > item.max || !Number.isInteger((n - item.min) / item.step)) {
-          setDraft(item.value)
-          onInvalid()
-          return
-        }
-        const actual = await onChange(n)
-        if (actual !== null) setDraft(actual)
-      }} className="w-20 rounded-lg bg-stone-50 p-2 text-right" />
-      : item.type === 'string' ? <input id={`reader-setting-${item.key}`} aria-label={item.name} type="text" value={draft} disabled={disabled} onChange={e => setDraft(e.target.value)} onBlur={async () => { if (draft !== item.value) { const actual = await onChange(draft); if (actual !== null) setDraft(actual) } }} className="w-1/2 rounded-lg bg-stone-50 p-2" />
+      : item.type === 'value' ? <input id={`reader-setting-${item.key}`} aria-label={item.name} type="number" min={item.min} max={item.max} step={item.step} value={draft} disabled={disabled} onChange={e => setDraft(e.target.value)} className="w-20 rounded-lg bg-stone-50 p-2 text-right" />
+      : item.type === 'string' ? <input id={`reader-setting-${item.key}`} aria-label={item.name} type={['koPassword', 'opdsPassword'].includes(item.key) ? 'password' : 'text'} value={draft} disabled={disabled} onChange={e => setDraft(e.target.value)} className="w-1/2 rounded-lg bg-stone-50 p-2" />
       : <span className="text-stone-500">{String(item.value ?? '')}</span>}
+    {changed && <button type="button" disabled={disabled} onClick={saveDraft} aria-label={`Save ${item.name}`} className="shrink-0 font-semibold text-brand-700 disabled:opacity-50">Save</button>}
   </div>
 }

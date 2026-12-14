@@ -41,6 +41,7 @@ it('does not send a numeric value outside the reader step', async () => {
   fireEvent.change(input, { target: { value: '12' } })
   fireEvent.blur(input)
   expect(updateReaderSettings).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Save Screen margin' }))
   expect(input.value).toBe('10')
 })
 
@@ -49,7 +50,7 @@ it('does not turn a cleared numeric field into zero', async () => {
   render(<ReaderSettings device={reader} />)
   const input = await screen.findByRole('spinbutton', { name: 'Screen margin' })
   fireEvent.change(input, { target: { value: '' } })
-  fireEvent.blur(input)
+  fireEvent.click(screen.getByRole('button', { name: 'Save Screen margin' }))
   expect(updateReaderSettings).not.toHaveBeenCalled()
   expect(input.value).toBe('5')
 })
@@ -61,6 +62,8 @@ it('restores a text draft when the reader rejects the change', async () => {
   const input = await screen.findByRole('textbox', { name: 'Download folder' })
   fireEvent.change(input, { target: { value: '/Other' } })
   fireEvent.blur(input)
+  expect(updateReaderSettings).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Save Download folder' }))
   expect(await screen.findByText(/Reader rejected folder/)).toBeTruthy()
   expect(input.value).toBe('/Books')
 })
@@ -97,9 +100,21 @@ it('reads the actual setting after an ambiguous write failure', async () => {
   render(<ReaderSettings device={reader} />)
   const input = await screen.findByRole('textbox', { name: 'Sync server' })
   fireEvent.change(input, { target: { value: 'https://new.example' } })
-  fireEvent.blur(input)
+  fireEvent.click(screen.getByRole('button', { name: 'Save Sync server' }))
   await waitFor(() => expect(input.value).toBe('https://new.example'))
   expect(listReaderSettings).toHaveBeenCalledTimes(2)
+})
+
+it('masks credential settings while leaving URLs readable', async () => {
+  listReaderSettings.mockResolvedValue([
+    ...settings,
+    { key: 'koPassword', name: 'KOReader password', category: 'Connectivity', type: 'string', value: 'secret' },
+    { key: 'opdsPassword', name: 'OPDS password', category: 'OPDS', type: 'string', value: 'other-secret' },
+  ])
+  render(<ReaderSettings device={reader} />)
+  expect((await screen.findByLabelText('KOReader password')).type).toBe('password')
+  expect(screen.getByLabelText('OPDS password').type).toBe('password')
+  expect(screen.getByRole('textbox', { name: 'Sync server' }).type).toBe('text')
 })
 
 it('hides unverified values when write and readback both fail', async () => {
