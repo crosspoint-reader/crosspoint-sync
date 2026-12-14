@@ -486,6 +486,23 @@ function Home({ session, onSession, onLogout, theme }) {
     () => api.activity(session), [session], undefined, () => cached.activity(session),
     { retries: 2, reportRefreshErrors: true, initialUpdatedAt: () => cached.activityUpdatedAt(session) }
   )
+  // The server is still finding page counts: ask again after every answer, failed ones included,
+  // until it's done. A set of searches can take half a minute, so give up only after a minute
+  // without progress. A refresh after giving up (tab switch, Retry) starts a new minute.
+  const counting = useRef({ last: null, stuck: 0, stopped: false })
+  useEffect(() => {
+    if (activityLoading) return
+    const pending = activity?.page_counts_pending ?? 0
+    const c = counting.current
+    if (c.stopped) c.stuck = 0
+    else c.stuck = c.last !== null && pending >= c.last ? c.stuck + 1 : 0
+    c.last = pending || null
+    c.stopped = !pending || c.stuck >= 20
+    if (c.stopped) return
+    const timer = setTimeout(reloadActivity, 3000)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activity, activityLoading])
   useEffect(() => {
     updateWidget({ session, books, summary, activity, goals })
   }, [session, books, summary, activity, goals, includeCrossPaper])
