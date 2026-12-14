@@ -120,6 +120,8 @@ describe('screvi connector (unit)', () => {
     expect(await poll()).toEqual({ status: 'error', error: 'poll_token is required' });
     fake.on('/api/device-pairing/poll', 200, { status: 'approved' });
     expect((await poll()).status).toBe('error');
+    const dropped: HttpTransport = async () => { throw new Error('socket hang up'); };
+    expect(await screviConnector.pollLink!('tok', dropped)).toEqual({ status: 'pending' });
   });
 
   it('validates the key against /api/crosspoint/status', async () => {
@@ -207,6 +209,25 @@ describe('screvi connector (unit)', () => {
     fake.on('/api/crosspoint/clippings', 200, ACCEPTED);
     expect(await screviConnector.push(CRED, { externalId: DOC, confidence: 1 }, highlightEvent({ title: 'Piranesi' }), fake.transport)).toEqual({ ok: true });
     expect(body(fake.calls[0]).books[0].title).toBe('Piranesi');
+  });
+
+  it('prefers a real title over a blank one from a later sync', async () => {
+    const fake = fakeTransport();
+    fake.on('/api/crosspoint/clippings', 200, ACCEPTED);
+    const blank = { externalId: DOC, confidence: 1, title: '   ', author: ' ' };
+    await screviConnector.push(CRED, blank, highlightEvent({ title: 'Piranesi', author: 'Susanna Clarke' }), fake.transport);
+    expect(body(fake.calls[0]).books[0]).toMatchObject({ title: 'Piranesi', author: 'Susanna Clarke' });
+  });
+
+  it('does not call a clipping delivered when the answer cannot be read', async () => {
+    const fake = fakeTransport();
+    const push = () => screviConnector.push(CRED, MATCH, highlightEvent(), fake.transport);
+    fake.on('/api/crosspoint/clippings', 200, {});
+    expect(await push()).toMatchObject({ ok: false, retryable: true, error: expect.stringContaining('could not read') });
+    const cutOff: HttpTransport = async () => ({
+      status: 200, text: async () => '{"results":[', json: async () => { throw new SyntaxError('Unexpected end of JSON input'); },
+    });
+    expect(await screviConnector.push(CRED, MATCH, highlightEvent(), cutOff)).toMatchObject({ ok: false, retryable: true });
   });
 
   it('acknowledges anything that is not a highlight without a request', async () => {

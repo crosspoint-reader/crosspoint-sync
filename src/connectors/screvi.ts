@@ -116,8 +116,9 @@ async function match(_cred: Credential, doc: DocumentMeta): Promise<Match | null
 function bookFor(m: Match, ev: OutboundEvent, ctx?: ConnectorContext): Record<string, string> {
   const meta = ctx ? documentMeta(ctx.db, ctx.userId, ctx.document ?? ev.document) : null;
   const fields: Record<string, string | null> = {
-    title: clip(meta?.title ?? m.title ?? ev.highlight?.title),
-    author: clip(meta?.author ?? m.author ?? ev.highlight?.author),
+    // Each candidate is trimmed first, so a blank title from a later sync does not hide a real one.
+    title: clip(meta?.title) ?? clip(m.title) ?? clip(ev.highlight?.title),
+    author: clip(meta?.author) ?? clip(m.author) ?? clip(ev.highlight?.author),
     filename: clip(meta?.filename),
   };
   return Object.fromEntries(Object.entries(fields).filter((entry): entry is [string, string] => entry[1] !== null));
@@ -159,10 +160,19 @@ async function pushHighlight(
     headers: headers(c),
     body: JSON.stringify({ books: [{ document: m.externalId, ...book, clippings: [clipping] }] }),
   });
-  const body = await readJson(res);
   if (res.status < 200 || res.status >= 300) {
-    return failure(res.status, typeof body.message === 'string' ? body.message : typeof body.error === 'string' ? body.error : null);
+    const refusal = await readJson(res);
+    return failure(res.status, typeof refusal.message === 'string' ? refusal.message : typeof refusal.error === 'string' ? refusal.error : null);
   }
+  // Only an answer we can read counts: a cut-off body could be hiding a book that sits in the trash.
+  let body: Record<string, unknown> | null = null;
+  try {
+    const parsed: unknown = await res.json();
+    if (parsed && typeof parsed === 'object' && Array.isArray((parsed as Record<string, unknown>).results)) {
+      body = parsed as Record<string, unknown>;
+    }
+  } catch { /* handled below */ }
+  if (!body) return { ok: false, retryable: true, error: 'could not read the answer from Screvi' };
   // A book the reader deleted in Screvi stays deleted: nothing was added. Not
   // marked done, so "Sync now" sends it again once the book is restored.
   if (Array.isArray(body.skipped_deleted_books) && body.skipped_deleted_books.length > 0) {
@@ -213,11 +223,17 @@ async function beginLink(http: HttpTransport): Promise<DeviceLinkStart> {
 }
 
 async function pollLink(deviceCode: string, http: HttpTransport): Promise<DeviceLinkPoll> {
-  const res = await http(`${screviBase()}/api/device-pairing/poll`, {
-    method: 'POST',
-    headers: JSON_HEADERS,
-    body: JSON.stringify({ poll_token: deviceCode }),
-  });
+  let res: Awaited<ReturnType<HttpTransport>>;
+  try {
+    res = await http(`${screviBase()}/api/device-pairing/poll`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ poll_token: deviceCode }),
+    });
+  } catch {
+    // A dropped connection says nothing about the code: keep it on screen and ask again.
+    return { status: 'pending' };
+  }
   const body = await readJson(res);
   if (res.status === 200) {
     switch (body.status) {

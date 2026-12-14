@@ -638,7 +638,7 @@ const HINTS = {
   jellyfin: 'Sync reading progress with books in your Jellyfin library. Requires Jellyfin 12.0 or newer. Sign in with your Jellyfin username and password.',
   bookorbit: 'Sync reading progress both ways with your BookOrbit server. Import reading time and session history for matched books, including Kindle and other BookOrbit reader history alongside your device stats. Repeated sessions are counted once. Finishing a book marks it Read, and clippings appear as highlights. Connect with a BookOrbit API key.',
   seekquel: 'Log your reading in your Seekquel library: where you are in each book, the books you finish, your reading time, and your highlights. You will approve the request in the Seekquel app.',
-  screvi: 'Send your clippings to your Screvi library as highlights, on the matching book. Books you downloaded from Screvi over OPDS match exactly when your reader uses binary document matching; other books match by title and author. You will approve the request on app.screvi.com.',
+  screvi: 'Send your clippings to your Screvi library as highlights, on the matching book. Books you downloaded from Screvi over OPDS can match by file when your reader uses binary document matching; everything else matches by title and author. You will approve the request on app.screvi.com.',
   readest: 'Sync reading progress both ways with Readest. Clippings become Readest highlights for books in your Readest cloud library. Use this instead of the Readest plugin\u2019s progress sync, which moves your reader off CrossPoint Sync and stops clipping sync. You will approve the request on readest.com.'
 };
 
