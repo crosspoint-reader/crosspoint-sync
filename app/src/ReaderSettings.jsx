@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { listReaderSettings, updateReaderSettings } from './device.js'
 import { ActionSheet } from './ui.jsx'
 
-const isPassword = item => item?.type === 'string' && (typeof item.hasPassword === 'boolean' || ['koPassword', 'opdsPassword'].includes(item.key))
+const isSecret = item => item?.type === 'string' && (typeof item.hasPassword === 'boolean' || ['koPassword', 'opdsPassword'].includes(item.key))
 
 export default function ReaderSettings({ device }) {
   const [items, setItems] = useState()
@@ -37,7 +37,7 @@ export default function ReaderSettings({ device }) {
     setError('')
     setMessage('')
     let writeError
-    const password = isPassword(items?.find(item => item.key === key))
+    const secret = isSecret(items?.find(item => item.key === key))
     try { await updateReaderSettings(base, { [key]: value }) }
     catch (e) { writeError = e }
     try {
@@ -50,12 +50,12 @@ export default function ReaderSettings({ device }) {
       }
       // The reader does not return a stored password. A successful write plus
       // hasPassword can verify set/clear, but cannot verify an ambiguous overwrite.
-      const applied = password && typeof current.hasPassword === 'boolean'
+      const applied = secret && typeof current.hasPassword === 'boolean'
         ? !writeError && current.hasPassword === Boolean(value)
         : current.value === value
       if (!applied) setError(writeError?.message ?? 'Reader did not apply the requested setting.')
       else setMessage('Reader setting updated')
-      return password ? '' : current.value
+      return secret ? '' : current.value
     } catch (e) {
       setItems(undefined)
       setError(`Reader settings may have changed, but the connection was lost before verification: ${e.message}`)
@@ -82,13 +82,13 @@ export default function ReaderSettings({ device }) {
 }
 
 function SettingRow({ item, disabled, onChange, onInvalid }) {
-  const password = isPassword(item)
-  const [draft, setDraft] = useState(password ? '' : item.value)
+  const secret = isSecret(item)
+  const [draft, setDraft] = useState(secret ? '' : item.value)
   const [confirmClear, setConfirmClear] = useState(false)
-  useEffect(() => setDraft(password ? '' : item.value), [item.value, item.hasPassword, password])
+  useEffect(() => setDraft(secret ? '' : item.value), [item.value, item.hasPassword, secret])
   const editable = item.type === 'value' || item.type === 'string'
-  const changed = editable && (password ? draft !== '' : String(draft) !== String(item.value))
-  const passwordSet = password && (typeof item.hasPassword === 'boolean' ? item.hasPassword : Boolean(item.value))
+  const changed = editable && (secret ? draft !== '' : String(draft) !== String(item.value))
+  const secretSet = secret && (typeof item.hasPassword === 'boolean' ? item.hasPassword : Boolean(item.value))
   async function saveDraft() {
     if (item.type === 'value') {
       const n = Number(draft)
@@ -109,11 +109,11 @@ function SettingRow({ item, disabled, onChange, onInvalid }) {
     {item.type === 'toggle' ? <input id={`reader-setting-${item.key}`} aria-label={item.name} type="checkbox" checked={item.value === 1} disabled={disabled} onChange={e => onChange(e.target.checked ? 1 : 0)} />
       : item.type === 'enum' ? <select id={`reader-setting-${item.key}`} aria-label={item.name} value={item.value} disabled={disabled} onChange={e => onChange(Number(e.target.value))} className="max-w-[55%] bg-transparent text-right text-stone-600">{item.options?.map((label, i) => <option key={i} value={i}>{label}</option>)}</select>
       : item.type === 'value' ? <input id={`reader-setting-${item.key}`} aria-label={item.name} type="number" min={item.min} max={item.max} step={item.step} value={draft} disabled={disabled} onChange={e => setDraft(e.target.value)} className="w-20 rounded-lg bg-stone-50 p-2 text-right" />
-      : item.type === 'string' ? <input id={`reader-setting-${item.key}`} aria-label={item.name} type={password ? 'password' : 'text'} value={draft} placeholder={password ? 'Enter new password' : undefined} autoComplete={password ? 'new-password' : undefined} disabled={disabled} onChange={e => setDraft(e.target.value)} className="w-1/2 rounded-lg bg-stone-50 p-2" />
+      : item.type === 'string' ? <input id={`reader-setting-${item.key}`} aria-label={item.name} type={secret ? 'password' : 'text'} value={draft} placeholder={secret ? 'Enter new value' : undefined} autoComplete={secret ? 'off' : undefined} disabled={disabled} onChange={e => setDraft(e.target.value)} className="w-1/2 rounded-lg bg-stone-50 p-2" />
       : <span className="text-stone-500">{String(item.value ?? '')}</span>}
-    {password && <span className="text-stone-500">{passwordSet ? 'Set' : 'Not set'}</span>}
+    {secret && <span className="text-stone-500">{secretSet ? 'Set' : 'Not set'}</span>}
     {changed && <button type="button" disabled={disabled} onClick={saveDraft} aria-label={`Save ${item.name}`} className="shrink-0 font-semibold text-brand-700 disabled:opacity-50">Save</button>}
-    {passwordSet && <button type="button" disabled={disabled} onClick={() => setConfirmClear(true)} aria-label="Clear stored password" className="shrink-0 font-semibold text-red-700 disabled:opacity-50">Clear</button>}
-    {confirmClear && <ActionSheet title={`Clear ${item.name}?`} actionLabel="Confirm clear" pendingLabel="Clearing…" danger onClose={() => setConfirmClear(false)} onConfirm={async () => { await onChange(''); setDraft('') }}>Remove the stored password from this reader?</ActionSheet>}
+    {secretSet && <button type="button" disabled={disabled} onClick={() => setConfirmClear(true)} aria-label={`Clear ${item.name}`} className="shrink-0 font-semibold text-red-700 disabled:opacity-50">Clear</button>}
+    {confirmClear && <ActionSheet title={`Clear ${item.name}?`} actionLabel="Confirm clear" pendingLabel="Clearing…" danger onClose={() => setConfirmClear(false)} onConfirm={async () => { await onChange(''); setDraft('') }}>Remove the stored value from this reader?</ActionSheet>}
   </div>
 }

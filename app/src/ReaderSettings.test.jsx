@@ -126,6 +126,9 @@ it('uses hasPassword for new credential keys and never puts a stored password in
   expect((await screen.findByLabelText('Future secret')).type).toBe('password')
   expect(screen.getByLabelText('Future secret').value).toBe('')
   expect(screen.getByLabelText('KOReader password').value).toBe('')
+  expect(screen.getByLabelText('Future secret').placeholder).toBe('Enter new value')
+  expect(screen.getByRole('button', { name: 'Clear Future secret' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Clear KOReader password' })).toBeTruthy()
   expect(screen.getAllByText('Set')).toHaveLength(2)
 })
 
@@ -160,7 +163,8 @@ it('requires confirmation to clear a stored password', async () => {
   const before = { key: 'futureSecret', name: 'Future secret', category: 'Account', type: 'string', value: null, hasPassword: true }
   listReaderSettings.mockResolvedValueOnce([before]).mockResolvedValueOnce([{ ...before, hasPassword: false }])
   render(<ReaderSettings device={reader} />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Clear stored password' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Clear Future secret' }))
+  expect(screen.getByText('Remove the stored value from this reader?')).toBeTruthy()
   expect(updateReaderSettings).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: 'Confirm clear' }))
   await waitFor(() => expect(updateReaderSettings).toHaveBeenCalledWith('http://reader', { futureSecret: '' }))
