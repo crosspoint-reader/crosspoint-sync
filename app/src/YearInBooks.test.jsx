@@ -32,6 +32,18 @@ it('counts only the chosen year', () => {
   expect([y.pages, y.seconds, y.readingDays.length, y.streak.length]).toEqual([50, 7200, 4, 3])
 })
 
+it('leaves out pages from books the library hides', () => {
+  const days = [
+    { day: '2026-01-05', pages: 70, books: [{ document: 'a', pages: 30 }, { document: 'hidden', pages: 40 }] },
+    { day: '2026-01-06', pages: 40, books: [{ document: 'hidden', pages: 40 }] },
+  ]
+  const y = yearInBooks({ year: 2026, books, activity: { ...activity, days }, includeCrossPaper: true })
+  expect(y.pages).toBe(30)
+  expect([...y.dayPages]).toEqual([['2026-01-05', 30]])
+  expect(y.weekdays[0]).toBe(30) // Monday
+  expect(y.weekdays[1]).toBe(0)
+})
+
 it('finds the records and a line to show', () => {
   const y = yearInBooks({ year: 2026, books, activity, clippings, includeCrossPaper: true })
   expect(y.records.longest.title).toBe('Middlemarch')

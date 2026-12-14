@@ -20,7 +20,10 @@ export function yearInBooks({ year, books, activity, clippings = [], daily = [],
     .sort((a, b) => a.finished_at - b.finished_at)
 
   const readingDays = (activity?.reading_days ?? []).filter(inYear)
-  const pages = (activity?.days ?? []).filter((d) => inYear(d.day)).reduce((n, d) => n + d.pages, 0)
+  // Pages per day from the books the library shows: hidden metadata-less books don't count, as on Stats.
+  const shownPages = (d) => d.pages - (d.books ?? []).reduce((n, b) => n + (info.has(b.document) ? 0 : b.pages), 0)
+  const yearDays = (activity?.days ?? []).filter((d) => inYear(d.day)).map((d) => ({ day: d.day, pages: shownPages(d) }))
+  const pages = yearDays.reduce((n, d) => n + d.pages, 0)
   const seconds = daily.filter((d) => inYear(d.date)).reduce((n, d) => n + d.seconds, 0)
 
   const paged = finished.filter((b) => b.page_count)
@@ -52,7 +55,7 @@ export function yearInBooks({ year, books, activity, clippings = [], daily = [],
 
   // Pages by weekday, Monday first.
   const weekdays = [0, 0, 0, 0, 0, 0, 0]
-  for (const d of activity?.days ?? []) if (inYear(d.day)) weekdays[(new Date(`${d.day}T12:00`).getDay() + 6) % 7] += d.pages
+  for (const d of yearDays) weekdays[(new Date(`${d.day}T12:00`).getDay() + 6) % 7] += d.pages
   const bestWeekday = weekdays.some(Boolean) ? weekdays.indexOf(Math.max(...weekdays)) : null
 
   const timed = finished.filter((b) => b.days_to_finish > 0)
@@ -70,7 +73,7 @@ export function yearInBooks({ year, books, activity, clippings = [], daily = [],
     bookPages,
     seconds,
     readingDays,
-    dayPages: new Map((activity?.days ?? []).filter((d) => inYear(d.day) && d.pages > 0).map((d) => [d.day, d.pages])),
+    dayPages: new Map(yearDays.filter((d) => d.pages > 0).map((d) => [d.day, d.pages])),
     streak: longestRun(readingDays),
     records: {
       longest: byPages[0],
