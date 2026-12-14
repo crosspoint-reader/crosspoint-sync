@@ -161,7 +161,7 @@ export function parseCodePair(json) {
 export function codeRegisterRequest({ tld, serial, deviceType, publicCode, privateCode, deviceName, profile }) {
   const p = profile
     ? assertProfile(profile)
-    : { deviceType, appName: 'Audible', appVersion: '4.60', osVersion: '26.2', softwareVersion: '46000856', model: 'iPhone' };
+    : { ...PROFILES['audible-ios'], deviceType, deviceName: undefined }; // pairs begun before the picker existed: Audible identity, caller's device type
   return {
     url: codeRegisterUrl(tld),
     init: {

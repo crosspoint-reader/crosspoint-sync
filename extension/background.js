@@ -26,6 +26,9 @@ import {
 const FIRS = 'https://firs-ta-g7g.amazon.com';
 const DEVICE_TYPE = 'A2CZJZGLK2JJVM'; // Kindle for iPad (legacy iOS) — Amazon still delivers modern purchases to this identity
 const SOFTWARE_VERSION = '1221328936';
+// A pending pair stored by an older extension version has no profile; those pairs were begun with the
+// Audible identity, so they must be registered with it too. New pairs always carry their profile.
+const LEGACY_PENDING_PROFILE = 'audible-ios';
 export const DEVICE_NAME = 'CrossPoint Sync';
 
 const store = {
@@ -63,6 +66,8 @@ async function registerAttempt(email, password, serial) {
       private_key: parsed.privateKey,
       device_serial: serial,
       device_name: parsed.deviceName || DEVICE_NAME,
+      // The server sends the stored revision on downloads, so it overrides KINDLE_SOFTWARE_REV for this
+      // credential: registration and download then always claim the same revision.
       software_rev: SOFTWARE_VERSION,
     },
   };
@@ -139,9 +144,9 @@ async function pollPair(pendingCode) {
     await clearPendingIf(pendingCode);
     throw new Error('the sign-in code expired \u2014 start again');
   }
-  const profile = assertProfile(pendingCode.profile ?? 'audible-ios');
+  const profile = assertProfile(pendingCode.profile ?? LEGACY_PENDING_PROFILE);
   const req = codeRegisterRequest({
-    tld: pendingCode.tld, serial: pendingCode.serial, profile: pendingCode.profile ?? 'audible-ios',
+    tld: pendingCode.tld, serial: pendingCode.serial, profile: pendingCode.profile ?? LEGACY_PENDING_PROFILE,
     publicCode: pendingCode.publicCode, privateCode: pendingCode.privateCode,
     deviceName: profile.deviceName,
   });
