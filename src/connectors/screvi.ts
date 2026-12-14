@@ -248,6 +248,8 @@ async function pollLink(deviceCode: string, http: HttpTransport): Promise<Device
       case 'expired':
         return { status: 'expired', error: 'The code expired. Start again.' };
     }
+    // An answer cut off before its body arrived: nothing was decided, so ask again.
+    return { status: 'pending' };
   }
   return res.status >= 500 || res.status === 429
     ? { status: 'pending' }

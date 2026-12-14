@@ -122,6 +122,10 @@ describe('screvi connector (unit)', () => {
     expect((await poll()).status).toBe('error');
     const dropped: HttpTransport = async () => { throw new Error('socket hang up'); };
     expect(await screviConnector.pollLink!('tok', dropped)).toEqual({ status: 'pending' });
+    const cutOff: HttpTransport = async () => ({
+      status: 200, text: async () => '{"status":', json: async () => { throw new SyntaxError('Unexpected end of JSON input'); },
+    });
+    expect(await screviConnector.pollLink!('tok', cutOff)).toEqual({ status: 'pending' });
   });
 
   it('validates the key against /api/crosspoint/status', async () => {
