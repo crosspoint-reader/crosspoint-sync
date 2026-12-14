@@ -63,7 +63,7 @@ export default function ReaderSettings({ device }) {
     } finally { setBusy(false) }
   }
 
-  if (!base) return <p className="mt-5 text-sm text-stone-500">Open File Transfer on your reader, then connect it on the same Wi-Fi.</p>
+  if (!base) return <p className="mt-5 text-sm text-stone-500">Open File Transfer or Calibre Wireless on your reader, then connect it on the same Wi-Fi.</p>
   const visibleItems = (items ?? []).filter(item => typeof item.category === 'string' && item.category.trim())
   const categories = Object.groupBy?.(visibleItems, x => x.category) ?? visibleItems.reduce((a, x) => { (a[x.category] ??= []).push(x); return a }, {})
   return <section className="mt-5 space-y-5">
