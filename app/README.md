@@ -146,8 +146,9 @@ build and device verification.
 
 ## Reader settings
 
-Open File Transfer or Calibre Wireless on a reader, then open **Send → Settings**
+Open File Transfer on a reader, then open **Send → Settings**
 in the app. The app shows the editable settings returned by that reader's
-`/api/settings` endpoint and can change them immediately. This local screen
+`/api/settings` endpoint and can change them on the connected reader. Text and
+number fields require Save; toggles and choices apply when selected. This local screen
 works without an account. Older firmware without the settings endpoint needs
 an update.

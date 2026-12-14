@@ -117,6 +117,63 @@ it('masks credential settings while leaving URLs readable', async () => {
   expect(screen.getByRole('textbox', { name: 'Sync server' }).type).toBe('text')
 })
 
+it('uses hasPassword for new credential keys and never puts a stored password in the field', async () => {
+  listReaderSettings.mockResolvedValue([
+    { key: 'futureSecret', name: 'Future secret', category: 'Account', type: 'string', value: null, hasPassword: true },
+    { key: 'koPassword', name: 'KOReader password', category: 'Account', type: 'string', value: 'old-secret' },
+  ])
+  render(<ReaderSettings device={reader} />)
+  expect((await screen.findByLabelText('Future secret')).type).toBe('password')
+  expect(screen.getByLabelText('Future secret').value).toBe('')
+  expect(screen.getByLabelText('KOReader password').value).toBe('')
+  expect(screen.getAllByText('Set')).toHaveLength(2)
+})
+
+it('saves a password from hasPassword readback without offering an empty Save', async () => {
+  const before = { key: 'futureSecret', name: 'Future secret', category: 'Account', type: 'string', value: null, hasPassword: false }
+  listReaderSettings.mockResolvedValueOnce([before]).mockResolvedValueOnce([{ ...before, hasPassword: true }])
+  render(<ReaderSettings device={reader} />)
+  const input = await screen.findByLabelText('Future secret')
+  fireEvent.change(input, { target: { value: 'x' } })
+  fireEvent.change(input, { target: { value: '' } })
+  expect(screen.queryByRole('button', { name: 'Save Future secret' })).toBeNull()
+  fireEvent.change(input, { target: { value: 'new-secret' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save Future secret' }))
+  await waitFor(() => expect(updateReaderSettings).toHaveBeenCalledWith('http://reader', { futureSecret: 'new-secret' }))
+  expect(await screen.findByText('Reader setting updated')).toBeTruthy()
+  expect(screen.getByLabelText('Future secret').value).toBe('')
+  expect(screen.getByText('Set')).toBeTruthy()
+})
+
+it('does not claim a password update succeeded after an ambiguous write', async () => {
+  const setting = { key: 'futureSecret', name: 'Future secret', category: 'Account', type: 'string', value: null, hasPassword: true }
+  listReaderSettings.mockResolvedValue([setting])
+  updateReaderSettings.mockRejectedValueOnce(new Error('Write timed out'))
+  render(<ReaderSettings device={reader} />)
+  fireEvent.change(await screen.findByLabelText('Future secret'), { target: { value: 'replacement' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save Future secret' }))
+  expect(await screen.findByText('Write timed out')).toBeTruthy()
+  expect(screen.queryByText('Reader setting updated')).toBeNull()
+})
+
+it('requires confirmation to clear a stored password', async () => {
+  const before = { key: 'futureSecret', name: 'Future secret', category: 'Account', type: 'string', value: null, hasPassword: true }
+  listReaderSettings.mockResolvedValueOnce([before]).mockResolvedValueOnce([{ ...before, hasPassword: false }])
+  render(<ReaderSettings device={reader} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Clear stored password' }))
+  expect(updateReaderSettings).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm clear' }))
+  await waitFor(() => expect(updateReaderSettings).toHaveBeenCalledWith('http://reader', { futureSecret: '' }))
+  expect(await screen.findByText('Not set')).toBeTruthy()
+})
+
+it('omits settings without a category because those are for plugins', async () => {
+  listReaderSettings.mockResolvedValue([...settings, { key: 'pluginSetting', name: 'Plugin setting', type: 'toggle', value: 1 }])
+  render(<ReaderSettings device={reader} />)
+  await screen.findByText('Reader Font Size')
+  expect(screen.queryByText('Plugin setting')).toBeNull()
+})
+
 it('hides unverified values when write and readback both fail', async () => {
   listReaderSettings.mockResolvedValueOnce(settings).mockRejectedValueOnce(new Error('Reader disconnected'))
   updateReaderSettings.mockRejectedValueOnce(new Error('Write timed out'))
