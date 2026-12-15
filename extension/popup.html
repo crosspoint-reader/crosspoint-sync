@@ -47,15 +47,10 @@
     <div id="codeForm">
       <label>Amazon marketplace</label>
       <select id="marketplace"></select>
-      <label>Device identity</label>
-      <select id="profile">
-        <option value="kindle-ios">Kindle for iOS (try first)</option>
-        <option value="audible-ios">Audible for iPhone (reads only)</option>
-      </select>
       <button id="codeBtn">Sign in on Amazon</button>
       <p class="note">Works with SMS or authenticator codes. You confirm a short code on Amazon's own
         page, so this extension never sees your password or your second factor. The device appears
-        in your account as &ldquo;CrossPoint Sync&rdquo; (&ldquo;CrossPoint Sync (Kindle)&rdquo; with the Kindle identity); remove it under Content &amp; Devices
+        in your account as &ldquo;CrossPoint Sync (Kindle)&rdquo;; remove it under Content &amp; Devices
         when you unlink.</p>
       <p class="note"><a href="#" id="showPassword">Use email and password instead</a> (emailed code only)</p>
     </div>
@@ -63,8 +58,9 @@
       <p class="note">Open <b id="codeUrl"></b> (button below), sign in, and enter this code:</p>
       <p id="codeValue" style="font-size:26px;letter-spacing:4px;text-align:center;margin:8px 0;font-weight:700"></p>
       <button id="codeOpen">Open Amazon sign-in</button>
+      <button id="codeDone">I&rsquo;ve entered the code</button>
       <button id="codeCancel" class="secondary">Cancel</button>
-      <p class="note">Waiting for you to confirm the code&hellip; this window can stay open.</p>
+      <p class="note">You can close this window while you sign in; the code stays valid for 10 minutes.</p>
     </div>
     <div id="regForm" hidden>
       <label>Amazon email</label>

@@ -28,30 +28,12 @@ async function guard(btn, fn) {
 }
 
 let passwordMode = false;
-let pollTimer = null;
-let pollGen = 0; // bumped by stopPolling so an in-flight tick cannot reschedule itself
 let confirmUrl = null;
 
-function stopPolling() {
-  pollGen++;
-  if (pollTimer) clearTimeout(pollTimer);
-  pollTimer = null;
-}
-
-function showCode({ publicCode, interval, confirmUrl: url }) {
+function showCode({ publicCode, confirmUrl: url }) {
   confirmUrl = url;
   $('codeValue').textContent = publicCode;
   $('codeUrl').textContent = new URL(url).host + new URL(url).pathname;
-  if (pollTimer) return;
-  const gen = pollGen;
-  const tick = async () => {
-    const r = await send({ type: 'codepair-poll' }).catch((e) => ({ ok: false, error: e?.message }));
-    if (gen !== pollGen) return; // cancelled while the request was in flight
-    if (!r?.ok) { showError(r?.error ?? 'sign-in failed'); stopPolling(); await refresh(); return; }
-    if (r.state === 'registered' || r.state === 'cancelled') { stopPolling(); await refresh(); return; }
-    pollTimer = setTimeout(tick, Math.max(3, interval) * 1000);
-  };
-  pollTimer = setTimeout(tick, Math.max(3, interval) * 1000);
 }
 
 async function refresh() {
@@ -61,23 +43,19 @@ async function refresh() {
   $('connectSec').hidden = configured;
   $('registerSec').hidden = !configured || registered;
   $('statusSec').hidden = !configured || !registered;
-  // A pending Amazon registration outlives the popup: show the waiting or code form again.
+  // A pending Amazon registration outlives the popup: show the code again.
   const waiting = !!st?.codePending;
   $('codeWait').hidden = !waiting;
   $('codeForm').hidden = waiting || !!st?.otpPending || passwordMode;
   $('regForm').hidden = waiting || !!st?.otpPending || !passwordMode;
   $('otpForm').hidden = !st?.otpPending;
   if (waiting) showCode(st.codePending);
-  else stopPolling();
   if (!configured) return;
   if (registered) {
     $('stDevice').textContent = st.deviceName ?? 'registered';
     $('stServer').textContent = `${st.username} @ ${st.server}`;
     $('stUpload').textContent = st.lastUpload ? new Date(st.lastUpload).toLocaleString() : 'not yet';
     if (st.lastError) showError(st.lastError);
-  } else if (st.lastError) {
-    // e.g. a rejected sign-in the background alarm hit while the popup was closed
-    showError(st.lastError);
   }
 }
 
@@ -107,7 +85,7 @@ $('marketplace').value = /^de\b/i.test(navigator.language) ? 'de' : 'com';
 
 $('codeBtn').addEventListener('click', (e) =>
   guard(e.target, async () => {
-    const r = await send({ type: 'codepair-begin', marketplace: $('marketplace').value, profile: $('profile').value });
+    const r = await send({ type: 'codepair-begin', marketplace: $('marketplace').value });
     if (r?.ok) await refresh();
     return r;
   })
@@ -115,9 +93,19 @@ $('codeBtn').addEventListener('click', (e) =>
 
 $('codeOpen').addEventListener('click', () => { if (confirmUrl) chrome.tabs.create({ url: confirmUrl }); });
 
+$('codeDone').addEventListener('click', (e) =>
+  guard(e.target, async () => {
+    const r = await send({ type: 'codepair-register' });
+    if (!r?.ok) await refresh(); // a refused code ends the attempt: show the form again
+    if (r?.ok && r.state === 'pending') return { ok: false, error: 'Amazon has not received the code yet. Enter it on the Amazon page, then try again.' };
+    if (r?.ok && r.state === 'retry') return { ok: false, error: 'Amazon is busy. Try again in a moment.' };
+    await refresh();
+    return r;
+  })
+);
+
 $('codeCancel').addEventListener('click', (e) =>
   guard(e.target, async () => {
-    stopPolling();
     const r = await send({ type: 'codepair-cancel' });
     await refresh();
     return r;

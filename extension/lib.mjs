@@ -107,38 +107,24 @@ export function codeRegisterUrl(tld) { return `https://api.amazon.${assertMarket
 export function codeConfirmUrl(tld) { return `https://www.amazon.${assertMarketplace(tld)}/code`; }
 
 /**
- * The app identity a device-code registration claims. `kindle-ios` follows mkb79/kindle (Kindle for iOS,
- * 2021: the only public Kindle-reader profile for `auth/register` found); its app version is old and
- * Amazon may refuse it. `audible-ios` is a fallback identity that registers reliably for read-only use
- * if the Kindle identity is refused.
+ * The app identity a device-code registration claims: Kindle for iOS, as in mkb79/kindle (the only
+ * public Kindle-reader profile for `auth/register` found). Amazon delivers book content and the
+ * library to it; an Audible identity registers too but gets neither.
  */
-export const PROFILES = {
-  'kindle-ios': {
-    label: 'Kindle for iOS', deviceName: 'CrossPoint Sync (Kindle)',
-    deviceType: 'AGZZ1ST63LKBW', appName: 'Kindle for iOS', appVersion: '6.38.0.100',
-    osVersion: '14.4', softwareVersion: '1184366692', model: 'iPhone',
-  },
-  'audible-ios': {
-    label: 'Audible for iPhone', deviceName: 'CrossPoint Sync',
-    deviceType: 'A2CZJZGLK2JJVM', appName: 'Audible', appVersion: '4.60',
-    osVersion: '26.2', softwareVersion: '46000856', model: 'iPhone',
-  },
+export const IDENTITY = {
+  deviceName: 'CrossPoint Sync (Kindle)',
+  deviceType: 'AGZZ1ST63LKBW', appName: 'Kindle for iOS', appVersion: '6.38.0.100',
+  osVersion: '14.4', softwareVersion: '1184366692', model: 'iPhone',
 };
-export const DEFAULT_PROFILE = 'kindle-ios';
-export function assertProfile(name) {
-  if (!Object.hasOwn(PROFILES, name)) throw new Error(`unknown device profile: ${name}`);
-  return PROFILES[name];
-}
 
-export function codePairRequest({ tld, serial, deviceType, profile }) {
-  if (profile) deviceType = assertProfile(profile).deviceType;
+export function codePairRequest({ tld, serial }) {
   return {
     url: codePairUrl(tld),
     init: {
       method: 'POST',
       headers: authHeaders(tld),
       body: JSON.stringify({
-        code_data: { device_serial: serial, device_type: deviceType, domain: 'Device' },
+        code_data: { device_serial: serial, device_type: IDENTITY.deviceType, domain: 'Device' },
         code_properties: { code_duration: '600', code_length: '5' },
       }),
     },
@@ -154,14 +140,10 @@ export function parseCodePair(json) {
     publicCode,
     privateCode,
     expiresIn: Number(json.expires_in) > 0 ? Number(json.expires_in) : 600,
-    interval: Number(json.polling_interval_in_seconds) > 0 ? Number(json.polling_interval_in_seconds) : 5,
   };
 }
 
-export function codeRegisterRequest({ tld, serial, deviceType, publicCode, privateCode, deviceName, profile }) {
-  const p = profile
-    ? assertProfile(profile)
-    : { ...PROFILES['audible-ios'], deviceType, deviceName: undefined }; // pairs begun before the picker existed: Audible identity, caller's device type
+export function codeRegisterRequest({ tld, serial, publicCode, privateCode }) {
   return {
     url: codeRegisterUrl(tld),
     init: {
@@ -173,14 +155,14 @@ export function codeRegisterRequest({ tld, serial, deviceType, publicCode, priva
         cookies: { website_cookies: [], domain: `.amazon.${tld}` },
         registration_data: {
           domain: 'Device',
-          app_name: p.appName,
-          app_version: p.appVersion,
-          device_model: p.model,
-          device_name: deviceName ?? p.deviceName,
+          app_name: IDENTITY.appName,
+          app_version: IDENTITY.appVersion,
+          device_model: IDENTITY.model,
+          device_name: IDENTITY.deviceName,
           device_serial: serial,
-          device_type: p.deviceType,
-          os_version: p.osVersion,
-          software_version: p.softwareVersion,
+          device_type: IDENTITY.deviceType,
+          os_version: IDENTITY.osVersion,
+          software_version: IDENTITY.softwareVersion,
         },
         requested_extensions: ['device_info', 'customer_info'],
       }),
@@ -189,7 +171,7 @@ export function codeRegisterRequest({ tld, serial, deviceType, publicCode, priva
 }
 
 /**
- * One poll's answer: `{ state: 'pending' }` until the user has confirmed the code (Amazon
+ * One registration attempt's answer: `{ state: 'pending' }` until the user has confirmed the code (Amazon
  * answers 401 then), `{ state: 'retry' }` for 429 and 5xx, else the credential or an error.
  * Only the device credential is kept; bearer tokens and cookies in the answer are dropped.
  */

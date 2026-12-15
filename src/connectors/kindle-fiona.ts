@@ -40,8 +40,6 @@ export interface FionaDevice {
   privateKey: string;
   deviceSerial: string;
   deviceName: string;
-  /** The software version of the registration; Amazon compares it on a download. Default `softwareRevision()`. */
-  softwareRev?: string;
 }
 
 export class FionaError extends Error {
@@ -352,9 +350,8 @@ export async function fetchLastRead(
  * 403s (DELIVERY_NOT_SUPPORTED) modern purchases for old registered revisions.
  * The check is against the REGISTERED software version (the request param alone
  * does not unlock delivery — observed 2026-09-23), so this must match the
- * registration claim. A credential carries the revision it registered with (`software_rev`) and
- * `fetchContent` sends that; this default, the modern app flow's 1221328936, only applies to
- * credentials without one. Override the default with KINDLE_SOFTWARE_REV for experiments.
+ * registration claim; both default to the modern app flow's 1221328936.
+ * Override with KINDLE_SOFTWARE_REV for experiments.
  */
 export function softwareRevision(env: NodeJS.ProcessEnv = process.env): string {
   return env.KINDLE_SOFTWARE_REV ?? '1221328936';
@@ -368,6 +365,6 @@ export async function fetchContent(
 ): Promise<Buffer> {
   const path =
     `/FionaCDEServiceEngine/FSDownloadContent?type=${encodeURIComponent(type)}` +
-    `&key=${encodeURIComponent(asin)}&is_archived_items=1&software_rev=${device.softwareRev ?? softwareRevision()}`;
+    `&key=${encodeURIComponent(asin)}&is_archived_items=1&software_rev=${softwareRevision()}`;
   return fionaGet(http, device, 'cde', path);
 }
