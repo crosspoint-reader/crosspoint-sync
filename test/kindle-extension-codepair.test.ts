@@ -87,4 +87,50 @@ describe('device-code sign-in, confirmed by the user', () => {
     expect(await send({ type: 'codepair-cancel' })).toEqual({ ok: true });
     expect(data.pendingCode).toBeNull();
   });
+
+  it('keeps the newer pair when an older begin finishes last', async () => {
+    const answers = [
+      { public_code: 'AAA', private_code: 'PA', expires_in: 600 },
+      { public_code: 'BBB', private_code: 'PB', expires_in: 600 },
+    ];
+    let releaseA!: () => void;
+    const heldA = new Promise<void>((r) => { releaseA = r; });
+    let n = 0;
+    (globalThis as any).fetch = vi.fn(async () => {
+      const mine = n++;
+      if (mine === 0) await heldA; // begin A is slow
+      return { ok: true, status: 200, json: async () => answers[mine] };
+    });
+    const a = send({ type: 'codepair-begin', marketplace: 'com' });
+    const b = await send({ type: 'codepair-begin', marketplace: 'com' });
+    expect(b).toEqual({ ok: true });
+    releaseA();
+    expect(await a).toEqual({ ok: true, state: 'superseded' });
+    expect(data.pendingCode).toMatchObject({ publicCode: 'BBB', privateCode: 'PB' });
+  });
+
+  it('drops a registration that finishes after cancel and leaves a newer pair alone', async () => {
+    data.pendingCode = pending();
+    data.server = 'https://sync.test'; data.username = 'u'; data.authKey = 'k';
+    const fetchMock = vi.fn(async () => {
+      data.pendingCode = pending({ privateCode: 'P2', publicCode: 'NEW' }); // cancelled, then a new pair began
+      return { ok: true, status: 200, json: async () => registered, text: async () => '' };
+    });
+    (globalThis as any).fetch = fetchMock;
+    expect(await send({ type: 'codepair-register' })).toEqual({ ok: true, state: 'cancelled' });
+    expect(data.credential).toBeUndefined();
+    expect(data.pendingCode).toMatchObject({ privateCode: 'P2' });
+    expect(fetchMock).toHaveBeenCalledTimes(1); // no upload of the discarded result
+  });
+
+  it('does not clear a newer pair when the old one is refused late', async () => {
+    data.pendingCode = pending();
+    (globalThis as any).fetch = vi.fn(async () => {
+      data.pendingCode = pending({ privateCode: 'P2' });
+      return { ok: false, status: 400, json: async () => ({ message: 'rejected' }) };
+    });
+    const r = await send({ type: 'codepair-register' });
+    expect(r.ok).toBe(false);
+    expect(data.pendingCode).toMatchObject({ privateCode: 'P2' });
+  });
 });

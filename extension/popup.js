@@ -98,6 +98,7 @@ $('codeDone').addEventListener('click', (e) =>
     const r = await send({ type: 'codepair-register' });
     if (!r?.ok) await refresh(); // a refused code ends the attempt: show the form again
     if (r?.ok && r.state === 'pending') return { ok: false, error: 'Amazon has not received the code yet. Enter it on the Amazon page, then try again.' };
+    if (r?.ok && r.state === 'cancelled') { await refresh(); return { ok: false, error: 'That sign-in was cancelled or replaced. Start again.' }; }
     if (r?.ok && r.state === 'retry') return { ok: false, error: 'Amazon is busy. Try again in a moment.' };
     await refresh();
     return r;

@@ -27,6 +27,8 @@ const DEVICE_TYPE = 'A2CZJZGLK2JJVM'; // Kindle for iPad (legacy iOS) — Amazon
 const SOFTWARE_VERSION = '1221328936';
 export const DEVICE_NAME = 'CrossPoint Sync';
 
+let beginGen = 0; // bumped by every codepair-begin
+
 const store = {
   async get(keys) { return chrome.storage.local.get(keys); },
   async set(obj) { return chrome.storage.local.set(obj); },
@@ -130,12 +132,15 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       case 'codepair-begin': {
         // Device-code sign-in: Amazon's own page handles password, second factor and captchas.
         const tld = assertMarketplace(msg.marketplace);
+        const gen = ++beginGen; // only the latest begin may store its pair
         const serial = randomSerial(crypto.getRandomValues(new Uint8Array(40)));
         const req = codePairRequest({ tld, serial });
         const res = await fetch(req.url, req.init);
         const body = await res.json().catch(() => null);
         if (!res.ok) throw new Error(`Amazon did not start the sign-in (HTTP ${res.status})`);
         const pair = parseCodePair(body);
+        // A slow older begin must not replace the newer pair the popup already shows.
+        if (gen !== beginGen) return { ok: true, state: 'superseded' };
         // Stored, so the code is still there when the popup closes to open the Amazon tab.
         await store.set({
           pendingCode: { tld, serial, publicCode: pair.publicCode, privateCode: pair.privateCode, expiresAt: Date.now() + pair.expiresIn * 1000 },
@@ -152,14 +157,19 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         const req = codeRegisterRequest(pendingCode);
         const res = await fetch(req.url, req.init);
         const body = await res.json().catch(() => null);
+        // The user may have cancelled, or started another pair, while the request was in flight.
+        // Then this answer belongs to nobody: keep the newer pair and do not store a credential
+        // (a device Amazon registered meanwhile can be removed under Content & Devices).
+        const stillCurrent = async () => (await store.get(['pendingCode'])).pendingCode?.privateCode === pendingCode.privateCode;
         let r;
         try {
           r = parseCodeRegister(res.status, body);
         } catch (e) {
-          await store.set({ pendingCode: null }); // a refusal will not change on retry
+          if (await stillCurrent()) await store.set({ pendingCode: null }); // a refusal will not change on retry
           throw e;
         }
         if (r.state !== 'registered') return { ok: true, state: r.state };
+        if (!(await stillCurrent())) return { ok: true, state: 'cancelled' };
         await store.set({
           credential: {
             adp_token: r.device.adpToken,
