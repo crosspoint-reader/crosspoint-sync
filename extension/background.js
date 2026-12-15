@@ -101,6 +101,58 @@ async function uploadBestEffort() {
 
 // --- messages ------------------------------------------------------------------------
 
+// Two popups (or a double click) may confirm the same pair: they share one in-flight attempt.
+const confirming = new Map(); // privateCode -> promise
+async function confirmPendingPair() {
+  const { pendingCode } = await store.get(['pendingCode']);
+  const key = pendingCode?.privateCode;
+  if (key && confirming.has(key)) return confirming.get(key);
+  const attempt = confirmOnce();
+  if (key) {
+    confirming.set(key, attempt);
+    const done = () => confirming.delete(key);
+    attempt.then(done, done);
+  }
+  return attempt;
+}
+
+async function confirmOnce() {
+  // One attempt, after the user says they entered the code on Amazon's page.
+  const { pendingCode } = await store.get(['pendingCode']);
+  if (!pendingCode || pendingCode.expiresAt < Date.now()) {
+    await store.set({ pendingCode: null });
+    throw new Error('the sign-in code expired \u2014 start again');
+  }
+  const req = codeRegisterRequest(pendingCode);
+  const res = await fetch(req.url, req.init);
+  const body = await res.json().catch(() => null);
+  // The user may have cancelled, or started another pair, while the request was in flight.
+  // Then this answer belongs to nobody: keep the newer pair and do not store a credential
+  // (a device Amazon registered meanwhile can be removed under Content & Devices).
+  const stillCurrent = async () => (await store.get(['pendingCode'])).pendingCode?.privateCode === pendingCode.privateCode;
+  let r;
+  try {
+    r = parseCodeRegister(res.status, body);
+  } catch (e) {
+    if (await stillCurrent()) await store.set({ pendingCode: null }); // a refusal will not change on retry
+    throw e;
+  }
+  if (r.state !== 'registered') return { ok: true, state: r.state };
+  if (!(await stillCurrent())) return { ok: true, state: 'cancelled' };
+  await store.set({
+    credential: {
+      adp_token: r.device.adpToken,
+      private_key: r.device.privateKey,
+      device_serial: pendingCode.serial,
+      device_name: r.device.deviceName || IDENTITY.deviceName,
+    },
+    pendingCode: null,
+    lastError: null,
+  });
+  await uploadBestEffort();
+  return { ok: true, state: 'registered' };
+}
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   (async () => {
     switch (msg?.type) {
@@ -147,42 +199,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         });
         return { ok: true };
       }
-      case 'codepair-register': {
-        // One attempt, after the user says they entered the code on Amazon's page.
-        const { pendingCode } = await store.get(['pendingCode']);
-        if (!pendingCode || pendingCode.expiresAt < Date.now()) {
-          await store.set({ pendingCode: null });
-          throw new Error('the sign-in code expired \u2014 start again');
-        }
-        const req = codeRegisterRequest(pendingCode);
-        const res = await fetch(req.url, req.init);
-        const body = await res.json().catch(() => null);
-        // The user may have cancelled, or started another pair, while the request was in flight.
-        // Then this answer belongs to nobody: keep the newer pair and do not store a credential
-        // (a device Amazon registered meanwhile can be removed under Content & Devices).
-        const stillCurrent = async () => (await store.get(['pendingCode'])).pendingCode?.privateCode === pendingCode.privateCode;
-        let r;
-        try {
-          r = parseCodeRegister(res.status, body);
-        } catch (e) {
-          if (await stillCurrent()) await store.set({ pendingCode: null }); // a refusal will not change on retry
-          throw e;
-        }
-        if (r.state !== 'registered') return { ok: true, state: r.state };
-        if (!(await stillCurrent())) return { ok: true, state: 'cancelled' };
-        await store.set({
-          credential: {
-            adp_token: r.device.adpToken,
-            private_key: r.device.privateKey,
-            device_serial: pendingCode.serial,
-            device_name: r.device.deviceName || IDENTITY.deviceName,
-          },
-          pendingCode: null,
-          lastError: null,
-        });
-        await uploadBestEffort();
-        return { ok: true, state: 'registered' };
-      }
+      case 'codepair-register':
+        return confirmPendingPair();
       case 'codepair-cancel': {
         await store.set({ pendingCode: null });
         return { ok: true };

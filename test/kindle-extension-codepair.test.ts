@@ -133,4 +133,28 @@ describe('device-code sign-in, confirmed by the user', () => {
     expect(r.ok).toBe(false);
     expect(data.pendingCode).toMatchObject({ privateCode: 'P2' });
   });
+
+  it('shares one in-flight confirmation between two popups', async () => {
+    data.pendingCode = pending();
+    data.server = 'https://sync.test'; data.username = 'u'; data.authKey = 'k';
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    let registerCalls = 0;
+    (globalThis as any).fetch = vi.fn(async (url: string) => {
+      if (String(url).includes('/auth/register')) { registerCalls++; await held; return { ok: true, status: 200, json: async () => registered }; }
+      return { ok: true, status: 200, json: async () => ({}), text: async () => '' };
+    });
+    const first = send({ type: 'codepair-register' });
+    const second = send({ type: 'codepair-register' });
+    await new Promise((r) => setTimeout(r, 10));
+    release();
+    expect(await first).toEqual({ ok: true, state: 'registered' });
+    expect(await second).toEqual({ ok: true, state: 'registered' });
+    expect(registerCalls).toBe(1);
+    expect(data.credential).toMatchObject({ adp_token: 'tok' });
+    // after it finished, a new confirmation of a new pair is not blocked by the old entry
+    data.pendingCode = pending({ privateCode: 'P9' });
+    expect(await send({ type: 'codepair-register' })).toEqual({ ok: true, state: 'registered' });
+    expect(registerCalls).toBe(2);
+  });
 });
