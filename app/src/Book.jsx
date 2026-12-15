@@ -121,17 +121,21 @@ export function ClipShare({ session, book, clip, onClose }) {
 // device stats (`stats` is /stats/books/:document's answer, or null).
 export function progressCard(book, a, stats) {
   const c = stats?.combined
-  const progress = book.percentage ?? 0
+  const finished = book.status === 'finished'
+  const progress = finished ? 1 : (book.percentage ?? 0)
   const total = a?.page_count ?? book.page_count
   // From the shown percentage, not activity's pages_read (the furthest ever reached), so a reread matches.
   const read = total ? Math.round(progress * total) : null
   // The freshest device's own estimate of the time left.
   const eta = [...(stats?.devices ?? [])].sort((x, y) => y.updated_at - x.updated_at).find((d) => d.stats?.eta > 0)?.stats.eta
   const started = a?.start_manual ? a.started_at : c?.start_date || a?.started_at
-  const days = started ? Math.max(1, Math.round((Date.now() / 1000 - started) / 86400)) : null
+  // Dates set by hand win over the device's, as on the book's page.
+  const deviceEnd = !a?.finish_manual && c?.finished_date
+  const end = finished ? deviceEnd || a?.finished_at : Date.now() / 1000
+  const days = started && end ? Math.max(1, Math.round((end - started) / 86400)) : null
   const tiles = [
     c?.seconds > 0 && ['time read', duration(c.seconds)],
-    days && ['days reading', days.toLocaleString()],
+    days && [finished ? 'days to finish' : 'days reading', days.toLocaleString()],
     c?.sessions > 0 && ['sessions', c.sessions.toLocaleString()],
     c?.avg_fwd > 0 && ['per page', c.avg_fwd < 60 ? `${c.avg_fwd}s` : duration(c.avg_fwd)],
     !c?.sessions && started && ['started', date(started, { year: undefined })],
@@ -141,28 +145,30 @@ export function progressCard(book, a, stats) {
     author: book.author,
     series: seriesLabel(book),
     progress,
-    pages: total && read != null ? `Page ${Math.min(read, total).toLocaleString()} of ${total.toLocaleString()}` : null,
-    left: eta ? `${duration(eta)} left` : null,
+    ...(finished ? { label: 'Finished', caption: end ? `on ${deviceEnd ? calendarDate(end) : date(end)}` : '' } : {}),
+    pages: !total ? null : finished ? `${total.toLocaleString()} pages` : `Page ${Math.min(read, total).toLocaleString()} of ${total.toLocaleString()}`,
+    left: eta && !finished ? `${duration(eta)} left` : null,
     tiles,
     moods: (book.moods ?? []).filter((m) => !isPace(m)).slice(0, 3),
   }
 }
 
-// The currently reading book's progress card, straight to the native share sheet where it can.
+// A reading or finished book's progress card, straight to the native share sheet where it can.
 function ProgressShare({ session, book, activity, onClose }) {
   const title = book.title || book.filename || 'Untitled book'
+  const finished = book.status === 'finished'
   const meta = {
     title,
     author: book.author,
-    postTitle: `Currently reading ${title}`,
-    fileName: `${title} progress.png`,
-    text: `${pct(book.percentage ?? 0)} through ${title}${book.author ? ` by ${book.author}` : ''}. Tracked with CrossPoint Sync.`,
+    postTitle: `${finished ? 'Finished' : 'Currently reading'} ${title}`,
+    fileName: `${title} ${finished ? 'finished' : 'progress'}.png`,
+    text: `${finished ? 'Finished' : `${pct(book.percentage ?? 0)} through`} ${title}${book.author ? ` by ${book.author}` : ''}. Tracked with CrossPoint Sync.`,
   }
   return (
     <ShareSheet
-      heading="Share your progress"
+      heading={finished ? 'Share your finished book' : 'Share your progress'}
       meta={meta}
-      renderKey={`${book.document}-${book.percentage}`}
+      renderKey={`${book.document}-${book.status}-${book.percentage}`}
       onClose={onClose}
       autoShare
       render={async () => {
@@ -724,7 +730,8 @@ function BookMenu({ session, book, books, activity, onChange }) {
   const separate = book.aliases?.length ?? 0
   // One list for the iPhone's native menu and the HTML menu elsewhere.
   const entries = [
-    book.status === 'reading' && !book.history_only && { id: 'share', title: 'Share', Icon: ShareIcon, sfSymbol: 'square.and.arrow.up', run: () => setOpen('share') },
+    // A finished book's card needs no synced position, so history-only ones share too.
+    (book.status === 'finished' || (book.status === 'reading' && !book.history_only)) && { id: 'share', title: 'Share', Icon: ShareIcon, sfSymbol: 'square.and.arrow.up', run: () => setOpen('share') },
     { id: 'edit', title: 'Edit details', Icon: PenLine, sfSymbol: 'pencil', run: () => setOpen('edit') },
     { id: 'cover', title: 'Change cover', Icon: ImageIcon, sfSymbol: 'photo', run: () => setOpen('cover') },
     { id: 'dates', title: 'Reading dates', Icon: CalendarDays, sfSymbol: 'calendar', run: () => setOpen('dates') },

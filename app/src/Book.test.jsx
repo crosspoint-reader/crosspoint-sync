@@ -259,12 +259,16 @@ it('credits Hardcover only for a description it supplied', () => {
   delete loads['about book']
 })
 
-it('offers Share in the menu only while a book is being read', () => {
+it('offers Share in the menu for reading and finished books only', () => {
   render(<Book session={{}} book={book} books={[book]} onChange={vi.fn()} />)
   fireEvent.click(screen.getByRole('button', { name: 'More' }))
   expect(screen.getByRole('menuitem', { name: 'Share' })).toBeTruthy()
   cleanup()
-  render(<Book session={{}} book={{ ...book, status: 'finished' }} books={[book]} onChange={vi.fn()} />)
+  render(<Book session={{}} book={{ ...book, status: 'finished', history_only: true }} books={[book]} onChange={vi.fn()} />)
+  fireEvent.click(screen.getByRole('button', { name: 'More' }))
+  expect(screen.getByRole('menuitem', { name: 'Share' })).toBeTruthy()
+  cleanup()
+  render(<Book session={{}} book={{ ...book, status: 'paused' }} books={[book]} onChange={vi.fn()} />)
   fireEvent.click(screen.getByRole('button', { name: 'More' }))
   expect(screen.queryByRole('menuitem', { name: 'Share' })).toBeNull()
 })
@@ -287,5 +291,12 @@ it('builds the progress card from the book, its activity and device stats', asyn
   // Sync history only: print pages from the percentage, and the start date.
   expect(progressCard({ ...book, page_count: 200 }, { started_at: 1_700_000_000 }, null)).toMatchObject({
     pages: 'Page 124 of 200', left: null, tiles: [['days reading', '9'], ['started', expect.any(String)]],
+  })
+  // Finished: a full bar, the whole book's pages and how long it took, whatever the last synced position.
+  expect(
+    progressCard({ ...book, status: 'finished', page_count: 200 }, { started_at: 1_700_000_000, finished_at: 1_700_000_000 + 4 * 86400 }, { combined: { seconds: 3600, sessions: 5 }, devices: [{ updated_at: 1, stats: { eta: 99 } }] }),
+  ).toMatchObject({
+    label: 'Finished', caption: expect.stringMatching(/^on /), progress: 1, pages: '200 pages', left: null,
+    tiles: [['time read', '1h'], ['days to finish', '4'], ['sessions', '5']],
   })
 })

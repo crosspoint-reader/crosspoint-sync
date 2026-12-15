@@ -629,7 +629,7 @@ function fit(ctx, text, width) {
 // progress bar with pages and time left; then up to four headline numbers.
 // `progress` is 0-1, `pages` e.g. "Page 128 of 304", `left` e.g. "3h 20m left",
 // `tiles` [label, value] pairs like the stats card's.
-export async function renderProgressCard({ title, author, series, coverUrl, progress, pages, left, tiles = [], moods = [] }) {
+export async function renderProgressCard({ title, author, series, coverUrl, progress, pages, left, tiles = [], moods = [], label = 'Currently reading', caption = 'of the way through' }) {
   await Promise.all(['600 48px Lora', '500 34px "Inter Variable"', '500 40px Caveat', '400 24px "Geist Mono"'].map((f) => document.fonts.load(f)))
   const [cover, logo] = await Promise.all([coverUrl ? loadImage(coverUrl, isApp) : null, loadImage(`${import.meta.env.BASE_URL}logo.png`, false)])
   const canvas = document.createElement('canvas')
@@ -646,7 +646,7 @@ export async function renderProgressCard({ title, author, series, coverUrl, prog
   ctx.save()
   ctx.translate(PAD, 150)
   ctx.rotate(-0.02)
-  ctx.fillText('Currently reading', 0, 0)
+  ctx.fillText(label, 0, 0)
   ctx.restore()
 
   // Cover, with the book's details beside it.
@@ -716,7 +716,7 @@ export async function renderProgressCard({ title, author, series, coverUrl, prog
   ctx.fillStyle = C.soft
   ctx.font = '500 34px "Inter Variable"'
   ctx.textAlign = 'right'
-  ctx.fillText('of the way through', W - PAD, py - 8)
+  ctx.fillText(caption, W - PAD, py - 8)
   ctx.textAlign = 'left'
 
   const barY = py + 44
