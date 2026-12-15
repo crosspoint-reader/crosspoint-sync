@@ -157,4 +157,38 @@ describe('device-code sign-in, confirmed by the user', () => {
     expect(await send({ type: 'codepair-register' })).toEqual({ ok: true, state: 'registered' });
     expect(registerCalls).toBe(2);
   });
+
+  it('sends the same pair it shares under, even if another popup replaces it in between', async () => {
+    data.pendingCode = pending({ privateCode: 'PA' });
+    const realGet = (globalThis as any).chrome.storage.local.get;
+    let reads = 0;
+    (globalThis as any).chrome.storage.local.get = async (k: string[]) => {
+      const out = await realGet(k);
+      if (++reads === 1) data.pendingCode = pending({ privateCode: 'PB' }); // replaced right after the first read
+      return out;
+    };
+    const sent: string[] = [];
+    (globalThis as any).fetch = vi.fn(async (_u: string, init: { body: string }) => {
+      sent.push(JSON.parse(init.body).auth_data.code_pair.private_code);
+      return { ok: false, status: 401, json: async () => ({}) };
+    });
+    await send({ type: 'codepair-register' });
+    expect(sent).toEqual(['PA']); // the pair that was read, not the one that replaced it
+  });
+
+  it('does not clear a newer pair when the expiry cleanup runs late', async () => {
+    data.pendingCode = pending({ privateCode: 'PA', expiresAt: Date.now() - 1 });
+    const realGet = (globalThis as any).chrome.storage.local.get;
+    let reads = 0;
+    (globalThis as any).chrome.storage.local.get = async (k: string[]) => {
+      const out = await realGet(k);
+      if (++reads === 1) data.pendingCode = pending({ privateCode: 'PB' }); // a new pair is stored after the expired one was read
+      return out;
+    };
+    (globalThis as any).fetch = vi.fn();
+    const r = await send({ type: 'codepair-register' });
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain('expired');
+    expect(data.pendingCode).toMatchObject({ privateCode: 'PB' });
+  });
 });

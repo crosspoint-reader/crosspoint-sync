@@ -107,7 +107,7 @@ async function confirmPendingPair() {
   const { pendingCode } = await store.get(['pendingCode']);
   const key = pendingCode?.privateCode;
   if (key && confirming.has(key)) return confirming.get(key);
-  const attempt = confirmOnce();
+  const attempt = confirmOnce(pendingCode);
   if (key) {
     confirming.set(key, attempt);
     const done = () => confirming.delete(key);
@@ -116,11 +116,12 @@ async function confirmPendingPair() {
   return attempt;
 }
 
-async function confirmOnce() {
-  // One attempt, after the user says they entered the code on Amazon's page.
-  const { pendingCode } = await store.get(['pendingCode']);
+async function confirmOnce(pendingCode) {
+  // One attempt, after the user says they entered the code on Amazon's page. `pendingCode` is the
+  // pair that keys the sharing above, so the request and the key cannot disagree.
+  const stillCurrent = async () => (await store.get(['pendingCode'])).pendingCode?.privateCode === pendingCode?.privateCode;
   if (!pendingCode || pendingCode.expiresAt < Date.now()) {
-    await store.set({ pendingCode: null });
+    if (pendingCode && (await stillCurrent())) await store.set({ pendingCode: null });
     throw new Error('the sign-in code expired \u2014 start again');
   }
   const req = codeRegisterRequest(pendingCode);
@@ -129,7 +130,6 @@ async function confirmOnce() {
   // The user may have cancelled, or started another pair, while the request was in flight.
   // Then this answer belongs to nobody: keep the newer pair and do not store a credential
   // (a device Amazon registered meanwhile can be removed under Content & Devices).
-  const stillCurrent = async () => (await store.get(['pendingCode'])).pendingCode?.privateCode === pendingCode.privateCode;
   let r;
   try {
     r = parseCodeRegister(res.status, body);
