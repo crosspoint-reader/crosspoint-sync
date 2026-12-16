@@ -35,7 +35,7 @@ it('shows only the title and the closing line for an empty year', () => {
 
 it('does not call a single book the longest', () => {
   show({ books: [book('a')], acts: [finished('a', '03-01')] })
-  expect(text()).toContain('You finished 1 book, 200 pages in all.')
+  expect(screen.getByRole('img', { name: '1 book and 200 pages.' })).toBeTruthy()
   expect(text()).not.toContain('longest')
 })
 
@@ -91,9 +91,9 @@ it('steps through other passages and wraps around', () => {
   expect(text()).toContain('The first passage')
 })
 
-it('has no links on the year screen apart from the way back', () => {
+it('has links only for the way back and the wall of covers', () => {
   show({ books: [book('a', { page_count: 900 }), book('b', { page_count: 90 })], acts: [finished('a', '03-01'), finished('b', '04-01')] })
-  expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['#/stats'])
+  expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['#/stats', '#/book/a', '#/book/b'])
 })
 
 it('uses the file name for a book without a title, and lets long names wrap', () => {
@@ -119,14 +119,14 @@ it('fans covers only when there are more than three with art', () => {
 
 it('uses the books’ lengths when nothing was synced, and never says 0 pages', () => {
   show({ books: [book('a'), book('b', { page_count: 150 })], acts: [finished('a', '03-01'), finished('b', '04-01')] })
-  expect(text()).toContain('You finished 2 books, 350 pages in all.')
+  expect(screen.getByRole('img', { name: '2 books and 350 pages.' })).toBeTruthy()
   cleanup()
   // One length unknown: the total is only a part.
   show({ books: [book('a'), book('b', { page_count: null })], acts: [finished('a', '03-01'), finished('b', '04-01')] })
-  expect(text()).toContain('You finished 2 books, at least 200 pages in all.')
+  expect(screen.getByRole('img', { name: '2 books and 200+ pages.' })).toBeTruthy()
   cleanup()
   show({ books: [book('c', { page_count: null })], acts: [finished('c', '03-01')] })
-  expect(text()).toContain('You finished 1 book.')
+  expect(screen.getByRole('img', { name: '1 book.' })).toBeTruthy()
   expect(text()).not.toMatch(/\b0 pages/)
 })
 
@@ -193,4 +193,31 @@ it('shares title cards when no book has a cover, and leaves out numbers it does 
 it('has nothing to share without a finished book', () => {
   show({ reading: [`${Y}-02-03`] })
   expect(shareButton()).toBeNull()
+})
+
+it('links every cover to its book, named for screen readers', () => {
+  show({ books: [book('a', { author: 'Ann' }), book('b')], acts: [finished('a', '03-01'), finished('b', '04-01')] })
+  const links = within(screen.getByRole('list')).getAllByRole('link')
+  expect(links.map((a) => [a.getAttribute('aria-label'), a.getAttribute('href')])).toEqual([['Book a, Ann', '#/book/a'], ['Book b', '#/book/b']])
+})
+
+it('comes back from a book to the same year and place, once', () => {
+  const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+  const then = { finished_at: at('03-01') - 366 * 86400 }
+  const data = { books: [book('a')], acts: [finished('a', '03-01', then)] }
+  const shownYear = () => screen.getByRole('heading', { level: 1 }).textContent
+  show(data)
+  fireEvent.click(screen.getByRole('button', { name: 'Previous year' }))
+  vi.stubGlobal('scrollY', 900)
+  fireEvent.click(screen.getByRole('link', { name: 'Book a' }))
+  cleanup()
+  show(data)
+  expect(shownYear()).toContain(String(Y - 1))
+  expect(scroll).toHaveBeenLastCalledWith({ top: 900 })
+  cleanup()
+  show(data)
+  expect(shownYear()).toContain(String(Y))
+  expect(scroll).toHaveBeenLastCalledWith({ top: 0 })
+  vi.unstubAllGlobals()
+  scroll.mockRestore()
 })

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest'
-import { yearInBooks } from './YearInBooks.jsx'
+import { coverWall, yearInBooks } from './YearInBooks.jsx'
 
 const at = (day) => new Date(`${day}T12:00`).getTime() / 1000
 const books = [
@@ -100,4 +100,48 @@ it('does not count an excluded edition as having read its author before', () => 
   const acts = { books: [{ document: 'old', finished_at: at('2025-05-01') }, { document: 'now', finished_at: at('2026-05-01') }] }
   expect(yearInBooks({ year: 2026, books: [edition, now], activity: acts, includeCrossPaper: false }).newAuthors).toBe(1)
   expect(yearInBooks({ year: 2026, books: [edition, now], activity: acts, includeCrossPaper: true }).newAuthors).toBe(0)
+})
+
+it('places every book on the wall of covers, in order, without overlaps', () => {
+  const wide = { widths: [0.27, 0.23, 0.265, 0.235], gap: 0.02 }
+  for (const layout of [undefined, wide]) {
+    for (let n = 1; n <= 60; n++) {
+      const books = Array.from({ length: n }, (_, i) => ({ document: `b${i}` }))
+      const { items, height } = coverWall(books, layout)
+      expect(items.map((i) => i.book)).toEqual(books)
+      for (const a of items) {
+        expect(a.x + a.w).toBeLessThan(1.0001)
+        expect(a.y + a.w * 1.5).toBeLessThan(height + 0.0001)
+        for (const b of items) {
+          const apart = a === b || a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.w * 1.5 <= b.y || b.y + b.w * 1.5 <= a.y
+          expect(apart).toBe(true)
+        }
+      }
+    }
+  }
+})
+
+it('ends the columns of the wall close together', () => {
+  for (let n = 5; n <= 150; n++) {
+    const { items, height } = coverWall(Array.from({ length: n }, (_, i) => ({ document: `b${i}` })))
+    const end = (column) => Math.max(...items.filter((i) => (i.x < 0.5) === column).map((i) => i.y + i.w * 1.5))
+    expect(height - Math.min(end(true), end(false)), `${n} books`).toBeLessThan(0.3)
+  }
+})
+
+it('gives the best rated of five books the big cover, then the longest', () => {
+  const books = [{ document: 'a', page_count: 100 }, { document: 'b', page_count: 900 }, { document: 'c', page_count: 200 }]
+  const biggest = (list) => coverWall(list).items.reduce((a, b) => (b.w > a.w ? b : a)).book.document
+  expect(biggest(books)).toBe('b')
+  expect(biggest([books[0], books[1], { ...books[2], user_rating: 5 }])).toBe('c')
+  // For any count, no small cover outranks every big one in its group.
+  for (let n = 5; n <= 40; n++) {
+    const rated = Array.from({ length: n }, (_, i) => ({ document: `b${i}`, user_rating: i % 5 }))
+    const { items } = coverWall(rated)
+    for (let i = 0; i < n; i += 5) {
+      const group = items.slice(i, i + 5)
+      const best = group.reduce((a, b) => (b.book.user_rating > a.book.user_rating ? b : a))
+      if (group.some((g) => g.w > 0.4)) expect(best.w, `${n} books`).toBeGreaterThan(0.4)
+    }
+  }
 })

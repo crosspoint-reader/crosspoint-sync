@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { ArrowLeft, ChevronLeft, ChevronRight, Shuffle } from 'lucide-react'
 import { api, cached } from './api.js'
 import { includeInFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
@@ -89,6 +89,64 @@ export function yearInBooks({ year, books, activity, clippings = [], daily = [],
     },
     lines: lines.map((c) => ({ ...c, book: info.get(c.document) })),
   }
+}
+
+// Columns of slightly different widths, so covers next to each other never line up in rows.
+const WALL = { narrow: { widths: [0.55, 0.45], gap: 0.036 }, wide: { widths: [0.27, 0.23, 0.265, 0.235], gap: 0.02 } }
+
+/**
+ * Places books, in order, on a staggered wall of covers. Of every five books the best rated (then
+ * longest) gets a whole column width, the others share one in pairs. All sizes are fractions of
+ * the wall's width, so the wall scales without measuring anything.
+ */
+export function coverWall(books, { widths, gap } = WALL.narrow) {
+  const room = 1 - gap * (widths.length - 1)
+  const columns = widths.map((share, i) => ({ x: widths.slice(0, i).reduce((n, w) => n + w * room + gap, 0), w: share * room }))
+  // Puts each block (one or two covers side by side) in the column that ends highest.
+  const lay = (blocks, start) => {
+    const ends = [...start]
+    const items = blocks.flatMap((block) => {
+      const c = ends.reduce((best, y, i) => (y < ends[best] - 1e-9 ? i : best), 0)
+      const w = (columns[c].w - gap * (block.length - 1)) / block.length
+      const y = ends[c]
+      ends[c] += w * 1.5 + gap
+      return block.map((book, i) => ({ book, x: columns[c].x + i * (w + gap), y, w }))
+    })
+    return { items, ends }
+  }
+  const spread = (ends) => Math.max(...ends) - Math.min(...ends)
+
+  const ranked = (group) => [...group].sort((a, b) => (b.user_rating ?? 0) - (a.user_rating ?? 0) || (b.page_count ?? 0) - (a.page_count ?? 0))
+  // The `big` best books alone, the rest in pairs.
+  const blocksOf = (group, big) => {
+    const alone = ranked(group).slice(0, big)
+    const rest = group.filter((b) => !alone.includes(b))
+    const pairs = rest.flatMap((b, i) => (i % 2 ? [] : [rest.slice(i, i + 2)]))
+    return [...alone.map((b) => [b]), ...pairs]
+  }
+
+  const groups = []
+  for (let i = 0; i < books.length; i += 5) groups.push(books.slice(i, i + 5))
+  let wall = { items: [], ends: columns.map(() => 0) }
+  const add = (at, blocks) => {
+    const next = lay(blocks, at.ends)
+    return { items: [...at.items, ...next.items], ends: next.ends }
+  }
+  const tail = groups.splice(-2)
+  groups.forEach((group, i) => {
+    // Every other group starts with its small covers, so big ones don't pile up in one column.
+    const blocks = blocksOf(group, 1)
+    wall = add(wall, i % 2 ? blocks.reverse() : blocks)
+  })
+  // The last two groups go wherever the columns end closest together, so no hole is left at the bottom.
+  // Only splits that leave an even number for the pairs.
+  const options = (group) => [1, 2, 3, 0].filter((big) => big <= group.length && (group.length - big) % 2 === 0).flatMap((big) => [blocksOf(group, big), blocksOf(group, big).reverse()])
+  const ways = tail.reduce((walls, group) => walls.flatMap((w) => options(group).map((blocks) => add(w, blocks))), [wall])
+  wall = ways.reduce((a, b) => (spread(b.ends) < spread(a.ends) - 1e-9 ? b : a))
+
+  // Back in the order of the books, for screen readers.
+  const order = new Map(books.map((b, i) => [b, i]))
+  return { items: wall.items.sort((a, b) => order.get(a.book) - order.get(b.book)), height: Math.max(...wall.ends) - gap }
 }
 
 const title = (b) => b?.title || b?.filename || 'Untitled book'
@@ -189,17 +247,23 @@ const QuoteMark = ({ className }) => (
 )
 const Em = ({ children, wrap }) => <span className={`${wrap ? '' : 'whitespace-nowrap '}text-brand-700 italic`}>{children}</span>
 
+// Synced pages, or the books' own lengths; "+" when some books have no known length.
+const pagesOf = (y) =>
+  y.pages > 0 ? y.pages.toLocaleString('en') : y.bookPages > 0 ? `${y.bookPages.toLocaleString('en')}${y.allPaged ? '' : '+'}` : null
+
+// Up to three [label, value] pairs, the same on the page and on the share image.
+const headline = (y) => [
+  [y.finished.length === 1 ? 'book' : 'books', y.finished.length],
+  ...(pagesOf(y) ? [['pages', pagesOf(y)]] : []),
+  ...(y.readingDays.length ? [[y.readingDays.length === 1 ? 'reading day' : 'reading days', y.readingDays.length]] : []),
+]
+
 // The year as an image: covers, three numbers and the most-read author.
 function YearShare({ y, covers, onClose }) {
   const n = y.finished.length
-  const pages = y.pages > 0 ? y.pages.toLocaleString('en') : y.bookPages > 0 ? `${y.bookPages.toLocaleString('en')}${y.allPaged ? '' : '+'}` : null
-  const tiles = [
-    [n === 1 ? 'book' : 'books', n],
-    ...(pages ? [['pages', pages]] : []),
-    ...(y.readingDays.length ? [[y.readingDays.length === 1 ? 'reading day' : 'reading days', y.readingDays.length]] : []),
-  ]
+  const pages = pagesOf(y)
   const books = (covers.length ? covers : y.finished.slice(0, 5)).map((b) => ({ title: title(b), cover_url: b.cover_url }))
-  const card = { year: y.year, tiles, books, author: y.topAuthor?.name }
+  const card = { year: y.year, tiles: headline(y), books, author: y.topAuthor?.name }
   const mine = `My ${y.year} in books`
   return (
     <ShareSheet
@@ -217,6 +281,37 @@ function YearShare({ y, covers, onClose }) {
   )
 }
 
+const wideScreen = window.matchMedia?.('(min-width: 48rem)')
+const useWide = () => useSyncExternalStore(
+  (changed) => {
+    wideScreen?.addEventListener('change', changed)
+    return () => wideScreen?.removeEventListener('change', changed)
+  },
+  () => Boolean(wideScreen?.matches)
+)
+
+// Every finished book, as a wall of covers in different sizes. Each one opens its book.
+function Wall({ session, books, onPick }) {
+  const wide = useWide()
+  const { items, height } = useMemo(() => coverWall(books, wide ? WALL.wide : WALL.narrow), [books, wide])
+  const pct = (n) => `${n * 100}%`
+  return (
+    // role: Safari drops list semantics from lists without bullets.
+    <ul role="list" className="relative" style={{ aspectRatio: `1 / ${height}` }}>
+      {items.map(({ book: b, x, y, w }) => (
+        <li key={b.document} className="absolute aspect-[2/3]" style={{ left: pct(x), top: pct(y / height), width: pct(w) }}>
+          <a href={`#/book/${b.document}`} onClick={onPick} aria-label={`${title(b)}${b.author ? `, ${b.author}` : ''}`} className="block size-full active:opacity-80">
+            <Cover session={session} book={b} small={w < 0.3} className="size-full rounded-[3px]" />
+          </a>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+// Where the reader was when a cover took them to its book, so Back returns there.
+let left = null
+
 // A native button that can come and go: hooks can't be called conditionally.
 function NativeButton({ id, onClick, onSelect, ...options }) {
   useNativeButton(id, options, onClick, onSelect)
@@ -232,7 +327,8 @@ export default function YearInBooks({ session, books, activity, summary, notice 
     ys.add(new Date().getFullYear())
     return [...ys].sort()
   }, [activity, books, includeCrossPaper])
-  const [year, setYear] = useState(() => new Date().getFullYear())
+  const [resume] = useState(() => left)
+  const [year, setYear] = useState(() => resume?.year ?? new Date().getFullYear())
   const y = useMemo(
     () => yearInBooks({ year, books, activity, clippings: clippings ?? [], daily: summary?.daily ?? [], includeCrossPaper }),
     [year, books, activity, clippings, summary, includeCrossPaper]
@@ -243,9 +339,12 @@ export default function YearInBooks({ session, books, activity, summary, notice 
   const [pick, setPick] = useState(0)
   const [sharing, setSharing] = useState(false)
   // A new year starts at its title, not where the last one was scrolled to.
+  const top = useRef(resume?.top ?? 0)
   useEffect(() => {
+    left = null
     setPick(0)
-    window.scrollTo({ top: 0 })
+    window.scrollTo({ top: top.current })
+    top.current = 0
   }, [year])
   // A refresh can bring fewer passages than the one picked.
   const quote = y.lines[pick % (y.lines.length || 1)]
@@ -297,21 +396,24 @@ export default function YearInBooks({ session, books, activity, summary, notice 
         !notice && <p role="status" className="mt-10 text-sm text-stone-500">Loading…</p>
       ) : (
       <>
-      <header className="mt-10 mb-10">
+      <header className="mt-10 mb-10 text-center">
         {/* Set like a book's title page: the year is the title, the rest a subtitle. */}
         {/* Polite: switching the year reads the new title once. */}
         <h1 aria-live="polite">
           <span className="block font-display text-[5.5rem] leading-[0.9] font-medium tracking-[-0.02em] text-stone-900">{year}</span>{' '}
-          <span className="mt-3 block font-display text-[1.375rem]/snug text-stone-500 italic">Your year in books</span>
+          <span className="mt-3 inline-block -rotate-1 font-hand text-3xl font-medium text-brand-600">Your year in books</span>
         </h1>
         {ribbon.length > 3 && <Ribbon key={year} session={session} books={ribbon} />}
-        <p className={`${ribbon.length > 3 ? '' : 'mt-8'} ${T.lead}`}>
-          {n ? (
-            y.pages > 0 ? <>You finished <Em>{plural(n, 'book')}</Em> and turned <Em>{y.pages.toLocaleString('en')} pages</Em>.</>
-            : y.bookPages > 0 ? <>You finished <Em>{plural(n, 'book')}</Em>, {!y.allPaged && 'at least '}<Em>{y.bookPages.toLocaleString('en')} pages</Em> in all.</>
-            : <>You finished <Em>{plural(n, 'book')}</Em>.</>
-          ) : <>Nothing finished yet this year.</>}
-        </p>
+        {n ? (
+          <div role="img" aria-label={`${list(headline(y).map(([label, value]) => `${value} ${label}`))}.`} className={`flex justify-center ${ribbon.length > 3 ? '' : 'mt-8'}`}>
+            {headline(y).map(([label, value]) => (
+              <div key={label} className="w-1/3 max-w-40">
+                <p className="font-display text-2xl text-stone-900">{value}</p>
+                <p className="mt-0.5 text-sm text-stone-500">{label}</p>
+              </div>
+            ))}
+          </div>
+        ) : <p className={`mt-8 ${T.lead}`}>Nothing finished yet this year.</p>}
       </header>
 
       {day && (
@@ -393,7 +495,13 @@ export default function YearInBooks({ session, books, activity, summary, notice 
         </Card>
       )}
 
-      <footer className="mt-10">
+      {n > 0 && (
+        <Chapter lead={<>Your <Em>{year} books</Em>.</>}>
+          <Wall session={session} books={y.finished} onPick={() => { left = { year, top: window.scrollY } }} />
+        </Chapter>
+      )}
+
+      <footer className="mt-6">
         <p className={`${T.lead} italic`}>On to {year + 1}.</p>
       </footer>
       </>
