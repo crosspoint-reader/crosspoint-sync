@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 
 const loads = vi.hoisted(() => ({ clippings: [] }))
 vi.mock('./api.js', () => ({ api: { allClippings: vi.fn() }, cached: { clippings: () => [] } }))
-vi.mock('./crossPaperCounts.js', () => ({ includeInFinishedBooks: () => true, useIncludeCrossPaperInFinishedBooks: () => true }))
+vi.mock('./crossPaperCounts.js', () => ({ includeInFinishedBooks: (b) => !b.excluded, useIncludeCrossPaperInFinishedBooks: () => true }))
 vi.mock('./ui.jsx', async (original) => ({
   ...(await original()),
   useLoad: () => [loads.clippings],
@@ -148,4 +148,15 @@ it('keeps showing a passage when a refresh brings fewer of them', () => {
   loads.clippings = [loads.clippings[0]]
   rerender(<YearInBooks {...props} books={[...props.books]} />)
   expect(text()).toContain(long(1))
+})
+
+it('offers only years with a finish that counts', () => {
+  const then = { finished_at: at('03-01') - 366 * 86400 }
+  const previous = () => screen.getByRole('button', { name: 'Previous year' }).disabled
+  // One book the library hides, one left out of the finished count.
+  show({ books: [book('paper', { excluded: true })], acts: [finished('hidden', '03-01', then), finished('paper', '03-01', then)] })
+  expect(previous()).toBe(true)
+  cleanup()
+  show({ books: [book('a')], acts: [finished('a', '03-01', then)] })
+  expect(previous()).toBe(false)
 })

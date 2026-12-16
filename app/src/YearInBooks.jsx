@@ -9,12 +9,16 @@ import WeekGrid, { FALLBACK_PAGES, SHADES, ShadeLegend } from './WeekGrid.jsx'
 
 const dayOf = (unix) => localDay(new Date(unix * 1000))
 
+/** Finished books that count: shown in the library, and CrossPaper editions only when the setting includes them. */
+const countedFinishes = (activity, info, includeCrossPaper) =>
+  (activity?.books ?? []).filter((b) => b.finished_at && info.has(b.document) && includeInFinishedBooks(info.get(b.document), includeCrossPaper))
+
 /** One year of reading, from data the app already has. */
 export function yearInBooks({ year, books, activity, clippings = [], daily = [], includeCrossPaper }) {
   const info = new Map(books.map((b) => [b.document, b]))
   const inYear = (day) => day?.startsWith(`${year}-`)
-  const finished = (activity?.books ?? [])
-    .filter((b) => b.finished_at && info.has(b.document) && includeInFinishedBooks(info.get(b.document), includeCrossPaper))
+  const counted = countedFinishes(activity, info, includeCrossPaper)
+  const finished = counted
     .filter((b) => inYear(dayOf(b.finished_at)))
     .map((b) => ({ ...info.get(b.document), ...b, page_count: b.page_count ?? info.get(b.document).page_count }))
     .sort((a, b) => a.finished_at - b.finished_at)
@@ -50,11 +54,7 @@ export function yearInBooks({ year, books, activity, clippings = [], daily = [],
   const byAuthor = new Map()
   for (const b of finished) if (authorOf(b)) byAuthor.set(authorOf(b), (byAuthor.get(authorOf(b)) ?? 0) + 1)
   const [topName, topCount] = [...byAuthor].sort((a, b) => b[1] - a[1])[0] ?? []
-  const before = new Set(
-    (activity?.books ?? [])
-      .filter((b) => b.finished_at && dayOf(b.finished_at) < `${year}-` && info.has(b.document) && includeInFinishedBooks(info.get(b.document), includeCrossPaper))
-      .map((b) => authorOf(info.get(b.document)))
-  )
+  const before = new Set(counted.filter((b) => dayOf(b.finished_at) < `${year}-`).map((b) => authorOf(info.get(b.document))))
   const newAuthors = [...byAuthor.keys()].filter((a) => !before.has(a)).length
 
   // Pages by weekday, Monday first.
@@ -191,10 +191,11 @@ export default function YearInBooks({ session, books, activity, summary, notice 
   const includeCrossPaper = useIncludeCrossPaperInFinishedBooks(session)
   const [clippings] = useLoad(() => api.allClippings(session, books), [session, books], `clippings:${session.username}`, () => cached.clippings(session))
   const years = useMemo(() => {
-    const ys = new Set((activity?.books ?? []).filter((b) => b.finished_at).map((b) => new Date(b.finished_at * 1000).getFullYear()))
+    const info = new Map(books.map((b) => [b.document, b]))
+    const ys = new Set(countedFinishes(activity, info, includeCrossPaper).map((b) => new Date(b.finished_at * 1000).getFullYear()))
     ys.add(new Date().getFullYear())
     return [...ys].sort()
-  }, [activity])
+  }, [activity, books, includeCrossPaper])
   const [year, setYear] = useState(() => new Date().getFullYear())
   const y = useMemo(
     () => yearInBooks({ year, books, activity, clippings: clippings ?? [], daily: summary?.daily ?? [], includeCrossPaper }),
