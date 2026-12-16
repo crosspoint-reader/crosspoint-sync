@@ -3,7 +3,9 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Shuffle } from 'lucide-react'
 import { api, cached } from './api.js'
 import { includeInFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
 import { localDay, longestRun, shadeLevels } from './readingHistory.js'
-import { Card, Cover, arrowButton, useLoad } from './ui.jsx'
+import { renderYearCard } from './shareCard.js'
+import ShareSheet from './ShareSheet.jsx'
+import { Card, Cover, ShareIcon, arrowButton, useLoad } from './ui.jsx'
 import { useNativeBack, useNativeButton } from './tabbar.js'
 import WeekGrid, { FALLBACK_PAGES, SHADES, ShadeLegend } from './WeekGrid.jsx'
 
@@ -187,6 +189,40 @@ const QuoteMark = ({ className }) => (
 )
 const Em = ({ children, wrap }) => <span className={`${wrap ? '' : 'whitespace-nowrap '}text-brand-700 italic`}>{children}</span>
 
+// The year as an image: covers, three numbers and the most-read author.
+function YearShare({ y, covers, onClose }) {
+  const n = y.finished.length
+  const pages = y.pages > 0 ? y.pages.toLocaleString('en') : y.bookPages > 0 ? `${y.bookPages.toLocaleString('en')}${y.allPaged ? '' : '+'}` : null
+  const tiles = [
+    [n === 1 ? 'book' : 'books', n],
+    ...(pages ? [['pages', pages]] : []),
+    ...(y.readingDays.length ? [[y.readingDays.length === 1 ? 'reading day' : 'reading days', y.readingDays.length]] : []),
+  ]
+  const books = (covers.length ? covers : y.finished.slice(0, 5)).map((b) => ({ title: title(b), cover_url: b.cover_url }))
+  const card = { year: y.year, tiles, books, author: y.topAuthor?.name }
+  const mine = `My ${y.year} in books`
+  return (
+    <ShareSheet
+      heading="Share your year"
+      meta={{
+        title: `${y.year} in books`,
+        postTitle: mine,
+        fileName: `${y.year} in books.png`,
+        text: `${mine}: ${n.toLocaleString('en')} finished${pages ? `, ${pages} pages read` : ''}. Tracked with CrossPoint Sync.`,
+      }}
+      renderKey={JSON.stringify(card)}
+      render={() => renderYearCard(card)}
+      onClose={onClose}
+    />
+  )
+}
+
+// A native button that can come and go: hooks can't be called conditionally.
+function NativeButton({ id, onClick, onSelect, ...options }) {
+  useNativeButton(id, options, onClick, onSelect)
+  return null
+}
+
 export default function YearInBooks({ session, books, activity, summary, notice }) {
   const includeCrossPaper = useIncludeCrossPaperInFinishedBooks(session)
   const [clippings] = useLoad(() => api.allClippings(session, books), [session, books], `clippings:${session.username}`, () => cached.clippings(session))
@@ -202,15 +238,10 @@ export default function YearInBooks({ session, books, activity, summary, notice 
     [year, books, activity, clippings, summary, includeCrossPaper]
   )
   const at = years.indexOf(year)
-  // iPhone: glass buttons in the navigation bar replace the HTML row below.
+  // iPhone: glass buttons in the navigation bar (here and below) replace the HTML row.
   useNativeBack('#/stats')
-  useNativeButton(
-    'year',
-    { sfSymbol: 'calendar', anchor: 'topTrailing', label: 'Year', menu: [...years].reverse().map((v) => ({ id: String(v), title: String(v), ...(v === year ? { sfSymbol: 'checkmark' } : {}) })) },
-    () => setYear(years[(at - 1 + years.length) % years.length]),
-    (id) => setYear(Number(id))
-  )
   const [pick, setPick] = useState(0)
+  const [sharing, setSharing] = useState(false)
   // A new year starts at its title, not where the last one was scrolled to.
   useEffect(() => {
     setPick(0)
@@ -242,12 +273,25 @@ export default function YearInBooks({ session, books, activity, summary, notice 
           <ArrowLeft className="size-6" strokeWidth={2} /> Stats
         </a>
         <div className="flex">
+          {n > 0 && <button type="button" aria-label="Share your year" onClick={() => setSharing(true)} className={arrowButton}><ShareIcon className="size-5" /></button>}
           <button type="button" aria-label="Previous year" disabled={at <= 0} onClick={() => setYear(years[at - 1])} className={arrowButton}><ChevronLeft className="size-5" /></button>
           <button type="button" aria-label="Next year" disabled={at >= years.length - 1} onClick={() => setYear(years[at + 1])} className={arrowButton}><ChevronRight className="size-5" /></button>
         </div>
       </nav>
+      {/* Year first: the bar fills from the right edge, so Share sits to its left. */}
+      <NativeButton
+        id="year"
+        sfSymbol="calendar"
+        anchor="topTrailing"
+        label="Year"
+        menu={[...years].reverse().map((v) => ({ id: String(v), title: String(v), ...(v === year ? { sfSymbol: 'checkmark' } : {}) }))}
+        onClick={() => setYear(years[(at - 1 + years.length) % years.length])}
+        onSelect={(id) => setYear(Number(id))}
+      />
+      {n > 0 && <NativeButton id="share" sfSymbol="square.and.arrow.up" anchor="topTrailing" label="Share your year" onClick={() => setSharing(true)} />}
 
       {notice}
+      {sharing && <YearShare y={y} covers={ribbon} onClose={() => setSharing(false)} />}
       {/* Without activity there is nothing to count yet: never call that an empty year. */}
       {!activity ? (
         !notice && <p role="status" className="mt-10 text-sm text-stone-500">Loading…</p>

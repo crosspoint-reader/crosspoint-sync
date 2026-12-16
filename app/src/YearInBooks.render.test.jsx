@@ -3,13 +3,15 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 
 const loads = vi.hoisted(() => ({ clippings: [] }))
-vi.mock('./api.js', () => ({ api: { allClippings: vi.fn() }, cached: { clippings: () => [] } }))
+vi.mock('./api.js', () => ({ isApp: false, api: { allClippings: vi.fn() }, cached: { clippings: () => [] } }))
 vi.mock('./crossPaperCounts.js', () => ({ includeInFinishedBooks: (b) => !b.excluded, useIncludeCrossPaperInFinishedBooks: () => true }))
 vi.mock('./ui.jsx', async (original) => ({
   ...(await original()),
   useLoad: () => [loads.clippings],
   Cover: ({ book }) => <span data-testid="cover">{book.title}</span>,
 }))
+const renderYearCard = vi.hoisted(() => vi.fn(() => new Promise(() => {})))
+vi.mock('./shareCard.js', async (original) => ({ ...(await original()), renderYearCard }))
 import YearInBooks from './YearInBooks.jsx'
 
 afterEach(() => { cleanup(); loads.clippings = [] })
@@ -159,4 +161,36 @@ it('offers only years with a finish that counts', () => {
   cleanup()
   show({ books: [book('a')], acts: [finished('a', '03-01', then)] })
   expect(previous()).toBe(false)
+})
+
+const shareButton = () => screen.queryByRole('button', { name: 'Share your year' })
+
+it('shares the numbers the page shows', () => {
+  show({
+    books: [book('a', { author: 'Ann', cover_url: '/a.jpg' }), book('b', { author: 'Ann', page_count: null })],
+    acts: [finished('a', '03-01'), finished('b', '04-01')],
+    reading: [`${Y}-02-03`, `${Y}-02-04`, `${Y}-03-01`],
+  })
+  fireEvent.click(shareButton())
+  expect(screen.getByRole('heading', { name: 'Share your year' })).toBeTruthy()
+  // One book has no page count, so the total is a minimum.
+  expect(renderYearCard).toHaveBeenLastCalledWith({
+    year: Y,
+    tiles: [['books', 2], ['pages', '200+'], ['reading days', 3]],
+    books: [{ title: 'Book a', cover_url: '/a.jpg' }],
+    author: 'Ann',
+  })
+})
+
+it('shares title cards when no book has a cover, and leaves out numbers it does not have', () => {
+  show({ books: [book('a', { page_count: null })], acts: [finished('a', '03-01')] })
+  fireEvent.click(shareButton())
+  expect(renderYearCard).toHaveBeenLastCalledWith({
+    year: Y, tiles: [['book', 1]], books: [{ title: 'Book a', cover_url: undefined }], author: undefined,
+  })
+})
+
+it('has nothing to share without a finished book', () => {
+  show({ reading: [`${Y}-02-03`] })
+  expect(shareButton()).toBeNull()
 })

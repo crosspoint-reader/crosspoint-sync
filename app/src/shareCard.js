@@ -66,10 +66,10 @@ function fitQuote(ctx, text, width, height) {
   return { size, lh, lines }
 }
 
-function coverPlaceholder(ctx, x, y, w, h, title) {
+function coverPlaceholder(ctx, x, y, w, h, title, r = 10) {
   ctx.fillStyle = '#ebe7dd'
   ctx.beginPath()
-  ctx.roundRect(x, y, w, h, 10)
+  ctx.roundRect(x, y, w, h, r)
   ctx.fill()
   ctx.fillStyle = C.ink
   ctx.font = '600 22px Lora'
@@ -404,11 +404,8 @@ export async function copyImageAltText(meta) {
   }
 }
 
-// Reading stats card: headline numbers, recently finished covers, and a 12-week
-// pages chart. `tiles` are [label, value] pairs (value already formatted).
-// Shared by the stats cards: paper background, "My reading" eyebrow, heading, headline numbers.
-async function statsBase(heading, tiles, cols = 2, tilesTop = 400, eyebrow = 'My reading') {
-  await Promise.all(['600 48px Lora', '500 34px "Inter Variable"', '500 40px Caveat', '400 24px "Geist Mono"'].map((f) => document.fonts.load(f)))
+// An empty card: paper with a faint grain.
+function paperCanvas() {
   const canvas = document.createElement('canvas')
   canvas.width = W
   canvas.height = H
@@ -417,6 +414,15 @@ async function statsBase(heading, tiles, cols = 2, tilesTop = 400, eyebrow = 'My
   ctx.fillRect(0, 0, W, H)
   ctx.fillStyle = 'rgba(0,0,0,0.035)'
   for (let i = 0; i < 9000; i++) ctx.fillRect(Math.random() * W, Math.random() * H, 1.5, 1.5)
+  return { canvas, ctx }
+}
+
+// Reading stats card: headline numbers, recently finished covers, and a 12-week
+// pages chart. `tiles` are [label, value] pairs (value already formatted).
+// Shared by the stats cards: paper background, "My reading" eyebrow, heading, headline numbers.
+async function statsBase(heading, tiles, cols = 2, tilesTop = 400, eyebrow = 'My reading') {
+  await Promise.all(['600 48px Lora', '500 34px "Inter Variable"', '500 40px Caveat', '400 24px "Geist Mono"'].map((f) => document.fonts.load(f)))
+  const { canvas, ctx } = paperCanvas()
 
   ctx.fillStyle = C.brand
   ctx.font = '500 44px Caveat'
@@ -623,6 +629,71 @@ function fit(ctx, text, width) {
   let t = text
   while (t.length > 1 && ctx.measureText(`${t}…`).width > width) t = t.slice(0, -1)
   return `${t.trimEnd()}…`
+}
+
+// Year in books card, centred like a poster: the year, its covers fanned out as on the page,
+// up to three numbers and the most-read author. `books` are up to five { title, cover_url }.
+export async function renderYearCard({ year, tiles, books, author }) {
+  await Promise.all(['400 48px Lora', '600 48px Lora', 'italic 400 48px Lora', '500 34px "Inter Variable"', '500 40px Caveat'].map((f) => document.fonts.load(f)))
+  const [logo, ...images] = await Promise.all([
+    loadImage(`${import.meta.env.BASE_URL}logo.png`, false),
+    ...books.map((b) => (b.cover_url ? loadImage(b.cover_url, isApp) : null)),
+  ])
+  const { canvas, ctx } = paperCanvas()
+
+  ctx.textAlign = 'center'
+  ctx.fillStyle = C.ink
+  ctx.font = '400 230px Lora'
+  ctx.fillText(String(year), W / 2, 285)
+  ctx.fillStyle = C.brand
+  ctx.font = '500 68px Caveat'
+  ctx.save()
+  ctx.translate(W / 2, 374)
+  ctx.rotate(-0.02)
+  ctx.fillText('My year in books', 0, 0)
+  ctx.restore()
+
+  // Outer covers first, so the middle one ends up on top.
+  ctx.textAlign = 'left'
+  const w = 244
+  const h = 366
+  const mid = (books.length - 1) / 2
+  books
+    .map((book, i) => ({ book, img: images[i], d: i - mid }))
+    .sort((a, b) => Math.abs(b.d) - Math.abs(a.d))
+    .forEach(({ book, img, d }) => {
+      ctx.save()
+      ctx.translate(W / 2 + d * 147, 646 + d * d * 13)
+      ctx.rotate((d * 6 * Math.PI) / 180)
+      if (img) drawCover(ctx, img, -w / 2, -h / 2, w, h, 14)
+      else {
+        coverPlaceholder(ctx, -w / 2, -h / 2, w, h, book.title, 14)
+        // An outline, so overlapping title cards stay apart.
+        ctx.strokeStyle = C.rule
+        ctx.lineWidth = 2
+        ctx.stroke()
+      }
+      ctx.restore()
+    })
+
+  ctx.textAlign = 'center'
+  const colW = 290
+  tiles.forEach(([label, value], i) => {
+    const x = W / 2 + (i - (tiles.length - 1) / 2) * colW
+    ctx.fillStyle = C.ink
+    ctx.font = '400 72px Lora'
+    ctx.fillText(String(value), x, 1068)
+    ctx.fillStyle = C.soft
+    ctx.font = '500 28px "Inter Variable"'
+    ctx.fillText(label, x, 1114)
+  })
+  if (author) {
+    ctx.fillStyle = C.brand
+    ctx.font = 'italic 400 38px Lora'
+    ctx.fillText(fit(ctx, `Most read: ${author}`, W - PAD * 2), W / 2, 1204)
+  }
+  signature(ctx, logo)
+  return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
 }
 
 // Currently-reading card: the cover beside title, author and series; a big percent over a
