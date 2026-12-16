@@ -51,6 +51,32 @@ it('copies and prefills a multiline Markdown clipping independently of the image
   ))
 })
 
+it('includes a clipping note in shared Markdown only when selected', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  vi.stubGlobal('navigator', { userAgent: 'iPhone', clipboard: { writeText } })
+  const view = render(<ShareSheet clipping heading="Share clipping"
+    meta={{ quote: 'A line', title: 'The Book', note: 'My note' }}
+    render={() => new Promise(() => {})} renderKey="clip" onClose={() => {}} />)
+  const checkbox = view.getByRole('checkbox', { name: 'Include note' })
+  expect(checkbox.checked).toBe(false)
+  fireEvent.click(view.getByRole('button', { name: 'Text' }))
+  expect(view.getByRole('textbox', { name: 'Markdown preview' }).value).toBe('> A line\n\n— The Book')
+  fireEvent.click(checkbox)
+  expect(view.getByRole('textbox', { name: 'Markdown preview' }).value).toBe('> A line\n\n— The Book\n\nMy note')
+  fireEvent.click(view.getByRole('button', { name: 'Copy Markdown' }))
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith('> A line\n\n— The Book\n\nMy note'))
+})
+
+it('rerenders the image with the note when Include note is selected', async () => {
+  const renderCard = vi.fn(() => new Promise(() => {}))
+  const view = render(<ShareSheet clipping heading="Share clipping"
+    meta={{ quote: 'A line', title: 'The Book', note: 'My note' }}
+    render={renderCard} renderKey="clip" onClose={() => {}} />)
+  expect(renderCard).toHaveBeenCalledWith(expect.objectContaining({ note: undefined }))
+  fireEvent.click(view.getByRole('checkbox', { name: 'Include note' }))
+  await waitFor(() => expect(renderCard).toHaveBeenLastCalledWith(expect.objectContaining({ note: 'My note' })))
+})
+
 it('opens named destinations directly and reserves the native chooser for Share', async () => {
   const open = vi.spyOn(window, 'open').mockImplementation(() => null)
   const share = vi.fn().mockResolvedValue(undefined)

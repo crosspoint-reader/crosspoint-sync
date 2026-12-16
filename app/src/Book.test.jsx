@@ -10,7 +10,7 @@ const loads = vi.hoisted(() => ({}))
 vi.mock('./ui.jsx', async (original) => ({ ...await original(), useLoad: (fn, deps, memo) => [loads[memo] ?? null, null, vi.fn()] }))
 vi.mock('./tabbar.js', () => ({ useSheet() {}, useNativeBack() {}, useNativeButton() {} }))
 vi.mock('./SpotifyCard.jsx', () => ({ default: () => null }))
-import Book from './Book.jsx'
+import Book, { ClipShare } from './Book.jsx'
 import { api } from './api.js'
 
 const book = { document: 'book', title: 'Middlemarch', status: 'reading', percentage: 0.62, cover_url: '/cover.jpg' }
@@ -34,6 +34,11 @@ it('shows a clipping note below its attribution on the book page', () => {
   const credit = screen.getByText('Harbour watch — Harbour Journal · via CrossPaper')
   expect(credit.compareDocumentPosition(screen.getByText('My note')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   delete loads['clips:book']
+})
+
+it('offers the note as an option when sharing a clipping that has one', () => {
+  render(<ClipShare session={{}} book={book} clip={{ id: 'one', text: 'A passage', note: 'My note' }} onClose={vi.fn()} />)
+  expect(screen.getByRole('checkbox', { name: 'Include note' })).toBeTruthy()
 })
 
 it('syncs just this book, disables repeat clicks and refreshes its details', async () => {

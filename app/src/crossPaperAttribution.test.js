@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import { crossPaperCredit } from './crossPaperAttribution.js'
-import { renderCard, shareText } from './shareCard.js'
+import { clippingMarkdown, renderCard, shareText } from './shareCard.js'
 
 describe('CrossPaper clipping credit', () => {
   const article = { kind: 'article', title: 'Harbour watch', feed: 'Harbour Journal' }
@@ -19,6 +19,12 @@ describe('CrossPaper clipping credit', () => {
     const meta = { quote: 'A passage', title: 'CrossPaper Dec 1 2026', author: 'CrossPoint' }
     expect(shareText({ ...meta, source: article })).toContain('Harbour watch — Harbour Journal · via CrossPaper')
     expect(shareText(meta)).toBe('“A passage”\n— CrossPaper Dec 1 2026, CrossPoint')
+  })
+
+  it('puts an included note below attribution in text and Markdown', () => {
+    const meta = { quote: 'A passage', title: 'CrossPaper Dec 1 2026', author: 'CrossPoint', source: article, note: 'My note' }
+    expect(shareText(meta)).toBe('“A passage”\n— Harbour watch — Harbour Journal · via CrossPaper\n\nMy note')
+    expect(clippingMarkdown(meta)).toBe('> A passage\n\n— Harbour watch — Harbour Journal · via CrossPaper\n\nMy note')
   })
 
   it('keeps long sourced share text within the post limit and retains the marker', () => {
@@ -43,8 +49,9 @@ describe('CrossPaper clipping credit', () => {
     Object.defineProperty(document, 'fonts', { configurable: true, value: { load: async () => [] } })
     try {
       await renderCard({ quote: 'A substantial Kagi summary passage', title: 'CrossPaper Dec 1 2026',
-        author: 'CrossPoint', chapter: 'Morning briefing', source: kagi })
+        author: 'CrossPoint', chapter: 'Morning briefing', source: kagi, note: 'My note' })
       expect(drawn).toContain('via CrossPaper · Kagi News · Technology')
+      expect(drawn.indexOf('My note')).toBeGreaterThan(drawn.indexOf('via CrossPaper · Kagi News · Technology'))
       expect(drawn).not.toContain('CrossPoint')
     } finally {
       vi.restoreAllMocks()

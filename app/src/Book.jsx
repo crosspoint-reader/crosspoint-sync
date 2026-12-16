@@ -102,7 +102,7 @@ function Stats({ session, doc, aliases, activity: a, wide = false, revision = 0 
 
 // A clipping's share card: the quote with its book's cover, title and author.
 export function ClipShare({ session, book, clip, onClose }) {
-  const meta = { quote: clip.text, title: book.title || book.filename || 'Untitled book', author: book.author, chapter: clip.chapter, ...(clip.source ? { source: clip.source } : {}) }
+  const meta = { quote: clip.text, title: book.title || book.filename || 'Untitled book', author: book.author, chapter: clip.chapter, note: clip.note, ...(clip.source ? { source: clip.source } : {}) }
   return (
     <ShareSheet
       heading="Share clipping"
@@ -110,9 +110,9 @@ export function ClipShare({ session, book, clip, onClose }) {
       meta={meta}
       renderKey={clip.id}
       onClose={onClose}
-      render={async () => {
+      render={async (sharedMeta) => {
         const coverUrl = book.cover_url ?? (await api.cover(session, book.document).then((r) => r.url, () => null))
-        return renderCard({ ...meta, coverUrl })
+        return renderCard({ ...sharedMeta, coverUrl })
       }}
     />
   )

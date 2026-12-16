@@ -78,9 +78,9 @@ function coverPlaceholder(ctx, x, y, w, h, title) {
     .forEach((l, i) => ctx.fillText(l, x + 14, y + 38 + i * 28))
 }
 
-export async function renderCard({ quote, title, author, chapter, coverUrl, source }) {
+export async function renderCard({ quote, title, author, chapter, coverUrl, source, note }) {
   await Promise.all(
-    ['italic 400 48px Lora', '600 48px Lora', '500 34px "Inter Variable"', '500 40px Caveat', '400 24px "Geist Mono"'].map((f) =>
+    ['italic 400 48px Lora', '600 48px Lora', '500 34px "Inter Variable"', '500 40px Caveat', '500 30px Caveat', '400 24px "Geist Mono"'].map((f) =>
       document.fonts.load(f)
     )
   )
@@ -153,7 +153,7 @@ export async function renderCard({ quote, title, author, chapter, coverUrl, sour
   const tw = W - tx - PAD
   ctx.fillStyle = C.ink
   ctx.font = '600 46px Lora'
-  const titleLines = wrap(ctx, title, tw).slice(0, 2)
+  const titleLines = wrap(ctx, title, tw).slice(0, note?.trim() ? 1 : 2)
   titleLines.forEach((l, i) => ctx.fillText(l, tx, cy + 44 + i * 56))
   let y = cy + 44 + titleLines.length * 56
   if (author && !source) {
@@ -175,6 +175,15 @@ export async function renderCard({ quote, title, author, chapter, coverUrl, sour
     const origin = source.kind === 'kagi'
       ? `Kagi News${source.category ? ` · ${source.category}` : ''}` : source.feed
     ctx.fillText(wrap(ctx, `via CrossPaper · ${origin}`, tw)[0], tx, y + 35)
+  }
+  if (note?.trim()) {
+    ctx.fillStyle = C.brand
+    ctx.font = '500 30px Caveat'
+    const lines = wrap(ctx, note.trim(), tw)
+    const shown = lines.slice(0, 2)
+    if (lines.length > shown.length) shown[shown.length - 1] = `${shown[shown.length - 1].replace(/\s*\S*$/, '').trimEnd()}…`
+    const noteY = y + (source ? 72 : chapter ? 48 : 42)
+    shown.forEach((line, i) => ctx.fillText(line, tx, noteY + i * 32))
   }
 
   // Maker's mark.
@@ -216,7 +225,11 @@ const limitedSourceByline = (source, limit) => {
 export function shareText(meta, limit = Infinity) {
   // Stats and other non-quote cards bring their own text.
   if (meta.text) return meta.text.length > limit ? `${meta.text.slice(0, limit - 1).replace(/\s+\S*$/, '')}\u2026` : meta.text
-  const tail = `\u201D\n\u2014 ${meta.source && Number.isFinite(limit) ? limitedSourceByline(meta.source, Math.max(0, limit - 6)) : byline(meta)}`
+  const bylineTail = `\u201D\n\u2014 ${meta.source && Number.isFinite(limit) ? limitedSourceByline(meta.source, Math.max(0, limit - 6)) : byline(meta)}`
+  const note = meta.note?.trim() || ''
+  const noteRoom = Number.isFinite(limit) ? Math.max(0, limit - bylineTail.length - 5) : Infinity
+  const noteTail = note && noteRoom > 0 ? `\n\n${note.length > noteRoom ? `${note.slice(0, noteRoom - 1).trimEnd()}…` : note}` : ''
+  const tail = bylineTail + noteTail
   const room = limit - tail.length - 1
   const quote = meta.quote.length > room ? `${meta.quote.slice(0, Math.max(0, room - 1)).replace(/\s+\S*$/, '')}\u2026` : meta.quote
   return `\u201C${quote}${tail}`
@@ -252,7 +265,7 @@ function clippingMarkdownForX(quote, attribution, limit) {
 
 export function clippingMarkdown(meta, limit = Infinity, platformId) {
   const quote = meta.quote.trim().split(/\r\n?|\n/).map((line) => line ? `> ${line}` : '>').join('\n')
-  const attribution = `\n\n— ${byline(meta).replace(/\s+/g, ' ')}`
+  const attribution = `\n\n— ${byline(meta).replace(/\s+/g, ' ')}${meta.note?.trim() ? `\n\n${meta.note.trim()}` : ''}`
   if (platformId === 'x') return clippingMarkdownForX(quote, attribution, limit)
   const full = quote + attribution
   if (full.length <= limit) return full
