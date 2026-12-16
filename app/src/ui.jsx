@@ -214,6 +214,9 @@ export function Eyebrow({ children, className = '' }) {
   )
 }
 
+// Round earlier / later arrows, as on Stats and Year in books.
+export const arrowButton = 'grid size-9 place-items-center rounded-full text-stone-600 active:bg-stone-100 md:hover:bg-stone-100 disabled:opacity-30'
+
 export function Card({ className = '', children, ...props }) {
   return (
     <div {...props} className={`rounded-xl bg-surface ring-1 ring-stone-950/5 ${className}`}>

@@ -1,0 +1,511 @@
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { ArrowLeft, ChevronLeft, ChevronRight, Shuffle } from 'lucide-react'
+import { api, cached } from './api.js'
+import { includeInFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
+import { localDay, longestRun, shadeLevels } from './readingHistory.js'
+import { renderYearCard } from './shareCard.js'
+import ShareSheet from './ShareSheet.jsx'
+import { Card, Cover, ShareIcon, arrowButton, useLoad } from './ui.jsx'
+import { useNativeBack, useNativeButton } from './tabbar.js'
+import WeekGrid, { FALLBACK_PAGES, SHADES, ShadeLegend } from './WeekGrid.jsx'
+
+const dayOf = (unix) => localDay(new Date(unix * 1000))
+
+/** Finished books that count: shown in the library, and CrossPaper editions only when the setting includes them. */
+const countedFinishes = (activity, info, includeCrossPaper) =>
+  (activity?.books ?? []).filter((b) => b.finished_at && info.has(b.document) && includeInFinishedBooks(info.get(b.document), includeCrossPaper))
+
+/** One year of reading, from data the app already has. */
+export function yearInBooks({ year, books, activity, clippings = [], daily = [], includeCrossPaper }) {
+  const info = new Map(books.map((b) => [b.document, b]))
+  const inYear = (day) => day?.startsWith(`${year}-`)
+  const counted = countedFinishes(activity, info, includeCrossPaper)
+  const finished = counted
+    .filter((b) => inYear(dayOf(b.finished_at)))
+    .map((b) => ({ ...info.get(b.document), ...b, page_count: b.page_count ?? info.get(b.document).page_count }))
+    .sort((a, b) => a.finished_at - b.finished_at)
+
+  const readingDays = (activity?.reading_days ?? []).filter(inYear)
+  // Pages per day from the books the library shows: hidden metadata-less books don't count, as on Stats.
+  // Day and book pages are rounded separately, so add up the shown books instead of subtracting the hidden ones.
+  const shownPages = (d) => {
+    const shown = d.books?.filter((b) => info.has(b.document))
+    return !shown || shown.length === d.books.length ? d.pages : shown.reduce((n, b) => n + b.pages, 0)
+  }
+  const yearDays = (activity?.days ?? []).filter((d) => inYear(d.day)).map((d) => ({ day: d.day, pages: shownPages(d) }))
+  const pages = yearDays.reduce((n, d) => n + d.pages, 0)
+  const seconds = daily.filter((d) => inYear(d.date)).reduce((n, d) => n + d.seconds, 0)
+
+  const paged = finished.filter((b) => b.page_count)
+  // Without synced reading (books marked finished by hand or imported), the books' own lengths.
+  const bookPages = paged.reduce((n, b) => n + b.page_count, 0)
+  const byPages = [...paged].sort((a, b) => b.page_count - a.page_count)
+  const fastest = finished.filter((b) => b.days_to_finish > 0).sort((a, b) => a.days_to_finish - b.days_to_finish)[0]
+  const kept = clippings.filter((c) => c.created_at && inYear(dayOf(c.created_at)) && info.has(c.document))
+  const perBook = new Map()
+  for (const c of kept) perBook.set(c.document, (perBook.get(c.document) ?? 0) + 1)
+
+  // A line from the best-loved book with highlights: short enough to read at a glance.
+  const fits = kept.filter((c) => c.text && c.text.length >= 30 && c.text.length <= 220)
+  const love = (c) => info.get(c.document)?.user_rating ?? 0
+  // The best few, so the reader can step to another one.
+  const lines = [...fits].sort((a, b) => love(b) - love(a) || (perBook.get(b.document) ?? 0) - (perBook.get(a.document) ?? 0) || a.created_at - b.created_at).slice(0, 20)
+
+  // Authors: the most-read one, and how many were new to you this year.
+  const authorOf = (b) => (b.author || '').trim()
+  const byAuthor = new Map()
+  for (const b of finished) if (authorOf(b)) byAuthor.set(authorOf(b), (byAuthor.get(authorOf(b)) ?? 0) + 1)
+  const [topName, topCount] = [...byAuthor].sort((a, b) => b[1] - a[1])[0] ?? []
+  const before = new Set(counted.filter((b) => dayOf(b.finished_at) < `${year}-`).map((b) => authorOf(info.get(b.document))))
+  const newAuthors = [...byAuthor.keys()].filter((a) => !before.has(a)).length
+
+  // Pages by weekday, Monday first.
+  const weekdays = [0, 0, 0, 0, 0, 0, 0]
+  for (const d of yearDays) weekdays[(new Date(`${d.day}T12:00`).getDay() + 6) % 7] += d.pages
+  const bestWeekday = weekdays.some(Boolean) ? weekdays.indexOf(Math.max(...weekdays)) : null
+
+  const timed = finished.filter((b) => b.days_to_finish > 0)
+
+  return {
+    year,
+    finished,
+    topAuthor: topCount > 1 ? { name: topName, books: topCount } : null,
+    newAuthors,
+    bestWeekday,
+    weekdays,
+    averageDays: timed.length ? Math.round(timed.reduce((n, b) => n + b.days_to_finish, 0) / timed.length) : null,
+    highlights: kept.length,
+    pages,
+    bookPages,
+    allPaged: paged.length === finished.length,
+    seconds,
+    readingDays,
+    dayPages: new Map(yearDays.filter((d) => d.pages > 0).map((d) => [d.day, d.pages])),
+    streak: longestRun(readingDays),
+    records: {
+      longest: byPages[0],
+      shortest: byPages.length > 1 ? byPages.at(-1) : undefined,
+      fastest,
+    },
+    lines: lines.map((c) => ({ ...c, book: info.get(c.document) })),
+  }
+}
+
+// Columns of slightly different widths, so covers next to each other never line up in rows.
+const WALL = { narrow: { widths: [0.55, 0.45], gap: 0.036 }, wide: { widths: [0.27, 0.23, 0.265, 0.235], gap: 0.02 } }
+
+/**
+ * Places books, in order, on a staggered wall of covers. Of every five books the best rated (then
+ * longest) gets a whole column width, the others share one in pairs. All sizes are fractions of
+ * the wall's width, so the wall scales without measuring anything.
+ */
+export function coverWall(books, { widths, gap } = WALL.narrow) {
+  const room = 1 - gap * (widths.length - 1)
+  const columns = widths.map((share, i) => ({ x: widths.slice(0, i).reduce((n, w) => n + w * room + gap, 0), w: share * room }))
+  // Puts each block (one or two covers side by side) in the column that ends highest.
+  const lay = (blocks, start) => {
+    const ends = [...start]
+    const items = blocks.flatMap((block) => {
+      const c = ends.reduce((best, y, i) => (y < ends[best] - 1e-9 ? i : best), 0)
+      const w = (columns[c].w - gap * (block.length - 1)) / block.length
+      const y = ends[c]
+      ends[c] += w * 1.5 + gap
+      return block.map((book, i) => ({ book, x: columns[c].x + i * (w + gap), y, w }))
+    })
+    return { items, ends }
+  }
+  const spread = (ends) => Math.max(...ends) - Math.min(...ends)
+
+  const ranked = (group) => [...group].sort((a, b) => (b.user_rating ?? 0) - (a.user_rating ?? 0) || (b.page_count ?? 0) - (a.page_count ?? 0))
+  // The `big` best books alone, the rest in pairs.
+  const blocksOf = (group, big) => {
+    const alone = ranked(group).slice(0, big)
+    const rest = group.filter((b) => !alone.includes(b))
+    const pairs = rest.flatMap((b, i) => (i % 2 ? [] : [rest.slice(i, i + 2)]))
+    return [...alone.map((b) => [b]), ...pairs]
+  }
+
+  const groups = []
+  for (let i = 0; i < books.length; i += 5) groups.push(books.slice(i, i + 5))
+  let wall = { items: [], ends: columns.map(() => 0) }
+  const add = (at, blocks) => {
+    const next = lay(blocks, at.ends)
+    return { items: [...at.items, ...next.items], ends: next.ends }
+  }
+  const tail = groups.splice(-2)
+  groups.forEach((group, i) => {
+    // Every other group starts with its small covers, so big ones don't pile up in one column.
+    const blocks = blocksOf(group, 1)
+    wall = add(wall, i % 2 ? blocks.reverse() : blocks)
+  })
+  // The last two groups go wherever the columns end closest together, so no hole is left at the bottom.
+  // Only splits that leave an even number for the pairs.
+  const options = (group) => [1, 2, 3, 0].filter((big) => big <= group.length && (group.length - big) % 2 === 0).flatMap((big) => [blocksOf(group, big), blocksOf(group, big).reverse()])
+  const ways = tail.reduce((walls, group) => walls.flatMap((w) => options(group).map((blocks) => add(w, blocks))), [wall])
+  wall = ways.reduce((a, b) => (spread(b.ends) < spread(a.ends) - 1e-9 ? b : a))
+
+  // Back in the order of the books, for screen readers.
+  const order = new Map(books.map((b, i) => [b, i]))
+  return { items: wall.items.sort((a, b) => order.get(a.book) - order.get(b.book)), height: Math.max(...wall.ends) - gap }
+}
+
+const title = (b) => b?.title || b?.filename || 'Untitled book'
+const plural = (n, one, many = `${one}s`) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`
+const list = (items) => new Intl.ListFormat('en').format(items)
+const longDate = (day) => new Date(`${day}T12:00`).toLocaleDateString('en', { month: 'long', day: 'numeric' })
+
+// The year in the same week grid and shades as Reading days on Stats.
+// Each picture on this page is one VoiceOver item (role="img") with a sentence that says what it shows,
+// so the focus ring outlines the picture.
+function Calendar({ year, days, pages, streak }) {
+  const read = new Set(days)
+  const { level } = shadeLevels(pages, { fallback: FALLBACK_PAGES })
+  const jan1 = new Date(year, 0, 1, 12)
+  const weeks = []
+  for (let m = new Date(year, 0, 1 - ((jan1.getDay() + 6) % 7), 12); m.getFullYear() <= year; m = new Date(m.getFullYear(), m.getMonth(), m.getDate() + 7, 12)) weeks.push(m)
+  const cell = (d, round, style) => {
+    const day = localDay(d)
+    if (d.getFullYear() !== year) return <div key={day} className="aspect-square" style={style} />
+    // As on Stats: a read day with no synced pages gets the middle shade.
+    const shade = pages.has(day) ? SHADES[level(pages.get(day))] : read.has(day) ? SHADES[2] : SHADES[0]
+    return <div key={day} style={style} className={`aspect-square ${round} ${shade}`} />
+  }
+  return (
+    <div className="-mt-3">
+      <div role="img" aria-label={`Calendar of ${year}: ${plural(days.length, 'reading day')}${streak.length > 1 ? `, the longest run from ${longDate(streak[0])} to ${longDate(streak.at(-1))}` : ''}.`}>
+        <WeekGrid weeks={weeks} cell={cell} year locale="en" />
+        {pages.size > 0 && <div className="mt-3"><ShadeLegend /></div>}
+      </div>
+    </div>
+  )
+}
+
+// The year's covers, dealt out from a stack into a fan when the page opens.
+function Ribbon({ session, books }) {
+  const [open, setOpen] = useState(false)
+  // Keyed by year by the caller, so a new year mounts closed and deals again.
+  useEffect(() => {
+    const t = setTimeout(() => setOpen(true), 60)
+    return () => clearTimeout(t)
+  }, [])
+  const mid = (books.length - 1) / 2
+  return (
+    // relative: overflow-hidden only clips absolute children of a positioned box.
+    // On phones under 380px the fan is drawn smaller so the outer covers stay on screen.
+    <div className="relative -mx-6 h-60 overflow-hidden">
+      <div role="img" aria-label={`Covers of ${list(books.map(title))}.`} className="flex h-full items-center justify-center max-[380px]:scale-[0.85]">
+        {books.map((b, i) => {
+          const d = i - mid
+          const fanned = `translateX(${d * 58}px) translateY(${d * d * 5 - 14}px) rotate(${d * 6}deg)`
+          return (
+            <div
+              key={b.document}
+              className={`absolute w-24 ${COVER} transition-[transform,opacity] duration-[900ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none`}
+              style={{ transform: open ? fanned : `translateY(16px) rotate(${d * 1.5}deg) scale(0.94)`, opacity: open ? 1 : 0, transitionDelay: `${Math.abs(d) * 70}ms`, zIndex: 10 - Math.round(Math.abs(d)) }}
+            >
+              <Cover session={session} book={b} small className="rounded-[3px]" />
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+// Every cover casts the same shadow.
+const COVER = 'shadow-[0_8px_16px_-8px_rgba(0,0,0,0.45)]'
+// The weekday bars: your day and the others differ in lightness, not only hue, for colour-blind readers.
+const TONE = { high: 'bg-brand-600', on: 'bg-brand-300' }
+
+// Type scale for this page: three roles, nothing in between.
+
+const T = {
+  lead: 'font-display text-[1.375rem]/[1.4] text-pretty text-stone-900',
+  body: 'text-[0.9375rem]/6 text-stone-600',
+  meta: 'text-xs text-stone-500',
+}
+
+// One chapter is one Card. Its sentence is the heading: the page reads top to
+// bottom as one story, so there are no numbers or topic labels to scan by.
+function Chapter({ lead, children, note }) {
+  return (
+    <Card className="mt-4 p-5">
+      {/* h2 so VoiceOver's rotor can jump between chapters. */}
+      <h2 className={T.lead}>{lead}</h2>
+      {children && <div className="mt-5">{children}</div>}
+      {note && <p className={`mt-4 text-pretty ${T.body}`}>{note}</p>}
+    </Card>
+  )
+}
+// Round opening quote marks (a ball with a curved tail), drawn on the same 24px grid as the icons.
+const QuoteMark = ({ className }) => (
+  <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
+    <circle cx="6.5" cy="15" r="3.5" />
+    <circle cx="16.5" cy="15" r="3.5" />
+    <path d="M3.2 15.6C2.6 11 4.7 7.4 9 5.8M13.2 15.6C12.6 11 14.7 7.4 19 5.8" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+  </svg>
+)
+const Em = ({ children, wrap }) => <span className={`${wrap ? '' : 'whitespace-nowrap '}text-brand-700 italic`}>{children}</span>
+
+// Synced pages, or the books' own lengths; "+" when some books have no known length.
+const pagesOf = (y) =>
+  y.pages > 0 ? y.pages.toLocaleString('en') : y.bookPages > 0 ? `${y.bookPages.toLocaleString('en')}${y.allPaged ? '' : '+'}` : null
+
+// Up to three [label, value] pairs, the same on the page and on the share image.
+const headline = (y) => [
+  [y.finished.length === 1 ? 'book' : 'books', y.finished.length],
+  ...(pagesOf(y) ? [['pages', pagesOf(y)]] : []),
+  ...(y.readingDays.length ? [[y.readingDays.length === 1 ? 'reading day' : 'reading days', y.readingDays.length]] : []),
+]
+
+// The year as an image: covers, three numbers and the most-read author.
+function YearShare({ y, covers, onClose }) {
+  const n = y.finished.length
+  const pages = pagesOf(y)
+  const books = (covers.length ? covers : y.finished.slice(0, 5)).map((b) => ({ title: title(b), cover_url: b.cover_url }))
+  const card = { year: y.year, tiles: headline(y), books, author: y.topAuthor?.name }
+  const mine = `My ${y.year} in books`
+  return (
+    <ShareSheet
+      heading="Share your year"
+      meta={{
+        title: `${y.year} in books`,
+        postTitle: mine,
+        fileName: `${y.year} in books.png`,
+        text: `${mine}: ${n.toLocaleString('en')} finished${pages ? `, ${pages} pages read` : ''}. Tracked with CrossPoint Sync.`,
+      }}
+      renderKey={JSON.stringify(card)}
+      render={() => renderYearCard(card)}
+      onClose={onClose}
+    />
+  )
+}
+
+const wideScreen = window.matchMedia?.('(min-width: 48rem)')
+const useWide = () => useSyncExternalStore(
+  (changed) => {
+    wideScreen?.addEventListener('change', changed)
+    return () => wideScreen?.removeEventListener('change', changed)
+  },
+  () => Boolean(wideScreen?.matches)
+)
+
+// Every finished book, as a wall of covers in different sizes. Each one opens its book.
+function Wall({ session, books, onPick }) {
+  const wide = useWide()
+  const { items, height } = useMemo(() => coverWall(books, wide ? WALL.wide : WALL.narrow), [books, wide])
+  const pct = (n) => `${n * 100}%`
+  return (
+    // role: Safari drops list semantics from lists without bullets.
+    <ul role="list" className="relative" style={{ aspectRatio: `1 / ${height}` }}>
+      {items.map(({ book: b, x, y, w }) => (
+        <li key={b.document} className="absolute aspect-[2/3]" style={{ left: pct(x), top: pct(y / height), width: pct(w) }}>
+          <a href={`#/book/${b.document}`} onClick={onPick} aria-label={`${title(b)}${b.author ? `, ${b.author}` : ''}`} className="block size-full active:opacity-80">
+            <Cover session={session} book={b} small={w < 0.3} className="size-full rounded-[3px]" />
+          </a>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+// Where the reader was when a cover took them to its book, so Back returns there.
+let left = null
+
+// A native button that can come and go: hooks can't be called conditionally.
+function NativeButton({ id, onClick, onSelect, ...options }) {
+  useNativeButton(id, options, onClick, onSelect)
+  return null
+}
+
+export default function YearInBooks({ session, books, activity, summary, notice }) {
+  const includeCrossPaper = useIncludeCrossPaperInFinishedBooks(session)
+  const [clippings] = useLoad(() => api.allClippings(session, books), [session, books], `clippings:${session.username}`, () => cached.clippings(session))
+  const years = useMemo(() => {
+    const info = new Map(books.map((b) => [b.document, b]))
+    const ys = new Set(countedFinishes(activity, info, includeCrossPaper).map((b) => new Date(b.finished_at * 1000).getFullYear()))
+    ys.add(new Date().getFullYear())
+    return [...ys].sort()
+  }, [activity, books, includeCrossPaper])
+  const [resume] = useState(() => left)
+  const [year, setYear] = useState(() => resume?.year ?? new Date().getFullYear())
+  const y = useMemo(
+    () => yearInBooks({ year, books, activity, clippings: clippings ?? [], daily: summary?.daily ?? [], includeCrossPaper }),
+    [year, books, activity, clippings, summary, includeCrossPaper]
+  )
+  const at = years.indexOf(year)
+  // iPhone: glass buttons in the navigation bar (here and below) replace the HTML row.
+  useNativeBack('#/stats')
+  const [pick, setPick] = useState(0)
+  const [sharing, setSharing] = useState(false)
+  // A new year starts at its title, not where the last one was scrolled to.
+  const top = useRef(resume?.top ?? 0)
+  useEffect(() => {
+    left = null
+    setPick(0)
+    window.scrollTo({ top: top.current })
+    top.current = 0
+  }, [year])
+  // A refresh can bring fewer passages than the one picked.
+  const quote = y.lines[pick % (y.lines.length || 1)]
+  const hours = Math.round(y.seconds / 3600)
+  const n = y.finished.length
+  const r = y.records
+  const weekdayName = (i) => new Date(2024, 0, 1 + i).toLocaleDateString('en', { weekday: 'long' }) // 1 Jan 2024 is a Monday
+  const streak = y.streak
+  // Small facts, each a figure and a sentence. Only the ones the data supports are shown.
+  const authorBooks = y.topAuthor ? y.finished.filter((b) => (b.author || '').trim() === y.topAuthor.name) : []
+  const authorCovers = [...authorBooks.filter((b) => b.cover_url), ...authorBooks.filter((b) => !b.cover_url)].slice(0, 4)
+  // A ribbon of the year's covers for the opening, spread across the months.
+  const ribbon = useMemo(() => {
+    const art = y.finished.filter((b) => b.cover_url)
+    return art.length <= 5 ? art : Array.from({ length: 5 }, (_, i) => art[Math.round((i * (art.length - 1)) / 4)])
+  }, [y.finished])
+  const maxWeekday = Math.max(1, ...y.weekdays)
+
+  const day = y.bestWeekday !== null ? weekdayName(y.bestWeekday) : null
+
+  return (
+    <div className="mx-auto max-w-2xl px-6 pt-5 pb-20 md:pt-8">
+      <nav className="native-hide -mx-2 flex items-center justify-between text-stone-500">
+        <a href="#/stats" className="flex h-11 items-center gap-1.5 rounded-full pr-4 pl-2 text-lg font-semibold text-brand-600 transition active:bg-stone-200/70 md:hover:bg-stone-100">
+          <ArrowLeft className="size-6" strokeWidth={2} /> Stats
+        </a>
+        <div className="flex">
+          {n > 0 && <button type="button" aria-label="Share your year" onClick={() => setSharing(true)} className={arrowButton}><ShareIcon className="size-5" /></button>}
+          <button type="button" aria-label="Previous year" disabled={at <= 0} onClick={() => setYear(years[at - 1])} className={arrowButton}><ChevronLeft className="size-5" /></button>
+          <button type="button" aria-label="Next year" disabled={at >= years.length - 1} onClick={() => setYear(years[at + 1])} className={arrowButton}><ChevronRight className="size-5" /></button>
+        </div>
+      </nav>
+      {/* Year first: the bar fills from the right edge, so Share sits to its left. */}
+      <NativeButton
+        id="year"
+        sfSymbol="calendar"
+        anchor="topTrailing"
+        label="Year"
+        menu={[...years].reverse().map((v) => ({ id: String(v), title: String(v), ...(v === year ? { sfSymbol: 'checkmark' } : {}) }))}
+        onClick={() => setYear(years[(at - 1 + years.length) % years.length])}
+        onSelect={(id) => setYear(Number(id))}
+      />
+      {n > 0 && <NativeButton id="share" sfSymbol="square.and.arrow.up" anchor="topTrailing" label="Share your year" onClick={() => setSharing(true)} />}
+
+      {notice}
+      {sharing && <YearShare y={y} covers={ribbon} onClose={() => setSharing(false)} />}
+      {/* Without activity there is nothing to count yet: never call that an empty year. */}
+      {!activity ? (
+        !notice && <p role="status" className="mt-10 text-sm text-stone-500">Loading…</p>
+      ) : (
+      <>
+      <header className="mt-10 mb-10 text-center">
+        {/* Set like a book's title page: the year is the title, the rest a subtitle. */}
+        {/* Polite: switching the year reads the new title once. */}
+        <h1 aria-live="polite">
+          <span className="block font-display text-[5.5rem] leading-[0.9] font-medium tracking-[-0.02em] text-stone-900">{year}</span>{' '}
+          <span className="mt-3 inline-block -rotate-1 font-hand text-3xl font-medium text-brand-600">Your year in books</span>
+        </h1>
+        {ribbon.length > 3 && <Ribbon key={year} session={session} books={ribbon} />}
+        {n ? (
+          <div role="img" aria-label={`${list(headline(y).map(([label, value]) => `${value} ${label}`))}.`} className={`flex justify-center ${ribbon.length > 3 ? '' : 'mt-8'}`}>
+            {headline(y).map(([label, value]) => (
+              <div key={label} className="w-1/3 max-w-40">
+                <p className="font-display text-2xl text-stone-900">{value}</p>
+                <p className="mt-0.5 text-sm text-stone-500">{label}</p>
+              </div>
+            ))}
+          </div>
+        ) : <p className={`mt-8 ${T.lead}`}>Nothing finished yet this year.</p>}
+      </header>
+
+      {day && (
+        <Chapter
+          lead={<><Em>{day}</Em> was your reading day.</>}
+          note={y.averageDays && <>A book usually took you about {plural(y.averageDays, 'day')}.{r.fastest && r.fastest.days_to_finish < y.averageDays && <> {title(r.fastest)} took just {plural(r.fastest.days_to_finish, 'day')}.</>}</>}
+        >
+          <div role="img" aria-label={`Pages read by weekday: ${list(y.weekdays.map((v, i) => `${weekdayName(i)} ${v.toLocaleString('en')}`))}.`} className="flex h-24 items-end justify-between">
+            {y.weekdays.map((v, i) => (
+              <div key={i} className="flex w-7 flex-col items-center gap-2">
+                <div className={`w-full rounded-[3px] ${i === y.bestWeekday ? TONE.high : TONE.on}`} style={{ height: Math.max(6, (v / maxWeekday) * 72) }} />
+                <span className={i === y.bestWeekday ? 'text-xs font-semibold text-brand-700' : T.meta}>{weekdayName(i).slice(0, 2)}</span>
+              </div>
+            ))}
+          </div>
+        </Chapter>
+      )}
+
+      {y.topAuthor && (
+        <Chapter
+          lead={<><Em wrap>{y.topAuthor.name}</Em> kept you company most, with {plural(y.topAuthor.books, 'book')}.</>}
+          note={y.newAuthors > 0 && <>And {plural(y.newAuthors, 'author')} you had never read before.</>}
+        >
+          <div role="img" aria-label={`Covers of ${list(authorCovers.map(title))}.`} className="grid grid-cols-4 gap-3">
+            {authorCovers.map((b) => (
+              <span key={b.document} className={COVER}><Cover session={session} book={b} small className="rounded-[3px]" /></span>
+            ))}
+          </div>
+        </Chapter>
+      )}
+
+      {r.longest && r.shortest && (
+        <Chapter
+          lead={<>The longest book you finished was <Em wrap>{title(r.longest)}</Em>. The shortest was <Em wrap>{title(r.shortest)}</Em>.</>}
+        >
+          {/* Big book, small book: the size difference is the point. */}
+          <div role="img" aria-label={`${title(r.longest)}, ${plural(r.longest.page_count, 'page')}, next to ${title(r.shortest)}, ${plural(r.shortest.page_count, 'page')}.`} className="flex w-fit items-end gap-5">
+            {[[r.longest, 'w-24'], [r.shortest, 'w-14']].map(([b, w]) => (
+              <div key={b.document}>
+                <span className={`block ${w} ${COVER}`}><Cover session={session} book={b} small className="rounded-[3px]" /></span>
+                <span className={`mt-2 block ${T.meta}`}>{plural(b.page_count, 'page')}</span>
+              </div>
+            ))}
+          </div>
+        </Chapter>
+      )}
+
+      {y.readingDays.length > 0 && (
+        <Chapter
+          lead={<>You read on <Em>{plural(y.readingDays.length, 'day')}</Em>{hours ? <>, about {plural(hours, 'hour')} in all</> : null}.{streak.length > 1 && <> Once, you kept going for <Em>{streak.length} days</Em> in a row.</>}</>}
+        >
+          <Calendar year={year} days={y.readingDays} pages={y.dayPages} streak={streak} />
+        </Chapter>
+      )}
+
+      {quote && (
+        <Card className="mt-4 p-5">
+          {/* Polite: a new passage is read once the reader taps the button, without interrupting. */}
+          <figure aria-live="polite">
+            {/* The quote mark and the shuffle button share the top row. */}
+            <div className="flex items-center justify-between">
+              <QuoteMark className="size-6 text-brand-600" />
+              {y.lines.length > 1 && (
+                <button
+                  type="button"
+                  aria-label="Show another passage"
+                  onClick={() => setPick((n) => ((n % y.lines.length) + 1) % y.lines.length)}
+                  className="-my-2.5 -mr-2.5 grid size-11 place-items-center rounded-full text-stone-500 active:bg-stone-100 md:hover:bg-stone-100"
+                >
+                  <Shuffle className="size-4" strokeWidth={1.75} />
+                </button>
+              )}
+            </div>
+            <blockquote className={`mt-3 ${T.lead} italic`}>{quote.text}</blockquote>
+            <figcaption className={`mt-4 text-pretty ${T.body}`}>
+              From {title(quote.book)}, {y.highlights === 1 ? 'the one passage' : `one of ${plural(y.highlights, 'passage')}`} you underlined.
+            </figcaption>
+          </figure>
+        </Card>
+      )}
+
+      {n > 0 && (
+        <Chapter lead={<>Your <Em>{year} books</Em>.</>}>
+          <Wall session={session} books={y.finished} onPick={() => { left = { year, top: window.scrollY } }} />
+        </Chapter>
+      )}
+
+      <footer className="mt-6">
+        <p className={`${T.lead} italic`}>On to {year + 1}.</p>
+      </footer>
+      </>
+      )}
+    </div>
+  )
+}

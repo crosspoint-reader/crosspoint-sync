@@ -30,7 +30,7 @@ it('pages back to whole past weeks, months and years', () => {
 })
 
 it('finds the longest run of reading days', async () => {
-  const { longestRun } = await import('./Stats.jsx')
-  expect(longestRun(['2026-10-01', '2026-10-02', '2026-10-04', '2026-10-05', '2026-10-06'])).toBe(3)
-  expect(longestRun([])).toBe(0)
+  const { longestRun } = await import('./readingHistory.js')
+  expect(longestRun(['2026-10-01', '2026-10-02', '2026-10-04', '2026-10-05', '2026-10-06'])).toEqual(['2026-10-04', '2026-10-05', '2026-10-06'])
+  expect(longestRun([])).toEqual([])
 })

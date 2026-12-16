@@ -1,42 +1,19 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { BookOpen, CalendarDays, ChevronLeft, ChevronRight, CircleCheck } from 'lucide-react'
+import YearInBooks from './YearInBooks.jsx'
 import ShareSheet from './ShareSheet.jsx'
+import WeekGrid, { FALLBACK_PAGES, SHADES, ShadeLegend, UNKNOWN_SHADE, WEEKDAYS } from './WeekGrid.jsx'
 import { ReadingGoalCard } from './ReadingGoals.jsx'
 import { renderCalendarCard, renderStatsCard } from './shareCard.js'
-import { Card, Cover, EmptyState, ProgressBar, ShareIcon, Tabs, ViaHardcover, duration, pct } from './ui.jsx'
+import { Card, Cover, EmptyState, arrowButton, ProgressBar, ShareIcon, Tabs, ViaHardcover, duration, pct } from './ui.jsx'
 import { isPace, moodEmoji } from './moods.js'
 import { countFinishedBooks, includeInFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
-import { decodeHistory, hasReadingTime, localDay, longestReadingStreak, readingStreak, shadeLevels } from './readingHistory.js'
+import { decodeHistory, hasReadingTime, localDay, longestReadingStreak, longestRun, readingStreak, shadeLevels } from './readingHistory.js'
 
 export { decodeHistory } from './readingHistory.js'
 
-// Shades for the reading calendar, light to dark; levels 1-4 are relative to your median day.
-const SHADES = ['bg-stone-100', 'bg-brand-200', 'bg-brand-300', 'bg-brand-400', 'bg-brand-500']
 const FALLBACK_SECONDS = 30 * 60 // median assumed until there is enough history
-const FALLBACK_PAGES = 20
-// A day the reader marked read but recorded no amount for: outlined, not shaded.
-const UNKNOWN_SHADE = 'bg-stone-100 ring-1 ring-inset ring-brand-400'
 const UNMEASURED = 'read, no time recorded'
-
-function ShadeLegend({ unknown }) {
-  return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[0.65rem] text-stone-400">
-      <div className="flex items-center gap-1">
-        Less
-        {SHADES.map((c) => (
-          <span key={c} aria-hidden="true" className={`size-2.5 rounded-[2px] ${c}`} />
-        ))}
-        More
-      </div>
-      {unknown && (
-        <div className="flex items-center gap-1">
-          <span aria-hidden="true" className={`size-2.5 rounded-[2px] ${UNKNOWN_SHADE}`} />
-          {unknown}
-        </div>
-      )}
-    </div>
-  )
-}
 
 // A tooltip for grid cells carrying data-tip: follows the mouse on hover, and on
 // touch shows while a finger is held down (sliding across cells updates it).
@@ -221,7 +198,8 @@ function WhatYouRead({ books }) {
   )
 }
 
-function Tiles({ tiles }) {
+// footer: an optional full-width row under the tiles.
+function Tiles({ tiles, footer }) {
   // Four columns keep eight tiles from leaving an empty cell.
   const cols = tiles.length % 4 === 0 ? 'md:grid-cols-4' : 'md:grid-cols-3'
   return (
@@ -232,6 +210,7 @@ function Tiles({ tiles }) {
           <p className="mt-0.5 font-display text-xl font-semibold text-stone-900 md:text-2xl">{v}</p>
         </div>
       ))}
+      {footer && <div className="col-span-full bg-surface px-4 py-3">{footer}</div>}
     </Card>
   )
 }
@@ -293,7 +272,6 @@ function WeeklyPages({ days, weeks = 12 }) {
 
 // Calendar of reading days: one square per day, shaded by pages or reading time
 // against your median day. Weekday rows (Monday first), weeks run left to right.
-const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const SCALES = [
   ['month', 'Month'],
   ['quarter', '3 months'],
@@ -301,8 +279,7 @@ const SCALES = [
 ]
 const mondayOf = (d) => new Date(d.getTime() - ((d.getDay() + 6) % 7) * DAY_MS)
 const fmt = (d, o) => d.toLocaleDateString(undefined, o)
-// Earlier / later arrows for the timeline and the share sheet's period.
-const arrow = 'grid size-9 place-items-center rounded-full text-stone-600 active:bg-stone-100 md:hover:bg-stone-100 disabled:opacity-30'
+const arrow = arrowButton
 
 // Weeks (Monday dates) shown for a scale, `back` periods before now, plus the visible day range.
 function calendarRange(scale, back, today) {
@@ -358,7 +335,6 @@ function ReadingCalendar({ summary, activity, books = [] }) {
   const [scale, setScale] = useState('year')
   const [back, setBack] = useState(0)
   const [sharing, setSharing] = useState(false)
-  const scroller = useRef(null)
   const pages = pagesByDay(activity?.days ?? [], activity?.reading_days)
   const time = timeByDay(summary ?? {}, activity)
   const byDay = new Set([...pages.keys(), ...time.keys()])
@@ -394,10 +370,6 @@ function ReadingCalendar({ summary, activity, books = [] }) {
   }
   const month = scale === 'month'
   const year = scale === 'year'
-  // The newest weeks sit on the right; start the (phone-scrollable) year there.
-  useEffect(() => {
-    if (scroller.current) scroller.current.scrollLeft = scroller.current.scrollWidth
-  }, [scale, back])
   const pick = (v) => {
     setScale(v)
     setBack(0)
@@ -528,45 +500,7 @@ function ReadingCalendar({ summary, activity, books = [] }) {
             {weeks.map((monday) => WEEKDAYS.map((w, r) => cell(new Date(monday.getTime() + r * DAY_MS), 'rounded-md')))}
           </div>
         ) : (
-          <div ref={scroller} className="mt-3 overflow-x-auto">
-            <div
-              // Phones scroll a year at 11px squares; wider screens fit it to the card.
-              className={`grid ${year ? 'w-max min-w-full [--cell-min:11px] md:w-full md:[--cell-min:0px]' : 'w-full'}`}
-              style={{
-                gridAutoFlow: 'column',
-                gridTemplateRows: 'repeat(7, auto) auto',
-                gridTemplateColumns: `auto repeat(${weeks.length}, minmax(${year ? 'var(--cell-min)' : '0'}, ${year ? '1fr' : '2.25rem'}))`,
-                gap: 3,
-                justifyContent: year ? undefined : 'center',
-              }}
-            >
-              {WEEKDAYS.map((w, r) => (
-                <p key={w} style={{ gridRow: r + 1, gridColumn: 1 }} className="sticky left-0 z-10 flex min-w-6 items-center self-stretch bg-surface pr-1.5 font-mono text-[0.6rem] leading-none text-stone-400 shadow-[4px_0_0_white]">
-                  {!year || r % 2 === 0 ? w[0] : ''}
-                </p>
-              ))}
-              {/* Explicit cells: month labels leave gaps in row 8 that auto-placement would fill with days. */}
-              {weeks.map((monday, i) => (
-                <Fragment key={monday.getTime()}>
-                  {WEEKDAYS.map((w, r) => cell(new Date(monday.getTime() + r * DAY_MS), 'rounded-[2px]', { gridRow: r + 1, gridColumn: i + 2 }))}
-                </Fragment>
-              ))}
-              {/* Labels span weeks so their text fits; keep the last month inside the grid. */}
-              {weeks.map((monday, i) => (monday.getDate() <= 7 || i === 0) && (
-                <p
-                  key={monday.getTime()}
-                  className="w-max pt-1 font-mono text-[0.6rem] whitespace-nowrap text-stone-400"
-                  style={{
-                    gridRow: 8,
-                    gridColumn: `${i + 2} / span ${Math.min(4, weeks.length - i)}`,
-                    justifySelf: i > weeks.length - 4 ? 'end' : 'start',
-                  }}
-                >
-                  {fmt(monday, { month: 'short' })}
-                </p>
-              ))}
-            </div>
-          </div>
+          <WeekGrid weeks={weeks} cell={cell} year={year} />
         )}
       </div>
       {(hasPages || hasDaily) && <div className="mt-3"><ShadeLegend unknown={anyUnmeasured ? UNMEASURED : null} /></div>}
@@ -603,7 +537,7 @@ function Finished({ list, titles }) {
   )
 }
 
-function PagesAndBooks({ activity: all, books, includeCrossPaper }) {
+function PagesAndBooks({ activity: all, books, includeCrossPaper, footer }) {
   const titles = new Map(books.map((b) => [b.document, b.title || b.filename || 'Untitled book']))
   const counted = new Set(books.filter((b) => includeInFinishedBooks(b, includeCrossPaper)).map((b) => b.document))
   // Only books the library shows (metadata-less ones are hidden everywhere unless Settings shows them).
@@ -622,7 +556,7 @@ function PagesAndBooks({ activity: all, books, includeCrossPaper }) {
   ]
   return (
     <section>
-      <Tiles tiles={tiles} />
+      <Tiles tiles={tiles} footer={footer} />
       {all.page_counts_pending > 0 && (
         <p role="status" className="mt-2 text-xs/5 text-stone-500">
           Counting pages for {all.page_counts_pending} new {all.page_counts_pending === 1 ? 'book' : 'books'}…
@@ -689,18 +623,6 @@ export function sharePeriod(period, now = new Date(), back = 0) {
   }
 }
 
-// Longest run of consecutive reading days among sorted YYYY-MM-DD days.
-export function longestRun(days) {
-  let longest = 0, run = 0, previous
-  for (const day of days) {
-    const time = Date.parse(`${day}T00:00:00Z`)
-    run = time - previous === DAY_MS ? run + 1 : 1
-    longest = Math.max(longest, run)
-    previous = time
-  }
-  return longest
-}
-
 function StatsShare({ summary, activity, books, onClose, includeCrossPaper }) {
   const [period, setPeriod] = useState('year')
   const [back, setBack] = useState(0) // periods before the current one
@@ -725,7 +647,7 @@ function StatsShare({ summary, activity, books, onClose, includeCrossPaper }) {
     ...(daily.length
       ? [
           ['hours read', Math.round(seconds / 3600).toLocaleString()],
-          back ? ['longest streak', longestRun(days.filter((d) => d.pages > 0).map((d) => d.day).sort())] : ['day streak', readingStreak(summary, activity)],
+          back ? ['longest streak', longestRun(days.filter((d) => d.pages > 0).map((d) => d.day)).length] : ['day streak', readingStreak(summary, activity)],
         ]
       : [['days read', days.filter((d) => d.pages > 0).length]]),
   ]
@@ -934,25 +856,28 @@ export default function Stats({ session, tab = '', summary, activity, books, goa
   // Reveal daily tiles and calendar time labels together after any history, even a zero counter.
   const daily = summary?.daily?.length ? dailyReading(summary.daily) : null
   const [sharing, setSharing] = useState(false)
+  // Stale or missing activity, with a retry. The year page shows it too.
+  const notice = activityError && (
+    <div role={activity ? 'status' : 'alert'} className="mt-4 flex items-center gap-3 rounded-lg bg-surface px-3 py-1 text-xs text-stone-500 ring-1 ring-stone-950/10">
+      <p className="min-w-0 flex-1">{activity
+        ? activityUpdatedAt
+          ? <>Showing data from <time dateTime={new Date(activityUpdatedAt).toISOString()}>{new Date(activityUpdatedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time>.</>
+          : 'Showing saved activity.'
+        : 'Reading activity is unavailable.'}</p>
+      <button type="button" onClick={onRetryActivity} disabled={activityLoading}
+        className="min-h-11 shrink-0 rounded-md px-2 font-semibold text-brand-600 disabled:opacity-50">
+        {activityLoading ? 'Retrying…' : 'Retry'}
+      </button>
+    </div>
+  )
   const header = (
     <>
       <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight text-stone-900 md:mt-0 md:flex md:h-11 md:items-center md:text-4xl">How you read</h1>
       <Tabs route="stats" tabs={TABS} tab={tab} />
-      {activityError && (
-        <div role={activity ? 'status' : 'alert'} className="mt-4 flex items-center gap-3 rounded-lg bg-surface px-3 py-1 text-xs text-stone-500 ring-1 ring-stone-950/10">
-          <p className="min-w-0 flex-1">{activity
-            ? activityUpdatedAt
-              ? <>Showing data from <time dateTime={new Date(activityUpdatedAt).toISOString()}>{new Date(activityUpdatedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time>.</>
-              : 'Showing saved activity.'
-            : 'Reading activity is unavailable.'}</p>
-          <button type="button" onClick={onRetryActivity} disabled={activityLoading}
-            className="min-h-11 shrink-0 rounded-md px-2 font-semibold text-brand-600 disabled:opacity-50">
-            {activityLoading ? 'Retrying…' : 'Retry'}
-          </button>
-        </div>
-      )}
+      {notice}
     </>
   )
+  if (tab === 'year') return <YearInBooks session={session} books={books} activity={activity} summary={summary} notice={notice} />
   if (tab === 'timeline') {
     return (
       <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
@@ -961,6 +886,11 @@ export default function Stats({ session, tab = '', summary, activity, books, goa
       </div>
     )
   }
+  const yearLink = (
+    <a href="#/stats/year" className="-my-3 inline-flex min-h-11 items-center gap-0.5 text-sm font-semibold text-brand-600">
+      Your year in books <ChevronRight className="size-4" />
+    </a>
+  )
   return (
     <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
       {header}
@@ -981,7 +911,7 @@ export default function Stats({ session, tab = '', summary, activity, books, goa
           </button>
         )}
       </div>
-      {activity ? <PagesAndBooks activity={activity} books={books} includeCrossPaper={includeCrossPaper} /> : !activityError && <p className="py-6 text-sm text-stone-500">Loading…</p>}
+      {activity ? <PagesAndBooks activity={activity} books={books} includeCrossPaper={includeCrossPaper} footer={yearLink} /> : !activityError && <p className="py-6 text-sm text-stone-500">Loading…</p>}
       <WhatYouRead books={books} />
 
       {summary?.bookorbit?.excluded_sessions > 0 && (
