@@ -44,6 +44,18 @@ it('leaves out pages from books the library hides', () => {
   expect(y.weekdays[1]).toBe(0)
 })
 
+it('is not thrown off by rounding when a day has hidden books', () => {
+  // Days as the server rounds them: two books of 0.4 pages, two of 0.6, and a day with nothing hidden.
+  const days = [
+    { day: '2026-01-05', pages: 1, books: [{ document: 'h1', pages: 0 }, { document: 'h2', pages: 0 }] },
+    { day: '2026-01-06', pages: 1, books: [{ document: 'h1', pages: 1 }, { document: 'h2', pages: 1 }] },
+    { day: '2026-01-07', pages: 1, books: [{ document: 'a', pages: 0 }, { document: 'b', pages: 0 }] },
+  ]
+  const y = yearInBooks({ year: 2026, books, activity: { ...activity, days }, includeCrossPaper: true })
+  expect(y.weekdays.slice(0, 3)).toEqual([0, 0, 1])
+  expect(y.pages).toBe(1)
+})
+
 it('finds the records and a line to show', () => {
   const y = yearInBooks({ year: 2026, books, activity, clippings, includeCrossPaper: true })
   expect(y.records.longest.title).toBe('Middlemarch')

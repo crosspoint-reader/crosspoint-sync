@@ -21,7 +21,11 @@ export function yearInBooks({ year, books, activity, clippings = [], daily = [],
 
   const readingDays = (activity?.reading_days ?? []).filter(inYear)
   // Pages per day from the books the library shows: hidden metadata-less books don't count, as on Stats.
-  const shownPages = (d) => d.pages - (d.books ?? []).reduce((n, b) => n + (info.has(b.document) ? 0 : b.pages), 0)
+  // Day and book pages are rounded separately, so add up the shown books instead of subtracting the hidden ones.
+  const shownPages = (d) => {
+    const shown = d.books?.filter((b) => info.has(b.document))
+    return !shown || shown.length === d.books.length ? d.pages : shown.reduce((n, b) => n + b.pages, 0)
+  }
   const yearDays = (activity?.days ?? []).filter((d) => inYear(d.day)).map((d) => ({ day: d.day, pages: shownPages(d) }))
   const pages = yearDays.reduce((n, d) => n + d.pages, 0)
   const seconds = daily.filter((d) => inYear(d.date)).reduce((n, d) => n + d.seconds, 0)
@@ -71,6 +75,7 @@ export function yearInBooks({ year, books, activity, clippings = [], daily = [],
     highlights: kept.length,
     pages,
     bookPages,
+    allPaged: paged.length === finished.length,
     seconds,
     readingDays,
     dayPages: new Map(yearDays.filter((d) => d.pages > 0).map((d) => [d.day, d.pages])),
@@ -258,7 +263,7 @@ export default function YearInBooks({ session, books, activity, summary, notice 
         <p className={`${ribbon.length > 3 ? '' : 'mt-8'} ${T.lead}`}>
           {n ? (
             y.pages > 0 ? <>You finished <Em>{plural(n, 'book')}</Em> and turned <Em>{y.pages.toLocaleString('en')} pages</Em>.</>
-            : y.bookPages > 0 ? <>You finished <Em>{plural(n, 'book')}</Em>, <Em>{y.bookPages.toLocaleString('en')} pages</Em> in all.</>
+            : y.bookPages > 0 ? <>You finished <Em>{plural(n, 'book')}</Em>, {!y.allPaged && 'at least '}<Em>{y.bookPages.toLocaleString('en')} pages</Em> in all.</>
             : <>You finished <Em>{plural(n, 'book')}</Em>.</>
           ) : <>Nothing finished yet this year.</>}
         </p>

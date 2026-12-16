@@ -119,6 +119,10 @@ it('uses the books’ lengths when nothing was synced, and never says 0 pages', 
   show({ books: [book('a'), book('b', { page_count: 150 })], acts: [finished('a', '03-01'), finished('b', '04-01')] })
   expect(text()).toContain('You finished 2 books, 350 pages in all.')
   cleanup()
+  // One length unknown: the total is only a part.
+  show({ books: [book('a'), book('b', { page_count: null })], acts: [finished('a', '03-01'), finished('b', '04-01')] })
+  expect(text()).toContain('You finished 2 books, at least 200 pages in all.')
+  cleanup()
   show({ books: [book('c', { page_count: null })], acts: [finished('c', '03-01')] })
   expect(text()).toContain('You finished 1 book.')
   expect(text()).not.toMatch(/\b0 pages/)
