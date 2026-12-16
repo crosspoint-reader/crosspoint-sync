@@ -520,7 +520,7 @@ describe('BookFusion refresh on progress GET', () => {
     } finally { db.close(); }
   });
 
-  it('returns 502 on provider failure, preserves progress, and retries on the next GET', async () => {
+  it('serves stored progress on provider failure and retries on the next GET', async () => {
     const fake = inboundTransport();
     let failed = true;
     const http: HttpTransport = (url, init) => failed
@@ -529,7 +529,9 @@ describe('BookFusion refresh on progress GET', () => {
     const { app, db, headers } = await linkedReader(0.2, '/body/DocFragment[1]/body', http);
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      expect((await app.request('/syncs/progress/' + DOC, { headers })).status).toBe(502);
+      const stale = await app.request('/syncs/progress/' + DOC, { headers });
+      expect(stale.status).toBe(200);
+      expect((await stale.json()).percentage).toBe(0.2);
       expect(db.prepare("SELECT COUNT(*) n FROM progress WHERE device_id='bookfusion'").get()).toEqual({ n: 0 });
       failed = false;
       const response = await app.request('/syncs/progress/' + DOC, { headers });
@@ -558,7 +560,7 @@ describe('BookFusion refresh on progress GET', () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(signal).toBeDefined();
       await vi.advanceTimersByTimeAsync(10_000);
-      expect((await pending).status).toBe(504);
+      expect((await pending).status).toBe(200);
       expect(signal?.aborted).toBe(true);
       release();
       await vi.advanceTimersByTimeAsync(0);

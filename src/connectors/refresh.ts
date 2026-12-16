@@ -15,10 +15,8 @@ export type ProgressRefresh = (userId: number, document: string) => Promise<void
  * runs alongside Jellyfin's and Spotify's hourly polls. BookOrbit also supports manual per-book
  * sync; it does not poll in the background.
  *
- * strict:        a puller whose failure fails the progress GET (BookFusion: its
- *                sidecar matches are treated as authoritative for the position).
- *                Non-strict pullers (Kindle) are best-effort: a sick Amazon session
- *                must never break a device's sync, so errors are logged and skipped.
+ * Every puller is best-effort: a provider that is down or needs signing in again
+ * must never break a device's sync, so errors are logged and the stored position served.
  * sidecarOnly:   only poll when the match came from the book's plugin sidecar.
  * matchOnDemand: when no match exists yet, resolve one right here, so a read-only
  *                connector still gets auto-matching without fan-out ever running.
@@ -33,18 +31,18 @@ export type ProgressRefresh = (userId: number, document: string) => Promise<void
  * hash look it up. Their match is dropped again unless the pull brings the book
  * in, so these requests leave no rows behind.
  */
-const PER_BOOK_PULLERS: { id: string; strict: boolean; sidecarOnly: boolean; matchOnDemand?: boolean }[] = [
-  { id: 'bookfusion', strict: true, sidecarOnly: true },
-  { id: 'kindle', strict: false, sidecarOnly: false, matchOnDemand: true },
-  { id: 'bookorbit', strict: false, sidecarOnly: false, matchOnDemand: true },
-  { id: 'jellyfin', strict: false, sidecarOnly: false, matchOnDemand: true },
-  { id: 'spotify', strict: false, sidecarOnly: false, matchOnDemand: true },
-  { id: 'audiobookshelf', strict: false, sidecarOnly: false, matchOnDemand: true },
-  { id: 'seekquel', strict: false, sidecarOnly: false, matchOnDemand: true },
-  { id: 'readest', strict: false, sidecarOnly: false, matchOnDemand: true },
-  { id: 'kosync', strict: false, sidecarOnly: false, matchOnDemand: true },
+const PER_BOOK_PULLERS: { id: string; sidecarOnly: boolean; matchOnDemand?: boolean }[] = [
+  { id: 'bookfusion', sidecarOnly: true },
+  { id: 'kindle', sidecarOnly: false, matchOnDemand: true },
+  { id: 'bookorbit', sidecarOnly: false, matchOnDemand: true },
+  { id: 'jellyfin', sidecarOnly: false, matchOnDemand: true },
+  { id: 'spotify', sidecarOnly: false, matchOnDemand: true },
+  { id: 'audiobookshelf', sidecarOnly: false, matchOnDemand: true },
+  { id: 'seekquel', sidecarOnly: false, matchOnDemand: true },
+  { id: 'readest', sidecarOnly: false, matchOnDemand: true },
+  { id: 'kosync', sidecarOnly: false, matchOnDemand: true },
   // Matching lists the whole Reader library, too slow for a progress request; pull matched books only.
-  { id: 'readwise-reader', strict: false, sidecarOnly: false },
+  { id: 'readwise-reader', sidecarOnly: false },
 ];
 
 /** Shared by both progress endpoints; only overlapping requests share a refresh. */
@@ -88,14 +86,6 @@ export function createProgressRefresh(db: DB, http: HttpTransport = fetchTranspo
       );
       for (const [connectorId, externalId] of tentative) drop.run(userId, connectorId, document, externalId);
     };
-    for (const p of pullers) {
-      if (!p.strict) continue;
-      const account = getAccount(db, userId, p.id);
-      if (account && account.status !== 'ok') {
-        forgetTentative();
-        throw new Error(`${p.id} account needs attention`);
-      }
-    }
     const key = JSON.stringify([userId, document]);
     const existing = pending.get(key);
     if (existing) return existing;
@@ -120,7 +110,6 @@ export function createProgressRefresh(db: DB, http: HttpTransport = fetchTranspo
           pollConnector(db, userId, p.id, bounded, {
             document,
             signal: controller.signal,
-            throwOnError: p.strict,
             firstContact: firstContact.has(p.id),
           })
         )
@@ -130,9 +119,8 @@ export function createProgressRefresh(db: DB, http: HttpTransport = fetchTranspo
       if (pullers.some((p) => p.id === 'bookorbit')) {
         void importBookorbitStats(db, userId, http, { document }).catch(() => {});
       }
-    }, (error) => {
-      // Best-effort pullers must never fail the GET, not even by running out the clock.
-      if (pullers.some((p) => p.strict)) throw error;
+    }, () => {
+      // Never fail the GET, not even by running out the clock.
     }).finally(() => {
       clearTimeout(timer);
       pending.delete(key);
