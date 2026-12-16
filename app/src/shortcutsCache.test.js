@@ -298,6 +298,18 @@ it('retains clipping caches when a server deletion fails', async () => {
   await flush()
   expect(snapshot()).toEqual(before)
 })
+it('updates both cached clipping views after a successful note edit', async () => {
+  http.mockResolvedValueOnce(response({ items: [{ document: 'one', id: 'keep', text: 'Saved', note: null, revision: 1 }] }))
+  await api.allClippings(session, [book])
+  http.mockResolvedValueOnce(response({ items: [{ id: 'keep', text: 'Saved', note: null, revision: 1 }], more: false }))
+  await api.clippings(session, 'one')
+  http.mockResolvedValueOnce(response({ note: 'New note', revision: 2 }))
+  await api.saveClippingNote(session, 'one', 'keep', 'New note', 1)
+  expect(http.mock.calls.at(-1)[1]).toMatchObject({ method: 'PATCH', body: JSON.stringify({ note: 'New note', revision: 1 }) })
+  http.mockRejectedValue(new Error('offline'))
+  expect((await api.clippings(session, 'one'))[0].note).toBe('New note')
+  expect((await api.allClippings(session, [book]))[0].note).toBe('New note')
+})
 it('does not republish the old account when its clipping deletion completes after switching accounts', async () => {
   let finishDelete
   http.mockReturnValueOnce(new Promise((r) => { finishDelete = r }))

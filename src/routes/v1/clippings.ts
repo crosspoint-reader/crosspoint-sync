@@ -54,16 +54,17 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
     const rows = db
       .prepare(
         `${mergedClippingsCte()}
-         SELECT document, id, spine_index, paragraph_index, start_offset, chapter_title, text, note, created_at, source_json
+         SELECT document, id, revision, spine_index, paragraph_index, start_offset, chapter_title, text, note, created_at, source_json
          FROM merged WHERE deleted = 0 ORDER BY created_at DESC, id LIMIT 5000`
       )
-      .all(user.id) as unknown as (Pick<ClippingRow, 'id' | 'spine_index' | 'paragraph_index' | 'start_offset' | 'chapter_title' | 'text' | 'note' | 'created_at' | 'source_json'> & { document: string })[];
+      .all(user.id) as unknown as (Pick<ClippingRow, 'id' | 'revision' | 'spine_index' | 'paragraph_index' | 'start_offset' | 'chapter_title' | 'text' | 'note' | 'created_at' | 'source_json'> & { document: string })[];
     return c.json({
       items: rows.map((r) => {
         const source = sourceFromClipping(r);
         return {
         document: r.document,
         id: r.id,
+        revision: r.revision,
         spine: r.spine_index,
         para: r.paragraph_index,
         start_offset: r.start_offset,
@@ -142,6 +143,46 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
         };
       }),
     });
+  });
+
+  app.patch('/clippings/:document/:id', async (c) => {
+    const document = c.req.param('document');
+    const id = c.req.param('id');
+    if (!isValidDocument(document) || !isItemId(id)) return c.json({ message: 'Invalid clipping' }, 400);
+    let body: unknown;
+    try { body = await c.req.json(); } catch { return c.json({ message: 'Invalid request' }, 400); }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return c.json({ message: 'Invalid request' }, 400);
+    const { note, revision } = body as Record<string, unknown>;
+    if ((note !== null && typeof note !== 'string') ||
+        (typeof note === 'string' && Buffer.byteLength(note) > MAX_NOTE) ||
+        typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) {
+      return c.json({ message: 'Invalid note or revision' }, 400);
+    }
+    const userId = c.get('user').id;
+    const canonical = resolveDocument(db, userId, document);
+    const documents = clippingDocuments(db, userId, canonical);
+    let result: { status: 200 | 404 | 409; body: { message: string } | { note: string | null; revision: number } } =
+      { status: 404, body: { message: 'Clipping not found' } };
+    withTransaction(db, () => {
+      const row = db.prepare(`${mergedClippingsCte(documents.length, true)}
+        SELECT candidates.document, candidates.sync_revision AS revision, candidates.deleted
+        FROM candidates WHERE row_rank = 1`)
+        .get(userId, ...documents, id) as { document: string; revision: number; deleted: number } | undefined;
+      if (!row || row.deleted) return;
+      if (row.revision !== revision) {
+        result = { status: 409, body: { message: 'Clipping changed. Reload it and try again.' } };
+        return;
+      }
+      const value = note === '' ? null : note;
+      const nextRevision = (db.prepare('UPDATE clipping_sync_clock SET revision = revision + 1 WHERE id = 1 RETURNING revision')
+        .get() as { revision: number }).revision;
+      db.prepare(`UPDATE clippings SET note = ? WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')}) AND id = ? AND deleted = 0`)
+        .run(value, userId, ...documents, id);
+      db.prepare('UPDATE clippings SET note = ?, updated_at = MAX(updated_at + 1, ?), revision = ? WHERE user_id = ? AND document = ? AND id = ?')
+        .run(value, nowSeconds(), nextRevision, userId, row.document, id);
+      result = { status: 200, body: { note: value, revision: nextRevision } };
+    });
+    return c.json(result.body, result.status);
   });
 
   app.put('/clippings/:document', async (c) => {

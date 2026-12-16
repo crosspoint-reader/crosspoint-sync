@@ -5,6 +5,7 @@ import { renderCard, renderProgressCard } from './shareCard.js'
 import { crossPaperCredit } from './crossPaperAttribution.js'
 import { isPace, moodEmoji } from './moods.js'
 import ShareSheet from './ShareSheet.jsx'
+import ClippingNoteEditor from './ClippingNoteEditor.jsx'
 import { useNativeBack, useNativeButton } from './tabbar.js'
 import SpotifyCard from './SpotifyCard.jsx'
 import AbsCard from './AbsCard.jsx'
@@ -262,9 +263,10 @@ export function DeleteClip({ session, clip, document, onDone, onClose }) {
 }
 
 function Clippings({ session, book, revision = 0 }) {
-  const [items, error, reload] = useLoad(() => api.clippings(session, book.document), [session, book.document, revision], `clips:${book.document}`)
+  const [items, error, reload, , , updateItems] = useLoad(() => api.clippings(session, book.document), [session, book.document, revision], `clips:${book.document}`)
   const [sharing, setSharing] = useState(null)
   const [deleting, setDeleting] = useState(null)
+  const [editing, setEditing] = useState(null)
   if (error) return <ErrorNote error={error} />
   if (!items) return <Spinner />
   if (!items.length) {
@@ -296,13 +298,12 @@ function Clippings({ session, book, revision = 0 }) {
                 {c.note && <p className="mt-3 font-hand text-lg/6 text-brand-700">{c.note}</p>}
                 {c.source && <p className="mt-2 text-xs text-stone-500">{crossPaperCredit(c.source)}</p>}
                 <div className="mt-2 flex items-center justify-between">
-                  <button
-                    onClick={() => setSharing(c)}
-                    className="-ml-2 flex h-9 items-center gap-1.5 rounded-full px-2 text-sm font-medium text-brand-600 active:bg-stone-100"
-                    aria-label="Share clipping"
-                  >
-                    <ShareIcon className="size-4" /> Share
-                  </button>
+                  <div className="flex items-center gap-3">
+                    <button onClick={() => setSharing(c)} className="-ml-2 flex h-9 items-center gap-1.5 rounded-full px-2 text-sm font-medium text-brand-600 active:bg-stone-100" aria-label="Share clipping">
+                      <ShareIcon className="size-4" /> Share
+                    </button>
+                    <button type="button" onClick={() => setEditing({ ...c, document: book.document })} className="min-h-11 text-sm font-medium text-brand-600">{c.note ? 'Edit note' : 'Add note'}</button>
+                  </div>
                   <p className="text-xs text-stone-500">{date(c.created_at)}</p>
                 </div>
               </article>
@@ -311,6 +312,10 @@ function Clippings({ session, book, revision = 0 }) {
         </div>
       ))}
       {sharing && <ClipShare session={session} book={book} clip={sharing} onClose={() => setSharing(null)} />}
+      {editing && <ClippingNoteEditor session={session} clip={editing} onClose={() => setEditing(null)} onDone={(saved) => {
+        updateItems?.((current) => current?.map((clip) => clip.id === editing.id ? { ...clip, ...saved } : clip))
+        setEditing(null)
+      }} />}
       {deleting && (
         <DeleteClip
           session={session}

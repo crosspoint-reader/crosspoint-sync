@@ -363,7 +363,12 @@ export function useLoad(fn, deps, memo, initial, { retries = 0, reportRefreshErr
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, tick, retries, reportRefreshErrors])
-  return [state.data, state.error, () => setTick((t) => t + 1), loading, state.updatedAt]
+  const update = (change) => setState((current) => {
+    const data = change(current.data)
+    if (memo) remembered?.set(memo, data)
+    return { ...current, data }
+  })
+  return [state.data, state.error, () => setTick((t) => t + 1), loading, state.updatedAt, update]
 }
 
 export function duration(seconds) {

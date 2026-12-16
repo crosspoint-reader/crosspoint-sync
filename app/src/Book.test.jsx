@@ -5,9 +5,9 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 vi.hoisted(() => {
   window.matchMedia = vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
 })
-vi.mock('./api.js', () => ({ isApp: false, untitled: (b) => !b.title && !b.filename, api: { setStatus: vi.fn(), merge: vi.fn(), unmerge: vi.fn(), removeBook: vi.fn(), syncBook: vi.fn(), setInfo: vi.fn() } }))
+vi.mock('./api.js', () => ({ isApp: false, untitled: (b) => !b.title && !b.filename, api: { setStatus: vi.fn(), merge: vi.fn(), unmerge: vi.fn(), removeBook: vi.fn(), syncBook: vi.fn(), setInfo: vi.fn(), saveClippingNote: vi.fn() } }))
 const loads = vi.hoisted(() => ({}))
-vi.mock('./ui.jsx', async (original) => ({ ...await original(), useLoad: (fn, deps, memo) => [loads[memo] ?? null] }))
+vi.mock('./ui.jsx', async (original) => ({ ...await original(), useLoad: (fn, deps, memo) => [loads[memo] ?? null, null, vi.fn()] }))
 vi.mock('./tabbar.js', () => ({ useSheet() {}, useNativeBack() {}, useNativeButton() {} }))
 vi.mock('./SpotifyCard.jsx', () => ({ default: () => null }))
 import Book from './Book.jsx'
@@ -15,6 +15,17 @@ import { api } from './api.js'
 
 const book = { document: 'book', title: 'Middlemarch', status: 'reading', percentage: 0.62, cover_url: '/cover.jpg' }
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.restoreAllMocks() })
+
+it('opens the note editor from a book clipping and saves to that book', async () => {
+  loads['clips:book'] = [{ id: 'one', text: 'A passage', note: null, revision: 4, created_at: 1 }]
+  api.saveClippingNote.mockResolvedValue({ note: 'My note', revision: 5 })
+  render(<Book session={{}} book={book} books={[book]} onChange={vi.fn()} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Add note' }))
+  fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), { target: { value: 'My note' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+  await waitFor(() => expect(api.saveClippingNote).toHaveBeenCalledWith({}, 'book', 'one', 'My note', 4))
+  delete loads['clips:book']
+})
 
 it('syncs just this book, disables repeat clicks and refreshes its details', async () => {
   loads['matches book'] = [{ id: 'bookorbit', name: 'BookOrbit', matched: true, sync: { read: true, write: true, enabled: true } }]

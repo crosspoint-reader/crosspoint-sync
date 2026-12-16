@@ -4,6 +4,7 @@ import { api, cached, isApp } from './api.js'
 import { saveFile } from './shareCard.js'
 import { crossPaperCredit } from './crossPaperAttribution.js'
 import { ClipMenu, ClipShare, DeleteClip, hold } from './Book.jsx'
+import ClippingNoteEditor from './ClippingNoteEditor.jsx'
 import { ActionSheet, Cover, EmptyState, ErrorNote, ShareIcon, Spinner, useLoad } from './ui.jsx'
 
 const date = (unix) => unix && new Date(unix * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
@@ -26,7 +27,7 @@ function markdown(groups) {
     .join('\n\n---\n\n')
 }
 
-function Clip({ session, clip, book, onShare, onDelete, showBook, onMicroblog, sending }) {
+function Clip({ session, clip, book, onShare, onDelete, onEdit, showBook, onMicroblog, sending }) {
   return (
     <article className={`group relative pointer-coarse:select-none [-webkit-touch-callout:none] ${showBook
       ? 'border-b border-stone-200 pt-6 pb-4 md:px-8 md:pt-4'
@@ -48,6 +49,7 @@ function Clip({ session, clip, book, onShare, onDelete, showBook, onMicroblog, s
         <button onClick={() => onShare(clip)} className="-ml-2 flex h-11 items-center gap-1.5 rounded-full px-2 text-sm font-medium text-brand-600 active:bg-stone-100">
           <ShareIcon className="size-4" /> Share
         </button>
+        <button type="button" onClick={() => onEdit(clip)} className="min-h-11 text-sm font-medium text-brand-600">{clip.note ? 'Edit note' : 'Add note'}</button>
         {onMicroblog && (
           <button type="button" disabled={sending} onClick={() => onMicroblog(clip)} className="min-h-11 rounded-full px-2 text-sm font-medium text-brand-600 disabled:opacity-50">
             Add clipping to Micro.blog
@@ -60,7 +62,7 @@ function Clip({ session, clip, book, onShare, onDelete, showBook, onMicroblog, s
 }
 
 export default function Clippings({ session, books }) {
-  const [items, error, reload] = useLoad(() => api.allClippings(session, books), [session, books], `clippings:${session.username}`, () => cached.clippings(session))
+  const [items, error, reload, , , updateItems] = useLoad(() => api.allClippings(session, books), [session, books], `clippings:${session.username}`, () => cached.clippings(session))
   const [connectors] = useLoad(() => api.connectors(session).then((r) => r.connectors), [session], `clipping-connectors:${session.username}`)
   const microblog = connectors?.some((c) => c.id === 'microblog' && c.linked)
   const [postData, postError, reloadPosts] = useLoad(() => microblog ? api.microblogClippingPosts(session) : Promise.resolve({ items: [] }), [session, microblog])
@@ -69,6 +71,7 @@ export default function Clippings({ session, books }) {
   const [only, setOnly] = useState(null) // document
   const [sharing, setSharing] = useState(null)
   const [deleting, setDeleting] = useState(null)
+  const [editing, setEditing] = useState(null)
   const [note, setNote] = useState(null)
   const [sending, setSending] = useState(false)
   const pending = useRef(false)
@@ -156,7 +159,7 @@ export default function Clippings({ session, books }) {
             <section className="mt-6 md:mt-10 md:text-center">
               <p className="inline-block -rotate-1 font-hand text-xl text-brand-600">Clipping of the day</p>
               <div className="mt-2 md:mx-auto md:max-w-3xl">
-                <Clip session={session} clip={daily} book={byDoc.get(daily.document)} onShare={setSharing} onDelete={setDeleting} showBook onMicroblog={microblog ? addToMicroblog : null} sending={sending} />
+                <Clip session={session} clip={daily} book={byDoc.get(daily.document)} onShare={setSharing} onDelete={setDeleting} onEdit={setEditing} showBook onMicroblog={microblog ? addToMicroblog : null} sending={sending} />
               </div>
             </section>
           )}
@@ -220,7 +223,7 @@ export default function Clippings({ session, books }) {
               </a>
               <div className="mt-3 grid grid-cols-1 gap-x-8 md:grid-cols-2">
                 {clips.map((c) => (
-                  <Clip key={c.id} session={session} clip={c} book={book} onShare={setSharing} onDelete={setDeleting} onMicroblog={microblog ? addToMicroblog : null} sending={sending} />
+                  <Clip key={c.id} session={session} clip={c} book={book} onShare={setSharing} onDelete={setDeleting} onEdit={setEditing} onMicroblog={microblog ? addToMicroblog : null} sending={sending} />
                 ))}
               </div>
             </section>
@@ -233,6 +236,10 @@ export default function Clippings({ session, books }) {
         setNote('Replacement clippings post queued for Micro.blog.')
       }} />}
       {sharing && <ClipShare session={session} book={byDoc.get(sharing.document)} clip={sharing} onClose={() => setSharing(null)} />}
+      {editing && <ClippingNoteEditor session={session} clip={editing} onClose={() => setEditing(null)} onDone={(saved) => {
+        updateItems?.((current) => current?.map((clip) => clip.id === editing.id && clip.document === editing.document ? { ...clip, ...saved } : clip))
+        setEditing(null)
+      }} />}
       {deleting && (
         <DeleteClip
           session={session}

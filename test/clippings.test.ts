@@ -23,6 +23,73 @@ const CLIP = {
 };
 
 describe('v1 clippings sync', () => {
+  it('edits and clears a clipping note without replacing reader fields or queuing highlights', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    await app.request(`/api/v1/clippings/${DOC}`, { method: 'PUT', headers, body: JSON.stringify({ items: [CLIP] }) });
+    const before = (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0];
+    const patch = (note: string | null, revision: number) => app.request(`/api/v1/clippings/${DOC}/${CLIP.id}`, {
+      method: 'PATCH', headers, body: JSON.stringify({ note, revision }),
+    });
+    const saved = await patch('My thought', before.revision);
+    expect(saved.status).toBe(200);
+    const result = await saved.json();
+    expect(result.note).toBe('My thought');
+    expect(result.revision).toBeGreaterThan(before.revision);
+    const after = (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0];
+    expect(after).toMatchObject({ text: CLIP.text, note: 'My thought', revision: result.revision });
+    const delta = await (await app.request(`/api/v1/clippings/${DOC}?since=${before.updated_at}`, { headers })).json();
+    expect(delta.items).toMatchObject([{ note: 'My thought' }]);
+    await app.request(`/api/v1/clippings/${DOC}`, { method: 'PUT', headers, body: JSON.stringify({ items: [CLIP] }) });
+    expect((await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0].note).toBe('My thought');
+    expect(db.prepare('SELECT COUNT(*) AS n FROM connector_queue').get()).toMatchObject({ n: 0 });
+    expect((await patch('stale', before.revision)).status).toBe(409);
+    const afterUpload = (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0];
+    expect((await patch('é'.repeat(2049), afterUpload.revision)).status).toBe(400);
+    const cleared = await patch(null, afterUpload.revision);
+    expect(cleared.status).toBe(200);
+    expect((await cleared.json()).note).toBeNull();
+  });
+
+  it('edits a legacy merged clipping through its canonical document and rejects deletions', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const alias = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    db.prepare('INSERT INTO document_aliases(user_id,alias,document,created_at) SELECT id,?,?,1 FROM users').run(alias, DOC);
+    db.prepare('INSERT INTO clippings(user_id,document,id,text,updated_at,revision) SELECT id,?,?,?,?,1 FROM users')
+      .run(alias, CLIP.id, CLIP.text, 1);
+    db.prepare('UPDATE clipping_sync_clock SET revision = 1 WHERE id = 1').run();
+    const before = (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0];
+    const saved = await app.request(`/api/v1/clippings/${DOC}/${CLIP.id}`, {
+      method: 'PATCH', headers, body: JSON.stringify({ note: 'Merged note', revision: before.revision }),
+    });
+    expect(saved.status).toBe(200);
+    expect(db.prepare('SELECT note FROM clippings WHERE document = ?').get(alias)).toMatchObject({ note: 'Merged note' });
+    expect((await (await app.request('/api/v1/clippings', { headers })).json()).items[0]).toMatchObject({ note: 'Merged note', revision: (await saved.json()).revision });
+    await app.request(`/api/v1/clippings/${DOC}`, { method: 'PUT', headers, body: JSON.stringify({ items: [{ id: CLIP.id, deleted: 1 }] }) });
+    const deleted = await app.request(`/api/v1/clippings/${DOC}/${CLIP.id}`, {
+      method: 'PATCH', headers, body: JSON.stringify({ note: 'No', revision: before.revision }),
+    });
+    expect(deleted.status).toBe(404);
+  });
+
+  it('clears an alias clipping note without revealing an older canonical note', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const alias = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    db.prepare('INSERT INTO document_aliases(user_id,alias,document,created_at) SELECT id,?,?,1 FROM users').run(alias, DOC);
+    db.prepare('INSERT INTO clippings(user_id,document,id,text,note,updated_at,revision) SELECT id,?,?,?,?,?,? FROM users')
+      .run(DOC, CLIP.id, CLIP.text, 'Older note', 1, 1);
+    db.prepare('INSERT INTO clippings(user_id,document,id,text,note,updated_at,revision) SELECT id,?,?,?,?,?,? FROM users')
+      .run(alias, CLIP.id, CLIP.text, null, 2, 2);
+    db.prepare('UPDATE clipping_sync_clock SET revision = 2 WHERE id = 1').run();
+    const saved = await app.request(`/api/v1/clippings/${DOC}/${CLIP.id}`, {
+      method: 'PATCH', headers, body: JSON.stringify({ note: null, revision: 2 }),
+    });
+    expect(saved.status).toBe(200);
+    expect((await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0].note).toBeNull();
+    expect((db.prepare('SELECT note FROM clippings WHERE document = ?').get(DOC) as { note: string | null }).note).toBeNull();
+  });
   it('round-trips a clipping with all CrossInk fields', async () => {
     const { app } = makeTestApp();
     const { headers } = await registerUser(app);
