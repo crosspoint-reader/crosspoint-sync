@@ -21,7 +21,7 @@ function markdown(groups) {
     .map(({ book, clips }) =>
       [
         `## ${book.title || book.filename}${book.author ? ` by ${book.author}` : ''}`,
-        ...clips.map((c) => [`> ${c.text.replace(/\n/g, '\n> ')}`, c.note ? `\n${c.note}` : '', c.chapter ? `\n*${c.chapter}*` : '', c.source ? `\n${crossPaperCredit(c.source)}` : ''].join('')),
+        ...clips.map((c) => [`> ${c.text.replace(/\n/g, '\n> ')}`, c.chapter ? `\n*${c.chapter}*` : '', c.source ? `\n${crossPaperCredit(c.source)}` : '', c.note ? `\n${c.note}` : ''].join('')),
       ].join('\n\n')
     )
     .join('\n\n---\n\n')
@@ -34,8 +34,8 @@ function Clip({ session, clip, book, onShare, onDelete, onEdit, showBook, onMicr
       : 'border-b border-stone-200 py-5 md:pr-8'}`} {...hold(() => onDelete(clip))}>
       <ClipMenu onDelete={() => onDelete(clip)} />
       <blockquote className={`font-display text-lg/relaxed text-stone-800 ${showBook ? 'md:text-xl/relaxed' : ''}`}>{clip.text}</blockquote>
-      {clip.note && <p className="mt-3 font-hand text-lg/6 text-brand-700">{clip.note}</p>}
       {clip.source && <p className="mt-2 text-xs text-stone-500">{crossPaperCredit(clip.source)}</p>}
+      {clip.note && <p className="mt-3 font-hand text-lg/6 text-brand-700">{clip.note}</p>}
       {showBook && (
         <a href={`#/book/${book.document}`} className="mt-6 flex items-center gap-3 pr-5 text-left md:justify-center md:pr-0">
           <Cover session={session} book={book} small className="w-8" />

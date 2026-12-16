@@ -295,8 +295,8 @@ function Clippings({ session, book, revision = 0 }) {
                 <blockquote className="font-display text-lg/relaxed text-stone-800">
                   {c.text}
                 </blockquote>
-                {c.note && <p className="mt-3 font-hand text-lg/6 text-brand-700">{c.note}</p>}
                 {c.source && <p className="mt-2 text-xs text-stone-500">{crossPaperCredit(c.source)}</p>}
+                {c.note && <p className="mt-3 font-hand text-lg/6 text-brand-700">{c.note}</p>}
                 <div className="mt-2 flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     <button onClick={() => setSharing(c)} className="-ml-2 flex h-9 items-center gap-1.5 rounded-full px-2 text-sm font-medium text-brand-600 active:bg-stone-100" aria-label="Share clipping">

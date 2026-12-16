@@ -101,11 +101,13 @@ it('credits CrossPaper in Markdown while leaving book clipping export unchanged'
   expect(ordinary).not.toContain('via CrossPaper')
   view.unmount()
   copy.mockClear()
-  api.allClippings.mockResolvedValue([{ ...clipping, source: { kind: 'article', title: 'Harbour watch', feed: 'Harbour Journal' } }])
+  api.allClippings.mockResolvedValue([{ ...clipping, note: 'My note', source: { kind: 'article', title: 'Harbour watch', feed: 'Harbour Journal' } }])
   render(<Clippings session={session} books={books} />)
+  const credit = await screen.findAllByText('Harbour watch — Harbour Journal · via CrossPaper')
+  expect(credit[0].compareDocumentPosition(screen.getAllByText('My note')[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   fireEvent.click(await screen.findByRole('button', { name: 'Copy Markdown' }))
   await waitFor(() => expect(copy).toHaveBeenCalledOnce())
-  expect(copy.mock.calls[0][0]).toContain('Harbour watch — Harbour Journal · via CrossPaper')
+  expect(copy.mock.calls[0][0]).toContain('Harbour watch — Harbour Journal · via CrossPaper\nMy note')
 })
 
 it('shows the action on both daily and book clippings with configured Micro.blog', async () => {

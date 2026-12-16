@@ -27,6 +27,15 @@ it('opens the note editor from a book clipping and saves to that book', async ()
   delete loads['clips:book']
 })
 
+it('shows a clipping note below its attribution on the book page', () => {
+  loads['clips:book'] = [{ id: 'one', text: 'A passage', note: 'My note', revision: 4, created_at: 1,
+    source: { kind: 'article', title: 'Harbour watch', feed: 'Harbour Journal' } }]
+  render(<Book session={{}} book={book} books={[book]} onChange={vi.fn()} />)
+  const credit = screen.getByText('Harbour watch — Harbour Journal · via CrossPaper')
+  expect(credit.compareDocumentPosition(screen.getByText('My note')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  delete loads['clips:book']
+})
+
 it('syncs just this book, disables repeat clicks and refreshes its details', async () => {
   loads['matches book'] = [{ id: 'bookorbit', name: 'BookOrbit', matched: true, sync: { read: true, write: true, enabled: true } }]
   let finish
