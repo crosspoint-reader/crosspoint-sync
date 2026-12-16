@@ -23,15 +23,45 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
 it('adds a note to a clipping and refreshes both copies of it', async () => {
+  api.connectors.mockResolvedValue({ connectors: [
+    { id: 'bookorbit', name: 'BookOrbit', linked: true, carries: ['highlight'], capabilities: { write: true } },
+    { id: 'hardcover', name: 'Hardcover', linked: true, carries: ['highlight'], capabilities: { write: true }, option_values: { highlights: false } },
+    { id: 'seekquel', name: 'Seekquel', linked: false, carries: ['highlight'], capabilities: { write: true } },
+  ] })
   api.allClippings.mockResolvedValueOnce([{ id: 'one', document: 'book', text: 'A passage', note: null, revision: 1, created_at: 1 }])
     .mockResolvedValue([{ id: 'one', document: 'book', text: 'A passage', note: 'My thought', revision: 2, created_at: 1 }])
   render(<Clippings session={session} books={books} />)
   fireEvent.click((await screen.findAllByRole('button', { name: 'Add note' }))[0])
   expect(screen.getByRole('dialog').textContent).toContain('won’t appear on your reader')
+  expect(screen.getByRole('dialog').textContent).toContain('queues the update for linked external services')
+  await screen.findByText('BookOrbit')
+  expect(screen.getByRole('dialog').textContent).toContain('Updates the existing annotation')
+  expect(screen.getByRole('dialog').textContent).not.toContain('Hardcover')
+  expect(screen.getByRole('dialog').textContent).not.toContain('Seekquel')
   fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), { target: { value: 'My thought' } })
   fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
   await waitFor(() => expect(api.saveClippingNote).toHaveBeenCalledWith(session, 'book', 'one', 'My thought', 1))
   await waitFor(() => expect(screen.getAllByText('My thought')).toHaveLength(2))
+})
+
+it('explains that a configured append-only service creates another quote', async () => {
+  api.connectors.mockResolvedValue({ connectors: [
+    { id: 'hardcover', name: 'Hardcover', linked: true, carries: ['highlight'], capabilities: { write: true }, option_values: { highlights: true } },
+  ] })
+  render(<Clippings session={session} books={books} />)
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Add note' }))[0])
+  await screen.findByText('Hardcover')
+  expect(screen.getByRole('dialog').textContent).toContain('Creates a new journal quote')
+})
+
+it('does not promise an external update when connector encryption is disabled', async () => {
+  api.connectors.mockResolvedValue({ encryption: 'disabled', connectors: [
+    { id: 'bookorbit', name: 'BookOrbit', linked: true, carries: ['highlight'], capabilities: { write: true } },
+  ] })
+  render(<Clippings session={session} books={books} />)
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Add note' }))[0])
+  await waitFor(() => expect(screen.getByRole('dialog').textContent).toContain('External sync is disabled on this server'))
+  expect(screen.getByRole('dialog').textContent).not.toContain('BookOrbit')
 })
 
 it('edits and clears an existing note without losing text after a failed save', async () => {

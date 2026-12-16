@@ -161,6 +161,7 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
     const userId = c.get('user').id;
     const canonical = resolveDocument(db, userId, document);
     const documents = clippingDocuments(db, userId, canonical);
+    let editedDocument: string | null = null;
     let result: { status: 200 | 404 | 409; body: { message: string } | { note: string | null; revision: number } } =
       { status: 404, body: { message: 'Clipping not found' } };
     withTransaction(db, () => {
@@ -180,8 +181,24 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
         .run(value, userId, ...documents, id);
       db.prepare('UPDATE clippings SET note = ?, updated_at = MAX(updated_at + 1, ?), revision = ? WHERE user_id = ? AND document = ? AND id = ?')
         .run(value, nowSeconds(), nextRevision, userId, row.document, id);
+      editedDocument = row.document;
       result = { status: 200, body: { note: value, revision: nextRevision } };
     });
+    if (editedDocument !== null) {
+      const edited = db.prepare(`SELECT text, note, created_at, spine_index, start_offset, end_offset,
+                                       chapter_title, source_json, updated_at
+                                FROM clippings WHERE user_id = ? AND document = ? AND id = ?`)
+        .get(userId, editedDocument, id) as (ClippingHighlightRow & { updated_at: number }) | undefined;
+      if (edited) {
+        fanOutHighlight(db, userId, canonical, id, highlightFromRow(edited, documentMeta(db, userId, canonical)), edited.updated_at);
+      }
+      try {
+        scheduleMicroblogClippings(db, userId, canonical);
+      } catch (err) {
+        console.error(JSON.stringify({ msg: 'microblog schedule failed', user_id: userId, document: canonical,
+          error: err instanceof Error ? err.message : String(err) }));
+      }
+    }
     return c.json(result.body, result.status);
   });
 

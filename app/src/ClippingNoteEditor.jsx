@@ -1,12 +1,36 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from './api.js'
 import { Sheet } from './ui.jsx'
+
+const resendBehavior = {
+  bookorbit: 'Updates the existing annotation when its position matches; otherwise creates a highlight.',
+  readest: 'Resends the same note ID so Readest updates the highlight.',
+  seekquel: 'Resends the same highlight ID so Seekquel updates it.',
+  microblog: 'Updates the clippings post if this clipping is included in it.',
+  hardcover: 'Creates a new journal quote; the previous quote is not edited.',
+  'readwise-reader': 'Saves the clipping again; an existing highlight may remain.',
+  readwise: 'Imports the clipping again; a duplicate may be created.',
+}
 
 export default function ClippingNoteEditor({ session, clip, onDone, onClose }) {
   const [note, setNote] = useState(clip.note ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+  const [services, setServices] = useState(null)
+  const [externalSyncDisabled, setExternalSyncDisabled] = useState(false)
   const bytes = new TextEncoder().encode(note).length
+
+  useEffect(() => {
+    let active = true
+    api.connectors(session).then(({ connectors, encryption }) => {
+      if (!active) return
+      setExternalSyncDisabled(encryption === 'disabled')
+      setServices(encryption === 'disabled' ? [] : (connectors || []).filter((service) =>
+        service.linked && service.capabilities?.write && service.carries?.includes('highlight') &&
+        (service.id !== 'hardcover' || service.option_values?.highlights === true)))
+    }).catch(() => { if (active) setServices([]) })
+    return () => { active = false }
+  }, [session])
 
   async function save(event) {
     event.preventDefault()
@@ -26,7 +50,10 @@ export default function ClippingNoteEditor({ session, clip, onDone, onClose }) {
   return (
     <Sheet title={clip.note ? 'Edit note' : 'Add note'} onClose={busy ? () => {} : onClose}>
       <form onSubmit={save}>
-        <p className="mt-3 text-sm/6 text-stone-600">Notes edited here won’t appear on your reader. Linked external services may keep the previous note.</p>
+        <p className="mt-3 text-sm/6 text-stone-600">Notes edited here won’t appear on your reader. {externalSyncDisabled ? 'External sync is disabled on this server.' : 'Saving queues the update for linked external services that sync highlights.'}</p>
+        {services?.length > 0 && <ul className="mt-2 list-disc space-y-1 pl-5 text-sm/6 text-stone-600">
+          {services.map((service) => <li key={service.id}><strong>{service.name}</strong>: {resendBehavior[service.id] || 'Resends the clipping; the service may create a duplicate.'}</li>)}
+        </ul>}
         <label className="mt-4 block text-sm font-medium text-stone-700">
           Note
           <textarea autoFocus value={note} onChange={(event) => setNote(event.target.value)} disabled={busy}

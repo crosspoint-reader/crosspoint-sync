@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { migrate, openDatabase } from '../src/db/db.js';
+import { resetEncryptionKeyCache } from '../src/crypto/secrets.js';
+import { upsertAccount } from '../src/connectors/store.js';
 import { DOC, makeTestApp, registerUser } from './helpers.js';
 
 // Mirrors CrossInk's Clipping struct (src/ClippingStore.h)
@@ -23,6 +25,38 @@ const CLIP = {
 };
 
 describe('v1 clippings sync', () => {
+  it('queues the latest note edit for linked highlight services', async () => {
+    process.env.TOKEN_ENC_KEY = 'a'.repeat(64);
+    resetEncryptionKeyCache();
+    try {
+      const { app, db } = makeTestApp();
+      const { headers, username } = await registerUser(app);
+      await app.request(`/api/v1/clippings/${DOC}`, { method: 'PUT', headers, body: JSON.stringify({ items: [CLIP] }) });
+      const userId = (db.prepare('SELECT id FROM users WHERE username = ?').get(username) as { id: number }).id;
+      db.prepare('INSERT INTO documents(user_id,document,title,author,updated_at) VALUES(?,?,?,?,0)')
+        .run(userId, DOC, 'The Great Gatsby', 'F. Scott Fitzgerald');
+      upsertAccount(db, userId, 'bookorbit', { server: 'https://orbit.test', username: 'reader', password: 'pw' }, null);
+      let revision = (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0].revision;
+      for (const note of ['First edit', 'Second edit', 'Latest edit']) {
+        const saved = await app.request(`/api/v1/clippings/${DOC}/${CLIP.id}`, {
+          method: 'PATCH', headers, body: JSON.stringify({ note, revision }),
+        });
+        expect(saved.status).toBe(200);
+        revision = (await saved.json()).revision;
+        if (note === 'First edit') db.prepare("UPDATE connector_queue SET status = 'done' WHERE connector_id = 'bookorbit'").run();
+      }
+      const rows = db.prepare("SELECT kind, status, payload FROM connector_queue WHERE connector_id = 'bookorbit'").all() as
+        { kind: string; status: string; payload: string }[];
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ kind: `highlight:${CLIP.id}`, status: 'pending' });
+      expect(JSON.parse(rows[0].payload)).toMatchObject({ kind: 'highlight', document: DOC,
+        highlight: { text: CLIP.text, note: 'Latest edit' } });
+    } finally {
+      delete process.env.TOKEN_ENC_KEY;
+      resetEncryptionKeyCache();
+    }
+  });
+
   it('edits and clears a clipping note without replacing reader fields or queuing highlights', async () => {
     const { app, db } = makeTestApp();
     const { headers } = await registerUser(app);
