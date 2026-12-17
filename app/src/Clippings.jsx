@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { ChevronDown, Copy, FileDown, MessageSquareQuote, Search } from 'lucide-react'
+import { ChevronDown, Copy, FileDown, MessageSquareQuote, PenLine, Search } from 'lucide-react'
 import { api, cached, isApp } from './api.js'
 import { saveFile } from './shareCard.js'
 import { crossPaperCredit } from './crossPaperAttribution.js'
@@ -34,7 +34,6 @@ function Clip({ session, clip, book, onShare, onDelete, onEdit, showBook, onMicr
       : 'border-b border-stone-200 py-5 md:pr-8'}`} {...hold(() => onDelete(clip))}>
       <ClipMenu onDelete={() => onDelete(clip)} />
       <blockquote className={`font-display text-lg/relaxed text-stone-800 ${showBook ? 'md:text-xl/relaxed' : ''}`}>{clip.text}</blockquote>
-      {clip.source && <p className="mt-2 text-xs text-stone-500">{crossPaperCredit(clip.source)}</p>}
       {clip.note && <div className="mt-4 rounded-r-lg border-l-4 border-brand-500 bg-brand-50 px-4 py-3">
         <p className="text-[11px] font-bold tracking-widest text-brand-700 uppercase">Your note</p>
         <p className="mt-1 whitespace-pre-wrap text-base/6 font-medium text-stone-900">{clip.note}</p>
@@ -52,14 +51,15 @@ function Clip({ session, clip, book, onShare, onDelete, onEdit, showBook, onMicr
         <button onClick={() => onShare(clip)} className="-ml-2 flex h-11 items-center gap-1.5 rounded-full px-2 text-sm font-medium text-brand-600 active:bg-stone-100">
           <ShareIcon className="size-4" /> Share
         </button>
-        <button type="button" onClick={() => onEdit(clip)} className="min-h-11 text-sm font-medium text-brand-600">{clip.note ? 'Edit note' : 'Add note'}</button>
+        <button type="button" onClick={() => onEdit(clip)} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-brand-600"><PenLine className="size-4" />{clip.note ? 'Edit note' : 'Add note'}</button>
         {onMicroblog && (
           <button type="button" disabled={sending} onClick={() => onMicroblog(clip)} className="min-h-11 rounded-full px-2 text-sm font-medium text-brand-600 disabled:opacity-50">
             Add clipping to Micro.blog
           </button>
         )}
-        <p className="truncate text-xs text-stone-500">{[clip.chapter, date(clip.created_at)].filter(Boolean).join(' · ')}</p>
+        {!clip.source && <p className="truncate text-xs text-stone-500">{[clip.chapter, date(clip.created_at)].filter(Boolean).join(' · ')}</p>}
       </div>
+      {clip.source && <p className={`mt-1 text-xs text-stone-500 ${showBook ? 'md:text-center' : ''}`}>{[crossPaperCredit(clip.source), date(clip.created_at)].filter(Boolean).join(' · ')}</p>}
     </article>
   )
 }

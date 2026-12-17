@@ -434,7 +434,7 @@ function Clippings({ session, book, revision = 0 }) {
                     <button onClick={() => setSharing(c)} className="-ml-2 flex h-9 items-center gap-1.5 rounded-full px-2 text-sm font-medium text-brand-600 active:bg-stone-100" aria-label="Share clipping">
                       <ShareIcon className="size-4" /> Share
                     </button>
-                    <button type="button" onClick={() => setEditing({ ...c, document: book.document })} className="min-h-11 text-sm font-medium text-brand-600">{c.note ? 'Edit note' : 'Add note'}</button>
+                    <button type="button" onClick={() => setEditing({ ...c, document: book.document })} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-brand-600"><PenLine className="size-4" />{c.note ? 'Edit note' : 'Add note'}</button>
                   </div>
                   <p className="text-xs text-stone-500">{date(c.created_at)}</p>
                 </div>
