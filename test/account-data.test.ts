@@ -30,6 +30,31 @@ const archiveOf = async (s: Awaited<ReturnType<typeof fixture>>) => (await s.app
 const restore = (s: Awaited<ReturnType<typeof fixture>>, archive: unknown, mode = 'empty') => s.app.request('/api/v1/account/import', { method: 'POST', headers: s.headers, body: JSON.stringify({ archive, mode }) });
 
 describe('account migration', () => {
+  it('rebases imported note versions without exhausting the shared clipping clock', async () => {
+    const server = await fixture();
+    await seed(server);
+    server.db.prepare(`UPDATE clippings SET note = 'Imported note', web_note_override = 1,
+      web_note_revision = ? WHERE user_id = ? AND document = ? AND id = 'clip'`)
+      .run(Number.MAX_SAFE_INTEGER - 2, server.id, DOC);
+    const archive = await archiveOf(server);
+    const other = await registerUser(server.app);
+    const otherId = server.db.prepare('SELECT id FROM users WHERE username = ?').get(other.username)!.id as number;
+    const target = { ...server, ...other, id: otherId };
+    expect((await restore(target, archive)).status).toBe(200);
+    expect((server.db.prepare('SELECT revision FROM clipping_sync_clock').get() as { revision: number }).revision).toBeLessThan(100);
+    const read = async () => (await (await server.app.request(`/api/v1/clippings/${DOC}`, { headers: server.headers })).json()).items[0];
+    for (let i = 0; i < 3; i++) {
+      const before = await read();
+      const saved = await server.app.request(`/api/v1/clippings/${DOC}/clip`, {
+        method: 'PATCH', headers: server.headers,
+        body: JSON.stringify({ note: `Fresh note ${i}`, revision: before.revision }),
+      });
+      expect(saved.status).toBe(200);
+    }
+    expect((await read()).note).toBe('Fresh note 2');
+    server.db.close();
+  });
+
   it('keeps a post-restore web note newer than protected notes from the archive', async () => {
     const source = await fixture();
     await seed(source);
