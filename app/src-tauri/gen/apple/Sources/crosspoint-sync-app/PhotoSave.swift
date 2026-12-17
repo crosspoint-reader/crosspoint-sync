@@ -14,8 +14,8 @@ public func saveImageToPhotos(_ bytes: UnsafePointer<UInt8>, _ length: Int) -> U
   guard let image = UIImage(data: Data(bytes: bytes, count: length)) else {
     return strdup("That image couldn't be read.")
   }
-  // Photos won't take indexed-colour images, like the reader's four-grey BMP
-  // sleep screens, so redraw every image as plain RGB and save it as a PNG.
+  // Photos won't take indexed-colour images, so redraw every image as plain
+  // RGB and save it as a PNG.
   let format = UIGraphicsImageRendererFormat()
   format.scale = 1
   format.preferredRange = .standard

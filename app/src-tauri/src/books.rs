@@ -236,12 +236,13 @@ pub async fn save_file(app: AppHandle, request: Request<'_>) -> Res<String> {
     .filter(|n| !n.is_empty())
     .unwrap_or_else(|| "crosspoint-sync".into());
   let bytes = body_bytes(&request)?;
-  // iOS: images go to Photos; other files to the app's Documents, which the
-  // Files app shows (UIFileSharingEnabled). Android saves via MediaStore in JS.
+  // iOS: photos (PNG, JPEG) go to Photos; other files, including BMP sleep
+  // screens, go as is to the app's Documents, which the Files app shows
+  // (UIFileSharingEnabled). Android saves via MediaStore in JS.
   #[cfg(target_os = "ios")]
   {
     let lower = name.to_ascii_lowercase();
-    if [".png", ".jpg", ".jpeg", ".bmp"].iter().any(|e| lower.ends_with(e)) {
+    if [".png", ".jpg", ".jpeg"].iter().any(|e| lower.ends_with(e)) {
       // Waits on Photos (and the permission prompt), so keep it off the async runtime.
       tauri::async_runtime::spawn_blocking(move || save_to_photos(&bytes)).await.map_err(err)??;
       return Ok("Photos".into());
