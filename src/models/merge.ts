@@ -61,12 +61,20 @@ export function adoptFilenameTwin(db: DB, userId: number, document: string, file
         alias_note: string | null;
       }[];
     const documents = clippingDocuments(db, userId, twin);
+    const previouslyVisible = documents.filter((doc) => doc !== document);
+    const twinOnly = db.prepare(`SELECT incoming.id FROM clippings incoming
+      WHERE incoming.user_id = ? AND incoming.document = ? AND incoming.deleted = 0
+        AND NOT EXISTS (SELECT 1 FROM clippings known WHERE known.user_id = incoming.user_id
+          AND known.id = incoming.id AND known.document IN (${previouslyVisible.map(() => '?').join(',')}))`)
+      .all(userId, document, ...previouslyVisible) as { id: string }[];
     const protectedWinner = db.prepare(`SELECT note, reader_note, reader_note_known, web_note_revision
       FROM clippings WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})
         AND id = ? AND deleted = 0 AND web_note_override = 1
       ORDER BY web_note_revision DESC, revision DESC, updated_at DESC LIMIT 1`);
     const latest = db.prepare(`SELECT MAX(updated_at) AS timestamp FROM clippings
       WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})`);
+    let nextTimestamp = Math.max(now,
+      ((latest.get(userId, ...documents) as { timestamp: number | null }).timestamp ?? 0) + 1);
     const bump = db.prepare('UPDATE clipping_sync_clock SET revision = revision + 1 WHERE id = 1 RETURNING revision');
     const stamp = db.prepare('UPDATE clippings SET revision = ?, updated_at = MAX(updated_at + 1, ?) WHERE user_id = ? AND document = ? AND id = ?');
     const adoptNote = db.prepare(`UPDATE clippings SET note = ?, reader_note = ?, reader_note_known = ?, web_note_override = 1,
@@ -81,11 +89,15 @@ export function adoptFilenameTwin(db: DB, userId: number, document: string, file
         && row.own_note === winner.note;
       if (ownWins && row.own_note === row.alias_note) continue;
       const revision = (bump.get() as { revision: number }).revision;
-      const timestamp = (latest.get(userId, ...documents) as { timestamp: number | null }).timestamp ?? 0;
-      const next = Math.max(now, timestamp + 1);
       if (!ownWins) adoptNote.run(winner.note, winner.reader_note, winner.reader_note_known,
-        winner.web_note_revision, revision, next, userId, twin, row.id);
-      else stamp.run(revision, next, userId, twin, row.id);
+        winner.web_note_revision, revision, nextTimestamp++, userId, twin, row.id);
+      else stamp.run(revision, nextTimestamp++, userId, twin, row.id);
+    }
+    // These IDs were not readable through the canonical hash before adoption.
+    // Their old timestamps may precede a legacy client's last book watermark.
+    for (const { id } of twinOnly) {
+      const revision = (bump.get() as { revision: number }).revision;
+      stamp.run(revision, nextTimestamp++, userId, document, id);
     }
   });
   return twin;

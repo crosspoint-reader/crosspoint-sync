@@ -140,7 +140,7 @@ describe('v1 clippings sync', () => {
     const adoptedDelta = await (await app.request(`/api/v1/clippings/${DOC}?cursor=${aliasBeforeAdoption.revision}`, { headers })).json();
     expect(adoptedDelta.items).toContainEqual(expect.objectContaining({ id: CLIP.id, note: 'Web note' }));
     const legacyDelta = await (await app.request(`/api/v1/clippings/${DOC}?since=${legacyCursor}`, { headers })).json();
-    expect(legacyDelta.items).toMatchObject([{ id: CLIP.id, note: 'Web note' }]);
+    expect(legacyDelta.items).toContainEqual(expect.objectContaining({ id: CLIP.id, note: 'Web note' }));
     const revision = (await read()).revision;
     const saved = await app.request(`/api/v1/clippings/${DOC}/${CLIP.id}`, {
       method: 'PATCH', headers, body: JSON.stringify({ note: 'Stale reader note', revision }),
@@ -149,6 +149,36 @@ describe('v1 clippings sync', () => {
     expect((await read()).note).toBe('Stale reader note');
     await put(alias, 'Stale reader note');
     expect((await read()).note).toBe('Stale reader note');
+  });
+
+  it('delivers a twin-only clipping after the canonical legacy watermark', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const filename = 'Twin-only.epub';
+    const alias = md5Hex(filename);
+    const second = 1797422400;
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(second * 1000));
+    try {
+      const put = (document: string, items: object[]) => app.request(`/api/v1/clippings/${document}`, {
+        method: 'PUT', headers, body: JSON.stringify({ items }),
+      });
+      await put(DOC, ['one', 'two', 'three'].map(id => ({ ...CLIP, id })));
+      const before = await (await app.request(`/api/v1/clippings/${DOC}?since=0`, { headers })).json();
+      expect(before.items).toHaveLength(3);
+      vi.setSystemTime(new Date((second + 1) * 1000));
+      await put(alias, [{ ...CLIP, id: 'twin-only' }]);
+      const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+      db.prepare('INSERT INTO documents(user_id,document,filename,updated_at) VALUES(?,?,?,1)').run(userId, DOC, filename);
+      db.prepare('INSERT INTO progress(user_id,document,device_id,percentage,progress,updated_at) VALUES(?,?,?,0.5,?,1)')
+        .run(userId, DOC, 'reader', 'p');
+      expect(adoptFilenameTwin(db, userId, alias, filename, second + 1)).toBe(DOC);
+      const delta = await (await app.request(`/api/v1/clippings/${DOC}?since=${before.until}`, { headers })).json();
+      expect(delta.items).toContainEqual(expect.objectContaining({ id: 'twin-only' }));
+    } finally {
+      vi.useRealTimers();
+      db.close();
+    }
   });
 
   it('keeps the newer alias web note when adopting a filename twin', async () => {
