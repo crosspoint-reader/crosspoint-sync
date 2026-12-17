@@ -67,10 +67,19 @@ export function adoptFilenameTwin(db: DB, userId: number, document: string, file
         AND NOT EXISTS (SELECT 1 FROM clippings known WHERE known.user_id = incoming.user_id
           AND known.id = incoming.id AND known.document IN (${previouslyVisible.map(() => '?').join(',')}))`)
       .all(userId, document, ...previouslyVisible) as { id: string }[];
+    const newTombstones = db.prepare(`SELECT incoming.id FROM clippings incoming
+      WHERE incoming.user_id = ? AND incoming.document = ? AND incoming.deleted = 1
+        AND EXISTS (SELECT 1 FROM clippings known WHERE known.user_id = incoming.user_id
+          AND known.id = incoming.id AND known.deleted = 0
+          AND known.document IN (${previouslyVisible.map(() => '?').join(',')}))`)
+      .all(userId, document, ...previouslyVisible) as { id: string }[];
     const protectedWinner = db.prepare(`SELECT note, reader_note, reader_note_known, web_note_revision
       FROM clippings WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})
         AND id = ? AND deleted = 0 AND web_note_override = 1
       ORDER BY web_note_revision DESC, revision DESC, updated_at DESC LIMIT 1`);
+    const newestLayout = db.prepare(`SELECT document FROM clippings
+      WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')}) AND id = ? AND deleted = 0
+      ORDER BY revision DESC, updated_at DESC, (document = ?) DESC, document LIMIT 1`);
     const latest = db.prepare(`SELECT MAX(updated_at) AS timestamp FROM clippings
       WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})`);
     let nextTimestamp = Math.max(now,
@@ -88,14 +97,15 @@ export function adoptFilenameTwin(db: DB, userId: number, document: string, file
       const ownWins = row.own_override === 1 && row.own_note_revision === winner.web_note_revision
         && row.own_note === winner.note;
       if (ownWins && row.own_note === row.alias_note) continue;
+      const layout = newestLayout.get(userId, ...documents, row.id, twin) as { document: string } | undefined;
+      if (!layout) continue;
       const revision = (bump.get() as { revision: number }).revision;
-      if (!ownWins) adoptNote.run(winner.note, winner.reader_note, winner.reader_note_known,
-        winner.web_note_revision, revision, nextTimestamp++, userId, twin, row.id);
-      else stamp.run(revision, nextTimestamp++, userId, twin, row.id);
+      adoptNote.run(winner.note, winner.reader_note, winner.reader_note_known,
+        winner.web_note_revision, revision, nextTimestamp++, userId, layout.document, row.id);
     }
-    // These IDs were not readable through the canonical hash before adoption.
-    // Their old timestamps may precede a legacy client's last book watermark.
-    for (const { id } of twinOnly) {
+    // Newly visible IDs and newly effective deletions may have timestamps
+    // behind a legacy client's last canonical-book watermark.
+    for (const { id } of [...twinOnly, ...newTombstones]) {
       const revision = (bump.get() as { revision: number }).revision;
       stamp.run(revision, nextTimestamp++, userId, document, id);
     }

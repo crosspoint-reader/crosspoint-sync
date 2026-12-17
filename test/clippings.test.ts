@@ -181,6 +181,59 @@ describe('v1 clippings sync', () => {
     }
   });
 
+  it('delivers an adopted tombstone after the canonical legacy watermark', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const filename = 'Twin deletion.epub';
+    const alias = md5Hex(filename);
+    const second = 1797422400;
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(second * 1000));
+    try {
+      const put = (document: string, items: object[]) => app.request(`/api/v1/clippings/${document}`, {
+        method: 'PUT', headers, body: JSON.stringify({ items }),
+      });
+      await put(DOC, ['one', 'two', 'three'].map(id => ({ ...CLIP, id })));
+      const before = await (await app.request(`/api/v1/clippings/${DOC}?since=0`, { headers })).json();
+      vi.setSystemTime(new Date((second + 1) * 1000));
+      await put(alias, [{ id: 'one', deleted: 1 }]);
+      const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+      db.prepare('INSERT INTO documents(user_id,document,filename,updated_at) VALUES(?,?,?,1)').run(userId, DOC, filename);
+      db.prepare('INSERT INTO progress(user_id,document,device_id,percentage,progress,updated_at) VALUES(?,?,?,0.5,?,1)')
+        .run(userId, DOC, 'reader', 'p');
+      expect(adoptFilenameTwin(db, userId, alias, filename, second + 1)).toBe(DOC);
+      const delta = await (await app.request(`/api/v1/clippings/${DOC}?since=${before.until}`, { headers })).json();
+      expect(delta.items).toContainEqual(expect.objectContaining({ id: 'one', deleted: 1 }));
+    } finally {
+      vi.useRealTimers();
+      db.close();
+    }
+  });
+
+  it('keeps the newer twin layout when reconciling a canonical web note', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const filename = 'Twin layout.epub';
+    const alias = md5Hex(filename);
+    const put = (document: string, item: object) => app.request(`/api/v1/clippings/${document}`, {
+      method: 'PUT', headers, body: JSON.stringify({ items: [item] }),
+    });
+    await put(DOC, { ...CLIP, layout_signature: 111 });
+    const before = (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0];
+    await app.request(`/api/v1/clippings/${DOC}/${CLIP.id}`, {
+      method: 'PATCH', headers, body: JSON.stringify({ note: 'Web note', revision: before.revision }),
+    });
+    await put(alias, { ...CLIP, layout_signature: 222, start_offset: 100, end_offset: 105 });
+    const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+    db.prepare('INSERT INTO documents(user_id,document,filename,updated_at) VALUES(?,?,?,1)').run(userId, DOC, filename);
+    db.prepare('INSERT INTO progress(user_id,document,device_id,percentage,progress,updated_at) VALUES(?,?,?,0.5,?,1)')
+      .run(userId, DOC, 'reader', 'p');
+    expect(adoptFilenameTwin(db, userId, alias, filename, 1)).toBe(DOC);
+    const after = (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0];
+    expect(after).toMatchObject({ note: 'Web note', layout_signature: 222, start_offset: 100, end_offset: 105 });
+    db.close();
+  });
+
   it('keeps the newer alias web note when adopting a filename twin', async () => {
     const { app, db } = makeTestApp();
     const { headers } = await registerUser(app);
