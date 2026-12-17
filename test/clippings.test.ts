@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -25,7 +25,7 @@ const CLIP = {
 };
 
 describe('v1 clippings sync', () => {
-  it('keeps a web note when the reader retries its last uploaded note, but accepts a new reader edit', async () => {
+  it('keeps a web note when the reader retries or edits an older copy', async () => {
     const { app } = makeTestApp();
     const { headers } = await registerUser(app);
     const upload = (note: string) => app.request(`/api/v1/clippings/${DOC}`, {
@@ -40,7 +40,46 @@ describe('v1 clippings sync', () => {
     expect((await upload('Reader note')).status).toBe(200);
     expect((await read()).note).toBe('Web note');
     expect((await upload('Reader edit')).status).toBe(200);
-    expect((await read()).note).toBe('Reader edit');
+    expect((await read()).note).toBe('Web note');
+  });
+
+  it('keeps a web note after another reader uploads a different baseline', async () => {
+    const { app } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const upload = (note: string) => app.request(`/api/v1/clippings/${DOC}`, {
+      method: 'PUT', headers, body: JSON.stringify({ items: [{ ...CLIP, note }] }),
+    });
+    const read = async () => (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0];
+    await upload('Reader A');
+    await upload('Reader B');
+    const before = await read();
+    await app.request(`/api/v1/clippings/${DOC}/${CLIP.id}`, {
+      method: 'PATCH', headers, body: JSON.stringify({ note: 'Web note', revision: before.revision }),
+    });
+    await upload('Reader A');
+    expect((await read()).note).toBe('Web note');
+  });
+
+  it('keeps the note delta timestamp after a reader upload in the same second', async () => {
+    const { app } = makeTestApp();
+    const { headers } = await registerUser(app);
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-16T12:00:00Z'));
+    try {
+      const upload = () => app.request(`/api/v1/clippings/${DOC}`, {
+        method: 'PUT', headers, body: JSON.stringify({ items: [{ ...CLIP, note: 'Reader note' }] }),
+      });
+      await upload();
+      const before = (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0];
+      await app.request(`/api/v1/clippings/${DOC}/${CLIP.id}`, {
+        method: 'PATCH', headers, body: JSON.stringify({ note: 'Web note', revision: before.revision }),
+      });
+      await upload();
+      const delta = await (await app.request(`/api/v1/clippings/${DOC}?since=1797422400`, { headers })).json();
+      expect(delta.items).toMatchObject([{ note: 'Web note' }]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('does not advance the revision or requeue a note when the saved value is unchanged', async () => {

@@ -326,6 +326,9 @@ export function LoadCacheProvider({ children }) {
 
 export function useLoad(fn, deps, memo, initial, { retries = 0, reportRefreshErrors = false, initialUpdatedAt } = {}) {
   const remembered = useContext(LoadCache)
+  const activeScope = useRef({ memo, generation: 0 })
+  if (activeScope.current.memo !== memo) activeScope.current = { memo, generation: activeScope.current.generation + 1 }
+  const generation = activeScope.current.generation
   // `initial` (e.g. the saved offline copy) paints right away while fn() refreshes.
   const [state, setState] = useState(() => ({
     data: (memo ? remembered?.get(memo) : null) ?? initial?.() ?? null,
@@ -364,6 +367,7 @@ export function useLoad(fn, deps, memo, initial, { retries = 0, reportRefreshErr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, tick, retries, reportRefreshErrors])
   const update = (change) => setState((current) => {
+    if (activeScope.current.generation !== generation) return current
     const data = change(current.data)
     if (memo) remembered?.set(memo, data)
     return { ...current, data }

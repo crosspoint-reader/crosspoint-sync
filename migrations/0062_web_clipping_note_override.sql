@@ -1,0 +1,1 @@
+ALTER TABLE clippings ADD COLUMN web_note_override INTEGER NOT NULL DEFAULT 0;

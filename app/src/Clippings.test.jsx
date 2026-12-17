@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 vi.hoisted(() => { window.scrollTo = vi.fn(); window.matchMedia = vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) })
-vi.mock('./api.js', () => ({ isApp: false, cached: { clippings: () => null }, api: { allClippings: vi.fn(), connectors: vi.fn(), addMicroblogClipping: vi.fn(), microblogClippingPosts: vi.fn(), recreateMicroblogPost: vi.fn(), microblogDestinations: vi.fn(), saveClippingNote: vi.fn() } }))
+vi.mock('./api.js', () => ({ isApp: false, cached: { clippings: () => null }, api: { allClippings: vi.fn(), clippings: vi.fn(), connectors: vi.fn(), addMicroblogClipping: vi.fn(), microblogClippingPosts: vi.fn(), recreateMicroblogPost: vi.fn(), microblogDestinations: vi.fn(), saveClippingNote: vi.fn() } }))
 vi.mock('./tabbar.js', () => ({ useSheet() {}, useNativeBack() {}, useNativeButton() {} }))
 vi.mock('./ui.jsx', async (original) => ({ ...await original(), Cover: () => null }))
 import Clippings from './Clippings.jsx'
@@ -100,6 +100,39 @@ it('shows the saved note even if the refresh fails', async () => {
   fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), { target: { value: 'My thought' } })
   fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
   await waitFor(() => expect(screen.getAllByText('My thought')).toHaveLength(2))
+})
+
+it('keeps a newer visible clipping when an older save response arrives late', async () => {
+  api.allClippings.mockResolvedValueOnce([{ id: 'one', document: 'book', text: 'A passage', note: 'Original', revision: 1, created_at: 1 }])
+    .mockResolvedValue([{ id: 'one', document: 'book', text: 'A passage', note: 'Newer', revision: 3, created_at: 1 }])
+  let finishSave
+  api.saveClippingNote.mockImplementationOnce(() => new Promise((resolve) => { finishSave = resolve }))
+  const view = render(<Clippings session={session} books={books} />)
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Edit note' }))[0])
+  fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), { target: { value: 'Delayed' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+  view.rerender(<Clippings session={session} books={[...books]} />)
+  await screen.findAllByText('Newer')
+  await act(async () => finishSave({ note: 'Delayed', revision: 2 }))
+  expect(screen.getAllByText('Newer')).toHaveLength(2)
+  expect(screen.queryByText('Delayed')).toBeNull()
+})
+
+it('reviews the latest saved note after a conflict while keeping the draft', async () => {
+  api.allClippings.mockResolvedValue([{ id: 'one', document: 'book', text: 'A passage', note: 'Original', revision: 1, created_at: 1 }])
+  api.saveClippingNote.mockRejectedValueOnce(Object.assign(new Error('Clipping changed'), { status: 409 }))
+    .mockResolvedValueOnce({ note: 'My draft', revision: 4 })
+  api.clippings.mockResolvedValue([{ id: 'one', note: 'Someone else wrote this', revision: 3 }])
+  render(<Clippings session={session} books={books} />)
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Edit note' }))[0])
+  fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), { target: { value: 'My draft' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+  await screen.findByRole('alert')
+  fireEvent.click(screen.getByRole('button', { name: 'Review latest note' }))
+  await screen.findByText(/Latest saved note: Someone else wrote this/)
+  expect(screen.getByRole('textbox', { name: 'Note' }).value).toBe('My draft')
+  fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+  await waitFor(() => expect(api.saveClippingNote).toHaveBeenLastCalledWith(session, 'book', 'one', 'My draft', 3))
 })
 
 it('credits CrossPaper in Markdown while leaving book clipping export unchanged', async () => {

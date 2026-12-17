@@ -296,18 +296,19 @@ export function mergedClippingsCte(documentCount = 0, byId = false): string {
       ORDER BY c.deleted DESC, c.revision DESC, c.updated_at DESC,
                (c.document = COALESCE(a.document, c.document)) DESC, c.document
     ) AS row_rank,
-    CASE WHEN c.document = COALESCE(a.document, c.document) THEN c.note
-         ELSE COALESCE(c.note, (SELECT own.note FROM clippings own
-           WHERE own.user_id = c.user_id AND own.document = a.document AND own.id = c.id)) END AS saved_note,
-    CASE WHEN c.document = COALESCE(a.document, c.document) THEN c.color
-         ELSE COALESCE(c.color, (SELECT own.color FROM clippings own
-           WHERE own.user_id = c.user_id AND own.document = a.document AND own.id = c.id)) END AS saved_color
+    COALESCE(c.note, own.note) AS saved_note,
+    COALESCE(c.color, own.color) AS saved_color,
+    CASE WHEN c.note IS NULL AND own.note IS NOT NULL THEN own.reader_note ELSE c.reader_note END AS saved_reader_note,
+    CASE WHEN c.note IS NULL AND own.note IS NOT NULL THEN own.reader_note_known ELSE c.reader_note_known END AS saved_reader_note_known,
+    CASE WHEN c.note IS NULL AND own.note IS NOT NULL THEN own.web_note_override ELSE c.web_note_override END AS saved_web_note_override
   FROM clippings c LEFT JOIN document_aliases a ON a.user_id = c.user_id AND a.alias = c.document
+  LEFT JOIN clippings own ON own.user_id = c.user_id AND own.document = a.document AND own.id = c.id
   WHERE c.user_id = ?${scope}${byId ? ' AND c.id = ?' : ''}
 ), merged AS (
   SELECT canonical_document AS document, id, spine_index, start_page, end_page, page_count,
     start_word, end_word, word_count, paragraph_index, chapter_title, text,
-    saved_note AS note, reader_note, reader_note_known, saved_color AS color, created_at, deleted,
+    saved_note AS note, saved_reader_note AS reader_note, saved_reader_note_known AS reader_note_known,
+    saved_web_note_override AS web_note_override, saved_color AS color, created_at, deleted,
     sync_updated_at AS updated_at, sync_revision AS revision, layout_signature, start_offset, end_offset,
     source_document, source_json
   FROM candidates WHERE row_rank = 1

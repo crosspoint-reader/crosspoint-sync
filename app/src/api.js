@@ -223,6 +223,7 @@ function patchCachedClippingNote(session, document, id, result) {
     let found = false
     const items = data.items.map((clip) => {
       if (clip.id !== id || (hub && clip.document !== document)) return clip
+      if ((clip.revision ?? 0) > (result.revision ?? 0)) return clip
       found = true
       return { ...clip, note: result.note, revision: result.revision }
     })

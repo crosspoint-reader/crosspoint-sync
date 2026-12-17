@@ -14,6 +14,9 @@ const resendBehavior = {
 
 export default function ClippingNoteEditor({ session, clip, onDone, onClose }) {
   const [note, setNote] = useState(clip.note ?? '')
+  const [revision, setRevision] = useState(clip.revision)
+  const [latest, setLatest] = useState(null)
+  const [conflict, setConflict] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const [services, setServices] = useState(null)
@@ -40,10 +43,28 @@ export default function ClippingNoteEditor({ session, clip, onDone, onClose }) {
     setBusy(true)
     setError(null)
     try {
-      const result = await api.saveClippingNote(session, clip.document, clip.id, note || null, clip.revision)
+      const result = await api.saveClippingNote(session, clip.document, clip.id, note || null, revision)
       onDone(result)
     } catch (err) {
       setError(err.message || 'Could not save note.')
+      if (err.status === 409) setConflict(true)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function reviewLatest() {
+    setBusy(true)
+    setError(null)
+    try {
+      const items = await api.clippings(session, clip.document)
+      const current = items.find((item) => item.id === clip.id)
+      if (!current) throw new Error('Clipping could not be found. Refresh and try again.')
+      setLatest(current.note ?? '')
+      setRevision(current.revision)
+      setConflict(false)
+    } catch (err) {
+      setError(err.message || 'Could not load the latest note.')
     } finally {
       setBusy(false)
     }
@@ -63,6 +84,8 @@ export default function ClippingNoteEditor({ session, clip, onDone, onClose }) {
         </label>
         <p className={`mt-1 text-right text-xs ${bytes > 4096 ? 'text-red-600' : 'text-stone-500'}`}>{bytes} / 4096 bytes</p>
         {error && <p role="alert" className="mt-3 text-sm text-red-600">{error}</p>}
+        {conflict && <button type="button" disabled={busy} onClick={reviewLatest} className="mt-2 text-sm font-medium text-brand-600">Review latest note</button>}
+        {latest !== null && <p className="mt-3 text-sm text-stone-600">Latest saved note: {latest || '(empty)'}. Your draft is still above; save it to replace this note.</p>}
         <div className="mt-5 grid gap-2">
           <button type="submit" disabled={busy || bytes > 4096} className="h-12 rounded-xl bg-brand-500 text-base font-semibold text-white active:bg-brand-600 disabled:opacity-60">
             {busy ? 'Saving…' : 'Save note'}

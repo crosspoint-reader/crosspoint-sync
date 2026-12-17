@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, renderHook, screen } from '@testing-library/react'
+vi.mock('./tabbar.js', () => ({ useSheet: () => {} }))
 import { LoadCacheProvider, useLoad } from './ui.jsx'
 
 afterEach(() => {
@@ -14,6 +15,25 @@ function Screen({ load }) {
 }
 
 describe('screen caches', () => {
+  it('ignores an update captured before a different document loads', async () => {
+    const updates = {}
+    function Scoped({ document }) {
+      const [data, , , , , update] = useLoad(() => Promise.resolve([document]), [document], `clips:${document}`)
+      updates[document] = update
+      return <div>{data?.[0] ?? 'Loading'}</div>
+    }
+    const view = render(<LoadCacheProvider><Scoped document="A" /></LoadCacheProvider>)
+    await screen.findByText('A')
+    const updateA = updates.A
+    view.rerender(<LoadCacheProvider><Scoped document="B" /></LoadCacheProvider>)
+    await screen.findByText('B')
+    await act(async () => updateA(() => ['stale A']))
+    expect(screen.getByText('B')).toBeTruthy()
+    view.rerender(<LoadCacheProvider><Scoped document="A" /></LoadCacheProvider>)
+    await screen.findByText('A')
+    await act(async () => updateA(() => ['obsolete A']))
+    expect(screen.getByText('A')).toBeTruthy()
+  })
   it('reuses data when revisiting a screen within the same sign-in', async () => {
     const { rerender } = render(<LoadCacheProvider><Screen load={async () => 'uxj4 data'} /></LoadCacheProvider>)
     await screen.findByText('uxj4 data')

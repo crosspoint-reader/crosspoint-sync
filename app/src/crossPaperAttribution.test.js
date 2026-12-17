@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { crossPaperCredit } from './crossPaperAttribution.js'
 import { clippingMarkdown, renderCard, shareText } from './shareCard.js'
+import parseTweet from 'twitter-text/dist/parseTweet.js'
 
 describe('CrossPaper clipping credit', () => {
   const article = { kind: 'article', title: 'Harbour watch', feed: 'Harbour Journal' }
@@ -25,6 +26,40 @@ describe('CrossPaper clipping credit', () => {
     const meta = { quote: 'A passage', title: 'CrossPaper Dec 1 2026', author: 'CrossPoint', source: article, note: 'My note' }
     expect(shareText(meta)).toBe('“A passage”\n— Harbour watch — Harbour Journal · via CrossPaper\n\nMy note')
     expect(clippingMarkdown(meta)).toBe('> A passage\n\n— Harbour watch — Harbour Journal · via CrossPaper\n\nMy note')
+  })
+
+  it('keeps the passage in short platform drafts when a long optional note is included', () => {
+    const meta = { quote: 'A passage', title: 'The Book', note: 'N'.repeat(400) }
+    const bluesky = clippingMarkdown(meta, 300, 'bluesky')
+    const x = clippingMarkdown(meta, 280, 'x')
+    expect(bluesky).toContain('> A passage\n\n— The Book')
+    expect(x).toContain('> A passage\n\n— The Book')
+    expect(Array.from(new Intl.Segmenter().segment(bluesky)).length).toBeLessThanOrEqual(300)
+    expect(parseTweet(x).weightedLength).toBeLessThanOrEqual(280)
+  })
+
+  it('fits a single over-width note token inside a share image', async () => {
+    const drawn = []
+    const ctx = {
+      fillRect() {}, save() {}, translate() {}, rotate() {}, restore() {}, beginPath() {},
+      roundRect() {}, fill() {}, clip() {}, drawImage() {},
+      fillText(text) { drawn.push(text) },
+      measureText(text) { return { width: text.length * 12 } },
+    }
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((done) => done(new Blob()))
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('No logo in test')))
+    Object.defineProperty(document, 'fonts', { configurable: true, value: { load: async () => [] } })
+    try {
+      await renderCard({ quote: 'A passage', title: 'The Book', note: 'W'.repeat(1000) })
+      const note = drawn.find((line) => line.startsWith('W'))
+      expect(note).toBeTruthy()
+      expect(ctx.measureText(note).width).toBeLessThanOrEqual(694)
+      expect(note).toContain('…')
+    } finally {
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+    }
   })
 
   it('keeps long sourced share text within the post limit and retains the marker', () => {

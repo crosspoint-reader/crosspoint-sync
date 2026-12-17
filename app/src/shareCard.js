@@ -50,6 +50,13 @@ function wrap(ctx, text, width) {
   return lines
 }
 
+function fitLine(ctx, line, width, forceEllipsis = false) {
+  if (!forceEllipsis && ctx.measureText(line).width <= width) return line
+  const parts = Array.from(graphemes.segment(line), ({ segment }) => segment)
+  while (parts.length && ctx.measureText(`${parts.join('')}…`).width > width) parts.pop()
+  return `${parts.join('').trimEnd()}…`
+}
+
 // Largest font size (68 down to 34) whose wrapped quote fits the box; beyond that, truncate.
 function fitQuote(ctx, text, width, height) {
   for (let size = 68; size >= 34; size -= 2) {
@@ -180,8 +187,7 @@ export async function renderCard({ quote, title, author, chapter, coverUrl, sour
     ctx.fillStyle = C.brand
     ctx.font = '500 30px Caveat'
     const lines = wrap(ctx, note.trim(), tw)
-    const shown = lines.slice(0, 2)
-    if (lines.length > shown.length) shown[shown.length - 1] = `${shown[shown.length - 1].replace(/\s*\S*$/, '').trimEnd()}…`
+    const shown = lines.slice(0, 2).map((line, index) => fitLine(ctx, line, tw, index === 1 && lines.length > 2))
     const noteY = y + (source ? 72 : chapter ? 48 : 42)
     shown.forEach((line, i) => ctx.fillText(line, tx, noteY + i * 32))
   }
@@ -264,6 +270,20 @@ function clippingMarkdownForX(quote, attribution, limit) {
 }
 
 export function clippingMarkdown(meta, limit = Infinity, platformId) {
+  if (Number.isFinite(limit) && meta.note?.trim()) {
+    const base = clippingMarkdown({ ...meta, note: null }, limit, platformId)
+    const note = meta.note.trim()
+    const measure = platformId === 'x'
+      ? (value) => parseTweet(value).weightedLength
+      : (value) => Array.from(graphemes.segment(value)).length
+    const room = limit - measure(base) - measure('\n\n')
+    if (room <= 0) return base
+    if (measure(note) <= room) return `${base}\n\n${note}`
+    const excerpt = platformId === 'x'
+      ? xPrefix(note, room - measure('…'))
+      : Array.from(graphemes.segment(note), ({ segment }) => segment).slice(0, room - 1).join('')
+    return excerpt ? `${base}\n\n${excerpt.trimEnd()}…` : base
+  }
   const quote = meta.quote.trim().split(/\r\n?|\n/).map((line) => line ? `> ${line}` : '>').join('\n')
   const attribution = `\n\n— ${byline(meta).replace(/\s+/g, ' ')}${meta.note?.trim() ? `\n\n${meta.note.trim()}` : ''}`
   if (platformId === 'x') return clippingMarkdownForX(quote, attribution, limit)

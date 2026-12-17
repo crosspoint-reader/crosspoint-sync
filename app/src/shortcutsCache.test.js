@@ -310,6 +310,24 @@ it('updates both cached clipping views after a successful note edit', async () =
   expect((await api.clippings(session, 'one'))[0].note).toBe('New note')
   expect((await api.allClippings(session, [book]))[0].note).toBe('New note')
 })
+it('keeps a newer clipping cache when an older PATCH response arrives late', async () => {
+  http.mockResolvedValueOnce(response({ items: [{ document: 'one', id: 'keep', text: 'Saved', note: 'Original', revision: 1 }] }))
+  await api.allClippings(session, [book])
+  http.mockResolvedValueOnce(response({ items: [{ id: 'keep', text: 'Saved', note: 'Original', revision: 1 }], more: false }))
+  await api.clippings(session, 'one')
+  let finishSave
+  http.mockImplementationOnce(() => new Promise((resolve) => { finishSave = resolve }))
+  const saving = api.saveClippingNote(session, 'one', 'keep', 'Delayed', 1)
+  http.mockResolvedValueOnce(response({ items: [{ document: 'one', id: 'keep', text: 'Saved', note: 'Newer', revision: 3 }] }))
+  await api.allClippings(session, [book])
+  http.mockResolvedValueOnce(response({ items: [{ id: 'keep', text: 'Saved', note: 'Newer', revision: 3 }], more: false }))
+  await api.clippings(session, 'one')
+  finishSave(response({ note: 'Delayed', revision: 2 }))
+  await saving
+  http.mockRejectedValue(new Error('offline'))
+  expect((await api.allClippings(session, [book]))[0]).toMatchObject({ note: 'Newer', revision: 3 })
+  expect((await api.clippings(session, 'one'))[0]).toMatchObject({ note: 'Newer', revision: 3 })
+})
 it('does not republish the old account when its clipping deletion completes after switching accounts', async () => {
   let finishDelete
   http.mockReturnValueOnce(new Promise((r) => { finishDelete = r }))

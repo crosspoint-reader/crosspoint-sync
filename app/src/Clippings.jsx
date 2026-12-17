@@ -237,7 +237,7 @@ export default function Clippings({ session, books }) {
       }} />}
       {sharing && <ClipShare session={session} book={byDoc.get(sharing.document)} clip={sharing} onClose={() => setSharing(null)} />}
       {editing && <ClippingNoteEditor session={session} clip={editing} onClose={() => setEditing(null)} onDone={(saved) => {
-        updateItems?.((current) => current?.map((clip) => clip.id === editing.id && clip.document === editing.document ? { ...clip, ...saved } : clip))
+        updateItems?.((current) => current?.map((clip) => clip.id === editing.id && clip.document === editing.document && (clip.revision ?? 0) <= (saved.revision ?? 0) ? { ...clip, ...saved } : clip))
         setEditing(null)
       }} />}
       {deleting && (

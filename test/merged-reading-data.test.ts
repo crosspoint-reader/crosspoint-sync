@@ -101,6 +101,16 @@ it('makes historical alias clippings visible in canonical/alias reads and the hu
   f.db.close();
 });
 
+it('clears an inherited reader note from an older canonical clipping', async () => {
+  const f = await mergedFixture();
+  f.seedClip(CANONICAL, 1, 0, 'Reader note');
+  f.seedClip(ALIAS, 2);
+  f.db.prepare('UPDATE clippings SET reader_note = note, reader_note_known = 1 WHERE user_id = ?').run(f.userId);
+  await f.putClip(ALIAS, { note: null });
+  expect((await f.get(`/api/v1/clippings/${CANONICAL}`)).items[0].note).toBeNull();
+  f.db.close();
+});
+
 it.each([CANONICAL, ALIAS])('respects an old tombstone at %s after a newer live copy and future uploads', async (tombstoneDoc) => {
   const f = await mergedFixture();
   const liveDoc = tombstoneDoc === CANONICAL ? ALIAS : CANONICAL;
