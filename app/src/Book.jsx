@@ -137,7 +137,7 @@ export function StarRating({ session, book, onChange }) {
           )
         })}
       </div>
-      <span aria-hidden className={`whitespace-nowrap text-sm max-[479px]:-mt-1 max-[479px]:leading-4 ${hover || value ? 'font-medium text-stone-700' : 'text-stone-500'}`}>{words}</span>
+      <span aria-hidden className={`whitespace-nowrap text-xs max-[479px]:-mt-1 max-[479px]:leading-3.5 ${hover || value ? 'font-medium text-stone-700' : 'text-stone-500'}`}>{words}</span>
       <span aria-live="polite" className="sr-only">{announce}</span>
     </div>
   )
@@ -1170,6 +1170,7 @@ const textWidth = (t) => t.replace(/[\u2e80-\uffef]/g, 'xx').length
 function titleSize(title, hasSeries) {
   const width = textWidth(title)
   const room = hasSeries ? 0 : 20
+  if (width > 130) return 'text-xs/tight md:text-lg/tight'
   if (width > 84 + room) return 'text-sm/tight md:text-xl/tight'
   if (width > 60 + room) return 'text-base/tight md:text-xl/tight'
   if (width > 44 + room) return 'text-lg/tight md:text-2xl/tight'
