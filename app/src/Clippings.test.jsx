@@ -59,6 +59,27 @@ it('updates a book memo after a note is saved from the hub', async () => {
   expect(screen.getByText('New note')).toBeTruthy()
 })
 
+it('updates the active book when a hub save completes after navigation', async () => {
+  const old = { id: 'one', document: 'book', text: 'A passage', note: 'Old note', revision: 1, created_at: 1 }
+  api.allClippings.mockResolvedValue([old])
+  api.clippings.mockResolvedValue([{ ...old }])
+  let finishSave
+  api.saveClippingNote.mockImplementation(() => new Promise((resolve) => { finishSave = resolve }))
+  function BookMemo() {
+    const [items] = useLoad(() => api.clippings(session, 'book'), [session], 'clips:book')
+    return <div>{items?.[0]?.note ?? 'Loading book memo'}</div>
+  }
+  const view = render(<LoadCacheProvider><Clippings session={session} books={books} /></LoadCacheProvider>)
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Edit note' }))[0])
+  fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), { target: { value: 'New note' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+  await waitFor(() => expect(api.saveClippingNote).toHaveBeenCalled())
+  view.rerender(<LoadCacheProvider><BookMemo /></LoadCacheProvider>)
+  await screen.findByText('Old note')
+  await act(async () => finishSave({ note: 'New note', revision: 2 }))
+  expect(screen.getByText('New note')).toBeTruthy()
+})
+
 it('closes an unsaved inline note field without changing the clipping', async () => {
   render(<Clippings session={session} books={books} />)
   fireEvent.click((await screen.findAllByRole('button', { name: 'Add note' }))[0])

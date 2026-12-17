@@ -390,11 +390,9 @@ export function DeleteClip({ session, clip, document, onDone, onClose }) {
 }
 
 function Clippings({ session, book, revision = 0 }) {
-  const [items, error, reload, , , updateItems, updateMemo] = useLoad(() => api.clippings(session, book.document), [session, book.document, revision], `clips:${book.document}`)
+  const [items, error, reload, , , , updateMemo] = useLoad(() => api.clippings(session, book.document), [session, book.document, revision], `clips:${book.document}`)
   const activeDocument = useRef(book.document)
   activeDocument.current = book.document
-  const activeUpdateItems = useRef(updateItems)
-  activeUpdateItems.current = updateItems
   const [sharing, setSharing] = useState(null)
   const [deleting, setDeleting] = useState(null)
   const [editing, setEditing] = useState(null)
@@ -402,10 +400,8 @@ function Clippings({ session, book, revision = 0 }) {
   const openNoteEditor = (clip) => setEditing({ ...clip, document: book.document, instance: ++editSequence.current })
   const savedNote = (saved, clip) => {
     const applySaved = (current) => current?.map((item) => item.id === clip.id && (item.revision ?? 0) <= (saved.revision ?? 0) ? { ...item, ...saved } : item)
-    if (clip.document === activeDocument.current) {
-      activeUpdateItems.current?.(applySaved)
-      reload()
-    } else updateMemo?.(`clips:${clip.document}`, applySaved)
+    updateMemo?.(`clips:${clip.document}`, applySaved)
+    if (clip.document === activeDocument.current) reload()
     updateMemo?.(`clippings:${session.username}`, (current) => current?.map((item) => item.id === clip.id && item.document === clip.document && (item.revision ?? 0) <= (saved.revision ?? 0) ? { ...item, ...saved } : item))
     setEditing((current) => current?.instance === clip.instance ? null : current)
   }

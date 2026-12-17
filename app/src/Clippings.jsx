@@ -73,7 +73,7 @@ function Clip({ session, clip, book, onShare, onDelete, onSaved, showBook, onMic
 }
 
 export default function Clippings({ session, books }) {
-  const [items, error, reload, , , updateItems, updateMemo] = useLoad(() => api.allClippings(session, books), [session, books], `clippings:${session.username}`, () => cached.clippings(session))
+  const [items, error, reload, , , , updateMemo] = useLoad(() => api.allClippings(session, books), [session, books], `clippings:${session.username}`, () => cached.clippings(session))
   const [connectors] = useLoad(() => api.connectors(session).then((r) => r.connectors), [session], `clipping-connectors:${session.username}`)
   const microblog = connectors?.some((c) => c.id === 'microblog' && c.linked)
   const [postData, postError, reloadPosts] = useLoad(() => microblog ? api.microblogClippingPosts(session) : Promise.resolve({ items: [] }), [session, microblog])
@@ -136,7 +136,7 @@ export default function Clippings({ session, books }) {
 
   function savedNote(clip, saved) {
     const newer = (item) => item.id === clip.id && (item.revision ?? 0) <= (saved.revision ?? 0)
-    updateItems?.((current) => current?.map((item) => newer(item) && item.document === clip.document ? { ...item, ...saved } : item))
+    updateMemo?.(`clippings:${session.username}`, (current) => current?.map((item) => newer(item) && item.document === clip.document ? { ...item, ...saved } : item))
     updateMemo?.(`clips:${clip.document}`, (current) => current?.map((item) => newer(item) ? { ...item, ...saved } : item))
   }
 

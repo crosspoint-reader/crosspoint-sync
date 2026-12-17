@@ -323,12 +323,13 @@ const LoadCache = createContext(null)
 
 // Lives with the signed-in screen tree; signing out discards every screen cache.
 export function LoadCacheProvider({ children }) {
-  const [cache] = useState(() => new Map())
-  return <LoadCache.Provider value={cache}>{children}</LoadCache.Provider>
+  const [store] = useState(() => ({ cache: new Map(), listeners: new Map() }))
+  return <LoadCache.Provider value={store}>{children}</LoadCache.Provider>
 }
 
 export function useLoad(fn, deps, memo, initial, { retries = 0, reportRefreshErrors = false, initialUpdatedAt } = {}) {
-  const remembered = useContext(LoadCache)
+  const store = useContext(LoadCache)
+  const remembered = store?.cache
   const activeScope = useRef({ memo, generation: 0 })
   if (activeScope.current.memo !== memo) activeScope.current = { memo, generation: activeScope.current.generation + 1 }
   const generation = activeScope.current.generation
@@ -341,6 +342,20 @@ export function useLoad(fn, deps, memo, initial, { retries = 0, reportRefreshErr
   }))
   const [loading, setLoading] = useState(true)
   const [tick, setTick] = useState(0)
+  useEffect(() => {
+    if (!memo || !store) return
+    const listeners = store.listeners.get(memo) ?? new Set()
+    const onChange = (data) => setState((current) => current.memo === memo ? { ...current, data } : current)
+    listeners.add(onChange)
+    store.listeners.set(memo, listeners)
+    if (state.memo === memo && state.data != null && !remembered.has(memo)) remembered.set(memo, state.data)
+    return () => {
+      listeners.delete(onChange)
+      if (!listeners.size) store.listeners.delete(memo)
+    }
+    // Subscribe once per cache key; load results and edits update the shared cache.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [store, memo])
   useEffect(() => {
     let live = true
     let timer
@@ -379,13 +394,21 @@ export function useLoad(fn, deps, memo, initial, { retries = 0, reportRefreshErr
     if (memo) remembered?.set(memo, data)
     return { ...current, memo, data }
   })
-  const updateMemo = (key, change) => setState((current) => {
-    const data = current.memo === key ? current.data : remembered?.get(key)
-    if (data == null) return current
-    const next = change(data)
-    remembered?.set(key, next)
-    return current.memo === key ? { ...current, data: next } : current
-  })
+  const updateMemo = (key, change) => {
+    const data = remembered?.get(key)
+    if (data != null) {
+      const next = change(data)
+      remembered.set(key, next)
+      for (const listener of store.listeners.get(key) ?? []) listener(next)
+      return
+    }
+    setState((current) => {
+      if (current.memo !== key || current.data == null) return current
+      const next = change(current.data)
+      remembered?.set(key, next)
+      return { ...current, data: next }
+    })
+  }
   const shown = state.memo === memo ? state : { data: (memo ? remembered?.get(memo) : null) ?? null, error: null, updatedAt: null }
   return [shown.data, shown.error, () => setTick((t) => t + 1), loading, shown.updatedAt, update, updateMemo]
 }
