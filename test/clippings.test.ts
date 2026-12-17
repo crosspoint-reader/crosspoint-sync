@@ -129,8 +129,60 @@ describe('v1 clippings sync', () => {
     expect(adoptFilenameTwin(db, userId, alias, filename, 1)).toBe(DOC);
     const read = async () => (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0];
     expect((await read()).note).toBe('Web note');
+    const revision = (await read()).revision;
+    const saved = await app.request(`/api/v1/clippings/${DOC}/${CLIP.id}`, {
+      method: 'PATCH', headers, body: JSON.stringify({ note: 'Stale reader note', revision }),
+    });
+    expect(saved.status).toBe(200);
+    expect((await read()).note).toBe('Stale reader note');
     await put(alias, 'Stale reader note');
-    expect((await read()).note).toBe('Web note');
+    expect((await read()).note).toBe('Stale reader note');
+  });
+
+  it('advances a family note edit beyond the latest alias timestamp', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const alias = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const put = (document: string, note: string) => app.request(`/api/v1/clippings/${document}`, {
+      method: 'PUT', headers, body: JSON.stringify({ items: [{ ...CLIP, note }] }),
+    });
+    await put(DOC, 'Canonical');
+    await put(alias, 'Alias');
+    db.prepare('INSERT INTO document_aliases(user_id,alias,document,created_at) SELECT id,?,?,1 FROM users').run(alias, DOC);
+    const future = Math.floor(Date.now() / 1000) + 100;
+    db.prepare('UPDATE clippings SET updated_at = ? WHERE document = ?').run(future, DOC);
+    db.prepare('UPDATE clippings SET updated_at = 100 WHERE document = ?').run(alias);
+    const before = (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0];
+    const saved = await app.request(`/api/v1/clippings/${DOC}/${CLIP.id}`, {
+      method: 'PATCH', headers, body: JSON.stringify({ note: 'Web edit', revision: before.revision }),
+    });
+    expect(saved.status).toBe(200);
+    const delta = await (await app.request(`/api/v1/clippings/${DOC}?since=${future}`, { headers })).json();
+    expect(delta.items).toMatchObject([{ note: 'Web edit' }]);
+  });
+
+  it('places a new clipping after an already issued logical cursor', async () => {
+    const { app } = makeTestApp();
+    const { headers } = await registerUser(app);
+    vi.useFakeTimers();
+    const second = 1797422400;
+    vi.setSystemTime(new Date(second * 1000));
+    try {
+      const put = (items: object[]) => app.request(`/api/v1/clippings/${DOC}`, {
+        method: 'PUT', headers, body: JSON.stringify({ items }),
+      });
+      const first = [{ ...CLIP, id: 'first' }, { ...CLIP, id: 'second' }];
+      await put(first);
+      await put(first);
+      const page = await (await app.request(`/api/v1/clippings/${DOC}?since=0&limit=1`, { headers })).json();
+      expect(page.more).toBe(true);
+      vi.setSystemTime(new Date((second + 1) * 1000));
+      await put([{ ...CLIP, id: 'new' }]);
+      const next = await (await app.request(`/api/v1/clippings/${DOC}?since=${page.until}`, { headers })).json();
+      expect(next.items.some((item: { id: string }) => item.id === 'new')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('does not advance the revision or requeue a note when the saved value is unchanged', async () => {

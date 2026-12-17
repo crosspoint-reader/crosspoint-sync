@@ -164,12 +164,16 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
     const userId = c.get('user').id;
     const canonical = resolveDocument(db, userId, document);
     const documents = clippingDocuments(db, userId, canonical);
+    const familyTimestamp = db.prepare(`SELECT MAX(updated_at) AS latest FROM clippings
+      WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})`);
     let editedDocument: string | null = null;
     let result: { status: 200 | 404 | 409; body: { message: string } | { note: string | null; revision: number } } =
       { status: 404, body: { message: 'Clipping not found' } };
     withTransaction(db, () => {
       const row = db.prepare(`${mergedClippingsCte(documents.length, true)}
-        SELECT candidates.document, candidates.sync_revision AS revision, candidates.deleted, candidates.saved_note AS note
+        SELECT candidates.document, candidates.sync_revision AS revision, candidates.deleted,
+          CASE WHEN candidates.family_web_note_override = 1 THEN candidates.family_web_note
+               ELSE candidates.saved_note END AS note
         FROM candidates WHERE row_rank = 1`)
         .get(userId, ...documents, id) as { document: string; revision: number; deleted: number; note: string | null } | undefined;
       if (!row || row.deleted) return;
@@ -189,7 +193,8 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
                   WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')}) AND id = ? AND deleted = 0`)
         .run(value, row.note, userId, ...documents, id);
       db.prepare('UPDATE clippings SET note = ?, updated_at = MAX(updated_at + 1, ?), revision = ? WHERE user_id = ? AND document = ? AND id = ?')
-        .run(value, nowSeconds(), nextRevision, userId, row.document, id);
+        .run(value, Math.max(nowSeconds(), ((familyTimestamp.get(userId, ...documents) as { latest: number | null }).latest ?? 0) + 1),
+          nextRevision, userId, row.document, id);
       editedDocument = row.document;
       result = { status: 200, body: { note: value, revision: nextRevision } };
     });
@@ -231,6 +236,10 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
     const now = nowSeconds();
     const documents = clippingDocuments(db, user.id, canonical);
     const readPrevious = db.prepare(`${mergedClippingsCte(documents.length, true)} SELECT * FROM merged`);
+    const familyTimestamp = db.prepare(`SELECT MAX(updated_at) AS latest FROM clippings
+      WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})`);
+    const nextUpdatedAt = () => Math.max(now,
+      ((familyTimestamp.get(user.id, ...documents) as { latest: number | null }).latest ?? 0) + 1);
 
     const bumpRevision = db.prepare('UPDATE clipping_sync_clock SET revision = revision + 1 WHERE id = 1');
     const upsert = db.prepare(
@@ -291,8 +300,7 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
       const id = o.id;
       if (o.deleted === 1 || o.deleted === true) {
         ops.push(() => {
-          const previous = readPrevious.get(user.id, ...documents, id) as ClippingRow | undefined;
-          tombstone.run(user.id, canonical, id, Math.max(now, (previous?.updated_at ?? 0) + 1));
+          tombstone.run(user.id, canonical, id, nextUpdatedAt());
         });
         continue;
       }
@@ -349,7 +357,7 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
           startWord, endWord, words, para, chapter, text,
           savedNote, readerNote, hasNote ? 1 : (previous?.reader_note_known ?? 0), previous?.web_note_override ?? 0,
           Object.hasOwn(o, 'color') ? color : (previous?.color ?? null),
-          createdAt || now, now, layoutSignature, startOffset, endOffset,
+          createdAt || now, nextUpdatedAt(), layoutSignature, startOffset, endOffset,
           document, source ? JSON.stringify(source) : null, 1
         );
         if (result.changes) highlightIds.add(id);
