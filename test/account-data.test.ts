@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ACCOUNT_TABLES } from '../src/models/account-data.js';
+import { md5Hex } from '../src/auth/password.js';
+import { adoptFilenameTwin } from '../src/models/merge.js';
 import { seedStatsCounters } from '../src/models/stats-counters.js';
 import { DOC, makeTestApp, registerUser } from './helpers.js';
 
@@ -28,6 +30,30 @@ const archiveOf = async (s: Awaited<ReturnType<typeof fixture>>) => (await s.app
 const restore = (s: Awaited<ReturnType<typeof fixture>>, archive: unknown, mode = 'empty') => s.app.request('/api/v1/account/import', { method: 'POST', headers: s.headers, body: JSON.stringify({ archive, mode }) });
 
 describe('account migration', () => {
+  it('keeps a post-restore web note newer than protected notes from the archive', async () => {
+    const source = await fixture();
+    await seed(source);
+    const alias = md5Hex('book.epub');
+    source.db.prepare(`UPDATE clippings SET note = 'Canonical old', web_note_override = 1,
+      web_note_revision = 100 WHERE user_id = ? AND document = ? AND id = 'clip'`).run(source.id, DOC);
+    source.db.prepare(`INSERT INTO clippings
+      (user_id, document, id, text, note, web_note_override, web_note_revision, updated_at)
+      VALUES (?, ?, 'clip', 'A highlight', 'Alias old', 1, 102, 1)`).run(source.id, alias);
+    const archive = await archiveOf(source);
+    const target = await fixture();
+    expect((await restore(target, archive)).status).toBe(200);
+    const before = await (await target.app.request(`/api/v1/clippings/${DOC}`, { headers: target.headers })).json();
+    const saved = await target.app.request(`/api/v1/clippings/${DOC}/clip`, {
+      method: 'PATCH', headers: target.headers,
+      body: JSON.stringify({ note: 'New web note', revision: before.items[0].revision }),
+    });
+    expect(saved.status).toBe(200);
+    expect(adoptFilenameTwin(target.db, target.id, alias, 'book.epub', 1)).toBe(DOC);
+    const after = await (await target.app.request(`/api/v1/clippings/${DOC}`, { headers: target.headers })).json();
+    expect(after.items[0].note).toBe('New web note');
+    source.db.close(); target.db.close();
+  });
+
   it('round trips clipping credit and clears temporary delivery snapshots on replacement', async () => {
     const source = await fixture();
     source.db.prepare('INSERT INTO clippings(user_id,document,id,text,source_document,source_json,updated_at) VALUES(?,?,?,?,?,?,1)')

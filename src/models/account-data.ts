@@ -109,6 +109,9 @@ export function importAccountData(db: DB, userId: number, input: unknown, replac
     }
     for (const item of seen) checked.add(item);
   }
+  const clippingRows = data.clippings as Row[];
+  const newestImportedNote = clippingRows.reduce((latest, row) => row.web_note_override === 1
+    ? Math.max(latest, Number(row.web_note_revision ?? 0)) : latest, 0);
   withTransaction(db, () => {
     const existing = ACCOUNT_TABLES.some(table => db.prepare(`SELECT 1 FROM ${table} WHERE user_id = ? LIMIT 1`).get(userId));
     if (existing && !replace) throw new AccountImportError('This account already has reading data. Export a backup, then choose Replace existing data to continue.', 409);
@@ -116,6 +119,13 @@ export function importAccountData(db: DB, userId: number, input: unknown, replac
     for (const table of ['connector_queue', 'connector_matches', 'epub_maps', 'crosspaper_deliveries', ...ACCOUNT_TABLES.slice().reverse()]) {
       db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(userId);
     }
+    // Imported note versions retain their order. Reserve them in this server's
+    // clipping clock before assigning new revisions, so later edits always win.
+    const clock = db.prepare('SELECT revision FROM clipping_sync_clock WHERE id = 1').get() as { revision: number };
+    if (Math.max(clock.revision, newestImportedNote) > Number.MAX_SAFE_INTEGER - clippingRows.length - 1) {
+      throw new AccountImportError('Clipping revisions exceed the supported range.');
+    }
+    db.prepare('UPDATE clipping_sync_clock SET revision = MAX(revision, ?) WHERE id = 1').run(newestImportedNote);
     try {
       for (const table of ACCOUNT_TABLES) {
         for (const source of data[table] as Row[]) {

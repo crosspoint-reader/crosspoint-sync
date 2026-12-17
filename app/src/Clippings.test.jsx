@@ -7,6 +7,7 @@ vi.mock('./tabbar.js', () => ({ useSheet() {}, useNativeBack() {}, useNativeButt
 vi.mock('./ui.jsx', async (original) => ({ ...await original(), Cover: () => null }))
 import Clippings from './Clippings.jsx'
 import { api } from './api.js'
+import { LoadCacheProvider, useLoad } from './ui.jsx'
 
 const session = { server: 'https://sync.test', username: 'reader', key: 'secret' }
 const books = [{ document: 'book', title: 'Test book', author: 'An author', cover_url: '/cover.jpg' }]
@@ -36,6 +37,26 @@ it('adds a note to a clipping and refreshes both copies of it', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
   await waitFor(() => expect(api.saveClippingNote).toHaveBeenCalledWith(session, 'book', 'one', 'My thought', 1))
   await waitFor(() => expect(screen.getAllByText('My thought')).toHaveLength(2))
+})
+
+it('updates a book memo after a note is saved from the hub', async () => {
+  api.clippings.mockResolvedValueOnce([{ id: 'one', text: 'A passage', note: 'Old note', revision: 1, created_at: 1 }])
+    .mockImplementation(() => new Promise(() => {}))
+  api.allClippings.mockResolvedValue([{ id: 'one', document: 'book', text: 'A passage', note: 'Old note', revision: 1, created_at: 1 }])
+  api.saveClippingNote.mockResolvedValue({ note: 'New note', revision: 2 })
+  function BookMemo() {
+    const [items] = useLoad(() => api.clippings(session, 'book'), [session], 'clips:book')
+    return <div>{items?.[0]?.note ?? 'Loading book memo'}</div>
+  }
+  const view = render(<LoadCacheProvider><BookMemo /></LoadCacheProvider>)
+  await screen.findByText('Old note')
+  view.rerender(<LoadCacheProvider><Clippings session={session} books={books} /></LoadCacheProvider>)
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Edit note' }))[0])
+  fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), { target: { value: 'New note' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+  await waitFor(() => expect(screen.getAllByText('New note')).toHaveLength(2))
+  view.rerender(<LoadCacheProvider><BookMemo /></LoadCacheProvider>)
+  expect(screen.getByText('New note')).toBeTruthy()
 })
 
 it('closes an unsaved inline note field without changing the clipping', async () => {

@@ -135,9 +135,9 @@ export default function Clippings({ session, books }) {
   }
 
   function savedNote(clip, saved) {
-    const applySaved = (current) => current?.map((item) => item.id === clip.id && item.document === clip.document && (item.revision ?? 0) <= (saved.revision ?? 0) ? { ...item, ...saved } : item)
-    updateItems?.(applySaved)
-    updateMemo?.(`clips:${clip.document}`, applySaved)
+    const newer = (item) => item.id === clip.id && (item.revision ?? 0) <= (saved.revision ?? 0)
+    updateItems?.((current) => current?.map((item) => newer(item) && item.document === clip.document ? { ...item, ...saved } : item))
+    updateMemo?.(`clips:${clip.document}`, (current) => current?.map((item) => newer(item) ? { ...item, ...saved } : item))
   }
 
   return (
