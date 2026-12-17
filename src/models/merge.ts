@@ -314,6 +314,23 @@ export function mergeDocuments(
       copyClippingNote.run(clipping.note, clipping.reader_note, clipping.reader_note_known,
         clipping.web_note_revision, Math.max(now, latest + 1), userId, into, clipping.id);
     }
+    const sourceDeletes = db.prepare(`SELECT kept.id FROM clippings AS kept
+      JOIN clippings AS old ON old.user_id = kept.user_id AND old.document = ? AND old.id = kept.id
+      WHERE kept.user_id = ? AND kept.document = ? AND kept.deleted = 0 AND old.deleted = 1
+      ORDER BY kept.id`).all(from, userId, into) as unknown as { id: string }[];
+    const deleteClipping = db.prepare(`UPDATE clippings SET deleted = 1,
+      revision = (SELECT revision FROM clipping_sync_clock WHERE id = 1),
+      updated_at = MAX(updated_at + 1, ?)
+      WHERE user_id = ? AND document = ? AND id = ?`);
+    for (const clipping of sourceDeletes) {
+      bumpClippingRevision.run();
+      const latest = (latestClippingTimestamp.get(userId, from, into) as { timestamp: number | null }).timestamp ?? 0;
+      deleteClipping.run(Math.max(now, latest + 1), userId, into, clipping.id);
+    }
+    const movedClippings = db.prepare(`SELECT old.id FROM clippings AS old
+      LEFT JOIN clippings AS kept ON kept.user_id = old.user_id AND kept.document = ? AND kept.id = old.id
+      WHERE old.user_id = ? AND old.document = ? AND kept.id IS NULL
+      ORDER BY old.id`).all(into, userId, from) as unknown as { id: string }[];
     // Uniquely-keyed side tables: move what fits, drop the (rare) conflicts.
     for (const table of ['bookmarks', 'clippings', 'connector_matches', 'connector_queue']) {
       db.prepare(`UPDATE OR IGNORE ${table} SET document = ? WHERE user_id = ? AND document = ?`).run(
@@ -322,6 +339,17 @@ export function mergeDocuments(
         from
       );
       db.prepare(`DELETE FROM ${table} WHERE user_id = ? AND document = ?`).run(userId, from);
+    }
+    // Moving an otherwise unique row changes what the canonical document
+    // exposes, so existing revision and time cursors need a fresh version.
+    const stampMovedClipping = db.prepare(`UPDATE clippings SET
+      revision = (SELECT revision FROM clipping_sync_clock WHERE id = 1),
+      updated_at = MAX(updated_at + 1, ?)
+      WHERE user_id = ? AND document = ? AND id = ?`);
+    for (const clipping of movedClippings) {
+      bumpClippingRevision.run();
+      const latest = (latestClippingTimestamp.get(userId, from, into) as { timestamp: number | null }).timestamp ?? 0;
+      stampMovedClipping.run(Math.max(now, latest + 1), userId, into, clipping.id);
     }
 
     // Flatten chains (anything aliased to `from` now points at `into`; its

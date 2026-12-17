@@ -277,6 +277,40 @@ describe('v1 clippings sync', () => {
     db.close();
   });
 
+  it('delivers source-only clippings after a manual merge cursor', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const alias = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const put = (document: string, id: string) => app.request(`/api/v1/clippings/${document}`, {
+      method: 'PUT', headers, body: JSON.stringify({ items: [{ ...CLIP, id }] }),
+    });
+    await put(alias, 'source-only');
+    await put(DOC, 'canonical');
+    const before = (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0];
+    const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+    mergeDocuments(db, userId, alias, DOC, Math.floor(Date.now() / 1000));
+    const delta = await (await app.request(`/api/v1/clippings/${DOC}?cursor=${before.revision}`, { headers })).json();
+    expect(delta.items).toContainEqual(expect.objectContaining({ id: 'source-only' }));
+    db.close();
+  });
+
+  it('preserves a source deletion over a live canonical clipping in a manual merge', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const alias = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const put = (document: string, items: object[]) => app.request(`/api/v1/clippings/${document}`, {
+      method: 'PUT', headers, body: JSON.stringify({ items }),
+    });
+    await put(alias, [{ id: CLIP.id, deleted: 1 }]);
+    await put(DOC, [{ ...CLIP }]);
+    const before = (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0];
+    const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+    mergeDocuments(db, userId, alias, DOC, Math.floor(Date.now() / 1000));
+    const delta = await (await app.request(`/api/v1/clippings/${DOC}?cursor=${before.revision}`, { headers })).json();
+    expect(delta.items).toContainEqual(expect.objectContaining({ id: CLIP.id, deleted: 1 }));
+    db.close();
+  });
+
   it('keeps the newer twin layout when reconciling a canonical web note', async () => {
     const { app, db } = makeTestApp();
     const { headers } = await registerUser(app);
