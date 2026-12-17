@@ -40,6 +40,25 @@ describe('screen caches', () => {
     expect(screen.getByText('Updated A')).toBeTruthy()
   })
 
+  it('updates a saved document cache while a different document is visible', async () => {
+    let updateSaved
+    let aLoads = 0
+    function Scoped({ document }) {
+      const [data, , , , , , updateMemo] = useLoad(() => document === 'A'
+        ? (++aLoads === 1 ? Promise.resolve(['Old A']) : pending())
+        : Promise.resolve(['B']), [document], `clips:${document}`)
+      if (document === 'A') updateSaved = updateMemo
+      return <div>{data?.[0] ?? 'Loading'}</div>
+    }
+    const view = render(<LoadCacheProvider><Scoped document="A" /></LoadCacheProvider>)
+    await screen.findByText('Old A')
+    view.rerender(<LoadCacheProvider><Scoped document="B" /></LoadCacheProvider>)
+    await screen.findByText('B')
+    await act(async () => updateSaved('clips:A', () => ['Saved A']))
+    view.rerender(<LoadCacheProvider><Scoped document="A" /></LoadCacheProvider>)
+    expect(screen.getByText('Saved A')).toBeTruthy()
+  })
+
   it('ignores an update captured before a different document loads', async () => {
     const updates = {}
     function Scoped({ document }) {

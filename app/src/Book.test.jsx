@@ -7,8 +7,8 @@ vi.hoisted(() => {
 })
 vi.mock('./api.js', () => ({ isApp: false, untitled: (b) => !b.title && !b.filename, api: { setStatus: vi.fn(), setRating: vi.fn(), merge: vi.fn(), unmerge: vi.fn(), removeBook: vi.fn(), syncBook: vi.fn(), setInfo: vi.fn(), saveClippingNote: vi.fn(), connectors: vi.fn().mockResolvedValue({ connectors: [] }) } }))
 const loads = vi.hoisted(() => ({}))
-const loadActions = vi.hoisted(() => ({ updates: {}, reloads: {} }))
-vi.mock('./ui.jsx', async (original) => ({ ...await original(), useLoad: (fn, deps, memo) => [loads[memo] ?? null, null, loadActions.reloads[memo] ?? vi.fn(), false, null, loadActions.updates[memo] ?? vi.fn()] }))
+const loadActions = vi.hoisted(() => ({ updates: {}, reloads: {}, cacheUpdate: null }))
+vi.mock('./ui.jsx', async (original) => ({ ...await original(), useLoad: (fn, deps, memo) => [loads[memo] ?? null, null, loadActions.reloads[memo] ?? vi.fn(), false, null, loadActions.updates[memo] ?? vi.fn(), loadActions.cacheUpdate ?? vi.fn()] }))
 vi.mock('./tabbar.js', () => ({ useSheet() {}, useNativeBack() {}, useNativeButton() {} }))
 vi.mock('./SpotifyCard.jsx', () => ({ default: () => null }))
 import Book, { ClipShare } from './Book.jsx'
@@ -34,6 +34,8 @@ it('does not apply a saved note to another book with the same clipping ID', asyn
   loads['clips:other'] = [{ id: 'one', text: 'Other passage', note: 'Other', revision: 1, created_at: 1 }]
   const updateOther = vi.fn()
   loadActions.updates['clips:other'] = updateOther
+  const cacheUpdate = vi.fn()
+  loadActions.cacheUpdate = cacheUpdate
   api.connectors.mockResolvedValue({ connectors: [] })
   api.saveClippingNote.mockResolvedValue({ note: 'Saved for A', revision: 2 })
   const view = render(<Book session={{}} book={book} books={[book, otherBook]} onChange={vi.fn()} />)
@@ -44,7 +46,9 @@ it('does not apply a saved note to another book with the same clipping ID', asyn
   await waitFor(() => expect(api.saveClippingNote).toHaveBeenCalledOnce())
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(updateOther).not.toHaveBeenCalled()
-  delete loads['clips:book']; delete loads['clips:other']; delete loadActions.updates['clips:other']
+  expect(cacheUpdate).toHaveBeenCalledWith('clips:book', expect.any(Function))
+  expect(cacheUpdate.mock.calls[0][1](loads['clips:book'])[0]).toMatchObject({ note: 'Saved for A', revision: 2 })
+  delete loads['clips:book']; delete loads['clips:other']; delete loadActions.updates['clips:other']; loadActions.cacheUpdate = null
 })
 
 it('refreshes the saved book after returning to it during a pending save', async () => {

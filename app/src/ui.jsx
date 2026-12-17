@@ -379,8 +379,15 @@ export function useLoad(fn, deps, memo, initial, { retries = 0, reportRefreshErr
     if (memo) remembered?.set(memo, data)
     return { ...current, memo, data }
   })
+  const updateMemo = (key, change) => setState((current) => {
+    const data = current.memo === key ? current.data : remembered?.get(key)
+    if (data == null) return current
+    const next = change(data)
+    remembered?.set(key, next)
+    return current.memo === key ? { ...current, data: next } : current
+  })
   const shown = state.memo === memo ? state : { data: (memo ? remembered?.get(memo) : null) ?? null, error: null, updatedAt: null }
-  return [shown.data, shown.error, () => setTick((t) => t + 1), loading, shown.updatedAt, update]
+  return [shown.data, shown.error, () => setTick((t) => t + 1), loading, shown.updatedAt, update, updateMemo]
 }
 
 export function duration(seconds) {
