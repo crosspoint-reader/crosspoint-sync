@@ -257,12 +257,7 @@ export function progressRoutes(db: DB, refreshProgress: ProgressRefresh = async 
     }
     const user = c.get('user');
     const canonical = resolveDocument(db, user.id, document);
-    try {
-      await refreshProgress(user.id, canonical);
-    } catch (error) {
-      const status = error instanceof Error && error.name === 'TimeoutError' ? 504 : 502;
-      return c.json({ code: 2003, message: 'BookFusion progress refresh failed' }, status);
-    }
+    await refreshProgress(user.id, canonical);
     autoPause(db, { userId: user.id, document: canonical });
     const rows = db
       .prepare(

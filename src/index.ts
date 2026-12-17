@@ -1,3 +1,4 @@
+import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
 import { fromEnv } from './config.js';
@@ -11,6 +12,10 @@ import { autoPause } from './models/pause.js';
 import { pruneCrossPaperDeliveries } from './models/crosspaper-attribution.js';
 import { backfillCrossPaperAttribution } from './routes/kosync.js';
 import { threshold, watchEventLoop } from './request-timing.js';
+
+// Node gives each address of a host 250ms to connect before trying the next. One lost packet or a
+// busy moment here exceeds that, and where IPv6 is unroutable the request then fails (ETIMEDOUT).
+setDefaultAutoSelectFamilyAttemptTimeout(2000);
 
 const DATABASE_PATH = process.env.DATABASE_PATH ?? '/data/crosspoint.db';
 const PORT = Number(process.env.PORT ?? 8080);

@@ -347,7 +347,7 @@ function patchCachedBook(session, document, field, result) {
   }
   const fields = field === 'info'
     ? ['title', 'author', 'language', 'cover_url', 'page_count', 'genres', 'moods', 'content_warnings', 'series', 'series_position', 'release_year']
-    : field === 'status' ? ['status', 'status_at'] : ['status']
+    : field === 'status' ? ['status', 'status_at'] : field === 'rating' ? ['user_rating'] : ['status']
   const patch = Object.fromEntries(fields.filter((f) => Object.hasOwn(result, f) && (f !== 'status' || result[f] !== null)).map((f) => [f, result[f]]))
   const items = progress.items.map((b) => {
     if (b.document !== document) return b
@@ -879,6 +879,7 @@ export const api = {
     return result
   },
   setStatus: (s, doc, status) => editBook(s, doc, 'status', { status }),
+  setRating: (s, doc, rating) => editBook(s, doc, 'rating', { rating }),
   async clippings(s, doc, { syncShortcuts = true, requireOnline = false } = {}) {
     const version = sessionVersion
     const reading = readingVersion

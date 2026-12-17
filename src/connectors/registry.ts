@@ -58,6 +58,11 @@ export const fetchTransport: HttpTransport = async (url, init) => {
   let res: Response;
   try {
     res = await fetch(url, { ...init, signal: init.signal ? AbortSignal.any([init.signal, waiting.signal]) : waiting.signal });
+  } catch (err) {
+    // Node says only "fetch failed"; the reason (ECONNRESET, a TLS or parse error) is in the cause.
+    const cause = (err as { cause?: { code?: string; message?: string } }).cause;
+    if (err instanceof TypeError && cause) err.message += ` (${cause.code ?? cause.message} from ${new URL(url).host})`;
+    throw err;
   } finally {
     clearTimeout(timer);
   }

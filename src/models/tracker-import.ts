@@ -7,6 +7,11 @@ import { parseCalendarDate, STATUSES } from '../routes/v1/documents.js';
 const fail = (message: string): never => { throw new AccountImportError(message); };
 const normalized = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 type Status = typeof STATUSES[number];
+/** A personal star rating: 0 to 5, at most two decimals (StoryGraph rates in quarters). */
+export function isValidRating(n: number): boolean {
+  return Number.isFinite(n) && n >= 0 && n <= 5 && Math.abs(Math.round(n * 100) - n * 100) < 1e-9 // 4.02 * 100 is 401.99999999999994;
+}
+
 type TrackerBook = { source_id: string; title: string; author: string; isbn: string | null; user_rating: number | null;
   page_count: number | null; status: Status; start_date: string | null; finished_date: string | null };
 export type Tracker = { source: 'Goodreads' | 'StoryGraph'; books: TrackerBook[]; skipped: number; warnings: string[] };
@@ -114,8 +119,8 @@ export function readTrackerCsv(bytes: Buffer): Tracker {
     if (Number(r['Read Count']) > 1) warnings.add('For reread books, only the latest available reading period is imported.');
     if (status !== 'finished') finished_date = null;
     const rawRating = (source === 'Goodreads' ? r['My Rating'] : r['Star Rating']) || '';
-    const user_rating = rawRating && !(source === 'Goodreads' && Number(rawRating) === 0) ? Number(rawRating) : null;
-    if (user_rating !== null && (!/^\d(?:\.\d{1,2})?$/.test(rawRating) || user_rating < 0 || user_rating > 5)) fail(`Invalid rating on CSV row ${index + 2}.`);
+    const user_rating = rawRating && Number(rawRating) !== 0 ? Number(rawRating) : null; // 0 is "not rated" in Goodreads and StoryGraph
+    if (user_rating !== null && (!/^\d(?:\.\d{1,2})?$/.test(rawRating) || !isValidRating(user_rating))) fail(`Invalid rating on CSV row ${index + 2}.`);
     const rawPages = r['Number of Pages'] || '';
     const page_count = rawPages ? Number(rawPages) : null;
     if (page_count !== null && (!/^\d+$/.test(rawPages) || !Number.isSafeInteger(page_count) || page_count > 1_000_000)) fail(`Invalid page count on CSV row ${index + 2}.`);

@@ -44,16 +44,20 @@ const sync = () => {
 // Components have no hide, so they are removed and recreated around sheets.
 const buttons = new Map() // id -> { sfSymbol, anchor, click, select, menu, shown }
 let listening = false
+// One at a time: the plugin runs calls in parallel, and buttons on the same side are
+// placed in the order they arrive (trailing ones from the right edge inwards).
+let queue = Promise.resolve()
+const inOrder = (call) => { queue = queue.then(call).catch(() => {}) }
 function syncButtons(show) {
   if (!ready) return
   for (const [id, b] of buttons) {
     if (show && !b.shown) {
       b.shown = true
       const props = { sfSymbol: b.sfSymbol, label: b.label, ...(b.menu?.length ? { menu: b.menu } : {}) }
-      createComponent({ id, kind: 'button', navigation: b.anchor === 'topLeading' ? 'leading' : 'trailing', props }).catch(() => {})
+      inOrder(() => createComponent({ id, kind: 'button', navigation: b.anchor === 'topLeading' ? 'leading' : 'trailing', props }))
     } else if (!show && b.shown) {
       b.shown = false
-      removeComponent(id).catch(() => {})
+      inOrder(() => removeComponent(id))
     }
   }
 }
@@ -79,7 +83,7 @@ export function useNativeButton(id, { sfSymbol, anchor, label = id, menu }, onCl
     buttons.set(id, { sfSymbol, anchor, label, menu: JSON.parse(menuKey), click: () => click.current(), select: (item) => select.current?.(item), shown: false })
     syncButtons(sheets === 0)
     return () => {
-      if (buttons.get(id)?.shown) removeComponent(id).catch(() => {})
+      if (buttons.get(id)?.shown) inOrder(() => removeComponent(id))
       buttons.delete(id)
     }
     // The menu is updated in place below, not by recreating the button.
@@ -90,7 +94,7 @@ export function useNativeButton(id, { sfSymbol, anchor, label = id, menu }, onCl
     if (!b || JSON.stringify(b.menu ?? []) === menuKey) return
     b.menu = JSON.parse(menuKey)
     // An empty list clears the menu so taps click again.
-    if (b.shown) updateComponent(id, { menu: b.menu }).catch(() => {})
+    if (b.shown) inOrder(() => updateComponent(id, { menu: b.menu }))
   }, [id, menuKey])
 }
 

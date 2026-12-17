@@ -20,11 +20,15 @@ export function autoPauseDays(db: DB, userId: number): number {
  * one book; all users when userId is omitted (the daily sweep).
  */
 export function autoPause(db: DB, opts: { userId?: number; document?: string } = {}, now = nowSeconds()): number {
+  // Plain equality only: "? IS NULL OR col = ?" makes SQLite scan all of progress_log on every call.
+  const scope: [string, number | string][] = [];
+  if (opts.userId != null) scope.push(['l.user_id = ?', opts.userId]);
+  if (opts.document != null) scope.push(['l.document = ?', opts.document]);
   const changed = db.prepare(
     `INSERT INTO documents (user_id, document, status, status_at, pause_reason, updated_at)
      SELECT l.user_id, l.document, 'paused', ?, 'auto', ?
        FROM progress_log l
-      WHERE (? IS NULL OR l.user_id = ?) AND (? IS NULL OR l.document = ?)
+      ${scope.length ? 'WHERE ' + scope.map(([sql]) => sql).join(' AND ') : ''}
       GROUP BY l.user_id, l.document
      HAVING ${daysSql('l.user_id')} > 0
         AND MAX(l.at) < ? - ${daysSql('l.user_id')} * 86400
@@ -35,7 +39,7 @@ export function autoPause(db: DB, opts: { userId?: number; document?: string } =
        status = 'paused', status_at = excluded.status_at, pause_reason = 'auto'
       WHERE documents.status IS NULL OR documents.status = 'reading'
      RETURNING user_id, document`
-  ).all(now, now, opts.userId ?? null, opts.userId ?? null, opts.document ?? null, opts.document ?? null, now) as { user_id: number; document: string }[];
+  ).all(now, now, ...scope.map(([, value]) => value), now) as { user_id: number; document: string }[];
   for (const r of changed) fanOutStatus(db, r.user_id, r.document, now);
   return changed.length;
 }

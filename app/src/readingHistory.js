@@ -46,6 +46,20 @@ export function readingStreak(summary, activity) {
 }
 
 // Longest run across all known dates, including sync/chosen dates older than the device window.
+// The longest stretch of consecutive YYYY-MM-DD days, as its list of days.
+export function longestRun(days) {
+  let best = []
+  let run = []
+  let prev = null
+  for (const day of [...days].sort()) {
+    const t = new Date(`${day}T12:00`).getTime()
+    run = prev !== null && Math.round((t - prev) / 86400000) === 1 ? [...run, day] : [day]
+    if (run.length > best.length) best = run
+    prev = t
+  }
+  return best
+}
+
 export function longestReadingStreak(summary, activity) {
   if (!hasDatedHistory(summary, activity)) return summary?.streak ?? 0
   const today = localDay(new Date())

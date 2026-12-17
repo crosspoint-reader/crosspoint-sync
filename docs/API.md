@@ -802,6 +802,12 @@ Manual reading status: `{"status": "reading" | "paused" | "finished" | "dnf"}`, 
 event to linked write-connectors. `GET /api/v1/progress` items carry the effective `status`
 (manual, else `finished` at ≥ 98%, else `reading`) and `cover_url`.
 
+#### PUT /api/v1/documents/{document}/rating
+
+The user's own rating: `{"rating": 4}` from 0.5 to 5 (at most two decimals, as Goodreads and
+StoryGraph imports hold), or `{"rating": null}` to clear it. `GET /api/v1/progress` items carry it as
+`user_rating`; `rating` stays the community catalog rating. Response: `{"document", "user_rating"}`.
+
 #### PUT /api/v1/documents/{document}/dates
 
 Manual reading dates: `{"start_date": "2026-08-11", "finished_date": "2026-08-16"}` as calendar dates
@@ -1104,6 +1110,20 @@ another host its feeds link or redirect to. 502 with a plain-text reason when th
 `{ "enabled": true }` turns it on and returns the random `slug` (kept while on; off then
 on makes a new one). The public page is `GET /u/{slug}`: no auth, HTML with reading
 stats, the books being read and the finished ones, embeddable in an iframe. 404 when off.
+
+### POST /api/v1/mcp
+
+A read-only [MCP](https://modelcontextprotocol.io) server for AI assistants (Streamable HTTP,
+JSON answers only). It signs in with the sync login headers `x-auth-user` and `x-auth-key`,
+like a reader. A browser session cookie alone gets 401. The tools don't change anything themselves. Listing the library runs auto-pause, as opening the app does. The key in
+the client config can do anything the sync login can, so keep that config private. Tools:
+`list_books`, `get_book`, `search_highlights`, `get_reading_stats`. Each one calls the
+`/api/v1` routes above, so it sees exactly what the app sees. Example client config (for a self-hosted server, use its address):
+
+```json
+{ "url": "https://sync.crosspointreader.com/api/v1/mcp",
+  "headers": { "x-auth-user": "<your username>", "x-auth-key": "<your password, or its MD5>" } }
+```
 
 ### GET /healthz
 

@@ -265,7 +265,7 @@ export function connectorRoutes(
     if (!result.ok) {
       // Node's fetch says only "fetch failed" for an unreachable host, such as an
       // address on the user's home network that this server can't see.
-      const message = result.error === 'fetch failed' ? UNREACHABLE_SERVER : (result.error ?? 'Credential rejected');
+      const message = result.error?.startsWith('fetch failed') ? UNREACHABLE_SERVER : (result.error ?? 'Credential rejected');
       return c.json({ code: 2003, message }, 400);
     }
     const user = c.get('user');
