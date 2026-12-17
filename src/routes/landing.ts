@@ -48,7 +48,7 @@ export const metaTags = (title: string, description = SITE_DESCRIPTION) =>
 // The services it syncs with, as [icon id, name], in ring order.
 const SERVICES = [
   ['hardcover', 'Hardcover'], ['bookfusion', 'BookFusion'], ['readwise', 'Readwise'], ['spotify', 'Spotify'], ['microblog', 'Micro.blog'],
-  ['audiobookshelf', 'Audiobookshelf'], ['jellyfin', 'Jellyfin'], ['bookorbit', 'BookOrbit'], ['seekquel', 'Seekquel'], ['readest', 'Readest'],
+  ['audiobookshelf', 'Audiobookshelf'], ['jellyfin', 'Jellyfin'], ['bookorbit', 'BookOrbit'], ['seekquel', 'Seekquel'], ['screvi', 'Screvi'], ['readest', 'Readest'],
 ];
 // Hero art: the service icons on a slowly turning ring, each joined to its neighbours and
 // to the icon three places round, with dots marching along the lines.

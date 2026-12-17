@@ -27,7 +27,7 @@ const OG_IMAGE = fs.readFileSync(path.join(ASSETS_DIR, 'og.jpg'));
 // Service app icons, served at /icons/:id.png. Loaded once at boot; a missing
 // file just means no icon for that service (the UI falls back gracefully).
 const SERVICE_ICONS = new Map<string, Buffer>();
-for (const id of ['kosync', 'hardcover', 'audiobookshelf', 'jellyfin', 'bookfusion', 'readwise', 'microblog', 'bookorbit', 'seekquel', 'readest', 'spotify', 'kindle']) {
+for (const id of ['kosync', 'hardcover', 'audiobookshelf', 'jellyfin', 'bookfusion', 'readwise', 'microblog', 'bookorbit', 'seekquel', 'screvi', 'readest', 'spotify', 'kindle']) {
   try {
     SERVICE_ICONS.set(id, fs.readFileSync(path.join(ASSETS_DIR, 'icons', `${id}.png`)));
   } catch {
@@ -295,6 +295,9 @@ const LANDING = (basePath: string) => shell(basePath,
        <span class="pill warn">beta</span></div>
      <div class="svc"><div class="lead"><img class="svc-icon" src="${basePath}/icons/seekquel.png" alt="" width="34" height="34"><div><div class="name">Seekquel</div>
        <div class="desc">Log your reading in Seekquel, a book tracker: where you are in each book, the books you finish, your reading time, and your highlights.</div></div></div>
+       <span class="pill warn">beta</span></div>
+     <div class="svc"><div class="lead"><img class="svc-icon" src="${basePath}/icons/screvi.png" alt="" width="34" height="34"><div><div class="name">Screvi</div>
+       <div class="desc">Send your clippings to Screvi, where you keep, search and review your highlights. They land on the matching book in your library.</div></div></div>
        <span class="pill warn">beta</span></div>
      <div class="svc"><div class="lead"><img class="svc-icon" src="${basePath}/icons/readest.png" alt="" width="34" height="34"><div><div class="name">Readest</div>
        <div class="desc">Keep your place in sync, both ways, with the Readest reading app. Clippings show up as highlights.</div></div></div>
@@ -635,6 +638,7 @@ const HINTS = {
   jellyfin: 'Sync reading progress with books in your Jellyfin library. Requires Jellyfin 12.0 or newer. Sign in with your Jellyfin username and password.',
   bookorbit: 'Sync reading progress both ways with your BookOrbit server. Import reading time and session history for matched books, including Kindle and other BookOrbit reader history alongside your device stats. Repeated sessions are counted once. Finishing a book marks it Read, and clippings appear as highlights. Connect with a BookOrbit API key.',
   seekquel: 'Log your reading in your Seekquel library: where you are in each book, the books you finish, your reading time, and your highlights. You will approve the request in the Seekquel app.',
+  screvi: 'Send your clippings to your Screvi library as highlights, on the matching book. Books you downloaded from Screvi over OPDS can match by file when your reader uses binary document matching; everything else matches by title and author. You will approve the request on app.screvi.com.',
   readest: 'Sync reading progress both ways with Readest. Clippings become Readest highlights for books in your Readest cloud library. Use this instead of the Readest plugin\u2019s progress sync, which moves your reader off CrossPoint Sync and stops clipping sync. You will approve the request on readest.com.'
 };
 
