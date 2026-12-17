@@ -234,21 +234,21 @@ function patchCachedClippingNote(session, document, id, result) {
 const clippingOrder = (a, b) => a.spine - b.spine || (a.start_offset ?? a.para ?? a.start_page) - (b.start_offset ?? b.para ?? b.start_page)
 
 // Stage complete clipping reads so a failed legacy batch cannot alter later snapshots.
-async function readClippings(s, doc) {
+async function readClippings(s, doc, requireOnline = false) {
   const complete = saved(s, `/api/v1/clippings/${doc}`)
   const items = []
   let fromCache = false
   try {
     for (let cursor = 0; ; ) {
       const path = `/api/v1/clippings/${doc}?cursor=${cursor}&limit=100`
-      const page = await call(s, path, {}, true, { store: false, offlineFallback: !complete })
+      const page = await call(s, path, {}, true, { store: false, offlineFallback: !requireOnline && !complete })
       fromCache ||= offlineCopies.has(page)
       items.push(...page.items)
       if (!page.more) break
       cursor = page.cursor
     }
   } catch (error) {
-    if (!complete || error.status || error.stale) throw error
+    if (requireOnline || !complete || error.status || error.stale) throw error
     offline.dispatchEvent(new Event('offline'))
     return { items: complete.items, fromCache: true }
   }
@@ -879,11 +879,11 @@ export const api = {
     return result
   },
   setStatus: (s, doc, status) => editBook(s, doc, 'status', { status }),
-  async clippings(s, doc, { syncShortcuts = true } = {}) {
+  async clippings(s, doc, { syncShortcuts = true, requireOnline = false } = {}) {
     const version = sessionVersion
     const reading = readingVersion
     const sequence = ++clippingReadSequence
-    const result = await readClippings(s, doc)
+    const result = await readClippings(s, doc, requireOnline)
     assertReadingVersion(version, reading)
     finishClippingRead(version, sequence, doc, !result.fromCache)
     if (version === sessionVersion) {

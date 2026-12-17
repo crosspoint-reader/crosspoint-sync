@@ -130,6 +130,7 @@ it('reviews the latest saved note after a conflict while keeping the draft', asy
   await screen.findByRole('alert')
   fireEvent.click(screen.getByRole('button', { name: 'Review latest note' }))
   await screen.findByText(/Latest saved note: Someone else wrote this/)
+  expect(api.clippings).toHaveBeenCalledWith(session, 'book', { requireOnline: true })
   expect(screen.getByRole('textbox', { name: 'Note' }).value).toBe('My draft')
   fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
   await waitFor(() => expect(api.saveClippingNote).toHaveBeenLastCalledWith(session, 'book', 'one', 'My draft', 3))

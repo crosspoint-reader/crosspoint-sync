@@ -57,7 +57,7 @@ export default function ClippingNoteEditor({ session, clip, onDone, onClose }) {
     setBusy(true)
     setError(null)
     try {
-      const items = await api.clippings(session, clip.document)
+      const items = await api.clippings(session, clip.document, { requireOnline: true })
       const current = items.find((item) => item.id === clip.id)
       if (!current) throw new Error('Clipping could not be found. Refresh and try again.')
       setLatest(current.note ?? '')
@@ -73,7 +73,7 @@ export default function ClippingNoteEditor({ session, clip, onDone, onClose }) {
   return (
     <Sheet title={clip.note ? 'Edit note' : 'Add note'} onClose={busy ? () => {} : onClose}>
       <form onSubmit={save}>
-        <p className="mt-3 text-sm/6 text-stone-600">Notes edited here won’t appear on your reader. {externalSyncDisabled ? 'External sync is disabled on this server.' : servicesUnavailable ? 'Could not check external sync status.' : services === null ? 'Checking linked external services…' : services.length ? 'Saving queues the update for linked external services that sync highlights.' : 'No active external highlight services will receive this edit.'}</p>
+        <p className="mt-3 text-sm/6 text-stone-600">Notes edited here won’t appear on your reader. Later reader note edits won’t replace a note saved here. {externalSyncDisabled ? 'External sync is disabled on this server.' : servicesUnavailable ? 'Could not check external sync status.' : services === null ? 'Checking linked external services…' : services.length ? 'Saving queues the update for linked external services that sync highlights.' : 'No active external highlight services will receive this edit.'}</p>
         {services?.length > 0 && <ul className="mt-2 list-disc space-y-1 pl-5 text-sm/6 text-stone-600">
           {services.map((service) => <li key={service.id}><strong>{service.name}</strong>: {resendBehavior[service.id] || 'Resends the clipping; the service may create a duplicate.'}</li>)}
         </ul>}

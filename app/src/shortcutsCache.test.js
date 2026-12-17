@@ -108,6 +108,13 @@ it('makes complete legacy per-book caches available offline without inventing fr
   await flush()
   expect(snapshot().clippings.items).toMatchObject([{ id: 'legacy', cachedAt: null }])
 })
+it('requires a live clipping read when reviewing a note conflict', async () => {
+  http.mockResolvedValueOnce(response({ items: [{ id: 'one', note: 'old', revision: 1 }], more: false }))
+  await api.clippings(session, 'one')
+  http.mockRejectedValue(new Error('offline'))
+  await expect(api.clippings(session, 'one', { requireOnline: true })).rejects.toThrow('offline')
+  expect(await api.clippings(session, 'one')).toMatchObject([{ note: 'old', revision: 1 }])
+})
 it('does not republish old clippings after logout', async () => {
   let resolve
   http.mockReturnValueOnce(new Promise((r) => { resolve = r }))

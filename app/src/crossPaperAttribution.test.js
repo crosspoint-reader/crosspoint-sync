@@ -38,6 +38,11 @@ describe('CrossPaper clipping credit', () => {
     expect(parseTweet(x).weightedLength).toBeLessThanOrEqual(280)
   })
 
+  it('keeps an X draft within its weighted limit when almost no note room remains', () => {
+    const draft = clippingMarkdown({ quote: 'Q'.repeat(269), title: 'B', note: 'abc' }, 280, 'x')
+    expect(parseTweet(draft).weightedLength).toBeLessThanOrEqual(280)
+  })
+
   it('fits a single over-width note token inside a share image', async () => {
     const drawn = []
     const ctx = {

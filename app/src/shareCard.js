@@ -254,6 +254,7 @@ export function shareText(meta, limit = Infinity) {
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 
 function xPrefix(text, limit) {
+  if (limit <= 0) return ''
   const normalized = text.normalize()
   const result = parseTweet(normalized, { ...tweetConfigs.defaults, maxWeightedTweetLength: limit })
   if (result.weightedLength <= limit) return normalized
@@ -292,7 +293,8 @@ export function clippingMarkdown(meta, limit = Infinity, platformId) {
     const excerpt = platformId === 'x'
       ? xPrefix(note, room - measure('…'))
       : Array.from(graphemes.segment(note), ({ segment }) => segment).slice(0, room - 1).join('')
-    return excerpt ? `${base}\n\n${excerpt.trimEnd()}…` : base
+    const candidate = excerpt ? `${base}\n\n${excerpt.trimEnd()}…` : base
+    return measure(candidate) <= limit ? candidate : base
   }
   const quote = meta.quote.trim().split(/\r\n?|\n/).map((line) => line ? `> ${line}` : '>').join('\n')
   const attribution = `\n\n— ${byline(meta).replace(/\s+/g, ' ')}${meta.note?.trim() ? `\n\n${meta.note.trim()}` : ''}`
