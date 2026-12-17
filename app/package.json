@@ -9,6 +9,7 @@
     "tauri": "tauri",
     "test": "vitest run",
     "test:optimizer": "playwright test",
+    "test:reader-emulator": "node scripts/test-reader-settings-emulator.mjs",
     "ios:phone": "sh scripts/ios-phone.sh",
     "ios:testflight": "sh scripts/testflight.sh",
     "android:github": "sh scripts/github-apk.sh"

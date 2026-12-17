@@ -126,7 +126,7 @@ export async function readText(base, path) {
 }
 
 export async function listReaderSettings(base) {
-  const res = await http(`${base}/api/settings`, { signal: AbortSignal.timeout(8000) })
+  const res = await http(`${base}/api/settings`, { signal: AbortSignal.timeout(20000) })
   if (res.status === 404) return null
   if (!res.ok) throw new Error(`Couldn't load reader settings (${res.status})`)
   const items = await res.json()
@@ -139,7 +139,7 @@ export async function listReaderSettings(base) {
 export async function updateReaderSettings(base, patch) {
   const res = await http(`${base}/api/settings`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch),
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(20000),
   })
   if (!res.ok) throw new Error((await res.text()).trim() || `Couldn't update reader settings (${res.status})`)
 }
