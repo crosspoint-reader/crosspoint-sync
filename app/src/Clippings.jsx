@@ -27,17 +27,25 @@ function markdown(groups) {
     .join('\n\n---\n\n')
 }
 
-function Clip({ session, clip, book, onShare, onDelete, onEdit, showBook, onMicroblog, sending }) {
+function Clip({ session, clip, book, onShare, onDelete, onSaved, showBook, onMicroblog, sending }) {
+  const [editing, setEditing] = useState(false)
   return (
     <article className={`group relative pointer-coarse:select-none [-webkit-touch-callout:none] ${showBook
       ? 'border-b border-stone-200 pt-6 pb-4 md:px-8 md:pt-4'
       : 'border-b border-stone-200 py-5 md:pr-8'}`} {...hold(() => onDelete(clip))}>
       <ClipMenu onDelete={() => onDelete(clip)} />
       <blockquote className={`font-display text-lg/relaxed text-stone-800 ${showBook ? 'md:text-xl/relaxed' : ''}`}>{clip.text}</blockquote>
-      {clip.note && <div className="mt-4 rounded-r-lg border-l-4 border-brand-500 bg-brand-50 px-4 py-3">
-        <p className="text-[11px] font-bold tracking-widest text-brand-700 uppercase">Note</p>
+      {clip.note && !editing && <div className="mt-4 rounded-r-lg border-l-4 border-brand-500 bg-brand-50 px-4 py-3">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-[11px] font-bold tracking-widest text-brand-700 uppercase">Note</p>
+          <button type="button" aria-label="Edit note" title="Edit note" onPointerDown={(event) => event.stopPropagation()} onClick={() => setEditing(true)} className="-my-2 grid size-11 place-items-center rounded-full text-brand-600 hover:bg-brand-100"><PenLine aria-hidden="true" className="size-4" /></button>
+        </div>
         <p className="mt-1 whitespace-pre-wrap text-base/6 font-medium text-stone-900">{clip.note}</p>
       </div>}
+      {editing && <ClippingNoteEditor session={session} clip={clip} onClose={() => setEditing(false)} onDone={(saved) => {
+        onSaved(clip, saved)
+        setEditing(false)
+      }} />}
       {showBook && (
         <a href={`#/book/${book.document}`} className="mt-6 flex items-center gap-3 pr-5 text-left md:justify-center md:pr-0">
           <Cover session={session} book={book} small className="w-8" />
@@ -51,7 +59,7 @@ function Clip({ session, clip, book, onShare, onDelete, onEdit, showBook, onMicr
         <button onClick={() => onShare(clip)} className="-ml-2 flex h-11 items-center gap-1.5 rounded-full px-2 text-sm font-medium text-brand-600 active:bg-stone-100">
           <ShareIcon className="size-4" /> Share
         </button>
-        <button type="button" onClick={() => onEdit(clip)} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-brand-600"><PenLine className="size-4" />{clip.note ? 'Edit note' : 'Add note'}</button>
+        {!clip.note && !editing && <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => setEditing(true)} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-brand-600"><PenLine aria-hidden="true" className="size-4" />Add note</button>}
         {onMicroblog && (
           <button type="button" disabled={sending} onClick={() => onMicroblog(clip)} className="min-h-11 rounded-full px-2 text-sm font-medium text-brand-600 disabled:opacity-50">
             Add clipping to Micro.blog
@@ -74,7 +82,6 @@ export default function Clippings({ session, books }) {
   const [only, setOnly] = useState(null) // document
   const [sharing, setSharing] = useState(null)
   const [deleting, setDeleting] = useState(null)
-  const [editing, setEditing] = useState(null)
   const [note, setNote] = useState(null)
   const [sending, setSending] = useState(false)
   const pending = useRef(false)
@@ -127,6 +134,10 @@ export default function Clippings({ session, books }) {
     }
   }
 
+  function savedNote(clip, saved) {
+    updateItems?.((current) => current?.map((item) => item.id === clip.id && item.document === clip.document && (item.revision ?? 0) <= (saved.revision ?? 0) ? { ...item, ...saved } : item))
+  }
+
   return (
     <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
       <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight text-stone-900 md:mt-0 md:flex md:h-11 md:items-center md:text-4xl">Clippings</h1>
@@ -162,7 +173,7 @@ export default function Clippings({ session, books }) {
             <section className="mt-6 md:mt-10 md:text-center">
               <p className="inline-block -rotate-1 font-hand text-xl text-brand-600">Clipping of the day</p>
               <div className="mt-2 md:mx-auto md:max-w-3xl">
-                <Clip session={session} clip={daily} book={byDoc.get(daily.document)} onShare={setSharing} onDelete={setDeleting} onEdit={setEditing} showBook onMicroblog={microblog ? addToMicroblog : null} sending={sending} />
+                <Clip key={`${daily.document}:${daily.id}`} session={session} clip={daily} book={byDoc.get(daily.document)} onShare={setSharing} onDelete={setDeleting} onSaved={savedNote} showBook onMicroblog={microblog ? addToMicroblog : null} sending={sending} />
               </div>
             </section>
           )}
@@ -226,7 +237,7 @@ export default function Clippings({ session, books }) {
               </a>
               <div className="mt-3 grid grid-cols-1 gap-x-8 md:grid-cols-2">
                 {clips.map((c) => (
-                  <Clip key={c.id} session={session} clip={c} book={book} onShare={setSharing} onDelete={setDeleting} onEdit={setEditing} onMicroblog={microblog ? addToMicroblog : null} sending={sending} />
+                  <Clip key={c.id} session={session} clip={c} book={book} onShare={setSharing} onDelete={setDeleting} onSaved={savedNote} onMicroblog={microblog ? addToMicroblog : null} sending={sending} />
                 ))}
               </div>
             </section>
@@ -239,10 +250,6 @@ export default function Clippings({ session, books }) {
         setNote('Replacement clippings post queued for Micro.blog.')
       }} />}
       {sharing && <ClipShare session={session} book={byDoc.get(sharing.document)} clip={sharing} onClose={() => setSharing(null)} />}
-      {editing && <ClippingNoteEditor session={session} clip={editing} onClose={() => setEditing(null)} onDone={(saved) => {
-        updateItems?.((current) => current?.map((clip) => clip.id === editing.id && clip.document === editing.document && (clip.revision ?? 0) <= (saved.revision ?? 0) ? { ...clip, ...saved } : clip))
-        setEditing(null)
-      }} />}
       {deleting && (
         <DeleteClip
           session={session}

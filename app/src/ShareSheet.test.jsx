@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import parseTweet from 'twitter-text/dist/parseTweet.js'
 import ShareSheet from './ShareSheet.jsx'
@@ -57,14 +57,17 @@ it('includes a clipping note in shared Markdown only when selected', async () =>
   const view = render(<ShareSheet clipping heading="Share clipping"
     meta={{ quote: 'A line', title: 'The Book', note: 'My note' }}
     render={() => new Promise(() => {})} renderKey="clip" onClose={() => {}} />)
-  const checkbox = view.getByRole('checkbox', { name: 'Include note' })
-  expect(checkbox.checked).toBe(false)
+  const choice = within(view.getByRole('group', { name: 'Share content' }))
+  expect(choice.getByRole('button', { name: 'Clipping' }).getAttribute('aria-pressed')).toBe('true')
   fireEvent.click(view.getByRole('button', { name: 'Text' }))
   expect(view.getByRole('textbox', { name: 'Markdown preview' }).value).toBe('> A line\n\n— The Book')
-  fireEvent.click(checkbox)
+  fireEvent.click(choice.getByRole('button', { name: 'Clipping + note' }))
   expect(view.getByRole('textbox', { name: 'Markdown preview' }).value).toBe('> A line\n\n— The Book\n\nMy note')
+  expect(choice.getByRole('button', { name: 'Clipping + note' }).getAttribute('aria-pressed')).toBe('true')
   fireEvent.click(view.getByRole('button', { name: 'Copy Markdown' }))
   await waitFor(() => expect(writeText).toHaveBeenCalledWith('> A line\n\n— The Book\n\nMy note'))
+  fireEvent.click(choice.getByRole('button', { name: 'Clipping' }))
+  expect(view.getByRole('textbox', { name: 'Markdown preview' }).value).toBe('> A line\n\n— The Book')
 })
 
 it('rerenders the image with the note when Include note is selected', async () => {
@@ -73,7 +76,7 @@ it('rerenders the image with the note when Include note is selected', async () =
     meta={{ quote: 'A line', title: 'The Book', note: 'My note' }}
     render={renderCard} renderKey="clip" onClose={() => {}} />)
   expect(renderCard).toHaveBeenCalledWith(expect.objectContaining({ note: undefined }))
-  fireEvent.click(view.getByRole('checkbox', { name: 'Include note' }))
+  fireEvent.click(within(view.getByRole('group', { name: 'Share content' })).getByRole('button', { name: 'Clipping + note' }))
   await waitFor(() => expect(renderCard).toHaveBeenLastCalledWith(expect.objectContaining({ note: 'My note' })))
 })
 
@@ -86,10 +89,10 @@ it('groups the note choice below the image preview', async () => {
     meta={{ quote: 'A line', title: 'The Book', note: 'My note' }}
     render={async () => new Blob(['image'], { type: 'image/png' })} renderKey="clip" onClose={() => {}} />)
   const image = await view.findByRole('img', { name: 'Share card preview' })
-  const checkbox = view.getByRole('checkbox', { name: 'Include note' })
+  const choice = view.getByRole('group', { name: 'Share content' })
   const helper = view.getByText('Long notes may be shortened on the image.')
-  expect(image.compareDocumentPosition(checkbox) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  expect(checkbox.closest('label').contains(helper)).toBe(true)
+  expect(image.compareDocumentPosition(choice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(choice.parentElement.contains(helper)).toBe(true)
 })
 
 it('opens named destinations directly and reserves the native chooser for Share', async () => {

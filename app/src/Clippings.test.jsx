@@ -29,20 +29,51 @@ it('adds a note to a clipping and refreshes both copies of it', async () => {
   fireEvent.click((await screen.findAllByRole('button', { name: 'Add note' }))[0])
   const prompt = screen.getByText('What stood out to you? Add a thought, make a connection, ask a question, or write down something you want to remember')
   expect(prompt.className).toContain('italic')
-  expect(screen.getByRole('dialog').querySelector('ul')).toBeNull()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.getByRole('textbox', { name: 'Note' }).closest('article')).toBeTruthy()
+  expect(screen.getAllByRole('button', { name: 'Add note' })).toHaveLength(1)
   fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), { target: { value: 'My thought' } })
   fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
   await waitFor(() => expect(api.saveClippingNote).toHaveBeenCalledWith(session, 'book', 'one', 'My thought', 1))
   await waitFor(() => expect(screen.getAllByText('My thought')).toHaveLength(2))
 })
 
+it('closes an unsaved inline note field without changing the clipping', async () => {
+  render(<Clippings session={session} books={books} />)
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Add note' }))[0])
+  fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), { target: { value: 'Draft' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(screen.queryByRole('textbox', { name: 'Note' })).toBeNull()
+  expect(screen.getAllByRole('button', { name: 'Add note' })).toHaveLength(2)
+  expect(api.saveClippingNote).not.toHaveBeenCalled()
+})
+
+it('does not treat a long press inside the note field as a clipping deletion', async () => {
+  render(<Clippings session={session} books={books} />)
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Add note' }))[0])
+  const field = screen.getByRole('textbox', { name: 'Note' })
+  vi.useFakeTimers()
+  try {
+    fireEvent.pointerDown(field, { pointerType: 'touch' })
+    await act(async () => vi.advanceTimersByTime(600))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  } finally {
+    fireEvent.pointerUp(field, { pointerType: 'touch' })
+    vi.useRealTimers()
+  }
+})
+
 it('edits and clears an existing note without losing text after a failed save', async () => {
   api.allClippings.mockResolvedValue([{ id: 'one', document: 'book', text: 'A passage', note: 'Old note', revision: 1, created_at: 1 }])
   api.saveClippingNote.mockRejectedValueOnce(new Error('Connection lost')).mockResolvedValue({ note: null, revision: 2 })
   render(<Clippings session={session} books={books} />)
-  fireEvent.click((await screen.findAllByRole('button', { name: 'Edit note' }))[0])
+  const pencil = (await screen.findAllByRole('button', { name: 'Edit note' }))[0]
+  expect(pencil.textContent).toBe('')
+  expect(pencil.closest('div').textContent).toContain('Note')
+  fireEvent.click(pencil)
   const input = screen.getByRole('textbox', { name: 'Note' })
   expect(input.value).toBe('Old note')
+  expect(screen.queryByRole('dialog')).toBeNull()
   fireEvent.change(input, { target: { value: '' } })
   fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
   expect((await screen.findByRole('alert')).textContent).toContain('Connection lost')

@@ -398,6 +398,14 @@ function Clippings({ session, book, revision = 0 }) {
   const [sharing, setSharing] = useState(null)
   const [deleting, setDeleting] = useState(null)
   const [editing, setEditing] = useState(null)
+  const savedNote = (saved, clip) => {
+    const applySaved = (current) => current?.map((item) => item.id === clip.id && (item.revision ?? 0) <= (saved.revision ?? 0) ? { ...item, ...saved } : item)
+    if (clip.document === activeDocument.current) {
+      activeUpdateItems.current?.(applySaved)
+      reload()
+    } else updateMemo?.(`clips:${clip.document}`, applySaved)
+    setEditing((current) => current?.id === clip.id && current.document === clip.document ? null : current)
+  }
   if (error) return <ErrorNote error={error} />
   if (!items) return <Spinner />
   if (!items.length) {
@@ -427,16 +435,20 @@ function Clippings({ session, book, revision = 0 }) {
                   {c.text}
                 </blockquote>
                 {c.source && <p className="mt-2 text-xs text-stone-500">{crossPaperCredit(c.source)}</p>}
-                {c.note && <div className="mt-4 rounded-r-lg border-l-4 border-brand-500 bg-brand-50 px-4 py-3">
-                  <p className="text-[11px] font-bold tracking-widest text-brand-700 uppercase">Note</p>
+                {c.note && !(editing?.id === c.id && editing.document === book.document) && <div className="mt-4 rounded-r-lg border-l-4 border-brand-500 bg-brand-50 px-4 py-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[11px] font-bold tracking-widest text-brand-700 uppercase">Note</p>
+                    <button type="button" aria-label="Edit note" title="Edit note" onPointerDown={(event) => event.stopPropagation()} onClick={() => setEditing({ ...c, document: book.document })} className="-my-2 grid size-11 place-items-center rounded-full text-brand-600 hover:bg-brand-100"><PenLine aria-hidden="true" className="size-4" /></button>
+                  </div>
                   <p className="mt-1 whitespace-pre-wrap text-base/6 font-medium text-stone-900">{c.note}</p>
                 </div>}
+                {editing?.id === c.id && editing.document === book.document && <ClippingNoteEditor session={session} clip={editing} onClose={() => setEditing(null)} onDone={(saved) => savedNote(saved, editing)} />}
                 <div className="mt-2 flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     <button onClick={() => setSharing(c)} className="-ml-2 flex h-9 items-center gap-1.5 rounded-full px-2 text-sm font-medium text-brand-600 active:bg-stone-100" aria-label="Share clipping">
                       <ShareIcon className="size-4" /> Share
                     </button>
-                    <button type="button" onClick={() => setEditing({ ...c, document: book.document })} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-brand-600"><PenLine className="size-4" />{c.note ? 'Edit note' : 'Add note'}</button>
+                    {!c.note && !(editing?.id === c.id && editing.document === book.document) && <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => setEditing({ ...c, document: book.document })} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-brand-600"><PenLine aria-hidden="true" className="size-4" />Add note</button>}
                   </div>
                   <p className="text-xs text-stone-500">{date(c.created_at)}</p>
                 </div>
@@ -446,14 +458,6 @@ function Clippings({ session, book, revision = 0 }) {
         </div>
       ))}
       {sharing && <ClipShare session={session} book={book} clip={sharing} onClose={() => setSharing(null)} />}
-      {editing && <ClippingNoteEditor session={session} clip={editing} onClose={() => setEditing(null)} onDone={(saved) => {
-        const applySaved = (current) => current?.map((clip) => clip.id === editing.id && (clip.revision ?? 0) <= (saved.revision ?? 0) ? { ...clip, ...saved } : clip)
-        if (editing.document === activeDocument.current) {
-          activeUpdateItems.current?.(applySaved)
-          reload()
-        } else updateMemo?.(`clips:${editing.document}`, applySaved)
-        setEditing(null)
-      }} />}
       {deleting && (
         <DeleteClip
           session={session}

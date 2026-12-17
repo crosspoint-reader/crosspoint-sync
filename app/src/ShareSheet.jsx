@@ -144,13 +144,19 @@ export default function ShareSheet({ heading, meta, render, renderKey, onClose, 
             {card ? <img src={card.url} alt="Share card preview" className="size-full" /> : !imageError && <div className="grid size-full place-items-center bg-cover"><Spinner /></div>}
           </div>
         )}
-        {clipping && meta.note && <label className="mt-4 flex items-start gap-3 px-1 text-sm font-medium text-stone-700">
-          <input type="checkbox" aria-label="Include note" checked={includeNote} onChange={(event) => { setIncludeNote(event.target.checked); setStatus(null) }} className="mt-0.5 size-5 shrink-0 accent-brand-600" />
-          <span className="flex flex-col">
-            <span>Include note</span>
-            {format === 'Image' && <span className="mt-0.5 text-xs font-normal text-stone-500">Long notes may be shortened on the image.</span>}
-          </span>
-        </label>}
+        {clipping && meta.note && <div className="mt-4 px-1">
+          <div role="group" aria-label="Share content" className="grid grid-cols-2 gap-1 rounded-full bg-stone-100 p-1 ring-1 ring-stone-950/5">
+            <button type="button" aria-pressed={!includeNote} onClick={() => { setIncludeNote(false); setStatus(null) }}
+              className="min-h-11 rounded-full px-3 text-sm font-semibold text-stone-600 aria-pressed:bg-surface aria-pressed:text-brand-700 aria-pressed:shadow-sm">
+              Clipping
+            </button>
+            <button type="button" aria-pressed={includeNote} onClick={() => { setIncludeNote(true); setStatus(null) }}
+              className="min-h-11 rounded-full px-3 text-sm font-semibold text-stone-600 aria-pressed:bg-surface aria-pressed:text-brand-700 aria-pressed:shadow-sm">
+              Clipping + note
+            </button>
+          </div>
+          {format === 'Image' && <p className="mt-2 text-xs text-stone-500">Long notes may be shortened on the image.</p>}
+        </div>}
 
         {native && (
           <button
