@@ -45,6 +45,30 @@ describe('CrossPaper clipping credit', () => {
     expect(parseTweet(draft).weightedLength).toBeLessThanOrEqual(280)
   })
 
+  it('keeps an included note in long-quote platform drafts', () => {
+    const meta = { quote: 'Q'.repeat(500), title: 'The Book', note: 'Remember this' }
+    const bluesky = clippingMarkdown(meta, 300, 'bluesky')
+    const x = clippingMarkdown(meta, 280, 'x')
+    for (const draft of [bluesky, x]) {
+      expect(draft).toContain('> Q')
+      expect(draft).toContain('\n\nRemember this\n\n— The Book')
+    }
+    expect(Array.from(new Intl.Segmenter().segment(bluesky)).length).toBeLessThanOrEqual(300)
+    expect(parseTweet(x).weightedLength).toBeLessThanOrEqual(280)
+  })
+
+  it('keeps a short passage when long credit leaves room for a note excerpt', () => {
+    const meta = { quote: 'A passage', title: 'T'.repeat(220), note: 'N'.repeat(400) }
+    const bluesky = clippingMarkdown(meta, 300, 'bluesky')
+    const x = clippingMarkdown(meta, 280, 'x')
+    for (const draft of [bluesky, x]) {
+      expect(draft).toContain('> A passage')
+      expect(draft).toContain('\n\nN')
+    }
+    expect(Array.from(new Intl.Segmenter().segment(bluesky)).length).toBeLessThanOrEqual(300)
+    expect(parseTweet(x).weightedLength).toBeLessThanOrEqual(280)
+  })
+
   it('fits a single over-width note token inside a share image', async () => {
     const drawn = []
     const ctx = {

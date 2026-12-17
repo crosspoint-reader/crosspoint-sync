@@ -283,24 +283,38 @@ function clippingMarkdownForX(quote, attribution, limit) {
 
 export function clippingMarkdown(meta, limit = Infinity, platformId) {
   if (Number.isFinite(limit) && meta.note?.trim()) {
-    const base = clippingMarkdown({ ...meta, note: null }, limit, platformId)
     const note = meta.note.trim()
     const measure = platformId === 'x'
       ? (value) => parseTweet(value).weightedLength
       : (value) => Array.from(graphemes.segment(value)).length
-    const attributionAt = base.lastIndexOf('\n\n— ')
-    if (attributionAt < 0) return base
-    const beforeCredit = base.slice(0, attributionAt)
-    const credit = base.slice(attributionAt)
-    const withNote = (value) => `${beforeCredit}\n\n${value}${credit}`
-    const room = limit - measure(base) - measure('\n\n')
-    if (room <= 0) return base
-    if (measure(note) <= room) return withNote(note)
-    const excerpt = platformId === 'x'
-      ? xPrefix(note, room - measure('…'))
-      : Array.from(graphemes.segment(note), ({ segment }) => segment).slice(0, room - 1).join('')
-    const candidate = excerpt ? withNote(`${excerpt.trimEnd()}…`) : base
-    return measure(candidate) <= limit ? candidate : base
+    const withoutNote = { ...meta, note: null }
+    const addNote = (base) => {
+      const attributionAt = base.lastIndexOf('\n\n— ')
+      if (attributionAt < 0) return null
+      const beforeCredit = base.slice(0, attributionAt)
+      const credit = base.slice(attributionAt)
+      const withNote = (value) => `${beforeCredit}\n\n${value}${credit}`
+      const room = limit - measure(base) - measure('\n\n')
+      if (room <= 0) return null
+      if (measure(note) <= room) {
+        const candidate = withNote(note)
+        return measure(candidate) <= limit ? candidate : null
+      }
+      const excerpt = platformId === 'x'
+        ? xPrefix(note, room - measure('…'))
+        : Array.from(graphemes.segment(note), ({ segment }) => segment).slice(0, room - 1).join('')
+      if (!excerpt) return null
+      const candidate = withNote(`${excerpt.trimEnd()}…`)
+      return measure(candidate) <= limit ? candidate : null
+    }
+    const base = clippingMarkdown(withoutNote, limit, platformId)
+    const included = addNote(base)
+    if (included) return included
+    // Only shorten the passage when the full-limit draft has no room for a
+    // visible note excerpt. Keep the credit and reserve a short note preview.
+    const noteRoom = Math.min(measure(note), 24)
+    const shortened = clippingMarkdown(withoutNote, Math.max(0, limit - noteRoom - measure('\n\n')), platformId)
+    return addNote(shortened) ?? base
   }
   const quote = meta.quote.trim().split(/\r\n?|\n/).map((line) => line ? `> ${line}` : '>').join('\n')
   const attribution = `\n\n— ${byline(meta).replace(/\s+/g, ' ')}`
