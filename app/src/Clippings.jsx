@@ -35,7 +35,10 @@ function Clip({ session, clip, book, onShare, onDelete, onEdit, showBook, onMicr
       <ClipMenu onDelete={() => onDelete(clip)} />
       <blockquote className={`font-display text-lg/relaxed text-stone-800 ${showBook ? 'md:text-xl/relaxed' : ''}`}>{clip.text}</blockquote>
       {clip.source && <p className="mt-2 text-xs text-stone-500">{crossPaperCredit(clip.source)}</p>}
-      {clip.note && <p className="mt-3 font-hand text-lg/6 text-brand-700">{clip.note}</p>}
+      {clip.note && <div className="mt-4 rounded-r-lg border-l-4 border-brand-500 bg-brand-50 px-4 py-3">
+        <p className="text-[11px] font-bold tracking-widest text-brand-700 uppercase">Your note</p>
+        <p className="mt-1 whitespace-pre-wrap text-base/6 font-medium text-stone-900">{clip.note}</p>
+      </div>}
       {showBook && (
         <a href={`#/book/${book.document}`} className="mt-6 flex items-center gap-3 pr-5 text-left md:justify-center md:pr-0">
           <Cover session={session} book={book} small className="w-8" />

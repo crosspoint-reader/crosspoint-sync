@@ -21,6 +21,7 @@ const C = {
   brand: '#3d6652',
   brandSoft: '#b3cfc2',
   brandRule: '#8fb9a6',
+  notePaper: '#e2ebe4',
 }
 
 async function loadImage(url, viaApp) {
@@ -115,7 +116,8 @@ export async function renderCard({ quote, title, author, chapter, coverUrl, sour
 
   // The passage beside a green rule, with a big opening quote mark just above it.
   const top = 330
-  const bottom = H - 450
+  const hasNote = Boolean(note?.trim())
+  const bottom = H - (hasNote ? 560 : 450)
   const textX = PAD + 44
   const { size, lh, lines } = fitQuote(ctx, quote, W - textX - PAD, bottom - top)
   const blockH = lines.length * lh
@@ -131,11 +133,11 @@ export async function renderCard({ quote, title, author, chapter, coverUrl, sour
 
   // Book: cover, title, author, chapter.
   ctx.fillStyle = C.rule
-  ctx.fillRect(PAD, H - 380, W - PAD * 2, 2)
+  ctx.fillRect(PAD, H - (hasNote ? 530 : 380), W - PAD * 2, 2)
   const cx = PAD
-  const cy = H - 330
-  const cw = 150
-  const ch = 225
+  const cy = H - (hasNote ? 500 : 330)
+  const cw = hasNote ? 120 : 150
+  const ch = hasNote ? 180 : 225
   if (cover) {
     ctx.save()
     ctx.shadowColor = 'rgba(0,0,0,0.22)'
@@ -160,7 +162,7 @@ export async function renderCard({ quote, title, author, chapter, coverUrl, sour
   const tw = W - tx - PAD
   ctx.fillStyle = C.ink
   ctx.font = '600 46px Lora'
-  const titleLines = wrap(ctx, title, tw).slice(0, note?.trim() ? 1 : 2)
+  const titleLines = wrap(ctx, title, tw).slice(0, hasNote ? 1 : 2)
   titleLines.forEach((l, i) => ctx.fillText(l, tx, cy + 44 + i * 56))
   let y = cy + 44 + titleLines.length * 56
   if (author && !source) {
@@ -183,13 +185,21 @@ export async function renderCard({ quote, title, author, chapter, coverUrl, sour
       ? `Kagi News${source.category ? ` · ${source.category}` : ''}` : source.feed
     ctx.fillText(wrap(ctx, `via CrossPaper · ${origin}`, tw)[0], tx, y + 35)
   }
-  if (note?.trim()) {
+  if (hasNote) {
+    const noteTop = H - 270
+    ctx.fillStyle = C.notePaper
+    ctx.beginPath()
+    ctx.roundRect(PAD, noteTop, W - PAD * 2, 170, 14)
+    ctx.fill()
     ctx.fillStyle = C.brand
-    ctx.font = '500 30px Caveat'
-    const lines = wrap(ctx, note.trim(), tw)
-    const shown = lines.slice(0, 2).map((line, index) => fitLine(ctx, line, tw, index === 1 && lines.length > 2))
-    const noteY = y + (source ? 72 : chapter ? 48 : 42)
-    shown.forEach((line, i) => ctx.fillText(line, tx, noteY + i * 32))
+    ctx.font = '700 21px "Geist Mono"'
+    ctx.fillText('YOUR NOTE', PAD + 24, noteTop + 37)
+    ctx.fillStyle = C.ink
+    ctx.font = '600 36px "Inter Variable"'
+    const noteWidth = W - PAD * 2 - 48
+    const lines = wrap(ctx, note.trim(), noteWidth)
+    const shown = lines.slice(0, 2).map((line, index) => fitLine(ctx, line, noteWidth, index === 1 && lines.length > 2))
+    shown.forEach((line, i) => ctx.fillText(line, PAD + 24, noteTop + 88 + i * 43))
   }
 
   // Maker's mark.

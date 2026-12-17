@@ -54,7 +54,8 @@ describe('CrossPaper clipping credit', () => {
       await renderCard({ quote: 'A passage', title: 'The Book', note: 'W'.repeat(1000) })
       const note = drawn.find((line) => line.startsWith('W'))
       expect(note).toBeTruthy()
-      expect(ctx.measureText(note).width).toBeLessThanOrEqual(694)
+      expect(ctx.measureText(note).width).toBeLessThanOrEqual(840)
+      expect(drawn).toContain('YOUR NOTE')
       expect(note).toContain('…')
     } finally {
       vi.restoreAllMocks()
@@ -86,6 +87,7 @@ describe('CrossPaper clipping credit', () => {
       await renderCard({ quote: 'A substantial Kagi summary passage', title: 'CrossPaper Dec 1 2026',
         author: 'CrossPoint', chapter: 'Morning briefing', source: kagi, note: 'My note' })
       expect(drawn).toContain('via CrossPaper · Kagi News · Technology')
+      expect(drawn.indexOf('YOUR NOTE')).toBeGreaterThan(drawn.indexOf('via CrossPaper · Kagi News · Technology'))
       expect(drawn.indexOf('My note')).toBeGreaterThan(drawn.indexOf('via CrossPaper · Kagi News · Technology'))
       expect(drawn).not.toContain('CrossPoint')
     } finally {
