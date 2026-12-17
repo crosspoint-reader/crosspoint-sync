@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { migrate, openDatabase } from '../src/db/db.js';
 import { resetEncryptionKeyCache } from '../src/crypto/secrets.js';
 import { md5Hex } from '../src/auth/password.js';
-import { adoptFilenameTwin } from '../src/models/merge.js';
+import { adoptFilenameTwin, mergeDocuments } from '../src/models/merge.js';
 import { upsertAccount } from '../src/connectors/store.js';
 import { DOC, makeTestApp, registerUser } from './helpers.js';
 
@@ -208,6 +208,73 @@ describe('v1 clippings sync', () => {
       vi.useRealTimers();
       db.close();
     }
+  });
+
+  it('delivers an alias-only tombstone after adoption', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const filename = 'Twin-only deletion.epub';
+    const alias = md5Hex(filename);
+    const put = (document: string, items: object[]) => app.request(`/api/v1/clippings/${document}`, {
+      method: 'PUT', headers, body: JSON.stringify({ items }),
+    });
+    await put(alias, [{ id: 'deleted-only', deleted: 1 }]);
+    await put(DOC, [{ ...CLIP, id: 'canonical' }]);
+    const before = (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0];
+    const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+    db.prepare('INSERT INTO documents(user_id,document,filename,updated_at) VALUES(?,?,?,1)').run(userId, DOC, filename);
+    db.prepare('INSERT INTO progress(user_id,document,device_id,percentage,progress,updated_at) VALUES(?,?,?,0.5,?,1)')
+      .run(userId, DOC, 'reader', 'p');
+    expect(adoptFilenameTwin(db, userId, alias, filename, 1)).toBe(DOC);
+    const delta = await (await app.request(`/api/v1/clippings/${DOC}?cursor=${before.revision}`, { headers })).json();
+    expect(delta.items).toContainEqual(expect.objectContaining({ id: 'deleted-only', deleted: 1 }));
+    db.close();
+  });
+
+  it('preserves the newest reader baseline when adopting a protected note', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const filename = 'Reader baseline.epub';
+    const alias = md5Hex(filename);
+    const put = (document: string, note: string) => app.request(`/api/v1/clippings/${document}`, {
+      method: 'PUT', headers, body: JSON.stringify({ items: [{ ...CLIP, note }] }),
+    });
+    await put(DOC, 'Reader old');
+    const before = (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0];
+    await app.request(`/api/v1/clippings/${DOC}/${CLIP.id}`, {
+      method: 'PATCH', headers, body: JSON.stringify({ note: 'Web note', revision: before.revision }),
+    });
+    await put(alias, 'Reader new');
+    const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+    db.prepare('INSERT INTO documents(user_id,document,filename,updated_at) VALUES(?,?,?,1)').run(userId, DOC, filename);
+    db.prepare('INSERT INTO progress(user_id,document,device_id,percentage,progress,updated_at) VALUES(?,?,?,0.5,?,1)')
+      .run(userId, DOC, 'reader', 'p');
+    expect(adoptFilenameTwin(db, userId, alias, filename, 1)).toBe(DOC);
+    expect(db.prepare('SELECT note, reader_note FROM clippings WHERE user_id = ? AND document = ? AND id = ?')
+      .get(userId, alias, CLIP.id)).toMatchObject({ note: 'Web note', reader_note: 'Reader new' });
+    db.close();
+  });
+
+  it('keeps a newer web note when manually merging duplicate clipping IDs', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const alias = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const put = (document: string, note: string) => app.request(`/api/v1/clippings/${document}`, {
+      method: 'PUT', headers, body: JSON.stringify({ items: [{ ...CLIP, note }] }),
+    });
+    await put(DOC, 'Reader canonical');
+    await put(alias, 'Reader alias');
+    const aliasBefore = (await (await app.request(`/api/v1/clippings/${alias}`, { headers })).json()).items[0];
+    await app.request(`/api/v1/clippings/${alias}/${CLIP.id}`, {
+      method: 'PATCH', headers, body: JSON.stringify({ note: 'Web alias', revision: aliasBefore.revision }),
+    });
+    const canonicalBefore = (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0];
+    const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+    mergeDocuments(db, userId, alias, DOC, Math.floor(Date.now() / 1000));
+    const after = (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0];
+    expect(after.note).toBe('Web alias');
+    expect(after.revision).toBeGreaterThan(canonicalBefore.revision);
+    db.close();
   });
 
   it('keeps the newer twin layout when reconciling a canonical web note', async () => {

@@ -80,7 +80,10 @@ export function adoptFilenameTwin(db: DB, userId: number, document: string, file
       ((latest.get(userId, ...documents) as { timestamp: number | null }).timestamp ?? 0) + 1);
     const bump = db.prepare('UPDATE clipping_sync_clock SET revision = revision + 1 WHERE id = 1 RETURNING revision');
     const stamp = db.prepare('UPDATE clippings SET revision = ?, updated_at = MAX(updated_at + 1, ?) WHERE user_id = ? AND document = ? AND id = ?');
-    const adoptNote = db.prepare(`UPDATE clippings SET note = ?, reader_note = ?, reader_note_known = ?, web_note_override = 1,
+    const adoptNote = db.prepare(`UPDATE clippings SET note = ?,
+      reader_note = CASE WHEN reader_note_known = 0 THEN ? ELSE reader_note END,
+      reader_note_known = CASE WHEN reader_note_known = 0 THEN ? ELSE reader_note_known END,
+      web_note_override = 1,
       web_note_revision = ?,
       revision = ?, updated_at = MAX(updated_at + 1, ?) WHERE user_id = ? AND document = ? AND id = ?`);
     for (const [id, family] of byId) {
@@ -92,7 +95,7 @@ export function adoptFilenameTwin(db: DB, userId: number, document: string, file
       const newNote = protectedNote(family);
       const noteChanged = oldNote?.web_note_revision !== newNote?.web_note_revision || oldNote?.note !== newNote?.note;
       const changed = newPhysical.deleted
-        ? oldPhysical?.deleted === 0
+        ? !oldPhysical || oldPhysical.deleted === 0
         : !oldPhysical || oldPhysical.deleted === 1 || oldPhysical.document !== newPhysical.document || noteChanged;
       if (!changed) continue;
       const revision = (bump.get() as { revision: number }).revision;
@@ -283,6 +286,33 @@ export function mergeDocuments(
       bumpClippingRevision.run();
       const latest = (latestClippingTimestamp.get(userId, from, into) as { timestamp: number | null }).timestamp ?? 0;
       copyClippingSource.run(clipping.source_document, clipping.source_json, Math.max(now, latest + 1), userId, into, clipping.id);
+    }
+    // A conflicting source row will be deleted below. Preserve its newer web
+    // note on the surviving clipping, while retaining the surviving reader
+    // baseline when that reader already supplied one.
+    const noteTransfers = db.prepare(`SELECT kept.id, old.note, old.reader_note, old.reader_note_known,
+        old.web_note_revision
+      FROM clippings AS kept JOIN clippings AS old
+        ON old.user_id = kept.user_id AND old.document = ? AND old.id = kept.id
+      WHERE kept.user_id = ? AND kept.document = ? AND kept.deleted = 0 AND old.deleted = 0
+        AND old.web_note_override = 1
+        AND (kept.web_note_override = 0 OR old.web_note_revision > kept.web_note_revision)
+      ORDER BY kept.id`).all(from, userId, into) as unknown as {
+        id: string; note: string | null; reader_note: string | null;
+        reader_note_known: number; web_note_revision: number;
+      }[];
+    const copyClippingNote = db.prepare(`UPDATE clippings SET note = ?,
+      reader_note = CASE WHEN reader_note_known = 0 THEN ? ELSE reader_note END,
+      reader_note_known = CASE WHEN reader_note_known = 0 THEN ? ELSE reader_note_known END,
+      web_note_override = 1, web_note_revision = ?,
+      revision = (SELECT revision FROM clipping_sync_clock WHERE id = 1),
+      updated_at = MAX(updated_at + 1, ?)
+      WHERE user_id = ? AND document = ? AND id = ?`);
+    for (const clipping of noteTransfers) {
+      bumpClippingRevision.run();
+      const latest = (latestClippingTimestamp.get(userId, from, into) as { timestamp: number | null }).timestamp ?? 0;
+      copyClippingNote.run(clipping.note, clipping.reader_note, clipping.reader_note_known,
+        clipping.web_note_revision, Math.max(now, latest + 1), userId, into, clipping.id);
     }
     // Uniquely-keyed side tables: move what fits, drop the (rare) conflicts.
     for (const table of ['bookmarks', 'clippings', 'connector_matches', 'connector_queue']) {
