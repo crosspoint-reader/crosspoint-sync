@@ -131,13 +131,6 @@ export default function ShareSheet({ heading, meta, render, renderKey, onClose, 
             ))}
           </div>
         )}
-        {clipping && meta.note && <div className="mt-4">
-          <label className="flex items-center gap-3 text-sm font-medium text-stone-700">
-            <input type="checkbox" checked={includeNote} onChange={(event) => { setIncludeNote(event.target.checked); setStatus(null) }} className="size-5 accent-brand-600" />
-            Include note
-          </label>
-          {includeNote && format === 'Image' && <p className="mt-1 text-xs text-stone-500">Long notes may be shortened on the image.</p>}
-        </div>}
         {textMode ? (
           <textarea
             aria-label="Markdown preview"
@@ -151,6 +144,13 @@ export default function ShareSheet({ heading, meta, render, renderKey, onClose, 
             {card ? <img src={card.url} alt="Share card preview" className="size-full" /> : !imageError && <div className="grid size-full place-items-center bg-cover"><Spinner /></div>}
           </div>
         )}
+        {clipping && meta.note && <label className="mt-4 flex items-start gap-3 px-1 text-sm font-medium text-stone-700">
+          <input type="checkbox" aria-label="Include note" checked={includeNote} onChange={(event) => { setIncludeNote(event.target.checked); setStatus(null) }} className="mt-0.5 size-5 shrink-0 accent-brand-600" />
+          <span className="flex flex-col">
+            <span>Include note</span>
+            {format === 'Image' && <span className="mt-0.5 text-xs font-normal text-stone-500">Long notes may be shortened on the image.</span>}
+          </span>
+        </label>}
 
         {native && (
           <button

@@ -77,6 +77,21 @@ it('rerenders the image with the note when Include note is selected', async () =
   await waitFor(() => expect(renderCard).toHaveBeenLastCalledWith(expect.objectContaining({ note: 'My note' })))
 })
 
+it('groups the note choice below the image preview', async () => {
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL() { return 'blob:clipping' }
+    static revokeObjectURL() {}
+  })
+  const view = render(<ShareSheet clipping heading="Share clipping"
+    meta={{ quote: 'A line', title: 'The Book', note: 'My note' }}
+    render={async () => new Blob(['image'], { type: 'image/png' })} renderKey="clip" onClose={() => {}} />)
+  const image = await view.findByRole('img', { name: 'Share card preview' })
+  const checkbox = view.getByRole('checkbox', { name: 'Include note' })
+  const helper = view.getByText('Long notes may be shortened on the image.')
+  expect(image.compareDocumentPosition(checkbox) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(checkbox.closest('label').contains(helper)).toBe(true)
+})
+
 it('opens named destinations directly and reserves the native chooser for Share', async () => {
   const open = vi.spyOn(window, 'open').mockImplementation(() => null)
   const share = vi.fn().mockResolvedValue(undefined)

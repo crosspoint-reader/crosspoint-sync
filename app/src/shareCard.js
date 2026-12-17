@@ -193,7 +193,7 @@ export async function renderCard({ quote, title, author, chapter, coverUrl, sour
     ctx.fill()
     ctx.fillStyle = C.brand
     ctx.font = '700 21px "Geist Mono"'
-    ctx.fillText('YOUR NOTE', PAD + 24, noteTop + 37)
+    ctx.fillText('NOTE', PAD + 24, noteTop + 37)
     ctx.fillStyle = C.ink
     ctx.font = '600 36px "Inter Variable"'
     const noteWidth = W - PAD * 2 - 48

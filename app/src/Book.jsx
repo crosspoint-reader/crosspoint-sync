@@ -426,7 +426,7 @@ function Clippings({ session, book, revision = 0 }) {
                 </blockquote>
                 {c.source && <p className="mt-2 text-xs text-stone-500">{crossPaperCredit(c.source)}</p>}
                 {c.note && <div className="mt-4 rounded-r-lg border-l-4 border-brand-500 bg-brand-50 px-4 py-3">
-                  <p className="text-[11px] font-bold tracking-widest text-brand-700 uppercase">Your note</p>
+                  <p className="text-[11px] font-bold tracking-widest text-brand-700 uppercase">Note</p>
                   <p className="mt-1 whitespace-pre-wrap text-base/6 font-medium text-stone-900">{c.note}</p>
                 </div>}
                 <div className="mt-2 flex items-center justify-between">
