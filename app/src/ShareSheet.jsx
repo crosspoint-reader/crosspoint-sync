@@ -145,16 +145,10 @@ export default function ShareSheet({ heading, meta, render, renderKey, onClose, 
           </div>
         )}
         {clipping && meta.note && <div className="mt-4 px-1">
-          <div role="group" aria-label="Share content" className="grid grid-cols-2 gap-1 rounded-full bg-stone-100 p-1 ring-1 ring-stone-950/5">
-            <button type="button" aria-pressed={!includeNote} onClick={() => { setIncludeNote(false); setStatus(null) }}
-              className="min-h-11 rounded-full px-3 text-sm font-semibold text-stone-600 aria-pressed:bg-surface aria-pressed:text-brand-700 aria-pressed:shadow-sm">
-              Clipping
-            </button>
-            <button type="button" aria-pressed={includeNote} onClick={() => { setIncludeNote(true); setStatus(null) }}
-              className="min-h-11 rounded-full px-3 text-sm font-semibold text-stone-600 aria-pressed:bg-surface aria-pressed:text-brand-700 aria-pressed:shadow-sm">
-              Clipping + note
-            </button>
-          </div>
+          <button type="button" aria-pressed={includeNote} onClick={() => { setIncludeNote((current) => !current); setStatus(null) }}
+            className="min-h-11 text-sm font-semibold text-brand-600 underline underline-offset-2">
+            {includeNote ? 'Remove note' : 'Include note'}
+          </button>
           {format === 'Image' && <p className="mt-2 text-xs text-stone-500">Long notes may be shortened on the image.</p>}
         </div>}
 

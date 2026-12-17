@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import parseTweet from 'twitter-text/dist/parseTweet.js'
 import ShareSheet from './ShareSheet.jsx'
@@ -57,16 +57,15 @@ it('includes a clipping note in shared Markdown only when selected', async () =>
   const view = render(<ShareSheet clipping heading="Share clipping"
     meta={{ quote: 'A line', title: 'The Book', note: 'My note' }}
     render={() => new Promise(() => {})} renderKey="clip" onClose={() => {}} />)
-  const choice = within(view.getByRole('group', { name: 'Share content' }))
-  expect(choice.getByRole('button', { name: 'Clipping' }).getAttribute('aria-pressed')).toBe('true')
+  expect(view.getByRole('button', { name: 'Include note' }).getAttribute('aria-pressed')).toBe('false')
   fireEvent.click(view.getByRole('button', { name: 'Text' }))
   expect(view.getByRole('textbox', { name: 'Markdown preview' }).value).toBe('> A line\n\n— The Book')
-  fireEvent.click(choice.getByRole('button', { name: 'Clipping + note' }))
-  expect(view.getByRole('textbox', { name: 'Markdown preview' }).value).toBe('> A line\n\n— The Book\n\nMy note')
-  expect(choice.getByRole('button', { name: 'Clipping + note' }).getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(view.getByRole('button', { name: 'Include note' }))
+  expect(view.getByRole('textbox', { name: 'Markdown preview' }).value).toBe('> A line\n\nMy note\n\n— The Book')
+  expect(view.getByRole('button', { name: 'Remove note' }).getAttribute('aria-pressed')).toBe('true')
   fireEvent.click(view.getByRole('button', { name: 'Copy Markdown' }))
-  await waitFor(() => expect(writeText).toHaveBeenCalledWith('> A line\n\n— The Book\n\nMy note'))
-  fireEvent.click(choice.getByRole('button', { name: 'Clipping' }))
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith('> A line\n\nMy note\n\n— The Book'))
+  fireEvent.click(view.getByRole('button', { name: 'Remove note' }))
   expect(view.getByRole('textbox', { name: 'Markdown preview' }).value).toBe('> A line\n\n— The Book')
 })
 
@@ -76,11 +75,11 @@ it('rerenders the image with the note when Include note is selected', async () =
     meta={{ quote: 'A line', title: 'The Book', note: 'My note' }}
     render={renderCard} renderKey="clip" onClose={() => {}} />)
   expect(renderCard).toHaveBeenCalledWith(expect.objectContaining({ note: undefined }))
-  fireEvent.click(within(view.getByRole('group', { name: 'Share content' })).getByRole('button', { name: 'Clipping + note' }))
+  fireEvent.click(view.getByRole('button', { name: 'Include note' }))
   await waitFor(() => expect(renderCard).toHaveBeenLastCalledWith(expect.objectContaining({ note: 'My note' })))
 })
 
-it('groups the note choice below the image preview', async () => {
+it('places the note button below the image preview', async () => {
   vi.stubGlobal('URL', class extends URL {
     static createObjectURL() { return 'blob:clipping' }
     static revokeObjectURL() {}
@@ -89,7 +88,7 @@ it('groups the note choice below the image preview', async () => {
     meta={{ quote: 'A line', title: 'The Book', note: 'My note' }}
     render={async () => new Blob(['image'], { type: 'image/png' })} renderKey="clip" onClose={() => {}} />)
   const image = await view.findByRole('img', { name: 'Share card preview' })
-  const choice = view.getByRole('group', { name: 'Share content' })
+  const choice = view.getByRole('button', { name: 'Include note' })
   const helper = view.getByText('Long notes may be shortened on the image.')
   expect(image.compareDocumentPosition(choice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(choice.parentElement.contains(helper)).toBe(true)

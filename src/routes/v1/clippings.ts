@@ -113,7 +113,7 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
     const more = rows.length > limit;
     const items = more ? rows.slice(0, limit) : rows;
     const until = more ? items[items.length - 1].updated_at
-      : Math.max(nowSeconds(), since, ...items.map((item) => item.updated_at));
+      : Math.max(since, ...items.map((item) => item.updated_at));
     const readerFormat = c.req.query('format') === 'reader';
     return c.json({
       document,
@@ -190,9 +190,9 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
       const nextRevision = (db.prepare('UPDATE clipping_sync_clock SET revision = revision + 1 WHERE id = 1 RETURNING revision')
         .get() as { revision: number }).revision;
       db.prepare(`UPDATE clippings SET note = ?, reader_note = CASE WHEN reader_note_known = 0 THEN ? ELSE reader_note END,
-                  reader_note_known = 1, web_note_override = 1
+                  reader_note_known = 1, web_note_override = 1, web_note_revision = ?
                   WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')}) AND id = ? AND deleted = 0`)
-        .run(value, row.note, userId, ...documents, id);
+        .run(value, row.note, nextRevision, userId, ...documents, id);
       db.prepare('UPDATE clippings SET note = ?, updated_at = MAX(updated_at + 1, ?), revision = ? WHERE user_id = ? AND document = ? AND id = ?')
         .run(value, Math.max(nowSeconds(), ((familyTimestamp.get(userId, ...documents) as { latest: number | null }).latest ?? 0) + 1),
           nextRevision, userId, row.document, id);

@@ -117,7 +117,7 @@ export async function renderCard({ quote, title, author, chapter, coverUrl, sour
   // The passage beside a green rule, with a big opening quote mark just above it.
   const top = 330
   const hasNote = Boolean(note?.trim())
-  const bottom = H - (hasNote ? 560 : 450)
+  const bottom = H - (hasNote ? 620 : 450)
   const textX = PAD + 44
   const { size, lh, lines } = fitQuote(ctx, quote, W - textX - PAD, bottom - top)
   const blockH = lines.length * lh
@@ -131,13 +131,31 @@ export async function renderCard({ quote, title, author, chapter, coverUrl, sour
   ctx.fillStyle = C.ink
   lines.forEach((l, i) => ctx.fillText(l, textX, y0 + (i + 0.78) * lh))
 
+  // A note belongs to the passage, so it sits between the passage and the book.
+  if (hasNote) {
+    const noteTop = H - 580
+    ctx.fillStyle = C.notePaper
+    ctx.beginPath()
+    ctx.roundRect(PAD, noteTop, W - PAD * 2, 170, 14)
+    ctx.fill()
+    ctx.fillStyle = C.brand
+    ctx.font = '700 21px "Geist Mono"'
+    ctx.fillText('NOTE', PAD + 24, noteTop + 37)
+    ctx.fillStyle = C.ink
+    ctx.font = '600 36px "Inter Variable"'
+    const noteWidth = W - PAD * 2 - 48
+    const lines = wrap(ctx, note.trim(), noteWidth)
+    const shown = lines.slice(0, 2).map((line, index) => fitLine(ctx, line, noteWidth, index === 1 && lines.length > 2))
+    shown.forEach((line, i) => ctx.fillText(line, PAD + 24, noteTop + 88 + i * 43))
+  }
+
   // Book: cover, title, author, chapter.
   ctx.fillStyle = C.rule
-  ctx.fillRect(PAD, H - (hasNote ? 530 : 380), W - PAD * 2, 2)
+  ctx.fillRect(PAD, H - 380, W - PAD * 2, 2)
   const cx = PAD
-  const cy = H - (hasNote ? 500 : 330)
-  const cw = hasNote ? 120 : 150
-  const ch = hasNote ? 180 : 225
+  const cy = H - 330
+  const cw = 150
+  const ch = 225
   if (cover) {
     ctx.save()
     ctx.shadowColor = 'rgba(0,0,0,0.22)'
@@ -162,7 +180,7 @@ export async function renderCard({ quote, title, author, chapter, coverUrl, sour
   const tw = W - tx - PAD
   ctx.fillStyle = C.ink
   ctx.font = '600 46px Lora'
-  const titleLines = wrap(ctx, title, tw).slice(0, hasNote ? 1 : 2)
+  const titleLines = wrap(ctx, title, tw).slice(0, 2)
   titleLines.forEach((l, i) => ctx.fillText(l, tx, cy + 44 + i * 56))
   let y = cy + 44 + titleLines.length * 56
   if (author && !source) {
@@ -185,23 +203,6 @@ export async function renderCard({ quote, title, author, chapter, coverUrl, sour
       ? `Kagi News${source.category ? ` · ${source.category}` : ''}` : source.feed
     ctx.fillText(wrap(ctx, `via CrossPaper · ${origin}`, tw)[0], tx, y + 35)
   }
-  if (hasNote) {
-    const noteTop = H - 270
-    ctx.fillStyle = C.notePaper
-    ctx.beginPath()
-    ctx.roundRect(PAD, noteTop, W - PAD * 2, 170, 14)
-    ctx.fill()
-    ctx.fillStyle = C.brand
-    ctx.font = '700 21px "Geist Mono"'
-    ctx.fillText('NOTE', PAD + 24, noteTop + 37)
-    ctx.fillStyle = C.ink
-    ctx.font = '600 36px "Inter Variable"'
-    const noteWidth = W - PAD * 2 - 48
-    const lines = wrap(ctx, note.trim(), noteWidth)
-    const shown = lines.slice(0, 2).map((line, index) => fitLine(ctx, line, noteWidth, index === 1 && lines.length > 2))
-    shown.forEach((line, i) => ctx.fillText(line, PAD + 24, noteTop + 88 + i * 43))
-  }
-
   // Maker's mark.
   ctx.fillStyle = C.faint
   ctx.font = '500 26px "Inter Variable"'
@@ -245,7 +246,7 @@ export function shareText(meta, limit = Infinity) {
   const note = meta.note?.trim() || ''
   const noteRoom = Number.isFinite(limit) ? Math.max(0, limit - bylineTail.length - 5) : Infinity
   const noteTail = note && noteRoom > 0 ? `\n\n${note.length > noteRoom ? `${note.slice(0, noteRoom - 1).trimEnd()}…` : note}` : ''
-  const tail = bylineTail + noteTail
+  const tail = `\u201D${noteTail}${bylineTail.slice(1)}`
   const room = limit - tail.length - 1
   const quote = meta.quote.length > room ? `${meta.quote.slice(0, Math.max(0, room - 1)).replace(/\s+\S*$/, '')}\u2026` : meta.quote
   return `\u201C${quote}${tail}`
@@ -287,19 +288,25 @@ export function clippingMarkdown(meta, limit = Infinity, platformId) {
     const measure = platformId === 'x'
       ? (value) => parseTweet(value).weightedLength
       : (value) => Array.from(graphemes.segment(value)).length
+    const attributionAt = base.lastIndexOf('\n\n— ')
+    if (attributionAt < 0) return base
+    const beforeCredit = base.slice(0, attributionAt)
+    const credit = base.slice(attributionAt)
+    const withNote = (value) => `${beforeCredit}\n\n${value}${credit}`
     const room = limit - measure(base) - measure('\n\n')
     if (room <= 0) return base
-    if (measure(note) <= room) return `${base}\n\n${note}`
+    if (measure(note) <= room) return withNote(note)
     const excerpt = platformId === 'x'
       ? xPrefix(note, room - measure('…'))
       : Array.from(graphemes.segment(note), ({ segment }) => segment).slice(0, room - 1).join('')
-    const candidate = excerpt ? `${base}\n\n${excerpt.trimEnd()}…` : base
+    const candidate = excerpt ? withNote(`${excerpt.trimEnd()}…`) : base
     return measure(candidate) <= limit ? candidate : base
   }
   const quote = meta.quote.trim().split(/\r\n?|\n/).map((line) => line ? `> ${line}` : '>').join('\n')
-  const attribution = `\n\n— ${byline(meta).replace(/\s+/g, ' ')}${meta.note?.trim() ? `\n\n${meta.note.trim()}` : ''}`
+  const attribution = `\n\n— ${byline(meta).replace(/\s+/g, ' ')}`
+  const note = meta.note?.trim() ? `\n\n${meta.note.trim()}` : ''
   if (platformId === 'x') return clippingMarkdownForX(quote, attribution, limit)
-  const full = quote + attribution
+  const full = quote + note + attribution
   if (full.length <= limit) return full
 
   const parts = Array.from(graphemes.segment(quote), ({ segment }) => segment)

@@ -28,7 +28,7 @@ function markdown(groups) {
 }
 
 function Clip({ session, clip, book, onShare, onDelete, onSaved, showBook, onMicroblog, sending }) {
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState(null)
   return (
     <article className={`group relative pointer-coarse:select-none [-webkit-touch-callout:none] ${showBook
       ? 'border-b border-stone-200 pt-6 pb-4 md:px-8 md:pt-4'
@@ -38,13 +38,13 @@ function Clip({ session, clip, book, onShare, onDelete, onSaved, showBook, onMic
       {clip.note && !editing && <div className="mt-4 rounded-r-lg border-l-4 border-brand-500 bg-brand-50 px-4 py-3">
         <div className="flex items-center justify-between gap-2">
           <p className="text-[11px] font-bold tracking-widest text-brand-700 uppercase">Note</p>
-          <button type="button" aria-label="Edit note" title="Edit note" onPointerDown={(event) => event.stopPropagation()} onClick={() => setEditing(true)} className="-my-2 grid size-11 place-items-center rounded-full text-brand-600 hover:bg-brand-100"><PenLine aria-hidden="true" className="size-4" /></button>
+          <button type="button" aria-label="Edit note" title="Edit note" onPointerDown={(event) => event.stopPropagation()} onClick={() => setEditing({})} className="-my-2 grid size-11 place-items-center rounded-full text-brand-600 hover:bg-brand-100"><PenLine aria-hidden="true" className="size-4" /></button>
         </div>
         <p className="mt-1 whitespace-pre-wrap text-base/6 font-medium text-stone-900">{clip.note}</p>
       </div>}
-      {editing && <ClippingNoteEditor session={session} clip={clip} onClose={() => setEditing(false)} onDone={(saved) => {
+      {editing && <ClippingNoteEditor session={session} clip={clip} onClose={() => setEditing((current) => current === editing ? null : current)} onDone={(saved) => {
         onSaved(clip, saved)
-        setEditing(false)
+        setEditing((current) => current === editing ? null : current)
       }} />}
       {showBook && (
         <a href={`#/book/${book.document}`} className="mt-6 flex items-center gap-3 pr-5 text-left md:justify-center md:pr-0">
@@ -59,7 +59,7 @@ function Clip({ session, clip, book, onShare, onDelete, onSaved, showBook, onMic
         <button onClick={() => onShare(clip)} className="-ml-2 flex h-11 items-center gap-1.5 rounded-full px-2 text-sm font-medium text-brand-600 active:bg-stone-100">
           <ShareIcon className="size-4" /> Share
         </button>
-        {!clip.note && !editing && <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => setEditing(true)} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-brand-600"><PenLine aria-hidden="true" className="size-4" />Add note</button>}
+        {!clip.note && !editing && <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => setEditing({})} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-brand-600"><PenLine aria-hidden="true" className="size-4" />Add note</button>}
         {onMicroblog && (
           <button type="button" disabled={sending} onClick={() => onMicroblog(clip)} className="min-h-11 rounded-full px-2 text-sm font-medium text-brand-600 disabled:opacity-50">
             Add clipping to Micro.blog
@@ -73,7 +73,7 @@ function Clip({ session, clip, book, onShare, onDelete, onSaved, showBook, onMic
 }
 
 export default function Clippings({ session, books }) {
-  const [items, error, reload, , , updateItems] = useLoad(() => api.allClippings(session, books), [session, books], `clippings:${session.username}`, () => cached.clippings(session))
+  const [items, error, reload, , , updateItems, updateMemo] = useLoad(() => api.allClippings(session, books), [session, books], `clippings:${session.username}`, () => cached.clippings(session))
   const [connectors] = useLoad(() => api.connectors(session).then((r) => r.connectors), [session], `clipping-connectors:${session.username}`)
   const microblog = connectors?.some((c) => c.id === 'microblog' && c.linked)
   const [postData, postError, reloadPosts] = useLoad(() => microblog ? api.microblogClippingPosts(session) : Promise.resolve({ items: [] }), [session, microblog])
@@ -135,7 +135,9 @@ export default function Clippings({ session, books }) {
   }
 
   function savedNote(clip, saved) {
-    updateItems?.((current) => current?.map((item) => item.id === clip.id && item.document === clip.document && (item.revision ?? 0) <= (saved.revision ?? 0) ? { ...item, ...saved } : item))
+    const applySaved = (current) => current?.map((item) => item.id === clip.id && item.document === clip.document && (item.revision ?? 0) <= (saved.revision ?? 0) ? { ...item, ...saved } : item)
+    updateItems?.(applySaved)
+    updateMemo?.(`clips:${clip.document}`, applySaved)
   }
 
   return (

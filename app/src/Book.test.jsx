@@ -101,6 +101,25 @@ it('keeps a second inline note editor open when the first save completes', async
   delete loads['clips:book']
 })
 
+it('keeps a reopened editor for the same clipping when an earlier save completes', async () => {
+  loads['clips:book'] = [
+    { id: 'one', text: 'First passage', note: 'First note', revision: 1, created_at: 1 },
+    { id: 'two', text: 'Second passage', note: 'Second note', revision: 1, created_at: 1 },
+  ]
+  let finish
+  api.saveClippingNote.mockImplementation(() => new Promise((resolve) => { finish = resolve }))
+  render(<Book session={{}} book={book} books={[book]} onChange={vi.fn()} />)
+  fireEvent.click(screen.getAllByRole('button', { name: 'Edit note' })[0])
+  fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), { target: { value: 'Saved first' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Edit note' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Edit note' }))
+  fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), { target: { value: 'New draft' } })
+  await act(async () => finish({ note: 'Saved first', revision: 2 }))
+  expect(screen.getByRole('textbox', { name: 'Note' }).value).toBe('New draft')
+  delete loads['clips:book']
+})
+
 it('shows a clipping note below its attribution on the book page', () => {
   loads['clips:book'] = [{ id: 'one', text: 'A passage', note: 'My note', revision: 4, created_at: 1,
     source: { kind: 'article', title: 'Harbour watch', feed: 'Harbour Journal' } }]
@@ -115,8 +134,7 @@ it('shows a clipping note below its attribution on the book page', () => {
 
 it('offers the note as an option when sharing a clipping that has one', () => {
   render(<ClipShare session={{}} book={book} clip={{ id: 'one', text: 'A passage', note: 'My note' }} onClose={vi.fn()} />)
-  expect(screen.getByRole('group', { name: 'Share content' })).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'Clipping + note' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Include note' })).toBeTruthy()
 })
 
 it('syncs just this book, disables repeat clicks and refreshes its details', async () => {

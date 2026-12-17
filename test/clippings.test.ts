@@ -179,6 +179,58 @@ describe('v1 clippings sync', () => {
     expect((await read(DOC)).note).toBe('Newer web note');
   });
 
+  it('does not treat a reader retry as a newer web edit when adopting a filename twin', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const filename = 'Retry after web edit.epub';
+    const alias = md5Hex(filename);
+    const put = (document: string, note: string) => app.request(`/api/v1/clippings/${document}`, {
+      method: 'PUT', headers, body: JSON.stringify({ items: [{ ...CLIP, note }] }),
+    });
+    const read = async (document: string) => (await (await app.request(`/api/v1/clippings/${document}`, { headers })).json()).items[0];
+    const patch = async (document: string, note: string) => app.request(`/api/v1/clippings/${document}/${CLIP.id}`, {
+      method: 'PATCH', headers, body: JSON.stringify({ note, revision: (await read(document)).revision }),
+    });
+    await put(alias, 'Alias reader');
+    await patch(alias, 'Older web note');
+    await put(DOC, 'Canonical reader');
+    await patch(DOC, 'Newer web note');
+    await put(alias, 'Alias reader');
+    const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+    db.prepare('INSERT INTO documents(user_id,document,filename,updated_at) VALUES(?,?,?,1)').run(userId, DOC, filename);
+    db.prepare('INSERT INTO progress(user_id,document,device_id,percentage,progress,updated_at) VALUES(?,?,?,0.5,?,1)')
+      .run(userId, DOC, 'reader', 'p');
+    expect(adoptFilenameTwin(db, userId, alias, filename, 1)).toBe(DOC);
+    expect((await read(DOC)).note).toBe('Newer web note');
+  });
+
+  it('keeps the newest protected note across a family when another alias is adopted', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const filename = 'Two aliases.epub';
+    const aliasA = md5Hex(filename);
+    const aliasB = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    const put = (document: string, note: string) => app.request(`/api/v1/clippings/${document}`, {
+      method: 'PUT', headers, body: JSON.stringify({ items: [{ ...CLIP, note }] }),
+    });
+    const read = async (document: string) => (await (await app.request(`/api/v1/clippings/${document}`, { headers })).json()).items[0];
+    const patch = async (document: string, note: string) => app.request(`/api/v1/clippings/${document}/${CLIP.id}`, {
+      method: 'PATCH', headers, body: JSON.stringify({ note, revision: (await read(document)).revision }),
+    });
+    await put(DOC, 'Canonical reader');
+    await put(aliasB, 'Alias B reader');
+    await patch(aliasB, 'Older web note');
+    await put(aliasA, 'Alias A reader');
+    const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+    db.prepare('INSERT INTO documents(user_id,document,filename,updated_at) VALUES(?,?,?,1)').run(userId, DOC, filename);
+    db.prepare('INSERT INTO progress(user_id,document,device_id,percentage,progress,updated_at) VALUES(?,?,?,0.5,?,1)')
+      .run(userId, DOC, 'reader', 'p');
+    expect(adoptFilenameTwin(db, userId, aliasA, filename, 1)).toBe(DOC);
+    expect((await patch(DOC, 'Newer web note')).status).toBe(200);
+    expect(adoptFilenameTwin(db, userId, aliasB, filename, 2)).toBe(DOC);
+    expect((await read(DOC)).note).toBe('Newer web note');
+  });
+
   it('versions an alias web note revealed after the canonical reader advances', async () => {
     const { app, db } = makeTestApp();
     const { headers } = await registerUser(app);
@@ -271,6 +323,30 @@ describe('v1 clippings sync', () => {
       const next = await (await app.request(`/api/v1/clippings/${DOC}?since=${last.until}`, { headers })).json();
       expect(next.items).toEqual([]);
       expect(next.until).toBeGreaterThanOrEqual(last.until);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not advance an idle legacy watermark past a later note edit', async () => {
+    const { app } = makeTestApp();
+    const { headers } = await registerUser(app);
+    vi.useFakeTimers();
+    const second = 1797422400;
+    vi.setSystemTime(new Date(second * 1000));
+    try {
+      await app.request(`/api/v1/clippings/${DOC}`, {
+        method: 'PUT', headers, body: JSON.stringify({ items: [{ ...CLIP, note: 'Reader note' }] }),
+      });
+      vi.setSystemTime(new Date((second + 10) * 1000));
+      const initial = await (await app.request(`/api/v1/clippings/${DOC}?since=0`, { headers })).json();
+      const revision = initial.items[0].revision;
+      expect(initial.until).toBe(second);
+      await app.request(`/api/v1/clippings/${DOC}/${CLIP.id}`, {
+        method: 'PATCH', headers, body: JSON.stringify({ note: 'Web note', revision }),
+      });
+      const delta = await (await app.request(`/api/v1/clippings/${DOC}?since=${initial.until}`, { headers })).json();
+      expect(delta.items).toMatchObject([{ note: 'Web note' }]);
     } finally {
       vi.useRealTimers();
     }

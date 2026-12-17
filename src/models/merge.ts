@@ -52,33 +52,39 @@ export function adoptFilenameTwin(db: DB, userId: number, document: string, file
     // canonical copy's newest revision so both cursor and legacy since clients
     // can discover the note revealed by adoption.
     const paired = db.prepare(`SELECT own.id, own.note AS own_note, own.web_note_override AS own_override,
-        own.revision AS own_revision, alias.note AS alias_note, alias.reader_note AS alias_reader_note,
-        alias.reader_note_known AS alias_reader_note_known, alias.web_note_override AS alias_override,
-        alias.revision AS alias_revision FROM clippings own
+        own.web_note_revision AS own_note_revision, alias.note AS alias_note FROM clippings own
       JOIN clippings alias ON alias.user_id = own.user_id AND alias.id = own.id AND alias.document = ?
       WHERE own.user_id = ? AND own.document = ? AND own.deleted = 0 AND alias.deleted = 0
         AND (own.web_note_override = 1 OR alias.web_note_override = 1)`)
       .all(document, userId, twin) as {
-        id: string; own_note: string | null; own_override: number; own_revision: number;
-        alias_note: string | null; alias_reader_note: string | null;
-        alias_reader_note_known: number; alias_override: number; alias_revision: number;
+        id: string; own_note: string | null; own_override: number; own_note_revision: number;
+        alias_note: string | null;
       }[];
     const documents = clippingDocuments(db, userId, twin);
+    const protectedWinner = db.prepare(`SELECT note, reader_note, reader_note_known, web_note_revision
+      FROM clippings WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})
+        AND id = ? AND deleted = 0 AND web_note_override = 1
+      ORDER BY web_note_revision DESC, revision DESC, updated_at DESC LIMIT 1`);
     const latest = db.prepare(`SELECT MAX(updated_at) AS timestamp FROM clippings
       WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})`);
     const bump = db.prepare('UPDATE clipping_sync_clock SET revision = revision + 1 WHERE id = 1 RETURNING revision');
     const stamp = db.prepare('UPDATE clippings SET revision = ?, updated_at = MAX(updated_at + 1, ?) WHERE user_id = ? AND document = ? AND id = ?');
     const adoptNote = db.prepare(`UPDATE clippings SET note = ?, reader_note = ?, reader_note_known = ?, web_note_override = 1,
+      web_note_revision = ?,
       revision = ?, updated_at = MAX(updated_at + 1, ?) WHERE user_id = ? AND document = ? AND id = ?`);
     for (const row of paired) {
-      const aliasWins = row.alias_override === 1 && (row.own_override === 0 || row.alias_revision > row.own_revision);
-      const ownNeedsStamp = row.own_override === 1 && row.alias_revision >= row.own_revision && row.own_note !== row.alias_note;
-      if (!aliasWins && !ownNeedsStamp) continue;
+      const winner = protectedWinner.get(userId, ...documents, row.id) as {
+        note: string | null; reader_note: string | null; reader_note_known: number; web_note_revision: number;
+      } | undefined;
+      if (!winner) continue;
+      const ownWins = row.own_override === 1 && row.own_note_revision === winner.web_note_revision
+        && row.own_note === winner.note;
+      if (ownWins && row.own_note === row.alias_note) continue;
       const revision = (bump.get() as { revision: number }).revision;
       const timestamp = (latest.get(userId, ...documents) as { timestamp: number | null }).timestamp ?? 0;
       const next = Math.max(now, timestamp + 1);
-      if (aliasWins) adoptNote.run(row.alias_note, row.alias_reader_note, row.alias_reader_note_known,
-        revision, next, userId, twin, row.id);
+      if (!ownWins) adoptNote.run(winner.note, winner.reader_note, winner.reader_note_known,
+        winner.web_note_revision, revision, next, userId, twin, row.id);
       else stamp.run(revision, next, userId, twin, row.id);
     }
   });
@@ -254,13 +260,15 @@ export function mergeDocuments(
         id: string; source_document: string | null; source_json: string;
       }[];
     const bumpClippingRevision = db.prepare('UPDATE clipping_sync_clock SET revision = revision + 1 WHERE id = 1');
+    const latestClippingTimestamp = db.prepare('SELECT MAX(updated_at) AS timestamp FROM clippings WHERE user_id = ? AND document IN (?, ?)');
     const copyClippingSource = db.prepare(`UPDATE clippings SET source_document = ?, source_json = ?,
       revision = (SELECT revision FROM clipping_sync_clock WHERE id = 1),
       updated_at = MAX(updated_at + 1, ?)
       WHERE user_id = ? AND document = ? AND id = ? AND deleted = 0 AND source_json IS NULL`);
     for (const clipping of sourceTransfers) {
       bumpClippingRevision.run();
-      copyClippingSource.run(clipping.source_document, clipping.source_json, now, userId, into, clipping.id);
+      const latest = (latestClippingTimestamp.get(userId, from, into) as { timestamp: number | null }).timestamp ?? 0;
+      copyClippingSource.run(clipping.source_document, clipping.source_json, Math.max(now, latest + 1), userId, into, clipping.id);
     }
     // Uniquely-keyed side tables: move what fits, drop the (rare) conflicts.
     for (const table of ['bookmarks', 'clippings', 'connector_matches', 'connector_queue']) {
@@ -328,11 +336,11 @@ export function mergedClippingsCte(documentCount = 0, byId = false): string {
     MAX(c.updated_at) OVER (PARTITION BY COALESCE(a.document, c.document), c.id) AS sync_updated_at,
     MAX(c.web_note_override) OVER (PARTITION BY COALESCE(a.document, c.document), c.id) AS family_web_note_override,
     FIRST_VALUE(c.note) OVER (PARTITION BY COALESCE(a.document, c.document), c.id
-      ORDER BY c.web_note_override DESC, c.revision DESC, c.updated_at DESC) AS family_web_note,
+      ORDER BY c.web_note_override DESC, c.web_note_revision DESC, c.revision DESC) AS family_web_note,
     FIRST_VALUE(c.reader_note) OVER (PARTITION BY COALESCE(a.document, c.document), c.id
-      ORDER BY c.web_note_override DESC, c.revision DESC, c.updated_at DESC) AS family_reader_note,
+      ORDER BY c.web_note_override DESC, c.web_note_revision DESC, c.revision DESC) AS family_reader_note,
     FIRST_VALUE(c.reader_note_known) OVER (PARTITION BY COALESCE(a.document, c.document), c.id
-      ORDER BY c.web_note_override DESC, c.revision DESC, c.updated_at DESC) AS family_reader_note_known,
+      ORDER BY c.web_note_override DESC, c.web_note_revision DESC, c.revision DESC) AS family_reader_note_known,
     ROW_NUMBER() OVER (
       PARTITION BY COALESCE(a.document, c.document), c.id
       ORDER BY c.deleted DESC, c.revision DESC, c.updated_at DESC,

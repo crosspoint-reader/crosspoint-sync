@@ -244,7 +244,13 @@ describe('CrossPaper clipping source matching', () => {
       s.db.prepare('INSERT INTO clippings(user_id,document,id,text,updated_at) VALUES(?,?,?,?,1)')
         .run(userId, s.filenameHash, id, quote);
     }
-    mergeDocuments(s.db, userId, s.binary, s.filenameHash, Math.floor(Date.now() / 1000));
+    const now = Math.floor(Date.now() / 1000);
+    s.db.prepare('UPDATE clippings SET updated_at = ? WHERE user_id = ? AND document = ? AND id = ?')
+      .run(now + 2, userId, s.filenameHash, 'source-clip-2');
+    const before = await (await s.app.request(`/api/v1/clippings/${s.filenameHash}?since=0`, { headers: s.headers })).json();
+    mergeDocuments(s.db, userId, s.binary, s.filenameHash, now + 1);
+    const legacyDelta = await (await s.app.request(`/api/v1/clippings/${s.filenameHash}?since=${before.until}`, { headers: s.headers })).json();
+    expect(legacyDelta.items.map((item: { id: string }) => item.id).sort()).toEqual(['source-clip', 'source-clip-2']);
     const first = await (await s.app.request(`/api/v1/clippings/${s.filenameHash}?cursor=0&limit=1`, { headers: s.headers })).json();
     expect(first.items).toHaveLength(1);
     expect(first.items[0].source?.feed).toBe('Harbour Journal');

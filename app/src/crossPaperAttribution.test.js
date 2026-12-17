@@ -22,18 +22,20 @@ describe('CrossPaper clipping credit', () => {
     expect(shareText(meta)).toBe('“A passage”\n— CrossPaper Dec 1 2026, CrossPoint')
   })
 
-  it('puts an included note below attribution in text and Markdown', () => {
+  it('puts an included note before attribution in text and Markdown', () => {
     const meta = { quote: 'A passage', title: 'CrossPaper Dec 1 2026', author: 'CrossPoint', source: article, note: 'My note' }
-    expect(shareText(meta)).toBe('“A passage”\n— Harbour watch — Harbour Journal · via CrossPaper\n\nMy note')
-    expect(clippingMarkdown(meta)).toBe('> A passage\n\n— Harbour watch — Harbour Journal · via CrossPaper\n\nMy note')
+    expect(shareText(meta)).toBe('“A passage”\n\nMy note\n— Harbour watch — Harbour Journal · via CrossPaper')
+    expect(clippingMarkdown(meta)).toBe('> A passage\n\nMy note\n\n— Harbour watch — Harbour Journal · via CrossPaper')
   })
 
   it('keeps the passage in short platform drafts when a long optional note is included', () => {
     const meta = { quote: 'A passage', title: 'The Book', note: 'N'.repeat(400) }
     const bluesky = clippingMarkdown(meta, 300, 'bluesky')
     const x = clippingMarkdown(meta, 280, 'x')
-    expect(bluesky).toContain('> A passage\n\n— The Book')
-    expect(x).toContain('> A passage\n\n— The Book')
+    expect(bluesky).toContain('> A passage\n\n')
+    expect(bluesky).toContain('\n\n— The Book')
+    expect(x).toContain('> A passage\n\n')
+    expect(x).toContain('\n\n— The Book')
     expect(Array.from(new Intl.Segmenter().segment(bluesky)).length).toBeLessThanOrEqual(300)
     expect(parseTweet(x).weightedLength).toBeLessThanOrEqual(280)
   })
@@ -92,8 +94,8 @@ describe('CrossPaper clipping credit', () => {
       await renderCard({ quote: 'A substantial Kagi summary passage', title: 'CrossPaper Dec 1 2026',
         author: 'CrossPoint', chapter: 'Morning briefing', source: kagi, note: 'My note' })
       expect(drawn).toContain('via CrossPaper · Kagi News · Technology')
-      expect(drawn.indexOf('NOTE')).toBeGreaterThan(drawn.indexOf('via CrossPaper · Kagi News · Technology'))
-      expect(drawn.indexOf('My note')).toBeGreaterThan(drawn.indexOf('via CrossPaper · Kagi News · Technology'))
+      expect(drawn.indexOf('NOTE')).toBeLessThan(drawn.indexOf('via CrossPaper · Kagi News · Technology'))
+      expect(drawn.indexOf('My note')).toBeLessThan(drawn.indexOf('via CrossPaper · Kagi News · Technology'))
       expect(drawn).not.toContain('CrossPoint')
     } finally {
       vi.restoreAllMocks()
