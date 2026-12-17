@@ -48,22 +48,38 @@ export function adoptFilenameTwin(db: DB, userId: number, document: string, file
     db.prepare(
       'INSERT INTO document_aliases (user_id, alias, document, created_at, merge_stats) VALUES (?, ?, ?, ?, 1)'
     ).run(userId, document, twin, now);
-    // Adoption can reveal a protected web note in place of a newer alias note.
-    // Give that visible change a fresh cursor so readers can discover it.
-    const changed = db.prepare(`SELECT own.id FROM clippings own
+    // A protected note may come from either copy. Make the winning edit the
+    // canonical copy's newest revision so both cursor and legacy since clients
+    // can discover the note revealed by adoption.
+    const paired = db.prepare(`SELECT own.id, own.note AS own_note, own.web_note_override AS own_override,
+        own.revision AS own_revision, alias.note AS alias_note, alias.reader_note AS alias_reader_note,
+        alias.reader_note_known AS alias_reader_note_known, alias.web_note_override AS alias_override,
+        alias.revision AS alias_revision FROM clippings own
       JOIN clippings alias ON alias.user_id = own.user_id AND alias.id = own.id AND alias.document = ?
       WHERE own.user_id = ? AND own.document = ? AND own.deleted = 0 AND alias.deleted = 0
-        AND own.web_note_override = 1 AND own.note IS NOT alias.note AND alias.revision >= own.revision`)
-      .all(document, userId, twin) as { id: string }[];
+        AND (own.web_note_override = 1 OR alias.web_note_override = 1)`)
+      .all(document, userId, twin) as {
+        id: string; own_note: string | null; own_override: number; own_revision: number;
+        alias_note: string | null; alias_reader_note: string | null;
+        alias_reader_note_known: number; alias_override: number; alias_revision: number;
+      }[];
     const documents = clippingDocuments(db, userId, twin);
     const latest = db.prepare(`SELECT MAX(updated_at) AS timestamp FROM clippings
-      WHERE user_id = ? AND id = ? AND document IN (${documents.map(() => '?').join(',')})`);
+      WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})`);
     const bump = db.prepare('UPDATE clipping_sync_clock SET revision = revision + 1 WHERE id = 1 RETURNING revision');
     const stamp = db.prepare('UPDATE clippings SET revision = ?, updated_at = MAX(updated_at + 1, ?) WHERE user_id = ? AND document = ? AND id = ?');
-    for (const { id } of changed) {
+    const adoptNote = db.prepare(`UPDATE clippings SET note = ?, reader_note = ?, reader_note_known = ?, web_note_override = 1,
+      revision = ?, updated_at = MAX(updated_at + 1, ?) WHERE user_id = ? AND document = ? AND id = ?`);
+    for (const row of paired) {
+      const aliasWins = row.alias_override === 1 && (row.own_override === 0 || row.alias_revision > row.own_revision);
+      const ownNeedsStamp = row.own_override === 1 && row.alias_revision >= row.own_revision && row.own_note !== row.alias_note;
+      if (!aliasWins && !ownNeedsStamp) continue;
       const revision = (bump.get() as { revision: number }).revision;
-      const timestamp = (latest.get(userId, id, ...documents) as { timestamp: number | null }).timestamp ?? 0;
-      stamp.run(revision, Math.max(now, timestamp + 1), userId, twin, id);
+      const timestamp = (latest.get(userId, ...documents) as { timestamp: number | null }).timestamp ?? 0;
+      const next = Math.max(now, timestamp + 1);
+      if (aliasWins) adoptNote.run(row.alias_note, row.alias_reader_note, row.alias_reader_note_known,
+        revision, next, userId, twin, row.id);
+      else stamp.run(revision, next, userId, twin, row.id);
     }
   });
   return twin;

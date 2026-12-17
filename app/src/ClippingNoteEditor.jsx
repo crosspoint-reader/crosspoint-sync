@@ -45,7 +45,7 @@ export default function ClippingNoteEditor({ session, clip, onDone, onClose }) {
 
   return (
     <form aria-label={clip.note ? 'Edit note' : 'Add note'} onSubmit={save} onPointerDown={(event) => event.stopPropagation()}
-      className="mt-4 rounded-r-xl border-l-4 border-brand-500 bg-brand-50 px-4 py-4 select-text [-webkit-touch-callout:default]">
+      className="mt-4 rounded-r-xl border-l-4 border-brand-500 bg-brand-50 px-4 py-4 text-left select-text [-webkit-touch-callout:default]">
         <p className="text-sm/6 italic text-stone-600">What stood out to you? Add a thought, make a connection, ask a question, or write down something you want to remember</p>
         <label className="mt-3 block text-sm font-medium text-stone-700">
           Note

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { binaryDocumentId, filenameDocumentId, recordCrossPaperDelivery } from '../src/models/crosspaper-attribution.js';
 import { buildEpub, issueTitle, type AttributedIssueArticle } from '../src/models/newspaper.js';
 import { makeTestApp, registerUser } from './helpers.js';
@@ -67,6 +67,33 @@ describe('CrossPaper clipping source matching', () => {
     await s.put(s.filenameHash, { ...clip(), note: 'Edited note' } as ReturnType<typeof clip>);
     expect((await s.get(s.filenameHash)).updated_at).toBeGreaterThan(delta.items[0].updated_at);
     s.db.close();
+  });
+
+  it('stamps deferred attribution after the book-wide legacy cursor', async () => {
+    const s = await setup();
+    const second = Math.floor(Date.now() / 1000);
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(second * 1000));
+    try {
+      await s.app.request(`/api/v1/clippings/${s.filenameHash}`, {
+        method: 'PUT', headers: s.headers, body: JSON.stringify({ items: [
+          clip(), { ...clip('Unrelated first passage'), id: 'other-1' },
+          { ...clip('Unrelated second passage'), id: 'other-2' },
+        ] }),
+      });
+      const before = await (await s.app.request(`/api/v1/clippings/${s.filenameHash}?since=0`, { headers: s.headers })).json();
+      expect(before.items).toHaveLength(3);
+      vi.setSystemTime(new Date((second + 1) * 1000));
+      const metadata = await s.app.request('/api/v1/documents', { method: 'PUT', headers: s.headers, body: JSON.stringify({ items: [{
+        document: s.filenameHash, filename, title: issueTitle(date), authors: 'CrossPoint', filesize: s.epub.length,
+      }] }) });
+      expect(metadata.status).toBe(200);
+      const delta = await (await s.app.request(`/api/v1/clippings/${s.filenameHash}?since=${before.until}`, { headers: s.headers })).json();
+      expect(delta.items).toMatchObject([{ id: 'source-clip', source: { title: 'Harbour watch' } }]);
+    } finally {
+      vi.useRealTimers();
+      s.db.close();
+    }
   });
 
   it('credits a reader copy renamed from metadata even when its EPUB bytes changed', async () => {

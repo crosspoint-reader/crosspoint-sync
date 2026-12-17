@@ -122,16 +122,25 @@ describe('v1 clippings sync', () => {
     });
     await put(alias, 'Stale reader note');
     const aliasBeforeAdoption = (await (await app.request(`/api/v1/clippings/${alias}`, { headers })).json()).items[0];
+    await app.request(`/api/v1/clippings/${alias}`, {
+      method: 'PUT', headers, body: JSON.stringify({ items: [
+        { ...CLIP, note: 'Stale reader note' }, { ...CLIP, id: 'later-1' }, { ...CLIP, id: 'later-2' },
+      ] }),
+    });
+    const legacyCursor = (await (await app.request(`/api/v1/clippings/${alias}?since=0`, { headers })).json()).until;
     const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
     db.prepare('INSERT INTO documents(user_id,document,filename,updated_at) VALUES(?,?,?,1)')
       .run(userId, DOC, filename);
     db.prepare('INSERT INTO progress(user_id,document,device_id,percentage,progress,updated_at) VALUES(?,?,?,0.5,?,1)')
       .run(userId, DOC, 'reader', 'p');
     expect(adoptFilenameTwin(db, userId, alias, filename, 1)).toBe(DOC);
-    const read = async () => (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0];
+    const read = async () => (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items
+      .find((item: { id: string }) => item.id === CLIP.id);
     expect((await read()).note).toBe('Web note');
     const adoptedDelta = await (await app.request(`/api/v1/clippings/${DOC}?cursor=${aliasBeforeAdoption.revision}`, { headers })).json();
-    expect(adoptedDelta.items).toMatchObject([{ id: CLIP.id, note: 'Web note' }]);
+    expect(adoptedDelta.items).toContainEqual(expect.objectContaining({ id: CLIP.id, note: 'Web note' }));
+    const legacyDelta = await (await app.request(`/api/v1/clippings/${DOC}?since=${legacyCursor}`, { headers })).json();
+    expect(legacyDelta.items).toMatchObject([{ id: CLIP.id, note: 'Web note' }]);
     const revision = (await read()).revision;
     const saved = await app.request(`/api/v1/clippings/${DOC}/${CLIP.id}`, {
       method: 'PATCH', headers, body: JSON.stringify({ note: 'Stale reader note', revision }),
@@ -140,6 +149,61 @@ describe('v1 clippings sync', () => {
     expect((await read()).note).toBe('Stale reader note');
     await put(alias, 'Stale reader note');
     expect((await read()).note).toBe('Stale reader note');
+  });
+
+  it('keeps the newer alias web note when adopting a filename twin', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const filename = 'Newer note.epub';
+    const alias = md5Hex(filename);
+    const put = async (document: string, note: string) => app.request(`/api/v1/clippings/${document}`, {
+      method: 'PUT', headers, body: JSON.stringify({ items: [{ ...CLIP, note }] }),
+    });
+    const read = async (document: string) => (await (await app.request(`/api/v1/clippings/${document}`, { headers })).json()).items[0];
+    const patch = async (document: string, note: string) => app.request(`/api/v1/clippings/${document}/${CLIP.id}`, {
+      method: 'PATCH', headers, body: JSON.stringify({ note, revision: (await read(document)).revision }),
+    });
+    await put(DOC, 'Canonical reader');
+    await patch(DOC, 'Older web note');
+    await put(alias, 'Alias reader');
+    await patch(alias, 'Newer web note');
+    const before = await read(alias);
+    const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+    db.prepare('INSERT INTO documents(user_id,document,filename,updated_at) VALUES(?,?,?,1)').run(userId, DOC, filename);
+    db.prepare('INSERT INTO progress(user_id,document,device_id,percentage,progress,updated_at) VALUES(?,?,?,0.5,?,1)')
+      .run(userId, DOC, 'reader', 'p');
+    expect(adoptFilenameTwin(db, userId, alias, filename, 1)).toBe(DOC);
+    expect((await read(DOC)).note).toBe('Newer web note');
+    expect((await read(DOC)).revision).toBeGreaterThan(before.revision);
+    await put(DOC, 'Canonical reader');
+    expect((await read(DOC)).note).toBe('Newer web note');
+  });
+
+  it('versions an alias web note revealed after the canonical reader advances', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const filename = 'Revealed note.epub';
+    const alias = md5Hex(filename);
+    const put = (document: string, note: string) => app.request(`/api/v1/clippings/${document}`, {
+      method: 'PUT', headers, body: JSON.stringify({ items: [{ ...CLIP, note }] }),
+    });
+    const read = async () => (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0];
+    await put(alias, 'Alias reader');
+    const aliasRevision = (await (await app.request(`/api/v1/clippings/${alias}`, { headers })).json()).items[0].revision;
+    await app.request(`/api/v1/clippings/${alias}/${CLIP.id}`, {
+      method: 'PATCH', headers, body: JSON.stringify({ note: 'Protected alias note', revision: aliasRevision }),
+    });
+    await put(DOC, 'Canonical reader');
+    await put(DOC, 'Canonical reader');
+    const before = await read();
+    const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+    db.prepare('INSERT INTO documents(user_id,document,filename,updated_at) VALUES(?,?,?,1)').run(userId, DOC, filename);
+    db.prepare('INSERT INTO progress(user_id,document,device_id,percentage,progress,updated_at) VALUES(?,?,?,0.5,?,1)')
+      .run(userId, DOC, 'reader', 'p');
+    expect(adoptFilenameTwin(db, userId, alias, filename, 1)).toBe(DOC);
+    const delta = await (await app.request(`/api/v1/clippings/${DOC}?cursor=${before.revision}`, { headers })).json();
+    expect(delta.items).toMatchObject([{ note: 'Protected alias note' }]);
+    expect((await read()).revision).toBeGreaterThan(before.revision);
   });
 
   it('advances a family note edit beyond the latest alias timestamp', async () => {
