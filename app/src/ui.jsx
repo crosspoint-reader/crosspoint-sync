@@ -334,6 +334,7 @@ export function useLoad(fn, deps, memo, initial, { retries = 0, reportRefreshErr
   const generation = activeScope.current.generation
   // `initial` (e.g. the saved offline copy) paints right away while fn() refreshes.
   const [state, setState] = useState(() => ({
+    memo,
     data: (memo ? remembered?.get(memo) : null) ?? initial?.() ?? null,
     error: null,
     updatedAt: initialUpdatedAt?.() ?? null,
@@ -349,12 +350,15 @@ export function useLoad(fn, deps, memo, initial, { retries = 0, reportRefreshErr
         const data = await fn()
         if (!live) return
         if (memo) remembered?.set(memo, data)
-        setState({ data, error: null, updatedAt: Date.now() })
+        setState({ memo, data, error: null, updatedAt: Date.now() })
         setLoading(false)
       } catch (error) {
         if (!live) return
         // Opted-in screens retain saved data while making its stale state visible.
-        setState((s) => (s.data && !reportRefreshErrors ? s : { ...s, error }))
+        setState((s) => {
+          const data = s.memo === memo ? s.data : (memo ? remembered?.get(memo) : null) ?? null
+          return { ...s, memo, data, error: data && !reportRefreshErrors ? null : error }
+        })
         if (attempt < retries && error?.status !== 401) {
           timer = setTimeout(() => load(attempt + 1), 1000 * 2 ** attempt)
         } else {
@@ -371,11 +375,12 @@ export function useLoad(fn, deps, memo, initial, { retries = 0, reportRefreshErr
   }, [...deps, tick, retries, reportRefreshErrors])
   const update = (change) => setState((current) => {
     if (activeScope.current.generation !== generation) return current
-    const data = change(current.data)
+    const data = change(current.memo === memo ? current.data : (memo ? remembered?.get(memo) : null) ?? null)
     if (memo) remembered?.set(memo, data)
-    return { ...current, data }
+    return { ...current, memo, data }
   })
-  return [state.data, state.error, () => setTick((t) => t + 1), loading, state.updatedAt, update]
+  const shown = state.memo === memo ? state : { data: (memo ? remembered?.get(memo) : null) ?? null, error: null, updatedAt: null }
+  return [shown.data, shown.error, () => setTick((t) => t + 1), loading, shown.updatedAt, update]
 }
 
 export function duration(seconds) {

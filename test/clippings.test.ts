@@ -121,6 +121,7 @@ describe('v1 clippings sync', () => {
       method: 'PATCH', headers, body: JSON.stringify({ note: 'Web note', revision: before.revision }),
     });
     await put(alias, 'Stale reader note');
+    const aliasBeforeAdoption = (await (await app.request(`/api/v1/clippings/${alias}`, { headers })).json()).items[0];
     const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
     db.prepare('INSERT INTO documents(user_id,document,filename,updated_at) VALUES(?,?,?,1)')
       .run(userId, DOC, filename);
@@ -129,6 +130,8 @@ describe('v1 clippings sync', () => {
     expect(adoptFilenameTwin(db, userId, alias, filename, 1)).toBe(DOC);
     const read = async () => (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0];
     expect((await read()).note).toBe('Web note');
+    const adoptedDelta = await (await app.request(`/api/v1/clippings/${DOC}?cursor=${aliasBeforeAdoption.revision}`, { headers })).json();
+    expect(adoptedDelta.items).toMatchObject([{ id: CLIP.id, note: 'Web note' }]);
     const revision = (await read()).revision;
     const saved = await app.request(`/api/v1/clippings/${DOC}/${CLIP.id}`, {
       method: 'PATCH', headers, body: JSON.stringify({ note: 'Stale reader note', revision }),
@@ -180,6 +183,30 @@ describe('v1 clippings sync', () => {
       await put([{ ...CLIP, id: 'new' }]);
       const next = await (await app.request(`/api/v1/clippings/${DOC}?since=${page.until}`, { headers })).json();
       expect(next.items.some((item: { id: string }) => item.id === 'new')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the final legacy cursor beyond every delivered clipping', async () => {
+    const { app } = makeTestApp();
+    const { headers } = await registerUser(app);
+    vi.useFakeTimers();
+    const second = 1797422400;
+    vi.setSystemTime(new Date(second * 1000));
+    try {
+      const items = Array.from({ length: 3 }, (_, i) => ({ ...CLIP, id: `clip-${i}` }));
+      await app.request(`/api/v1/clippings/${DOC}`, {
+        method: 'PUT', headers, body: JSON.stringify({ items }),
+      });
+      const first = await (await app.request(`/api/v1/clippings/${DOC}?since=0&limit=1`, { headers })).json();
+      const last = await (await app.request(`/api/v1/clippings/${DOC}?since=${first.until}&limit=10`, { headers })).json();
+      expect(last.more).toBe(false);
+      expect(last.until).toBeGreaterThanOrEqual(first.until);
+      expect(last.until).toBeGreaterThanOrEqual(Math.max(...last.items.map((item: { updated_at: number }) => item.updated_at)));
+      const next = await (await app.request(`/api/v1/clippings/${DOC}?since=${last.until}`, { headers })).json();
+      expect(next.items).toEqual([]);
+      expect(next.until).toBeGreaterThanOrEqual(last.until);
     } finally {
       vi.useRealTimers();
     }

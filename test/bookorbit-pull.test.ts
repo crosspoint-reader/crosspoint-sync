@@ -53,6 +53,30 @@ it('imports progress and clippings on demand, exposing progress to bulk sync', a
   expect(next.changes).toEqual([]);
 });
 
+it('places imported highlights after the reader clipping cursor', async () => {
+  const f = await fixture();
+  vi.useFakeTimers();
+  const second = 1797422400;
+  vi.setSystemTime(new Date(second * 1000));
+  try {
+    const readerClips = [0, 1].map((i) => ({ id: `reader-${i}`, spine: 0, text: `Reader passage ${i}`, created_at: second }));
+    const upload = () => f.app.request(`/api/v1/clippings/${DOC}`, {
+      method: 'PUT', headers: f.headers, body: JSON.stringify({ items: readerClips }),
+    });
+    await upload();
+    await upload();
+    const page = await (await f.app.request(`/api/v1/clippings/${DOC}?since=0&limit=1`, { headers: f.headers })).json();
+    vi.setSystemTime(new Date((second + 1) * 1000));
+    vi.spyOn(bookorbitConnector, 'pullHighlights').mockResolvedValue([highlight]);
+    await pollConnector(f.db, f.id, 'bookorbit', f.http, { document: DOC });
+    const delta = await (await f.app.request(`/api/v1/clippings/${DOC}?since=${page.until}`, { headers: f.headers })).json();
+    expect(delta.items.some((item: { text: string }) => item.text === highlight.text)).toBe(true);
+  } finally {
+    vi.useRealTimers();
+    f.db.close();
+  }
+});
+
 it.each([
   { automatic: true, matched: true },
   { automatic: false, matched: true },

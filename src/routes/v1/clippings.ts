@@ -112,7 +112,8 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
       .all(user.id, ...documents, canonical, revisionMode ? cursor : since, limit + 1) as unknown as ClippingRow[];
     const more = rows.length > limit;
     const items = more ? rows.slice(0, limit) : rows;
-    const until = more ? items[items.length - 1].updated_at : nowSeconds();
+    const until = more ? items[items.length - 1].updated_at
+      : Math.max(nowSeconds(), since, ...items.map((item) => item.updated_at));
     const readerFormat = c.req.query('format') === 'reader';
     return c.json({
       document,

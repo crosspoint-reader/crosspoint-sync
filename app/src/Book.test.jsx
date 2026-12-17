@@ -53,6 +53,9 @@ it('refreshes the saved book after returning to it during a pending save', async
   loads['clips:other'] = [{ id: 'two', text: 'Other passage', revision: 1, created_at: 1 }]
   const reloadBook = vi.fn()
   loadActions.reloads['clips:book'] = reloadBook
+  const staleUpdate = vi.fn()
+  const currentUpdate = vi.fn()
+  loadActions.updates['clips:book'] = staleUpdate
   api.connectors.mockResolvedValue({ connectors: [] })
   let finish
   api.saveClippingNote.mockImplementation(() => new Promise((resolve) => { finish = resolve }))
@@ -61,10 +64,13 @@ it('refreshes the saved book after returning to it during a pending save', async
   fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), { target: { value: 'Saved for A' } })
   fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
   view.rerender(<Book session={{}} book={otherBook} books={[book, otherBook]} onChange={vi.fn()} />)
+  loadActions.updates['clips:book'] = currentUpdate
   view.rerender(<Book session={{}} book={book} books={[book, otherBook]} onChange={vi.fn()} />)
   finish({ note: 'Saved for A', revision: 2 })
   await waitFor(() => expect(reloadBook).toHaveBeenCalledOnce())
-  delete loads['clips:book']; delete loads['clips:other']; delete loadActions.reloads['clips:book']
+  expect(currentUpdate).toHaveBeenCalledOnce()
+  expect(staleUpdate).not.toHaveBeenCalled()
+  delete loads['clips:book']; delete loads['clips:other']; delete loadActions.reloads['clips:book']; delete loadActions.updates['clips:book']
 })
 
 it('shows a clipping note below its attribution on the book page', () => {

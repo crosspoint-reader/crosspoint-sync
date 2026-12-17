@@ -15,6 +15,31 @@ function Screen({ load }) {
 }
 
 describe('screen caches', () => {
+  it('shows only data for the active document while a new clipping load is pending', async () => {
+    let resolveB
+    let aLoads = 0
+    function Scoped({ document }) {
+      const [data, , , , , update] = useLoad(() => document === 'A'
+        ? (++aLoads === 1 ? Promise.resolve(['A']) : pending())
+        : new Promise((resolve) => { resolveB = resolve }), [document], `clips:${document}`)
+      return <div>
+        <span>{data?.[0] ?? 'Loading'}</span>
+        <button onClick={() => update(() => ['Updated A'])}>Update</button>
+      </div>
+    }
+    const view = render(<LoadCacheProvider><Scoped document="A" /></LoadCacheProvider>)
+    await screen.findByText('A')
+    view.rerender(<LoadCacheProvider><Scoped document="B" /></LoadCacheProvider>)
+    expect(screen.queryByText('A')).toBeNull()
+    expect(screen.getByText('Loading')).toBeTruthy()
+    await act(async () => resolveB(['B']))
+    expect(screen.getByText('B')).toBeTruthy()
+    view.rerender(<LoadCacheProvider><Scoped document="A" /></LoadCacheProvider>)
+    expect(screen.getByText('A')).toBeTruthy()
+    await act(async () => screen.getByText('Update').click())
+    expect(screen.getByText('Updated A')).toBeTruthy()
+  })
+
   it('ignores an update captured before a different document loads', async () => {
     const updates = {}
     function Scoped({ document }) {

@@ -44,9 +44,28 @@ export function adoptFilenameTwin(db: DB, userId: number, document: string, file
     twin = rows.find((r) => md5Hex(r.filename) === document && hasProgress(r.document))?.document;
   }
   if (!twin) return document;
-  db.prepare(
-    'INSERT INTO document_aliases (user_id, alias, document, created_at, merge_stats) VALUES (?, ?, ?, ?, 1)'
-  ).run(userId, document, twin, now);
+  withTransaction(db, () => {
+    db.prepare(
+      'INSERT INTO document_aliases (user_id, alias, document, created_at, merge_stats) VALUES (?, ?, ?, ?, 1)'
+    ).run(userId, document, twin, now);
+    // Adoption can reveal a protected web note in place of a newer alias note.
+    // Give that visible change a fresh cursor so readers can discover it.
+    const changed = db.prepare(`SELECT own.id FROM clippings own
+      JOIN clippings alias ON alias.user_id = own.user_id AND alias.id = own.id AND alias.document = ?
+      WHERE own.user_id = ? AND own.document = ? AND own.deleted = 0 AND alias.deleted = 0
+        AND own.web_note_override = 1 AND own.note IS NOT alias.note AND alias.revision >= own.revision`)
+      .all(document, userId, twin) as { id: string }[];
+    const documents = clippingDocuments(db, userId, twin);
+    const latest = db.prepare(`SELECT MAX(updated_at) AS timestamp FROM clippings
+      WHERE user_id = ? AND id = ? AND document IN (${documents.map(() => '?').join(',')})`);
+    const bump = db.prepare('UPDATE clipping_sync_clock SET revision = revision + 1 WHERE id = 1 RETURNING revision');
+    const stamp = db.prepare('UPDATE clippings SET revision = ?, updated_at = MAX(updated_at + 1, ?) WHERE user_id = ? AND document = ? AND id = ?');
+    for (const { id } of changed) {
+      const revision = (bump.get() as { revision: number }).revision;
+      const timestamp = (latest.get(userId, id, ...documents) as { timestamp: number | null }).timestamp ?? 0;
+      stamp.run(revision, Math.max(now, timestamp + 1), userId, twin, id);
+    }
+  });
   return twin;
 }
 
