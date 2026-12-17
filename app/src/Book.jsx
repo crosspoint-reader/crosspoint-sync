@@ -1207,7 +1207,7 @@ export default function Book({ session, book, books, activity, back = { href: '#
           <div className="relative grid grid-cols-[8rem_1fr] gap-x-4 md:mt-0 md:grid-cols-[11rem_1fr] md:grid-rows-[1fr_auto] md:gap-x-8 lg:grid-cols-[13rem_1fr]">
             <Cover session={session} book={book} className="w-full md:row-span-2" />
             <div className="flex min-w-0 flex-col">
-              <h1 className={`font-display font-semibold tracking-tight text-balance text-stone-900 ${titleSize(title, !!book.series)}`}>
+              <h1 className={`font-display font-semibold tracking-tight text-pretty! text-stone-900 ${titleSize(title, !!book.series)}`}>
                 {title}
               </h1>
               <p className="mt-1 text-sm text-stone-500">{book.author}</p>
