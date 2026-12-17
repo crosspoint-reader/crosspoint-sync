@@ -21,6 +21,7 @@ export function ReadingGoalCard({ session, goals, latest = [] }) {
   const year = new Date().getFullYear()
   const goal = goals?.goals?.find(g => g.year === year)
   if (!goal) return null
+  const remaining = goal.target - goal.completed
   return (
     <Card className="mt-6 flex items-center gap-4 p-4">
       {latest.length > 0 && <CoverStack session={session} books={latest} />}
@@ -33,12 +34,15 @@ export function ReadingGoalCard({ session, goals, latest = [] }) {
           </a>
         </div>
         <p className="mt-0.5 font-display text-xl font-semibold text-stone-900 md:text-2xl">{goal.completed} of {goal.target} books</p>
-        {goal.completed >= goal.target ? (
+        {remaining <= 0 ? (
           <p className="mt-1 flex items-center gap-1 text-xs font-medium text-brand-600"><Check className="size-3.5" strokeWidth={2.5} /> Goal reached</p>
         ) : (
-          <div role="progressbar" aria-label={`${year} reading goal`} aria-valuemin={0} aria-valuemax={goal.target} aria-valuenow={goal.completed} aria-valuetext={`${goal.completed} of ${goal.target} books finished`} className="mt-2.5 mb-1 h-1.5 overflow-hidden rounded-full bg-stone-100">
-            <div className="h-full rounded-full bg-brand-500" style={{ width: `${goal.completed / goal.target * 100}%` }} />
-          </div>
+          <>
+            <div role="progressbar" aria-label={`${year} reading goal`} aria-valuemin={0} aria-valuemax={goal.target} aria-valuenow={goal.completed} aria-valuetext={`${goal.completed} of ${goal.target} books finished`} className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-stone-100">
+              <div className="h-full rounded-full bg-brand-500" style={{ width: `${goal.completed / goal.target * 100}%` }} />
+            </div>
+            <p className="mt-1.5 text-xs text-stone-500">{remaining} more {remaining === 1 ? 'book' : 'books'} to reach your goal</p>
+          </>
         )}
       </div>
     </Card>
