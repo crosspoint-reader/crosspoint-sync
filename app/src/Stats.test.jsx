@@ -524,3 +524,12 @@ it('says page counts are still being looked up', () => {
   rerender(<Stats session={{}} books={[]} activity={{ ...activity, page_counts_pending: 0 }} />)
   expect(queryByRole('status')).toBeNull()
 })
+
+it('shows the covers of the three books finished last this year on the goal card, newest first', () => {
+  const finishes = { old: '2025-12-30', first: '2026-02-01', second: '2026-03-01', third: '2026-04-01', fourth: '2026-05-01' }
+  const books = [...Object.keys(finishes), 'paper'].map((document) => ({ document, title: document === 'paper' ? 'CrossPaper Sep 29 2026' : document, status: 'finished', cover_url: `https://covers.test/${document}.jpg` }))
+  const data = { ...activity, books: Object.entries({ ...finishes, paper: '2026-09-29' }).map(([document, d]) => ({ document, completed: true, finished_at: day(d) / 1000 })) }
+  const { getByText } = render(<Stats session={{}} books={books} activity={data} goals={{ goals: [{ year: 2026, target: 12, completed: 4 }] }} />)
+  const card = getByText('4 of 12 books').parentElement.parentElement
+  expect([...card.querySelectorAll('img')].map((i) => i.src)).toEqual(['fourth', 'third', 'second'].map((d) => `https://covers.test/${d}.jpg`))
+})
