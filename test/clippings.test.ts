@@ -234,6 +234,72 @@ describe('v1 clippings sync', () => {
     db.close();
   });
 
+  it('delivers an adopted paired reader layout after the canonical legacy watermark', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const filename = 'Paired reader layout.epub';
+    const alias = md5Hex(filename);
+    const second = 1797422400;
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(second * 1000));
+    try {
+      const put = (document: string, items: object[]) => app.request(`/api/v1/clippings/${document}`, {
+        method: 'PUT', headers, body: JSON.stringify({ items }),
+      });
+      await put(DOC, ['one', 'two', 'three'].map(id => ({ ...CLIP, id, layout_signature: 111 })));
+      const before = await (await app.request(`/api/v1/clippings/${DOC}?since=0`, { headers })).json();
+      vi.setSystemTime(new Date((second + 1) * 1000));
+      await put(alias, [{ ...CLIP, id: 'one', layout_signature: 222, start_offset: 100, end_offset: 105 }]);
+      const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+      db.prepare('INSERT INTO documents(user_id,document,filename,updated_at) VALUES(?,?,?,1)').run(userId, DOC, filename);
+      db.prepare('INSERT INTO progress(user_id,document,device_id,percentage,progress,updated_at) VALUES(?,?,?,0.5,?,1)')
+        .run(userId, DOC, 'reader', 'p');
+      expect(adoptFilenameTwin(db, userId, alias, filename, second + 1)).toBe(DOC);
+      const delta = await (await app.request(`/api/v1/clippings/${DOC}?since=${before.until}`, { headers })).json();
+      expect(delta.items).toContainEqual(expect.objectContaining({ id: 'one', layout_signature: 222, start_offset: 100, end_offset: 105 }));
+    } finally {
+      vi.useRealTimers();
+      db.close();
+    }
+  });
+
+  it('versions a newer web note adopted from a second alias without a canonical row', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const filename = 'Two alias-only notes.epub';
+    const aliasA = md5Hex(filename);
+    const aliasB = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    const put = (document: string, note: string) => app.request(`/api/v1/clippings/${document}`, {
+      method: 'PUT', headers, body: JSON.stringify({ items: [{ ...CLIP, note }] }),
+    });
+    const read = async (document: string) => (await (await app.request(`/api/v1/clippings/${document}`, { headers })).json()).items[0];
+    const patch = async (document: string, note: string) => app.request(`/api/v1/clippings/${document}/${CLIP.id}`, {
+      method: 'PATCH', headers, body: JSON.stringify({ note, revision: (await read(document)).revision }),
+    });
+    await put(aliasA, 'Reader A');
+    expect((await patch(aliasA, 'Older web note')).status).toBe(200);
+    await put(aliasB, 'Reader B');
+    expect((await patch(aliasB, 'Newer web note')).status).toBe(200);
+    const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+    db.prepare('INSERT INTO documents(user_id,document,filename,updated_at) VALUES(?,?,?,1)').run(userId, DOC, filename);
+    db.prepare('INSERT INTO progress(user_id,document,device_id,percentage,progress,updated_at) VALUES(?,?,?,0.5,?,1)')
+      .run(userId, DOC, 'reader', 'p');
+    expect(adoptFilenameTwin(db, userId, aliasA, filename, 1)).toBe(DOC);
+    const before = await read(DOC);
+    expect(before.note).toBe('Older web note');
+    expect(adoptFilenameTwin(db, userId, aliasB, filename, 2)).toBe(DOC);
+    const after = await read(DOC);
+    expect(after.note).toBe('Newer web note');
+    expect(after.revision).toBeGreaterThan(before.revision);
+    const delta = await (await app.request(`/api/v1/clippings/${DOC}?cursor=${before.revision}`, { headers })).json();
+    expect(delta.items).toContainEqual(expect.objectContaining({ id: CLIP.id, note: 'Newer web note' }));
+    const stale = await app.request(`/api/v1/clippings/${DOC}/${CLIP.id}`, {
+      method: 'PATCH', headers, body: JSON.stringify({ note: 'Stale replacement', revision: before.revision }),
+    });
+    expect(stale.status).toBe(409);
+    db.close();
+  });
+
   it('keeps the newer alias web note when adopting a filename twin', async () => {
     const { app, db } = makeTestApp();
     const { headers } = await registerUser(app);

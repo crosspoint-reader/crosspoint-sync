@@ -48,38 +48,32 @@ export function adoptFilenameTwin(db: DB, userId: number, document: string, file
     db.prepare(
       'INSERT INTO document_aliases (user_id, alias, document, created_at, merge_stats) VALUES (?, ?, ?, ?, 1)'
     ).run(userId, document, twin, now);
-    // A protected note may come from either copy. Make the winning edit the
-    // canonical copy's newest revision so both cursor and legacy since clients
-    // can discover the note revealed by adoption.
-    const paired = db.prepare(`SELECT own.id, own.note AS own_note, own.web_note_override AS own_override,
-        own.web_note_revision AS own_note_revision, alias.note AS alias_note FROM clippings own
-      JOIN clippings alias ON alias.user_id = own.user_id AND alias.id = own.id AND alias.document = ?
-      WHERE own.user_id = ? AND own.document = ? AND own.deleted = 0 AND alias.deleted = 0
-        AND (own.web_note_override = 1 OR alias.web_note_override = 1)`)
-      .all(document, userId, twin) as {
-        id: string; own_note: string | null; own_override: number; own_note_revision: number;
-        alias_note: string | null;
-      }[];
     const documents = clippingDocuments(db, userId, twin);
-    const previouslyVisible = documents.filter((doc) => doc !== document);
-    const twinOnly = db.prepare(`SELECT incoming.id FROM clippings incoming
-      WHERE incoming.user_id = ? AND incoming.document = ? AND incoming.deleted = 0
-        AND NOT EXISTS (SELECT 1 FROM clippings known WHERE known.user_id = incoming.user_id
-          AND known.id = incoming.id AND known.document IN (${previouslyVisible.map(() => '?').join(',')}))`)
-      .all(userId, document, ...previouslyVisible) as { id: string }[];
-    const newTombstones = db.prepare(`SELECT incoming.id FROM clippings incoming
-      WHERE incoming.user_id = ? AND incoming.document = ? AND incoming.deleted = 1
-        AND EXISTS (SELECT 1 FROM clippings known WHERE known.user_id = incoming.user_id
-          AND known.id = incoming.id AND known.deleted = 0
-          AND known.document IN (${previouslyVisible.map(() => '?').join(',')}))`)
-      .all(userId, document, ...previouslyVisible) as { id: string }[];
-    const protectedWinner = db.prepare(`SELECT note, reader_note, reader_note_known, web_note_revision
+    type AdoptionRow = {
+      id: string; document: string; deleted: number; revision: number; updated_at: number;
+      note: string | null; reader_note: string | null; reader_note_known: number;
+      web_note_override: number; web_note_revision: number;
+    };
+    // Compare every incoming ID with the family that was readable before the
+    // alias was added. This covers new clips, paired reader edits, deletions,
+    // and protected notes held only by previously adopted aliases.
+    const rows = db.prepare(`SELECT id, document, deleted, revision, updated_at, note,
+        reader_note, reader_note_known, web_note_override, web_note_revision
       FROM clippings WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})
-        AND id = ? AND deleted = 0 AND web_note_override = 1
-      ORDER BY web_note_revision DESC, revision DESC, updated_at DESC LIMIT 1`);
-    const newestLayout = db.prepare(`SELECT document FROM clippings
-      WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')}) AND id = ? AND deleted = 0
-      ORDER BY revision DESC, updated_at DESC, (document = ?) DESC, document LIMIT 1`);
+        AND id IN (SELECT id FROM clippings WHERE user_id = ? AND document = ?)`)
+      .all(userId, ...documents, userId, document) as AdoptionRow[];
+    const byId = new Map<string, AdoptionRow[]>();
+    for (const row of rows) {
+      const family = byId.get(row.id) ?? [];
+      family.push(row);
+      byId.set(row.id, family);
+    }
+    const physical = (family: AdoptionRow[]) => family.slice().sort((a, b) =>
+      b.deleted - a.deleted || b.revision - a.revision || b.updated_at - a.updated_at ||
+      Number(b.document === twin) - Number(a.document === twin) || a.document.localeCompare(b.document))[0];
+    const protectedNote = (family: AdoptionRow[]) => family.filter((row) => !row.deleted && row.web_note_override === 1)
+      .sort((a, b) => b.web_note_revision - a.web_note_revision || b.revision - a.revision ||
+        b.updated_at - a.updated_at || a.document.localeCompare(b.document))[0];
     const latest = db.prepare(`SELECT MAX(updated_at) AS timestamp FROM clippings
       WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})`);
     let nextTimestamp = Math.max(now,
@@ -89,25 +83,23 @@ export function adoptFilenameTwin(db: DB, userId: number, document: string, file
     const adoptNote = db.prepare(`UPDATE clippings SET note = ?, reader_note = ?, reader_note_known = ?, web_note_override = 1,
       web_note_revision = ?,
       revision = ?, updated_at = MAX(updated_at + 1, ?) WHERE user_id = ? AND document = ? AND id = ?`);
-    for (const row of paired) {
-      const winner = protectedWinner.get(userId, ...documents, row.id) as {
-        note: string | null; reader_note: string | null; reader_note_known: number; web_note_revision: number;
-      } | undefined;
-      if (!winner) continue;
-      const ownWins = row.own_override === 1 && row.own_note_revision === winner.web_note_revision
-        && row.own_note === winner.note;
-      if (ownWins && row.own_note === row.alias_note) continue;
-      const layout = newestLayout.get(userId, ...documents, row.id, twin) as { document: string } | undefined;
-      if (!layout) continue;
+    for (const [id, family] of byId) {
+      const before = family.filter((row) => row.document !== document);
+      const oldPhysical = physical(before);
+      const newPhysical = physical(family);
+      if (!newPhysical) continue;
+      const oldNote = protectedNote(before);
+      const newNote = protectedNote(family);
+      const noteChanged = oldNote?.web_note_revision !== newNote?.web_note_revision || oldNote?.note !== newNote?.note;
+      const changed = newPhysical.deleted
+        ? oldPhysical?.deleted === 0
+        : !oldPhysical || oldPhysical.deleted === 1 || oldPhysical.document !== newPhysical.document || noteChanged;
+      if (!changed) continue;
       const revision = (bump.get() as { revision: number }).revision;
-      adoptNote.run(winner.note, winner.reader_note, winner.reader_note_known,
-        winner.web_note_revision, revision, nextTimestamp++, userId, layout.document, row.id);
-    }
-    // Newly visible IDs and newly effective deletions may have timestamps
-    // behind a legacy client's last canonical-book watermark.
-    for (const { id } of [...twinOnly, ...newTombstones]) {
-      const revision = (bump.get() as { revision: number }).revision;
-      stamp.run(revision, nextTimestamp++, userId, document, id);
+      if (newNote && !newPhysical.deleted) {
+        adoptNote.run(newNote.note, newNote.reader_note, newNote.reader_note_known,
+          newNote.web_note_revision, revision, nextTimestamp++, userId, newPhysical.document, id);
+      } else stamp.run(revision, nextTimestamp++, userId, newPhysical.document, id);
     }
   });
   return twin;
