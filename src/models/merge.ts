@@ -307,7 +307,7 @@ export function mergedClippingsCte(documentCount = 0, byId = false): string {
 ), merged AS (
   SELECT canonical_document AS document, id, spine_index, start_page, end_page, page_count,
     start_word, end_word, word_count, paragraph_index, chapter_title, text,
-    saved_note AS note, saved_color AS color, created_at, deleted,
+    saved_note AS note, reader_note, reader_note_known, saved_color AS color, created_at, deleted,
     sync_updated_at AS updated_at, sync_revision AS revision, layout_signature, start_offset, end_offset,
     source_document, source_json
   FROM candidates WHERE row_rank = 1

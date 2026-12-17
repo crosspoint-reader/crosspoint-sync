@@ -25,6 +25,42 @@ const CLIP = {
 };
 
 describe('v1 clippings sync', () => {
+  it('keeps a web note when the reader retries its last uploaded note, but accepts a new reader edit', async () => {
+    const { app } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const upload = (note: string) => app.request(`/api/v1/clippings/${DOC}`, {
+      method: 'PUT', headers, body: JSON.stringify({ items: [{ ...CLIP, note }] }),
+    });
+    const read = async () => (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0];
+    expect((await upload('Reader note')).status).toBe(200);
+    const first = await read();
+    expect((await app.request(`/api/v1/clippings/${DOC}/${CLIP.id}`, {
+      method: 'PATCH', headers, body: JSON.stringify({ note: 'Web note', revision: first.revision }),
+    })).status).toBe(200);
+    expect((await upload('Reader note')).status).toBe(200);
+    expect((await read()).note).toBe('Web note');
+    expect((await upload('Reader edit')).status).toBe(200);
+    expect((await read()).note).toBe('Reader edit');
+  });
+
+  it('does not advance the revision or requeue a note when the saved value is unchanged', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    await app.request(`/api/v1/clippings/${DOC}`, { method: 'PUT', headers, body: JSON.stringify({ items: [CLIP] }) });
+    const before = (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0];
+    const first = await app.request(`/api/v1/clippings/${DOC}/${CLIP.id}`, {
+      method: 'PATCH', headers, body: JSON.stringify({ note: 'Web note', revision: before.revision }),
+    });
+    const saved = await first.json();
+    const next = await app.request(`/api/v1/clippings/${DOC}/${CLIP.id}`, {
+      method: 'PATCH', headers, body: JSON.stringify({ note: 'Web note', revision: saved.revision }),
+    });
+    expect(next.status).toBe(200);
+    expect(await next.json()).toEqual(saved);
+    expect((await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0].revision).toBe(saved.revision);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM connector_queue').get()).toMatchObject({ n: 0 });
+  });
+
   it('queues the latest note edit for linked highlight services', async () => {
     process.env.TOKEN_ENC_KEY = 'a'.repeat(64);
     resetEncryptionKeyCache();
@@ -36,6 +72,12 @@ describe('v1 clippings sync', () => {
       db.prepare('INSERT INTO documents(user_id,document,title,author,updated_at) VALUES(?,?,?,?,0)')
         .run(userId, DOC, 'The Great Gatsby', 'F. Scott Fitzgerald');
       upsertAccount(db, userId, 'bookorbit', { server: 'https://orbit.test', username: 'reader', password: 'pw' }, null);
+      const listed = await (await app.request('/api/v1/connectors', { headers })).json();
+      expect(listed.connectors.find((c: { id: string }) => c.id === 'bookorbit')).toMatchObject({ linked: true, enabled: true });
+      db.prepare("UPDATE connector_accounts SET enabled = 0 WHERE user_id = ? AND connector_id = 'bookorbit'").run(userId);
+      const disabled = await (await app.request('/api/v1/connectors', { headers })).json();
+      expect(disabled.connectors.find((c: { id: string }) => c.id === 'bookorbit')).toMatchObject({ linked: true, enabled: false });
+      db.prepare("UPDATE connector_accounts SET enabled = 1 WHERE user_id = ? AND connector_id = 'bookorbit'").run(userId);
       let revision = (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0].revision;
       for (const note of ['First edit', 'Second edit', 'Latest edit']) {
         const saved = await app.request(`/api/v1/clippings/${DOC}/${CLIP.id}`, {
@@ -51,6 +93,13 @@ describe('v1 clippings sync', () => {
       expect(rows[0]).toMatchObject({ kind: `highlight:${CLIP.id}`, status: 'pending' });
       expect(JSON.parse(rows[0].payload)).toMatchObject({ kind: 'highlight', document: DOC,
         highlight: { text: CLIP.text, note: 'Latest edit' } });
+      db.prepare("UPDATE connector_queue SET status = 'done' WHERE connector_id = 'bookorbit'").run();
+      const unchanged = await app.request(`/api/v1/clippings/${DOC}/${CLIP.id}`, {
+        method: 'PATCH', headers, body: JSON.stringify({ note: 'Latest edit', revision }),
+      });
+      expect(unchanged.status).toBe(200);
+      expect((await unchanged.json()).revision).toBe(revision);
+      expect(db.prepare("SELECT status FROM connector_queue WHERE connector_id = 'bookorbit'").get()).toMatchObject({ status: 'done' });
     } finally {
       delete process.env.TOKEN_ENC_KEY;
       resetEncryptionKeyCache();

@@ -27,6 +27,8 @@ interface ClippingRow {
   chapter_title: string;
   text: string;
   note: string | null;
+  reader_note: string | null;
+  reader_note_known: number;
   color: string | null;
   created_at: number;
   deleted: number;
@@ -166,19 +168,24 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
       { status: 404, body: { message: 'Clipping not found' } };
     withTransaction(db, () => {
       const row = db.prepare(`${mergedClippingsCte(documents.length, true)}
-        SELECT candidates.document, candidates.sync_revision AS revision, candidates.deleted
+        SELECT candidates.document, candidates.sync_revision AS revision, candidates.deleted, candidates.saved_note AS note
         FROM candidates WHERE row_rank = 1`)
-        .get(userId, ...documents, id) as { document: string; revision: number; deleted: number } | undefined;
+        .get(userId, ...documents, id) as { document: string; revision: number; deleted: number; note: string | null } | undefined;
       if (!row || row.deleted) return;
       if (row.revision !== revision) {
         result = { status: 409, body: { message: 'Clipping changed. Reload it and try again.' } };
         return;
       }
       const value = note === '' ? null : note;
+      if (row.note === value) {
+        result = { status: 200, body: { note: value, revision: row.revision } };
+        return;
+      }
       const nextRevision = (db.prepare('UPDATE clipping_sync_clock SET revision = revision + 1 WHERE id = 1 RETURNING revision')
         .get() as { revision: number }).revision;
-      db.prepare(`UPDATE clippings SET note = ? WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')}) AND id = ? AND deleted = 0`)
-        .run(value, userId, ...documents, id);
+      db.prepare(`UPDATE clippings SET note = ?, reader_note = CASE WHEN reader_note_known = 0 THEN ? ELSE reader_note END,
+                  reader_note_known = 1 WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')}) AND id = ? AND deleted = 0`)
+        .run(value, row.note, userId, ...documents, id);
       db.prepare('UPDATE clippings SET note = ?, updated_at = MAX(updated_at + 1, ?), revision = ? WHERE user_id = ? AND document = ? AND id = ?')
         .run(value, nowSeconds(), nextRevision, userId, row.document, id);
       editedDocument = row.document;
@@ -227,9 +234,9 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
     const upsert = db.prepare(
       `INSERT INTO clippings (user_id, document, id, spine_index, start_page, end_page, page_count,
                               start_word, end_word, word_count, paragraph_index, chapter_title, text,
-                              note, color, created_at, deleted, updated_at, layout_signature, start_offset, end_offset,
+                              note, reader_note, reader_note_known, color, created_at, deleted, updated_at, layout_signature, start_offset, end_offset,
                               source_document, source_json, revision)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?,
                ?, ?, (SELECT revision FROM clipping_sync_clock WHERE id = 1))
        ON CONFLICT(user_id, document, id) DO UPDATE SET
          spine_index = excluded.spine_index,
@@ -242,7 +249,9 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
          paragraph_index = excluded.paragraph_index,
          chapter_title = excluded.chapter_title,
          text = excluded.text,
-         note = CASE WHEN ? THEN excluded.note ELSE clippings.note END,
+         note = excluded.note,
+         reader_note = excluded.reader_note,
+         reader_note_known = excluded.reader_note_known,
          color = CASE WHEN ? THEN excluded.color ELSE clippings.color END,
          -- Pre-v2 firmware sends no time (0): keep the one the server already has.
          created_at = CASE WHEN excluded.created_at > 0 THEN excluded.created_at ELSE clippings.created_at END,
@@ -325,13 +334,18 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
         if (previous?.deleted) return;
         const source = matchCrossPaperSource(db, user.id, document, text, chapter, spine, now)
           ?? (previous?.text === text ? sourceFromClipping(previous) : null);
+        const hasNote = Object.hasOwn(o, 'note');
+        const previousReaderNote = previous?.reader_note_known ? previous.reader_note : (previous?.note ?? null);
+        const readerNote = hasNote ? note : previousReaderNote;
+        const savedNote = hasNote && note !== previousReaderNote
+          ? note : (previous?.note ?? null);
         const result = upsert.run(
           user.id, canonical, id, spine, startPage, endPage, pages,
           startWord, endWord, words, para, chapter, text,
-          Object.hasOwn(o, 'note') ? note : (previous?.note ?? null),
+          savedNote, readerNote, hasNote ? 1 : (previous?.reader_note_known ?? 0),
           Object.hasOwn(o, 'color') ? color : (previous?.color ?? null),
           createdAt || now, now, layoutSignature, startOffset, endOffset,
-          document, source ? JSON.stringify(source) : null, 1, 1
+          document, source ? JSON.stringify(source) : null, 1
         );
         if (result.changes) highlightIds.add(id);
       });

@@ -212,6 +212,7 @@ export function connectorRoutes(
           asin_lookup: !!conn.lookup,
           matches: conn.matchBy !== 'document',
           linked: !!account,
+          enabled: !!account?.enabled,
           status: account?.status ?? null,
           account: account?.account_label ?? null,
           ...(conn.id === 'bookorbit' && account ? { legacy_login: legacyOrbitLogin(account) } : {}),

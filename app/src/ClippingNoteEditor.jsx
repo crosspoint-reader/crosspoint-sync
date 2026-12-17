@@ -18,6 +18,7 @@ export default function ClippingNoteEditor({ session, clip, onDone, onClose }) {
   const [error, setError] = useState(null)
   const [services, setServices] = useState(null)
   const [externalSyncDisabled, setExternalSyncDisabled] = useState(false)
+  const [servicesUnavailable, setServicesUnavailable] = useState(false)
   const bytes = new TextEncoder().encode(note).length
 
   useEffect(() => {
@@ -26,9 +27,10 @@ export default function ClippingNoteEditor({ session, clip, onDone, onClose }) {
       if (!active) return
       setExternalSyncDisabled(encryption === 'disabled')
       setServices(encryption === 'disabled' ? [] : (connectors || []).filter((service) =>
-        service.linked && service.capabilities?.write && service.carries?.includes('highlight') &&
+        service.linked && service.enabled && service.status !== 'error' &&
+        service.capabilities?.write && service.carries?.includes('highlight') &&
         (service.id !== 'hardcover' || service.option_values?.highlights === true)))
-    }).catch(() => { if (active) setServices([]) })
+    }).catch(() => { if (active) setServicesUnavailable(true) })
     return () => { active = false }
   }, [session])
 
@@ -50,7 +52,7 @@ export default function ClippingNoteEditor({ session, clip, onDone, onClose }) {
   return (
     <Sheet title={clip.note ? 'Edit note' : 'Add note'} onClose={busy ? () => {} : onClose}>
       <form onSubmit={save}>
-        <p className="mt-3 text-sm/6 text-stone-600">Notes edited here won’t appear on your reader. {externalSyncDisabled ? 'External sync is disabled on this server.' : 'Saving queues the update for linked external services that sync highlights.'}</p>
+        <p className="mt-3 text-sm/6 text-stone-600">Notes edited here won’t appear on your reader. {externalSyncDisabled ? 'External sync is disabled on this server.' : servicesUnavailable ? 'Could not check external sync status.' : services === null ? 'Checking linked external services…' : services.length ? 'Saving queues the update for linked external services that sync highlights.' : 'No active external highlight services will receive this edit.'}</p>
         {services?.length > 0 && <ul className="mt-2 list-disc space-y-1 pl-5 text-sm/6 text-stone-600">
           {services.map((service) => <li key={service.id}><strong>{service.name}</strong>: {resendBehavior[service.id] || 'Resends the clipping; the service may create a duplicate.'}</li>)}
         </ul>}
