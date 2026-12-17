@@ -12,7 +12,7 @@ import WeekGrid, { FALLBACK_PAGES, SHADES, ShadeLegend } from './WeekGrid.jsx'
 const dayOf = (unix) => localDay(new Date(unix * 1000))
 
 /** Finished books that count: shown in the library, and CrossPaper editions only when the setting includes them. */
-const countedFinishes = (activity, info, includeCrossPaper) =>
+export const countedFinishes = (activity, info, includeCrossPaper) =>
   (activity?.books ?? []).filter((b) => b.finished_at && info.has(b.document) && includeInFinishedBooks(info.get(b.document), includeCrossPaper))
 
 /** One year of reading, from data the app already has. */

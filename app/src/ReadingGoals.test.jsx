@@ -16,8 +16,12 @@ it('keeps goal cards absent until a target is selected for the current year', ()
   expect(container.textContent).toBe('')
   rerender(<ReadingGoalCard goals={{ goals: [{ year, target: 12, completed: 15 }] }} />)
   expect(screen.getByText('15 of 12 books')).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Edit reading goal' })).toBeTruthy()
   expect(screen.getByText('Goal reached')).toBeTruthy()
-  expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('12')
+  expect(screen.queryByRole('progressbar')).toBeNull()
+  rerender(<ReadingGoalCard goals={{ goals: [{ year, target: 12, completed: 8 }] }} />)
+  expect(screen.queryByText('Goal reached')).toBeNull()
+  expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('8')
 })
 
 it('refreshes goal progress when the CrossPaper count preference changes', async () => {

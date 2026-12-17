@@ -1,23 +1,46 @@
 import { useEffect, useState } from 'react'
+import { Check, PenLine } from 'lucide-react'
 import { api, cached } from './api.js'
-import { Card, useLoad } from './ui.jsx'
+import { Card, Cover, useLoad } from './ui.jsx'
 
-export function ReadingGoalCard({ goals }) {
+// The newest book in front, the ones before it behind it on the right, all standing on one line.
+function CoverStack({ session, books }) {
+  return (
+    <div aria-hidden className="flex shrink-0 items-end">
+      {books.map((b, i) => (
+        <span key={b.document} className="relative block rounded-[2px] shadow-[1px_1px_4px_rgb(0_0_0/0.18)]" style={{ zIndex: books.length - i, width: 56 - i * 4, marginLeft: i ? i * 4 - 44 : 0 }}>
+          <Cover session={session} book={b} tiny className="w-full rounded-[2px]! shadow-none!" />
+        </span>
+      ))}
+    </div>
+  )
+}
+
+// latest: the books finished last this year, newest first.
+export function ReadingGoalCard({ session, goals, latest = [] }) {
   const year = new Date().getFullYear()
   const goal = goals?.goals?.find(g => g.year === year)
   if (!goal) return null
-  const remaining = Math.max(0, goal.target - goal.completed)
   return (
-    <Card className="mt-6 p-5">
-      <div className="flex items-baseline justify-between gap-4">
-        <h2 className="font-display text-xl font-semibold text-stone-900">Your {year} reading goal</h2>
-        <a href="#/settings/goals" className="-my-2 min-h-11 content-center text-sm font-semibold text-brand-600">Edit</a>
+    <Card className="mt-6 flex items-center gap-4 p-4">
+      {latest.length > 0 && <CoverStack session={session} books={latest} />}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center justify-between">
+          <h2 className="text-xs text-stone-500">{year} reading goal</h2>
+          <a href="#/settings/goals" aria-label="Edit reading goal" className="-my-3.5 -mr-3.5 grid size-11 place-items-center rounded-full text-brand-600 active:bg-stone-100 md:hover:bg-stone-100">
+            {/* Smaller than the share icon, with lines as thick: 2.2 at 16 px is 1.75 at 20 px. */}
+            <PenLine className="size-4" strokeWidth={2.2} />
+          </a>
+        </div>
+        <p className="mt-0.5 font-display text-xl font-semibold text-stone-900 md:text-2xl">{goal.completed} of {goal.target} books</p>
+        {goal.completed >= goal.target ? (
+          <p className="mt-1 flex items-center gap-1 text-xs font-medium text-brand-600"><Check className="size-3.5" strokeWidth={2.5} /> Goal reached</p>
+        ) : (
+          <div role="progressbar" aria-label={`${year} reading goal`} aria-valuemin={0} aria-valuemax={goal.target} aria-valuenow={goal.completed} aria-valuetext={`${goal.completed} of ${goal.target} books finished`} className="mt-2.5 mb-1 h-1.5 overflow-hidden rounded-full bg-stone-100">
+            <div className="h-full rounded-full bg-brand-500" style={{ width: `${goal.completed / goal.target * 100}%` }} />
+          </div>
+        )}
       </div>
-      <p className="mt-3 font-display text-3xl font-semibold text-stone-900">{goal.completed} of {goal.target} books</p>
-      <div role="progressbar" aria-label={`${year} reading goal`} aria-valuemin={0} aria-valuemax={goal.target} aria-valuenow={Math.min(goal.target, goal.completed)} aria-valuetext={`${goal.completed} of ${goal.target} books finished`} className="mt-4 h-2 overflow-hidden rounded-full bg-stone-100">
-        <div className="h-full rounded-full bg-brand-500" style={{ width: `${Math.min(100, goal.completed / goal.target * 100)}%` }} />
-      </div>
-      <p className="mt-3 text-sm text-stone-500">{remaining ? `${remaining} more ${remaining === 1 ? 'book' : 'books'} to reach your goal` : 'Goal reached'}</p>
     </Card>
   )
 }

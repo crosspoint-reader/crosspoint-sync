@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { BookOpen, CalendarDays, ChevronLeft, ChevronRight, CircleCheck } from 'lucide-react'
-import YearInBooks from './YearInBooks.jsx'
+import YearInBooks, { countedFinishes } from './YearInBooks.jsx'
 import ShareSheet from './ShareSheet.jsx'
 import WeekGrid, { FALLBACK_PAGES, SHADES, ShadeLegend, UNKNOWN_SHADE, WEEKDAYS } from './WeekGrid.jsx'
 import { ReadingGoalCard } from './ReadingGoals.jsx'
@@ -850,6 +850,17 @@ function Timeline({ session, activity, books }) {
   )
 }
 
+// The three books finished last this year, newest first.
+function latestFinished(books, activity, includeCrossPaper) {
+  const info = new Map(books.map((b) => [b.document, b]))
+  const year = new Date().getFullYear()
+  return countedFinishes(activity, info, includeCrossPaper)
+    .filter((b) => new Date(b.finished_at * 1000).getFullYear() === year)
+    .sort((a, b) => b.finished_at - a.finished_at)
+    .slice(0, 3)
+    .map((b) => info.get(b.document))
+}
+
 export default function Stats({ session, tab = '', summary, activity, books, goals, activityError, activityLoading, activityUpdatedAt, onRetryActivity }) {
   const includeCrossPaper = useIncludeCrossPaperInFinishedBooks(session)
   const hasTime = hasReadingTime(summary)
@@ -895,7 +906,7 @@ export default function Stats({ session, tab = '', summary, activity, books, goa
     <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
       {header}
       {sharing && <StatsShare summary={summary} activity={activity} books={books} includeCrossPaper={includeCrossPaper} onClose={() => setSharing(false)} />}
-      <ReadingGoalCard goals={goals} />
+      <ReadingGoalCard session={session} goals={goals} latest={latestFinished(books, activity, includeCrossPaper)} />
 
       {/* Share sits right of the title, as on Reading days. */}
       <div className="mt-8 flex items-center">
