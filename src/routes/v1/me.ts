@@ -12,6 +12,7 @@ import { goalTarget, goalYear, goalTimezone, readingGoals } from '../../models/r
 import { includeCrossPaperFinished, setIncludeCrossPaperFinished } from '../../models/crosspaper-counts.js';
 import { claimMasterAccount, issueMasterToken, setSessionCookie } from '../auth.js';
 import { decryptSecret } from '../../crypto/secrets.js';
+import { validateSnapshot, validReaderSettingsMetadata } from '../../models/reader-settings.js';
 
 /**
  * The signed-in sync account, for the app (which signs in with the sync
@@ -28,6 +29,35 @@ export function meRoutes(db: DB, basePath = ''): Hono<AppEnv> {
     if (typeof include !== 'boolean') return c.json({ message: 'Send { include_finished: boolean }' }, 400);
     setIncludeCrossPaperFinished(db, c.get('user').id, include);
     return c.json({ include_finished: include });
+  });
+
+  app.get('/account/reader-settings', (c) => {
+    c.header('Cache-Control', 'no-store');
+    const row = db.prepare('SELECT snapshot, source_device, firmware_family, firmware_version, saved_at FROM reader_settings_snapshot WHERE user_id=?').get(c.get('user').id) as
+      | { snapshot: string; source_device: string; firmware_family: string; firmware_version: string; saved_at: number } | undefined;
+    return c.json(row ? { ...row, snapshot: JSON.parse(row.snapshot) } : { snapshot: null });
+  });
+  app.put('/account/reader-settings', async (c) => {
+    c.header('Cache-Control', 'no-store');
+    let body: Record<string, unknown>;
+    try { body = await c.req.json(); } catch { return c.json({ message: 'Invalid JSON.' }, 400); }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return c.json({ message: 'Invalid settings snapshot.' }, 400);
+    const snapshot = validateSnapshot(body.snapshot);
+    const fields = ['source_device', 'firmware_family', 'firmware_version'] as const;
+    if (!snapshot || JSON.stringify(snapshot).length > 12_000 || fields.some(k => !validReaderSettingsMetadata(body[k]))) {
+      return c.json({ message: 'Invalid settings snapshot.' }, 400);
+    }
+    const savedAt = Math.floor(Date.now() / 1000);
+    db.prepare(`INSERT INTO reader_settings_snapshot (user_id,snapshot,source_device,firmware_family,firmware_version,saved_at)
+      VALUES (?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET snapshot=excluded.snapshot, source_device=excluded.source_device,
+      firmware_family=excluded.firmware_family, firmware_version=excluded.firmware_version, saved_at=excluded.saved_at`)
+      .run(c.get('user').id, JSON.stringify(snapshot), String(body.source_device), String(body.firmware_family), String(body.firmware_version), savedAt);
+    return c.json({ snapshot, source_device: body.source_device, firmware_family: body.firmware_family, firmware_version: body.firmware_version, saved_at: savedAt });
+  });
+  app.delete('/account/reader-settings', (c) => {
+    c.header('Cache-Control', 'no-store');
+    db.prepare('DELETE FROM reader_settings_snapshot WHERE user_id=?').run(c.get('user').id);
+    return c.json({ snapshot: null });
   });
 
   app.get('/account/reading-goals', (c) => c.json(readingGoals(db, c.get('user').id, goalTimezone(c.req.query('tz')))));
