@@ -27,7 +27,7 @@ export function ReadingGoalCard({ session, goals, latest = [] }) {
       {latest.length > 0 && <CoverStack session={session} books={latest} />}
       <div className="min-w-0 flex-1">
         <div className="flex items-center justify-between">
-          <h2 className="text-xs text-stone-500">{year} reading goal</h2>
+          <h2 className="text-xs text-stone-500">Your {year} reading goal</h2>
           <a href="#/settings/goals" aria-label="Edit reading goal" className="-my-3.5 -mr-3.5 grid size-11 place-items-center rounded-full text-brand-600 active:bg-stone-100 md:hover:bg-stone-100">
             {/* Smaller than the share icon, with lines as thick: 2.2 at 16 px is 1.75 at 20 px. */}
             <PenLine className="size-4" strokeWidth={2.2} />
