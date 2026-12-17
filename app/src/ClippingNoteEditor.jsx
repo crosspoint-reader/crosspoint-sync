@@ -47,7 +47,7 @@ export default function ClippingNoteEditor({ session, clip, onDone, onClose }) {
       onDone(result)
     } catch (err) {
       setError(err.message || 'Could not save note.')
-      if (err.status === 409) setConflict(true)
+      setConflict(true)
     } finally {
       setBusy(false)
     }

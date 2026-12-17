@@ -291,6 +291,13 @@ export function mergedClippingsCte(documentCount = 0, byId = false): string {
   SELECT c.*, COALESCE(a.document, c.document) AS canonical_document,
     MAX(c.revision) OVER (PARTITION BY COALESCE(a.document, c.document), c.id) AS sync_revision,
     MAX(c.updated_at) OVER (PARTITION BY COALESCE(a.document, c.document), c.id) AS sync_updated_at,
+    MAX(c.web_note_override) OVER (PARTITION BY COALESCE(a.document, c.document), c.id) AS family_web_note_override,
+    FIRST_VALUE(c.note) OVER (PARTITION BY COALESCE(a.document, c.document), c.id
+      ORDER BY c.web_note_override DESC, c.revision DESC, c.updated_at DESC) AS family_web_note,
+    FIRST_VALUE(c.reader_note) OVER (PARTITION BY COALESCE(a.document, c.document), c.id
+      ORDER BY c.web_note_override DESC, c.revision DESC, c.updated_at DESC) AS family_reader_note,
+    FIRST_VALUE(c.reader_note_known) OVER (PARTITION BY COALESCE(a.document, c.document), c.id
+      ORDER BY c.web_note_override DESC, c.revision DESC, c.updated_at DESC) AS family_reader_note_known,
     ROW_NUMBER() OVER (
       PARTITION BY COALESCE(a.document, c.document), c.id
       ORDER BY c.deleted DESC, c.revision DESC, c.updated_at DESC,
@@ -307,8 +314,10 @@ export function mergedClippingsCte(documentCount = 0, byId = false): string {
 ), merged AS (
   SELECT canonical_document AS document, id, spine_index, start_page, end_page, page_count,
     start_word, end_word, word_count, paragraph_index, chapter_title, text,
-    saved_note AS note, saved_reader_note AS reader_note, saved_reader_note_known AS reader_note_known,
-    saved_web_note_override AS web_note_override, saved_color AS color, created_at, deleted,
+    CASE WHEN family_web_note_override = 1 THEN family_web_note ELSE saved_note END AS note,
+    CASE WHEN family_web_note_override = 1 THEN family_reader_note ELSE saved_reader_note END AS reader_note,
+    CASE WHEN family_web_note_override = 1 THEN family_reader_note_known ELSE saved_reader_note_known END AS reader_note_known,
+    family_web_note_override AS web_note_override, saved_color AS color, created_at, deleted,
     sync_updated_at AS updated_at, sync_revision AS revision, layout_signature, start_offset, end_offset,
     source_document, source_json
   FROM candidates WHERE row_rank = 1

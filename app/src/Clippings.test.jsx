@@ -135,6 +135,20 @@ it('reviews the latest saved note after a conflict while keeping the draft', asy
   await waitFor(() => expect(api.saveClippingNote).toHaveBeenLastCalledWith(session, 'book', 'one', 'My draft', 3))
 })
 
+it('can review the current note after a save response is lost', async () => {
+  api.allClippings.mockResolvedValue([{ id: 'one', document: 'book', text: 'A passage', note: 'Original', revision: 1, created_at: 1 }])
+  api.saveClippingNote.mockRejectedValueOnce(new Error('Connection lost'))
+  api.clippings.mockResolvedValue([{ id: 'one', note: 'My draft', revision: 2 }])
+  render(<Clippings session={session} books={books} />)
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Edit note' }))[0])
+  fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), { target: { value: 'My draft' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+  await screen.findByRole('alert')
+  fireEvent.click(screen.getByRole('button', { name: 'Review latest note' }))
+  await screen.findByText(/Latest saved note: My draft/)
+  expect(screen.getByRole('textbox', { name: 'Note' }).value).toBe('My draft')
+})
+
 it('credits CrossPaper in Markdown while leaving book clipping export unchanged', async () => {
   const copy = vi.fn().mockResolvedValue()
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: copy } })

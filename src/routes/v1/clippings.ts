@@ -273,7 +273,7 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
        VALUES (?, ?, ?, 1, ?, (SELECT revision FROM clipping_sync_clock WHERE id = 1))
        ON CONFLICT(user_id, document, id) DO UPDATE SET
          deleted = 1,
-         updated_at = excluded.updated_at,
+         updated_at = MAX(excluded.updated_at, clippings.updated_at + 1),
          revision = excluded.revision`
     );
 
@@ -290,7 +290,10 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
       }
       const id = o.id;
       if (o.deleted === 1 || o.deleted === true) {
-        ops.push(() => tombstone.run(user.id, canonical, id, now));
+        ops.push(() => {
+          const previous = readPrevious.get(user.id, ...documents, id) as ClippingRow | undefined;
+          tombstone.run(user.id, canonical, id, Math.max(now, (previous?.updated_at ?? 0) + 1));
+        });
         continue;
       }
       const spine = uint(o.spine);

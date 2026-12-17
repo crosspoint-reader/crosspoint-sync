@@ -5,6 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { migrate, openDatabase } from '../src/db/db.js';
 import { resetEncryptionKeyCache } from '../src/crypto/secrets.js';
+import { md5Hex } from '../src/auth/password.js';
+import { adoptFilenameTwin } from '../src/models/merge.js';
 import { upsertAccount } from '../src/connectors/store.js';
 import { DOC, makeTestApp, registerUser } from './helpers.js';
 
@@ -80,6 +82,55 @@ describe('v1 clippings sync', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('paginates a deletion after a newer live clipping timestamp', async () => {
+    const { app } = makeTestApp();
+    const { headers } = await registerUser(app);
+    vi.useFakeTimers();
+    const second = 1797422400;
+    vi.setSystemTime(new Date(second * 1000));
+    try {
+      const put = (items: object[]) => app.request(`/api/v1/clippings/${DOC}`, {
+        method: 'PUT', headers, body: JSON.stringify({ items }),
+      });
+      await put([{ ...CLIP, id: 'first' }, { ...CLIP, id: 'second' }]);
+      await put([{ ...CLIP, id: 'first' }, { ...CLIP, id: 'second' }]);
+      const page = await (await app.request(`/api/v1/clippings/${DOC}?since=0&limit=1`, { headers })).json();
+      expect(page.more).toBe(true);
+      vi.setSystemTime(new Date((second + 1) * 1000));
+      await put([{ id: 'second', deleted: 1 }]);
+      const next = await (await app.request(`/api/v1/clippings/${DOC}?since=${page.until}`, { headers })).json();
+      expect(next.items).toMatchObject([{ id: 'second', deleted: 1 }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps a canonical web note when a newer filename twin is adopted', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const filename = 'Twin.epub';
+    const alias = md5Hex(filename);
+    const put = (document: string, note: string) => app.request(`/api/v1/clippings/${document}`, {
+      method: 'PUT', headers, body: JSON.stringify({ items: [{ ...CLIP, note }] }),
+    });
+    await put(DOC, 'Reader note');
+    const before = (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0];
+    await app.request(`/api/v1/clippings/${DOC}/${CLIP.id}`, {
+      method: 'PATCH', headers, body: JSON.stringify({ note: 'Web note', revision: before.revision }),
+    });
+    await put(alias, 'Stale reader note');
+    const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+    db.prepare('INSERT INTO documents(user_id,document,filename,updated_at) VALUES(?,?,?,1)')
+      .run(userId, DOC, filename);
+    db.prepare('INSERT INTO progress(user_id,document,device_id,percentage,progress,updated_at) VALUES(?,?,?,0.5,?,1)')
+      .run(userId, DOC, 'reader', 'p');
+    expect(adoptFilenameTwin(db, userId, alias, filename, 1)).toBe(DOC);
+    const read = async () => (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0];
+    expect((await read()).note).toBe('Web note');
+    await put(alias, 'Stale reader note');
+    expect((await read()).note).toBe('Web note');
   });
 
   it('does not advance the revision or requeue a note when the saved value is unchanged', async () => {
