@@ -1165,16 +1165,15 @@ function NextInSeries({ book, data }) {
 // CJK characters are twice as wide as Latin ones.
 const textWidth = (t) => t.replace(/[\u2e80-\uffef]/g, 'xx').length
 
-// The title and what goes small after it: a long title's subtitle or closing brackets, or
-// the series Goodreads writes into it, as in "Dune (Dune Chronicles, #1)".
-const splitTitle = (t) =>
-  ((textWidth(t) > 36 && (t.match(/^(.+?:)\s+(.+)$/) || t.match(/^(.+?)\s*(\([^()]+\))$/))) || t.match(/^(.+?)\s*(\([^()]*#\d[^()]*\))$/))?.slice(1) ?? [t]
-
-// The longer the title, the smaller, so that it still fits beside the cover.
-function titleSize(name, rest = '') {
-  const width = textWidth(name) + textWidth(rest) / 2
-  if (width > 84) return 'text-sm/tight md:text-xl/tight'
-  if (width > 44) return 'text-base/tight md:text-2xl/tight'
+// The longer the title, the smaller, so that it still fits beside the cover. A book without
+// a series line has room for a bigger one.
+function titleSize(title, hasSeries) {
+  const width = textWidth(title)
+  const room = hasSeries ? 0 : 20
+  if (width > 84 + room) return 'text-sm/tight md:text-xl/tight'
+  if (width > 60 + room) return 'text-base/tight md:text-xl/tight'
+  if (width > 44 + room) return 'text-lg/tight md:text-2xl/tight'
+  if (width > 44) return 'text-xl/tight md:text-2xl/tight'
   return `${width > 30 ? 'text-xl/tight' : 'text-2xl/tight'} md:text-3xl/tight`
 }
 
@@ -1189,7 +1188,6 @@ export default function Book({ session, book, books, activity, back = { href: '#
   useNativeBack(back.href)
   if (!book) return <p className="py-16 text-center text-sm text-stone-500">Book not found.</p>
   const title = book.title || book.filename || 'Untitled book'
-  const [name, rest] = splitTitle(title)
   return (
     <div className="px-4 pt-6 pb-6 md:px-8 md:pt-6 lg:px-12">
       <div className="-mr-2 mb-6 flex h-11 items-center md:mb-0">
@@ -1208,9 +1206,8 @@ export default function Book({ session, book, books, activity, back = { href: '#
           <div className="relative grid grid-cols-[8rem_1fr] gap-x-4 md:mt-0 md:grid-cols-[11rem_1fr] md:grid-rows-[1fr_auto] md:gap-x-8 lg:grid-cols-[13rem_1fr]">
             <Cover session={session} book={book} className="w-full md:row-span-2" />
             <div className="flex min-w-0 flex-col">
-              <h1 className={`font-display font-semibold tracking-tight text-balance text-stone-900 ${titleSize(name, rest)}`}>
-                {name}
-                {rest && <span className={`block font-sans font-normal tracking-normal text-stone-500 md:inline md:text-sm ${textWidth(rest) > 84 ? 'text-[11px]/[13px]' : 'text-xs'}`}> {rest}</span>}
+              <h1 className={`font-display font-semibold tracking-tight text-balance text-stone-900 ${titleSize(title, !!book.series)}`}>
+                {title}
               </h1>
               <p className="mt-1 text-sm text-stone-500">{book.author}</p>
               {untitled(book) && (
