@@ -433,7 +433,7 @@ async function pullProgress(
   if (!moved) return null;
   return {
     externalId: match.externalId,
-    percentage: pos.finished ? 1 : audioToText(pos.percentage, getMatchAnchor(ctx.db, ctx.userId, 'spotify', match.externalId)),
+    percentage: pos.finished ? 1 : audioToText(pos.percentage, ctx.document ? getMatchAnchor(ctx.db, ctx.userId, 'spotify', ctx.document) : null),
     finished: pos.finished,
     updatedAtMs: Date.now(),
     furthestReadOnly: true,

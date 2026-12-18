@@ -14,6 +14,12 @@ services:
       # Enables linking services (Hardcover, Micro.blog, etc.). Generate once with
       # `openssl rand -hex 32` and never change it, or saved logins become unreadable.
       # TOKEN_ENC_KEY: ""
+      # Word-level Audiobookshelf sync needs speech-to-text: point ASR_URL at a
+      # self-hosted OpenAI-compatible Whisper endpoint (for example Speaches or
+      # faster-whisper-server). Leave unset to keep alignments queued.
+      # ASR_URL: "http://whisper:8000/v1"
+      # ASR_API_KEY: ""
+      # ASR_MODEL: "whisper-1"
       # Behind an HTTPS reverse proxy: block direct access to port 8080,
       # then uncomment this. See README.md for Caddy setup.
       # TRUST_PROXY: "true"

@@ -368,10 +368,15 @@ export function setMatchSnapshot(db: DB, userId: number, connectorId: string, ex
 /** A matched audiobook's calibration: reading position `text` is listening position `audio` (0..1 each). */
 export interface MatchAnchor { text: number; audio: number }
 
-export function getMatchAnchor(db: DB, userId: number, connectorId: string, externalId: string): MatchAnchor | null {
+/**
+ * Read by document, like `setMatchAnchor` writes: one provider book can be
+ * matched from several documents (an EPUB and its audiobook), and each keeps
+ * its own calibration.
+ */
+export function getMatchAnchor(db: DB, userId: number, connectorId: string, document: string): MatchAnchor | null {
   const row = db.prepare(
-    'SELECT anchor FROM connector_matches WHERE user_id = ? AND connector_id = ? AND external_id = ? AND anchor IS NOT NULL LIMIT 1'
-  ).get(userId, connectorId, externalId) as { anchor: string } | undefined;
+    'SELECT anchor FROM connector_matches WHERE user_id = ? AND connector_id = ? AND document = ? AND anchor IS NOT NULL'
+  ).get(userId, connectorId, document) as { anchor: string } | undefined;
   return row ? (JSON.parse(row.anchor) as MatchAnchor) : null;
 }
 

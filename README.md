@@ -202,6 +202,10 @@ For noncommercial use, add Kagi News under **CrossPaper → Feeds** and select t
 | `READEST_URL` | `https://web.readest.com` | Optional. The Readest web origin the Readest connector links to and syncs with. Only for testing against a local Readest. |
 | `READEST_SUPABASE_URL` / `READEST_SUPABASE_ANON_KEY` | Readest's hosted values | Optional. The Supabase project the Readest connector refreshes its sign-in with. Only for testing against a local Readest. |
 | `CORS_ORIGINS` | `*` | Origins allowed to call the sync API from browsers (comma-separated). The default wildcard is safe: the API authenticates with headers, not cookies, and the web UI's cookie routes never get CORS headers. |
+| `ASR_URL` | _(unset)_ | Self-hosted OpenAI-compatible Whisper endpoint for word-level Audiobookshelf sync. Base URL, `/v1` URL, or full `/v1/audio/transcriptions` endpoint (for example `http://whisper:8000/v1`). Unset = alignments stay queued. |
+| `ASR_API_KEY` | _(unset)_ | Optional bearer token for the Whisper endpoint. |
+| `ASR_MODEL` | `whisper-1` | Model name sent to the Whisper endpoint. It must support `verbose_json` word timestamps. |
+| `ASR_MAX_BYTES` | `104857600` | Largest audio chunk uploaded to the Whisper endpoint. Files over it are re-encoded and split with ffmpeg (needs `ffmpeg` on the host, included in the Docker image). |
 
 With `BASE_PATH=/crosspoint-sync`, open `https://your-host/crosspoint-sync/`
 and configure readers with `https://your-host/crosspoint-sync` as their server
@@ -260,6 +264,38 @@ For local testing, use Node 22.13 or newer, build the frontend with
 [the local app](http://localhost:8081/app/). Create a local account, sync a book
 and its clippings from a reader, link Micro.blog, and match the book before trying
 the clipping action or automatic sync. These actions publish to the linked blog.
+
+## Word-level audiobook sync
+
+For Audiobookshelf items that have **both audio files and an EPUB**, sync stops
+being percentage-based. Once a book is matched, a background job transcribes the
+audio, matches the spoken words against the EPUB text, and stores a
+word-level offset ↔ audio-time map. After that:
+
+- a position pushed from a reader seeks the audiobook to the exact word last read
+- a position pulled from Audiobookshelf (its `currentTime`) resolves to the exact
+  EPUB xpath, so the reader opens on the sentence being narrated
+
+Books without an alignment keep the old percentage behaviour, so nothing breaks
+while a job is still running. Jobs run one at a time and take about as long as
+the audio, depending on the Whisper endpoint's hardware.
+
+Transcription goes to a Whisper endpoint you host yourself. Point `ASR_URL` at
+any OpenAI-compatible server that returns word timestamps with
+`response_format=verbose_json` (for example Speaches or faster-whisper-server),
+and set `ASR_MODEL` to a model it serves if it does not accept `whisper-1`;
+`ASR_API_KEY` is optional. The endpoint can run anywhere the service can reach:
+another container, another host, or a separate compose stack. Without
+`ASR_URL`, alignment jobs stay queued instead of failing.
+
+The service downloads audio from your Audiobookshelf and uploads it to the
+endpoint. Files over `ASR_MAX_BYTES` (100 MiB by default) are re-encoded to a
+48 kbps mono mp3 and split into chunks with ffmpeg, then stitched back together
+by shifting each chunk's word times, so a single-file m4b works too.
+
+Alignment quality is stored per book (`coverage`: the share of book words that
+matched the transcript) and a very noisy transcript degrades to a rough map
+rather than a wrong one.
 
 ## Point your reader at it
 

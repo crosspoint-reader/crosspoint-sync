@@ -236,9 +236,12 @@ describe('spotify connector', () => {
     saveMatch(db, 1, 'spotify', DOC, { externalId: 'a1', confidence: 1 }, 'manual');
     setMatchAnchor(db, 1, 'spotify', DOC, { text: 0.2, audio: 0.18 });
     saveMatch(db, 1, 'spotify', DOC, { externalId: 'a1', confidence: 1 }, 'manual');
-    expect(getMatchAnchor(db, 1, 'spotify', 'a1')).toEqual({ text: 0.2, audio: 0.18 });
-    saveMatch(db, 1, 'spotify', DOC, { externalId: 'a2', confidence: 1 }, 'manual');
-    expect(getMatchAnchor(db, 1, 'spotify', 'a2')).toBeNull();
+    expect(getMatchAnchor(db, 1, 'spotify', DOC)).toEqual({ text: 0.2, audio: 0.18 });
+    // Another document matched to the same audiobook keeps its own calibration.
+    saveMatch(db, 1, 'spotify', 'other-doc', { externalId: 'a1', confidence: 1 }, 'manual');
+    expect(getMatchAnchor(db, 1, 'spotify', 'other-doc')).toBeNull();
+    saveMatch(db, 1, 'spotify', 'other-doc', { externalId: 'a2', confidence: 1 }, 'manual');
+    expect(getMatchAnchor(db, 1, 'spotify', 'other-doc')).toBeNull();
   });
 
   it('maps percentages through a calibration both ways, exact at the anchor', () => {
