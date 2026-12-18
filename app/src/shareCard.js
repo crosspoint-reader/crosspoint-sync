@@ -102,9 +102,11 @@ function coverPlaceholder(ctx, x, y, w, h, title, r = 10) {
 }
 
 export async function renderCard({ quote, title, author, chapter, coverUrl, source, note }) {
+  // Fonts are split by script, so ask for the letters of everything drawn.
+  const text = ['A passage worth keeping', quote, title, author, chapter, note, ...Object.values(source ?? {})].join(' ')
   await Promise.all(
     ['italic 400 48px Lora', '600 48px Lora', '500 34px "Inter Variable"', '500 40px Caveat', '500 30px Caveat', '400 24px "Geist Mono"'].map((f) =>
-      document.fonts.load(f, note || undefined)
+      document.fonts.load(f, text)
     )
   )
   const [cover, logo] = await Promise.all([coverUrl ? loadImage(coverUrl, isApp) : null, loadImage(`${import.meta.env.BASE_URL}logo.png`, false)])

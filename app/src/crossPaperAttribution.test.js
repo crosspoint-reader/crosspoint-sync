@@ -111,6 +111,22 @@ describe('CrossPaper clipping credit', () => {
     }
   })
 
+  it('loads the fonts for every script on a share image, not only the note', async () => {
+    const asked = new Set()
+    const ctx = new Proxy({}, { get: (_, key) => key === 'measureText' ? () => ({ width: 10 }) : () => {}, set: () => true })
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((done) => done(new Blob()))
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('No logo in test')))
+    Object.defineProperty(document, 'fonts', { configurable: true, value: { load: async (_, text = '') => { asked.add(text) } } })
+    try {
+      await renderCard({ quote: 'Все счастливые семьи', title: 'Anna Karenina', author: 'Лев Толстой', chapter: '第一章', note: 'First line' })
+      for (const text of asked) for (const part of ['Все счастливые семьи', 'Anna Karenina', 'Лев Толстой', '第一章', 'First line']) expect(text).toContain(part)
+    } finally {
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('keeps long sourced share text within the post limit and retains the marker', () => {
     const long = { kind: 'article', title: 'T'.repeat(300), feed: 'F'.repeat(200) }
     const text = shareText({ quote: 'A passage '.repeat(50), title: 'CrossPaper Dec 1 2026', author: 'CrossPoint', source: long }, 280)
