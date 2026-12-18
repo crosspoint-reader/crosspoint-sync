@@ -10,8 +10,13 @@ let last = ''
 let version = 0
 
 async function publish(data, cover, imagesOnly = false) {
-  if (window.CrossPointWidget) window.CrossPointWidget.update(JSON.stringify(data), cover, imagesOnly)
-  else if (isApp) await invoke('update_widget', { json: JSON.stringify(data), cover, imagesOnly }).catch(() => {})
+  try {
+    if (window.CrossPointWidget) window.CrossPointWidget.update(JSON.stringify(data), cover, imagesOnly)
+    else if (isApp) await invoke('update_widget', { json: JSON.stringify(data), cover, imagesOnly })
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function clearWidget() {
@@ -98,15 +103,19 @@ export async function updateWidget({ session, books, summary, activity, goals })
   const currentVersion = ++version
   // Publish counts and identities before optional image requests. Native storage
   // retains images for matching account, document and URL during this update.
-  await publish(data, '')
+  if (!await publish(data, '')) {
+    if (currentVersion === version) last = ''
+    return
+  }
   if (currentVersion !== version) return
   const [cover, goalImages] = await Promise.all([
     data.cover_url ? coverBase64(data.cover_url) : '',
     Promise.all(goalBooks.map(async b => ({ document: b.document, cover_url: b.cover_url, image: await coverBase64(b.cover_url, 56, 84) }))),
   ])
   if (currentVersion === version) {
-    if (cover || goalImages.some(b => b.image)) await publish({ ...data, goal_covers: goalImages }, cover, true)
+    const published = (cover || goalImages.some(b => b.image))
+      ? await publish({ ...data, goal_covers: goalImages }, cover, true) : true
     // A failed download must be retried even when reading data hasn't changed.
-    if ((data.cover_url && !cover) || goalImages.some(b => !b.image)) last = ''
+    if (currentVersion === version && (!published || (data.cover_url && !cover) || goalImages.some(b => !b.image))) last = ''
   }
 }

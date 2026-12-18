@@ -107,6 +107,14 @@ describe('widget account data', () => {
     expect(invoke).toHaveBeenCalledTimes(3)
     expect(data().title).toBe('uxj4 book')
   })
+
+  it('retries an unchanged snapshot when the native write fails', async () => {
+    invoke.mockRejectedValueOnce(new Error('native writer unavailable'))
+    await update([book])
+    await update([book])
+    expect(invoke).toHaveBeenCalledTimes(2)
+    expect(data().title).toBe('uxj4 book')
+  })
 })
 
 describe('widget covers', () => {
