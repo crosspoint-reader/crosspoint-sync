@@ -10,15 +10,7 @@
  */
 
 import {
-  assertMarketplace,
-  codeConfirmUrl,
-  codePairRequest,
-  codeRegisterRequest,
-  IDENTITY,
-  parseCodePair,
-  parseCodeRegister,
   parseRegisterResponseXml,
-  randomSerial,
   registrationBody,
 } from './lib.mjs';
 
@@ -26,8 +18,6 @@ const FIRS = 'https://firs-ta-g7g.amazon.com';
 const DEVICE_TYPE = 'A2CZJZGLK2JJVM'; // Kindle for iPad (legacy iOS) — Amazon still delivers modern purchases to this identity
 const SOFTWARE_VERSION = '1221328936';
 export const DEVICE_NAME = 'CrossPoint Sync';
-
-let beginGen = 0; // bumped by every codepair-begin
 
 const store = {
   async get(keys) { return chrome.storage.local.get(keys); },
@@ -68,6 +58,31 @@ async function registerAttempt(email, password, serial) {
   };
 }
 
+// --- sign-in on Amazon's own page ----------------------------------------------------
+
+// Kindle for iOS, as in mkb79/kindle: Amazon gives this device the library and the books.
+const KINDLE_IOS = {
+  domain: 'Device',
+  app_name: 'Kindle for iOS',
+  app_version: '6.38.0.100',
+  device_model: 'iPhone',
+  device_type: 'AGZZ1ST63LKBW',
+  os_version: '14.4',
+  software_version: '1184366692',
+};
+
+async function amazonAuth(tld, path, body) {
+  const res = await fetch(`https://api.amazon.${tld}/auth/${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-amzn-identity-auth-domain': `api.amazon.${tld}` },
+    body: JSON.stringify(body),
+  });
+  if (res.status === 401) throw new Error('Not confirmed on Amazon yet. Finish there, then check again.');
+  const json = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(`Amazon: ${json?.response?.error?.message ?? json?.message ?? `HTTP ${res.status}`}`);
+  return json;
+}
+
 // --- upload --------------------------------------------------------------------------
 
 async function uploadCredential() {
@@ -101,60 +116,6 @@ async function uploadBestEffort() {
 
 // --- messages ------------------------------------------------------------------------
 
-// Two popups (or a double click) may confirm the same pair: they share one in-flight attempt.
-const confirming = new Map(); // privateCode -> promise
-async function confirmPendingPair(shownCode) {
-  const { pendingCode } = await store.get(['pendingCode']);
-  // The popup that asks may show an older pair than the current one: that answer is not for it.
-  if (shownCode && pendingCode?.publicCode !== shownCode) return { ok: true, state: 'cancelled' };
-  const key = pendingCode?.privateCode;
-  if (key && confirming.has(key)) return confirming.get(key);
-  const attempt = confirmOnce(pendingCode);
-  if (key) {
-    confirming.set(key, attempt);
-    const done = () => confirming.delete(key);
-    attempt.then(done, done);
-  }
-  return attempt;
-}
-
-async function confirmOnce(pendingCode) {
-  // One attempt, after the user says they entered the code on Amazon's page. `pendingCode` is the
-  // pair that keys the sharing above, so the request and the key cannot disagree.
-  const stillCurrent = async () => (await store.get(['pendingCode'])).pendingCode?.privateCode === pendingCode?.privateCode;
-  if (!pendingCode || pendingCode.expiresAt < Date.now()) {
-    if (pendingCode && (await stillCurrent())) await store.set({ pendingCode: null });
-    throw new Error('the sign-in code expired \u2014 start again');
-  }
-  const req = codeRegisterRequest(pendingCode);
-  const res = await fetch(req.url, req.init);
-  const body = await res.json().catch(() => null);
-  // The user may have cancelled, or started another pair, while the request was in flight.
-  // Then this answer belongs to nobody: keep the newer pair and do not store a credential
-  // (a device Amazon registered meanwhile can be removed under Content & Devices).
-  let r;
-  try {
-    r = parseCodeRegister(res.status, body);
-  } catch (e) {
-    if (await stillCurrent()) await store.set({ pendingCode: null }); // a refusal will not change on retry
-    throw e;
-  }
-  if (r.state !== 'registered') return { ok: true, state: r.state };
-  if (!(await stillCurrent())) return { ok: true, state: 'cancelled' };
-  await store.set({
-    credential: {
-      adp_token: r.device.adpToken,
-      private_key: r.device.privateKey,
-      device_serial: pendingCode.serial,
-      device_name: r.device.deviceName || IDENTITY.deviceName,
-    },
-    pendingCode: null,
-    lastError: null,
-  });
-  await uploadBestEffort();
-  return { ok: true, state: 'registered' };
-}
-
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   (async () => {
     switch (msg?.type) {
@@ -183,32 +144,53 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         await uploadBestEffort();
         return { ok: true, otp: false };
       }
-      case 'codepair-begin': {
-        // Device-code sign-in: Amazon's own page handles password, second factor and captchas.
-        const tld = assertMarketplace(msg.marketplace);
-        const gen = ++beginGen; // only the latest begin may store its pair
-        const serial = randomSerial(crypto.getRandomValues(new Uint8Array(40)));
-        const req = codePairRequest({ tld, serial });
-        const res = await fetch(req.url, req.init);
-        const body = await res.json().catch(() => null);
-        if (!res.ok) throw new Error(`Amazon did not start the sign-in (HTTP ${res.status})`);
-        const pair = parseCodePair(body);
-        // A slow older begin must not replace the newer pair the popup already shows.
-        if (gen !== beginGen) return { ok: true, state: 'superseded' };
-        // Stored, so the code is still there when the popup closes to open the Amazon tab.
+      case 'code-begin': {
+        const serial = randomHex(20).toUpperCase();
+        const pair = await amazonAuth(msg.tld, 'create/codepair', {
+          code_data: { device_serial: serial, device_type: KINDLE_IOS.device_type, domain: 'Device' },
+          code_properties: { code_duration: '600', code_length: '5' },
+        });
+        // Stored, because the popup closes when the Amazon tab opens.
         await store.set({
-          pendingCode: { tld, serial, publicCode: pair.publicCode, privateCode: pair.privateCode, expiresAt: Date.now() + pair.expiresIn * 1000 },
+          pendingCode: { tld: msg.tld, serial, pair, expiresAt: Date.now() + 10 * 60_000 },
         });
         return { ok: true };
       }
-      case 'codepair-register':
-        return confirmPendingPair(msg.publicCode);
-      case 'codepair-cancel': {
+      case 'code-check': {
         const { pendingCode } = await store.get(['pendingCode']);
-        // A popup that shows an older pair must not discard the current one.
-        if (msg.publicCode && pendingCode && pendingCode.publicCode !== msg.publicCode) return { ok: true };
-        beginGen++; // a begin still waiting for Amazon must not publish its pair after this
-        await store.set({ pendingCode: null });
+        if (!(pendingCode?.expiresAt > Date.now())) throw new Error('The code expired. Start again.');
+        const { tld, serial, pair } = pendingCode;
+        // Amazon refuses a name the account already has, so linking again needs a new one.
+        const deviceName = `CrossPoint Sync (Kindle) ${serial.slice(0, 4)}`;
+        const json = await amazonAuth(tld, 'register', {
+          auth_data: {
+            code_pair: { public_code: pair.public_code, private_code: pair.private_code },
+            use_global_authentication: 'true',
+          },
+          requested_token_type: ['bearer', 'mac_dms', 'website_cookies'],
+          cookies: { website_cookies: [], domain: `.amazon.${tld}` },
+          registration_data: { ...KINDLE_IOS, device_name: deviceName, device_serial: serial },
+          requested_extensions: ['device_info', 'customer_info'],
+        });
+        // Cancelled while Amazon was answering.
+        if ((await store.get(['pendingCode'])).pendingCode?.serial !== serial) return { ok: true };
+        const key = json?.response?.success?.tokens?.mac_dms;
+        if (!key?.adp_token || !key.device_private_key) throw new Error('Amazon sent no device key');
+        await store.set({
+          credential: {
+            adp_token: key.adp_token,
+            private_key: key.device_private_key,
+            device_serial: serial,
+            device_name: deviceName,
+          },
+          pendingCode: null,
+          lastError: null,
+        });
+        await uploadBestEffort();
+        return { ok: true };
+      }
+      case 'cancel': {
+        await store.set({ pendingCode: null, pendingRegistration: null });
         return { ok: true };
       }
       case 'register-complete': {
@@ -237,8 +219,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           registered: Boolean(s.credential),
           // Survives the popup closing (e.g. to read the OTP email).
           otpPending: Boolean(s.pendingRegistration && s.pendingRegistration.expiresAt > Date.now()),
-          codePending: s.pendingCode && s.pendingCode.expiresAt > Date.now()
-            ? { publicCode: s.pendingCode.publicCode, confirmUrl: codeConfirmUrl(s.pendingCode.tld) }
+          code: s.pendingCode?.expiresAt > Date.now()
+            ? { tld: s.pendingCode.tld, value: s.pendingCode.pair.public_code }
             : null,
           deviceName: s.credential?.device_name ?? null,
           server: s.server ?? null,

@@ -1,7 +1,5 @@
 /** CrossPoint Kindle Link popup. Thin shell over background.js messages. */
 
-import { MARKETPLACES } from './lib.mjs';
-
 const $ = (id) => document.getElementById(id);
 const send = (msg) => chrome.runtime.sendMessage(msg);
 
@@ -28,16 +26,6 @@ async function guard(btn, fn) {
 }
 
 let passwordMode = false;
-let confirmUrl = null;
-
-function showCode({ publicCode, confirmUrl: url }) {
-  confirmUrl = url;
-  $('codeValue').textContent = publicCode;
-  $('codeUrl').textContent = new URL(url).host + new URL(url).pathname;
-}
-
-// The code this popup shows: confirm and cancel act on that pair only, not on whichever is current.
-const shownCode = () => $('codeValue').textContent;
 
 async function refresh() {
   const st = await send({ type: 'status' });
@@ -46,13 +34,15 @@ async function refresh() {
   $('connectSec').hidden = configured;
   $('registerSec').hidden = !configured || registered;
   $('statusSec').hidden = !configured || !registered;
-  // A pending Amazon registration outlives the popup: show the code again.
-  const waiting = !!st?.codePending;
-  $('codeWait').hidden = !waiting;
-  $('codeForm').hidden = waiting || !!st?.otpPending || passwordMode;
-  $('regForm').hidden = waiting || !!st?.otpPending || !passwordMode;
+  // A pending Amazon sign-in outlives the popup: show it again.
+  $('codeWait').hidden = !st?.code;
+  $('codeForm').hidden = !!st?.code || !!st?.otpPending || passwordMode;
+  $('regForm').hidden = !!st?.code || !!st?.otpPending || !passwordMode;
   $('otpForm').hidden = !st?.otpPending;
-  if (waiting) showCode(st.codePending);
+  if (st?.code) {
+    $('codeValue').textContent = st.code.value;
+    $('codeOpen').href = `https://www.amazon.${st.code.tld}/code?cbl-code=${st.code.value}`;
+  }
   if (!configured) return;
   if (registered) {
     $('stDevice').textContent = st.deviceName ?? 'registered';
@@ -78,49 +68,42 @@ $('connectBtn').addEventListener('click', (e) =>
   })
 );
 
-for (const [tld, label] of Object.entries(MARKETPLACES)) {
-  const o = document.createElement('option');
-  o.value = tld;
-  o.textContent = label;
-  $('marketplace').append(o);
-}
-$('marketplace').value = /^de\b/i.test(navigator.language) ? 'de' : 'com';
-
 $('codeBtn').addEventListener('click', (e) =>
   guard(e.target, async () => {
-    const r = await send({ type: 'codepair-begin', marketplace: $('marketplace').value });
-    if (r?.ok) await refresh();
+    const r = await send({ type: 'code-begin', tld: $('tld').value });
+    if (r?.ok) {
+      await refresh();
+      $('codeOpen').click();
+    }
     return r;
   })
 );
 
-$('codeOpen').addEventListener('click', () => { if (confirmUrl) chrome.tabs.create({ url: confirmUrl }); });
-
-$('codeDone').addEventListener('click', (e) =>
+$('codeCheck').addEventListener('click', (e) =>
   guard(e.target, async () => {
-    const r = await send({ type: 'codepair-register', publicCode: shownCode() });
-    if (!r?.ok) await refresh(); // a refused code ends the attempt: show the form again
-    if (r?.ok && r.state === 'pending') return { ok: false, error: 'Amazon has not received the code yet. Enter it on the Amazon page, then try again.' };
-    if (r?.ok && r.state === 'cancelled') { await refresh(); return { ok: false, error: 'That sign-in was cancelled or replaced. Start again.' }; }
-    if (r?.ok && r.state === 'retry') return { ok: false, error: 'Amazon is busy. Try again in a moment.' };
+    const r = await send({ type: 'code-check' });
     await refresh();
     return r;
   })
 );
 
-$('codeCancel').addEventListener('click', (e) =>
-  guard(e.target, async () => {
-    const r = await send({ type: 'codepair-cancel', publicCode: shownCode() });
-    await refresh();
-    return r;
-  })
-);
+for (const btn of document.querySelectorAll('.cancel')) {
+  btn.addEventListener('click', () =>
+    guard(btn, async () => {
+      const r = await send({ type: 'cancel' });
+      await refresh();
+      return r;
+    })
+  );
+}
 
-$('showPassword').addEventListener('click', (e) => {
-  e.preventDefault();
-  passwordMode = true;
-  refresh();
-});
+for (const link of document.querySelectorAll('.switch')) {
+  link.addEventListener('click', () => {
+    passwordMode = !passwordMode;
+    showError(null);
+    refresh();
+  });
+}
 
 $('registerBtn').addEventListener('click', (e) =>
   guard(e.target, async () => {
@@ -138,7 +121,7 @@ $('otpBtn').addEventListener('click', (e) =>
     const code = $('otp').value.trim();
     if (!code) return { ok: false, error: 'enter the code from Amazon’s email' };
     const r = await send({ type: 'register-complete', code });
-    if (r?.ok) await refresh();
+    await refresh(); // a wrong code ends the attempt: show the password form again
     return r;
   })
 );
@@ -159,4 +142,5 @@ $('unlinkBtn').addEventListener('click', (e) =>
   })
 );
 
-refresh();
+await refresh();
+if (!$('codeWait').hidden) $('codeCheck').click();
