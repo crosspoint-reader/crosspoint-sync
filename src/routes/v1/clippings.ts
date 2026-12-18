@@ -30,6 +30,7 @@ interface ClippingRow {
   reader_note: string | null;
   reader_note_known: number;
   web_note_override: number;
+  web_note_revision: number;
   color: string | null;
   created_at: number;
   deleted: number;
@@ -247,9 +248,9 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
     const upsert = db.prepare(
       `INSERT INTO clippings (user_id, document, id, spine_index, start_page, end_page, page_count,
                               start_word, end_word, word_count, paragraph_index, chapter_title, text,
-                              note, reader_note, reader_note_known, web_note_override, color, created_at, deleted, updated_at, layout_signature, start_offset, end_offset,
+                              note, reader_note, reader_note_known, web_note_override, web_note_revision, color, created_at, deleted, updated_at, layout_signature, start_offset, end_offset,
                               source_document, source_json, revision)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?,
                ?, ?, (SELECT revision FROM clipping_sync_clock WHERE id = 1))
        ON CONFLICT(user_id, document, id) DO UPDATE SET
          spine_index = excluded.spine_index,
@@ -266,6 +267,7 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
          reader_note = excluded.reader_note,
          reader_note_known = excluded.reader_note_known,
          web_note_override = excluded.web_note_override,
+         web_note_revision = excluded.web_note_revision,
          color = CASE WHEN ? THEN excluded.color ELSE clippings.color END,
          -- Pre-v2 firmware sends no time (0): keep the one the server already has.
          created_at = CASE WHEN excluded.created_at > 0 THEN excluded.created_at ELSE clippings.created_at END,
@@ -358,6 +360,7 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
           user.id, canonical, id, spine, startPage, endPage, pages,
           startWord, endWord, words, para, chapter, text,
           savedNote, readerNote, hasNote ? 1 : (previous?.reader_note_known ?? 0), previous?.web_note_override ?? 0,
+          previous?.web_note_revision ?? 0,
           Object.hasOwn(o, 'color') ? color : (previous?.color ?? null),
           createdAt || now, nextUpdatedAt(), layoutSignature, startOffset, endOffset,
           document, source ? JSON.stringify(source) : null, 1

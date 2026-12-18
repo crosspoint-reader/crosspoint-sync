@@ -350,6 +350,31 @@ describe('v1 clippings sync', () => {
     }
   });
 
+  it('reserves the source legacy watermark when a conflicting clipping row is dropped', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const source = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const second = 1797422400;
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(second * 1000));
+    try {
+      const put = (document: string, layout: number) => app.request(`/api/v1/clippings/${document}`, {
+        method: 'PUT', headers, body: JSON.stringify({ items: [{ ...CLIP, layout_signature: layout }] }),
+      });
+      for (let i = 0; i < 3; i++) await put(source, 111);
+      const before = await (await app.request(`/api/v1/clippings/${source}?since=0`, { headers })).json();
+      vi.setSystemTime(new Date((second + 1) * 1000));
+      await put(DOC, 222);
+      const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+      mergeDocuments(db, userId, source, DOC, second + 1);
+      const delta = await (await app.request(`/api/v1/clippings/${source}?since=${before.until}`, { headers })).json();
+      expect(delta.items).toContainEqual(expect.objectContaining({ id: CLIP.id, layout_signature: 222 }));
+    } finally {
+      vi.useRealTimers();
+      db.close();
+    }
+  });
+
   it('delivers an adopted tombstone after the canonical legacy watermark', async () => {
     const { app, db } = makeTestApp();
     const { headers } = await registerUser(app);
@@ -538,6 +563,9 @@ describe('v1 clippings sync', () => {
     mergeDocuments(db, userId, source, DOC, Math.floor(Date.now() / 1000));
     const after = await read(DOC);
     expect(after.note).toBe('Source web note');
+    // Connector backfills read physical rows, so the canonical copy must carry the resolved note.
+    expect(db.prepare('SELECT note, web_note_override FROM clippings WHERE user_id = ? AND document = ? AND id = ?')
+      .get(userId, DOC, CLIP.id)).toMatchObject({ note: 'Source web note', web_note_override: 1 });
     expect(after.revision).toBeGreaterThan(before.revision);
     const delta = await (await app.request(`/api/v1/clippings/${DOC}?cursor=${before.revision}`, { headers })).json();
     expect(delta.items).toContainEqual(expect.objectContaining({ id: CLIP.id, note: 'Source web note' }));
@@ -545,6 +573,34 @@ describe('v1 clippings sync', () => {
       method: 'PATCH', headers, body: JSON.stringify({ note: 'Stale replacement', revision: before.revision }),
     });
     expect(stale.status).toBe(409);
+    db.close();
+  });
+
+  it('carries an adopted alias web note version into a new canonical reader row', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const filename = 'Adopted version.epub';
+    const alias = md5Hex(filename);
+    const put = (document: string, note: string) => app.request(`/api/v1/clippings/${document}`, {
+      method: 'PUT', headers, body: JSON.stringify({ items: [{ ...CLIP, note }] }),
+    });
+    await put(alias, 'Reader note');
+    const before = (await (await app.request(`/api/v1/clippings/${alias}`, { headers })).json()).items[0];
+    await app.request(`/api/v1/clippings/${alias}/${CLIP.id}`, {
+      method: 'PATCH', headers, body: JSON.stringify({ note: 'Protected note', revision: before.revision }),
+    });
+    const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+    const aliasVersion = (db.prepare('SELECT web_note_revision FROM clippings WHERE user_id = ? AND document = ? AND id = ?')
+      .get(userId, alias, CLIP.id) as { web_note_revision: number }).web_note_revision;
+    db.prepare('INSERT INTO documents(user_id,document,filename,updated_at) VALUES(?,?,?,1)').run(userId, DOC, filename);
+    db.prepare('INSERT INTO progress(user_id,document,device_id,percentage,progress,updated_at) VALUES(?,?,?,0.5,?,1)')
+      .run(userId, DOC, 'reader', 'p');
+    expect(adoptFilenameTwin(db, userId, alias, filename, 1)).toBe(DOC);
+    await put(DOC, 'Stale reader note');
+    expect(db.prepare('SELECT note, web_note_override, web_note_revision FROM clippings WHERE user_id = ? AND document = ? AND id = ?')
+      .get(userId, DOC, CLIP.id)).toMatchObject({
+      note: 'Protected note', web_note_override: 1, web_note_revision: aliasVersion,
+    });
     db.close();
   });
 

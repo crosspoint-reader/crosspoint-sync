@@ -186,7 +186,8 @@ export function mergeDocuments(
   const highlightsToQueue: { id: string; row: ClippingHighlightRow; timestamp: number }[] = [];
   withTransaction(db, () => {
     type VisibleClipping = ClippingHighlightRow & {
-      id: string; deleted: number; revision: number; updated_at: number; [key: string]: unknown;
+      id: string; deleted: number; revision: number; updated_at: number;
+      web_note_override: number; web_note_revision: number; [key: string]: unknown;
     };
     const visibleClippings = (document: string) => {
       const documents = clippingDocuments(db, userId, document);
@@ -196,6 +197,10 @@ export function mergeDocuments(
     };
     const beforeClippings = visibleClippings(into);
     const beforeSourceClippings = visibleClippings(from);
+    let preMergeTimestamp = 0;
+    for (const family of [beforeClippings, beforeSourceClippings]) {
+      for (const row of family.values()) preMergeTimestamp = Math.max(preMergeTimestamp, row.updated_at);
+    }
     // progress PK (user, document, device_id): keep the furthest row per device.
     db.prepare(
       `DELETE FROM progress WHERE user_id = ? AND document = ? AND EXISTS (
@@ -377,13 +382,23 @@ export function mergeDocuments(
     // beyond the family-wide legacy timestamp watermark.
     const afterClippings = visibleClippings(into);
     const documents = clippingDocuments(db, userId, into);
+    // A protected note may live only on an alias while a different physical
+    // row supplies the layout. Backfills read physical rows, so carry the
+    // resolved note to every live copy without replacing reader layout data.
+    const materializeNote = db.prepare(`UPDATE clippings SET note = ?, web_note_override = 1,
+      web_note_revision = ? WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})
+      AND id = ? AND deleted = 0 AND (note IS NOT ? OR web_note_override != 1 OR web_note_revision != ?)`);
+    for (const [id, row] of afterClippings) {
+      if (row.deleted || row.web_note_override !== 1) continue;
+      materializeNote.run(row.note, row.web_note_revision, userId, ...documents, id, row.note, row.web_note_revision);
+    }
     const timestamp = db.prepare(`SELECT MAX(updated_at) AS latest FROM clippings
       WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})`)
       .get(userId, ...documents) as { latest: number | null };
-    let nextTimestamp = Math.max(now, (timestamp.latest ?? 0) + 1);
+    let nextTimestamp = Math.max(now, preMergeTimestamp + 1, (timestamp.latest ?? 0) + 1);
     const signature = (row: VisibleClipping | undefined) => {
       if (!row) return null;
-      const { revision: _revision, updated_at: _updatedAt, ...visible } = row;
+      const { revision: _revision, updated_at: _updatedAt, web_note_revision: _noteRevision, ...visible } = row;
       return JSON.stringify(visible);
     };
     const winningRow = db.prepare(`SELECT document FROM clippings
@@ -483,6 +498,8 @@ export function mergedClippingsCte(documentCount = 0, byId = false): string {
     MAX(c.web_note_override) OVER (PARTITION BY COALESCE(a.document, c.document), c.id) AS family_web_note_override,
     FIRST_VALUE(c.note) OVER (PARTITION BY COALESCE(a.document, c.document), c.id
       ORDER BY c.web_note_override DESC, c.web_note_revision DESC, c.revision DESC) AS family_web_note,
+    FIRST_VALUE(c.web_note_revision) OVER (PARTITION BY COALESCE(a.document, c.document), c.id
+      ORDER BY c.web_note_override DESC, c.web_note_revision DESC, c.revision DESC) AS family_web_note_revision,
     FIRST_VALUE(c.reader_note) OVER (PARTITION BY COALESCE(a.document, c.document), c.id
       ORDER BY c.web_note_override DESC, c.web_note_revision DESC, c.revision DESC) AS family_reader_note,
     FIRST_VALUE(c.reader_note_known) OVER (PARTITION BY COALESCE(a.document, c.document), c.id
@@ -506,7 +523,8 @@ export function mergedClippingsCte(documentCount = 0, byId = false): string {
     CASE WHEN family_web_note_override = 1 THEN family_web_note ELSE saved_note END AS note,
     CASE WHEN family_web_note_override = 1 THEN family_reader_note ELSE saved_reader_note END AS reader_note,
     CASE WHEN family_web_note_override = 1 THEN family_reader_note_known ELSE saved_reader_note_known END AS reader_note_known,
-    family_web_note_override AS web_note_override, saved_color AS color, created_at, deleted,
+    family_web_note_override AS web_note_override, family_web_note_revision AS web_note_revision,
+    saved_color AS color, created_at, deleted,
     sync_updated_at AS updated_at, sync_revision AS revision, layout_signature, start_offset, end_offset,
     source_document, source_json
   FROM candidates WHERE row_rank = 1
