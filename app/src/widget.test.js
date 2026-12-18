@@ -123,6 +123,7 @@ describe('widget covers', () => {
     const goals = { year, goals: [{ year, target: 10, completed: 1 }], recent_finished: [{ document: 'finished' }] }
     await updateWidget({ books: [{ document: 'finished', status: 'finished', cover_url: first }], goals })
     expect(data().goal_covers[0]).toMatchObject({ cover_url: first, image: 'first' })
+    expect(invoke.mock.calls.at(-1)[1].imagesOnly).toBe(true)
     await updateWidget({ books: [{ document: 'finished', status: 'finished', cover_url: corrected }], goals })
     expect(data().goal_covers[0]).toMatchObject({ cover_url: corrected, image: 'corrected' })
     getContext.mockRestore()

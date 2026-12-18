@@ -44,7 +44,12 @@ open class ReadingWidget : AppWidgetProvider() {
     if (!fetching.compareAndSet(false, true)) return
     val pending = goAsync()
     Thread {
-      try { if (fetch(context)) refresh(context) }
+      try {
+        if (fetch(context)) {
+          refresh(context)
+          if (fetchImages(context)) refresh(context)
+        }
+      }
       catch (_: Exception) { /* Transient failures retain the last snapshot. */ }
       finally { fetching.set(false); pending.finish() }
     }.start()
@@ -83,7 +88,7 @@ open class ReadingWidget : AppWidgetProvider() {
         if (conn.responseCode == 200) JSONObject(conn.inputStream.bufferedReader().use { it.readText() }) else null
       } finally { conn.disconnect() }
     }
-    fun saveFromApp(context: Context, json: String, coverBase64: String) {
+    fun saveFromApp(context: Context, json: String, coverBase64: String, imagesOnly: Boolean) {
       synchronized(lock) {
         val file = File(context.filesDir, COVER)
         val incoming = JSONObject(json)
@@ -95,21 +100,45 @@ open class ReadingWidget : AppWidgetProvider() {
           listOf("book_document", "cover_url").all { !incoming.isNull(it) && incoming.optString(it) == previous.optString(it) }
         val sameAccount = session != null && oldSession != null &&
           listOf("server", "username").all { !session.isNull(it) && session.optString(it) == oldSession.optString(it) }
-        if (sameAccount) {
-          val covers = incoming.optJSONArray("goal_covers")
-          val saved = previous?.optJSONArray("goal_covers")
-          if (covers != null && saved != null) for (n in 0 until covers.length()) {
-            val image = covers.getJSONObject(n)
-            if (image.optString("image").isNotEmpty()) continue
-            val old = (0 until saved.length()).map { saved.getJSONObject(it) }.firstOrNull {
-              it.optString("document") == image.optString("document") && it.optString("cover_url") == image.optString("cover_url")
+        if (imagesOnly) {
+          if (!sameAccount || previous == null) return
+          var changed = false
+          val covers = incoming.optJSONArray("goal_covers") ?: JSONArray()
+          val saved = previous.optJSONArray("goal_covers") ?: JSONArray()
+          for (n in 0 until saved.length()) {
+            val old = saved.getJSONObject(n)
+            val image = (0 until covers.length()).map { covers.getJSONObject(it) }.firstOrNull {
+              it.optString("document") == old.optString("document") &&
+                it.optString("cover_url") == old.optString("cover_url") && it.optString("image").isNotEmpty()
             }
-            if (old != null && old.optString("image").isNotEmpty()) image.put("image", old.optString("image"))
+            if (image != null && image.optString("image") != old.optString("image")) {
+              old.put("image", image.optString("image"))
+              changed = true
+            }
           }
+          if (sameCover && coverBase64.isNotEmpty()) {
+            file.writeBytes(Base64.decode(coverBase64, Base64.DEFAULT))
+            changed = true
+          }
+          if (changed) context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("data", previous.toString()).apply()
+          if (!changed) return
+        } else {
+          if (sameAccount) {
+            val covers = incoming.optJSONArray("goal_covers")
+            val saved = previous?.optJSONArray("goal_covers")
+            if (covers != null && saved != null) for (n in 0 until covers.length()) {
+              val image = covers.getJSONObject(n)
+              if (image.optString("image").isNotEmpty()) continue
+              val old = (0 until saved.length()).map { saved.getJSONObject(it) }.firstOrNull {
+                it.optString("document") == image.optString("document") && it.optString("cover_url") == image.optString("cover_url")
+              }
+              if (old != null && old.optString("image").isNotEmpty()) image.put("image", old.optString("image"))
+            }
+          }
+          if (coverBase64.isNotEmpty()) file.writeBytes(Base64.decode(coverBase64, Base64.DEFAULT))
+          else if (!sameCover) file.delete()
+          context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("data", incoming.toString()).apply()
         }
-        if (coverBase64.isNotEmpty()) file.writeBytes(Base64.decode(coverBase64, Base64.DEFAULT))
-        else if (!sameCover) file.delete()
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("data", incoming.toString()).apply()
       }
       refresh(context)
     }
@@ -136,7 +165,6 @@ open class ReadingWidget : AppWidgetProvider() {
       val session = data.optJSONObject("session") ?: return false
       val hasCover = original.second != null
       var changedCover = false
-      var cover: ByteArray? = null
       try {
         val tz = -TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000
         var loaded = 0
@@ -187,9 +215,9 @@ open class ReadingWidget : AppWidgetProvider() {
             ?.let { if (it.startsWith("/")) session.getString("server") + it else it }
           val old = data.takeUnless { it.isNull("cover_url") }?.optString("cover_url")
           changedCover = url != old || current?.optString("document") != oldDocument || !hasCover
-          if (changedCover && url != null) cover = runCatching { coverPng(url) }.getOrNull()
           data.put("cover_url", url ?: JSONObject.NULL)
-          val recent = if (data.optInt("recent_finished_year") == year()) data.optJSONArray("recent_finished") ?: JSONArray() else JSONArray()
+          val recent = if (data.optJSONObject("goal")?.optInt("year") == year() && data.optInt("recent_finished_year") == year())
+            data.optJSONArray("recent_finished") ?: JSONArray() else JSONArray()
           val previous = data.optJSONArray("goal_covers") ?: JSONArray()
           val covers = JSONArray()
           for (n in 0 until recent.length()) {
@@ -200,8 +228,7 @@ open class ReadingWidget : AppWidgetProvider() {
             val resolved = if (link.startsWith("/")) session.getString("server") + link else link
             val saved = (0 until previous.length()).map { previous.getJSONObject(it) }
               .firstOrNull { it.optString("document") == document && it.optString("cover_url") == resolved && it.optString("image").isNotEmpty() }
-            val image = saved?.optString("image") ?: runCatching { coverPng(resolved, 56, 84)?.let { Base64.encodeToString(it, Base64.NO_WRAP) } }.getOrNull()
-            if (!image.isNullOrEmpty()) covers.put(JSONObject().put("document", document).put("cover_url", resolved).put("image", image))
+            covers.put(JSONObject().put("document", document).put("cover_url", resolved).put("image", saved?.optString("image") ?: ""))
           }
           data.put("goal_covers", covers)
         }
@@ -217,8 +244,38 @@ open class ReadingWidget : AppWidgetProvider() {
         if (prefs.getString("data", null) != original.first || !java.util.Arrays.equals(currentCover, original.second)) return false
         if (changedCover) {
           val file = File(context.filesDir, COVER)
-          if (cover == null) file.delete() else file.writeBytes(cover!!)
+          file.delete()
         }
+        prefs.edit().putString("data", data.toString()).apply()
+      }
+      return true
+    }
+    private fun fetchImages(context: Context): Boolean {
+      val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+      val original = synchronized(lock) {
+        val json = prefs.getString("data", null) ?: return false
+        json to runCatching { File(context.filesDir, COVER).readBytes() }.getOrNull()
+      }
+      val data = JSONObject(original.first)
+      if (data.optJSONObject("session") == null) return false
+      val coverUrl = data.optString("cover_url").takeIf { it.isNotEmpty() && it != "null" }
+      val cover = if (original.second == null && coverUrl != null) runCatching { coverPng(coverUrl) }.getOrNull() else null
+      val covers = if (data.optJSONObject("goal")?.optInt("year") == year() && data.optInt("recent_finished_year") == year())
+        data.optJSONArray("goal_covers") ?: JSONArray() else JSONArray()
+      var changed = cover != null
+      for (n in 0 until covers.length()) {
+        val item = covers.getJSONObject(n)
+        if (item.optString("image").isNotEmpty()) continue
+        val url = item.optString("cover_url").takeIf { it.isNotEmpty() } ?: continue
+        val image = runCatching { coverPng(url, 56, 84)?.let { Base64.encodeToString(it, Base64.NO_WRAP) } }.getOrNull()
+        if (!image.isNullOrEmpty()) { item.put("image", image); changed = true }
+      }
+      if (!changed) return false
+      synchronized(lock) {
+        val current = prefs.getString("data", null)
+        val currentCover = runCatching { File(context.filesDir, COVER).readBytes() }.getOrNull()
+        if (current != original.first || !java.util.Arrays.equals(currentCover, original.second)) return false
+        if (cover != null) File(context.filesDir, COVER).writeBytes(cover)
         prefs.edit().putString("data", data.toString()).apply()
       }
       return true

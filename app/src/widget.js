@@ -9,9 +9,9 @@ import { includeCrossPaperInFinishedBooks, includeInFinishedBooks } from './cros
 let last = ''
 let version = 0
 
-async function publish(data, cover) {
-  if (window.CrossPointWidget) window.CrossPointWidget.update(JSON.stringify(data), cover)
-  else if (isApp) await invoke('update_widget', { json: JSON.stringify(data), cover }).catch(() => {})
+async function publish(data, cover, imagesOnly = false) {
+  if (window.CrossPointWidget) window.CrossPointWidget.update(JSON.stringify(data), cover, imagesOnly)
+  else if (isApp) await invoke('update_widget', { json: JSON.stringify(data), cover, imagesOnly }).catch(() => {})
 }
 
 export function clearWidget() {
@@ -105,7 +105,7 @@ export async function updateWidget({ session, books, summary, activity, goals })
     Promise.all(goalBooks.map(async b => ({ document: b.document, cover_url: b.cover_url, image: await coverBase64(b.cover_url, 56, 84) }))),
   ])
   if (currentVersion === version) {
-    if (cover || goalImages.some(b => b.image)) await publish({ ...data, goal_covers: goalImages }, cover)
+    if (cover || goalImages.some(b => b.image)) await publish({ ...data, goal_covers: goalImages }, cover, true)
     // A failed download must be retried even when reading data hasn't changed.
     if ((data.cover_url && !cover) || goalImages.some(b => !b.image)) last = ''
   }

@@ -58,6 +58,7 @@ struct Provider: TimelineProvider {
       let midnight = Calendar.current.startOfDay(for: Calendar.current.date(byAdding: .day, value: 1, to: now)!)
       let saved = load()
       let entries = [ReadingEntry(date: now, data: saved.data, cover: saved.cover), ReadingEntry(date: midnight, data: saved.data, cover: saved.cover)]
+      Task { await refreshImages() }
       completion(Timeline(entries: entries, policy: .after(min(now.addingTimeInterval(1800), midnight))))
     }
   }
@@ -96,7 +97,6 @@ struct Provider: TimelineProvider {
       var data = try? JSONDecoder().decode(ReadingData.self, from: original.json), let session = data.session else { return }
     let tz = -TimeZone.current.secondsFromGMT() / 60
     let hasCover = original.cover != nil
-    var newCover: Data?
     var coverChanged = false
     do {
       async let overviewReq: Overview? = get(session, "/api/v1/stats/overview?tz=\(tz)")
@@ -137,29 +137,17 @@ struct Provider: TimelineProvider {
         let currentCover = current?.cover_url.map { $0.hasPrefix("/") ? session.server + $0 : $0 }
         coverChanged = current?.document != data.book_document || currentCover != data.cover_url || !hasCover
         data.book_document = current?.document
-        if coverChanged, let link = currentCover, let url = URL(string: link),
-          let (bytes, response) = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 10)),
-          (response as? HTTPURLResponse)?.statusCode == 200, let image = UIImage(data: bytes) {
-          newCover = coverPNG(image)
-        }
-        // A failed cover remains retryable on the next refresh.
         data.cover_url = currentCover
         if data.recent_finished_year == Calendar.current.component(.year, from: Date()), data.activeGoal(at: Date()) != nil {
           let byDocument = Dictionary(books.items.map { ($0.document, $0) }, uniquingKeysWith: { first, _ in first })
           let previous = data.goal_covers ?? []
           var covers: [GoalCover] = []
-          for finished in (data.recent_finished ?? []).prefix(4) {
+          for finished in data.recent_finished ?? [] {
             guard covers.count < 3, let book = byDocument[finished.document],
               let link = book.cover_url, !link.isEmpty else { continue }
             let urlString = link.hasPrefix("/") ? session.server + link : link
-            if let saved = previous.first(where: { $0.document == finished.document && $0.cover_url == urlString && !$0.image.isEmpty }) {
-              covers.append(saved)
-            } else if let url = URL(string: urlString),
-              let (bytes, response) = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 10)),
-              (response as? HTTPURLResponse)?.statusCode == 200, let image = UIImage(data: bytes) {
-              covers.append(GoalCover(document: finished.document, cover_url: urlString,
-                image: coverPNG(image, size: CGSize(width: 56, height: 84)).base64EncodedString()))
-            }
+            let saved = previous.first { $0.document == finished.document && $0.cover_url == urlString && !$0.image.isEmpty }
+            covers.append(saved ?? GoalCover(document: finished.document, cover_url: urlString, image: ""))
           }
           data.goal_covers = covers
         } else { data.goal_covers = [] }
@@ -175,11 +163,61 @@ struct Provider: TimelineProvider {
       guard WidgetSnapshot.read(in: dir) == original else { return }
       if coverChanged {
         let cover = dir.appendingPathComponent("cover.png")
-        if let newCover { try? newCover.write(to: cover, options: .atomic) }
-        else { try? FileManager.default.removeItem(at: cover) }
+        try? FileManager.default.removeItem(at: cover)
       }
       if let bytes = try? JSONEncoder().encode(data) { try? bytes.write(to: file, options: .atomic) }
     }
+  }
+  private func refreshImages() async {
+    guard let original = locked({ WidgetSnapshot.read(in: $0) }) ?? nil,
+      var data = try? JSONDecoder().decode(ReadingData.self, from: original.json), data.session != nil else { return }
+    var newCover: Data?
+    if original.cover == nil, let link = data.cover_url, let url = URL(string: link),
+      let (bytes, response) = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 10)),
+      (response as? HTTPURLResponse)?.statusCode == 200, let image = UIImage(data: bytes) {
+      newCover = coverPNG(image)
+    }
+    var changed = newCover != nil
+    if data.recent_finished_year == Calendar.current.component(.year, from: Date()), data.activeGoal(at: Date()) != nil {
+      var covers: [GoalCover] = []
+      for cover in data.goal_covers ?? [] {
+        guard cover.image.isEmpty, let url = URL(string: cover.cover_url),
+          let (bytes, response) = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 10)),
+          (response as? HTTPURLResponse)?.statusCode == 200, let image = UIImage(data: bytes) else {
+          covers.append(cover)
+          continue
+        }
+        covers.append(GoalCover(document: cover.document, cover_url: cover.cover_url,
+          image: coverPNG(image, size: CGSize(width: 56, height: 84)).base64EncodedString()))
+        changed = true
+      }
+      data.goal_covers = covers
+    }
+    guard changed else { return }
+    let saved = locked { dir -> Bool in
+      guard let latest = WidgetSnapshot.read(in: dir),
+        var current = try? JSONDecoder().decode(ReadingData.self, from: latest.json),
+        let originalSession = data.session, let currentSession = current.session,
+        originalSession.server == currentSession.server && originalSession.username == currentSession.username else { return false }
+      var merged = false
+      if let newCover, latest.cover == nil, current.book_document == data.book_document, current.cover_url == data.cover_url {
+        do { try newCover.write(to: dir.appendingPathComponent("cover.png"), options: .atomic); merged = true }
+        catch { /* Retry on a later refresh. */ }
+      }
+      if let images = data.goal_covers, let covers = current.goal_covers {
+        current.goal_covers = covers.map { cover in
+          guard cover.image.isEmpty, let image = images.first(where: {
+            $0.document == cover.document && $0.cover_url == cover.cover_url && !$0.image.isEmpty
+          }) else { return cover }
+          merged = true
+          return image
+        }
+      }
+      guard merged, let bytes = try? JSONEncoder().encode(current) else { return false }
+      do { try bytes.write(to: dir.appendingPathComponent("widget.json"), options: .atomic); return true }
+      catch { return false }
+    } ?? false
+    if saved { WidgetCenter.shared.reloadAllTimelines() }
   }
   private func allBooks(_ session: Session) async throws -> WidgetBooksPage? {
     var items: [WidgetBook] = []
@@ -428,7 +466,7 @@ struct ReadingWidgetView: View {
           ReadingProgress(fraction: goal.fraction)
         } else {
           HStack(spacing: 20) {
-            if !(data.goal_covers ?? []).isEmpty { goalCovers(data, limit: expanded ? 3 : 2) }
+            if !availableGoalCovers(data).isEmpty { goalCovers(data, limit: expanded ? 3 : 2) }
             else { ZStack {
               Circle().stroke(brand.opacity(0.12), lineWidth: 8)
               Circle().trim(from: 0, to: goal.fraction).stroke(brand, style: StrokeStyle(lineWidth: 8, lineCap: .round)).rotationEffect(.degrees(-90))
@@ -439,7 +477,7 @@ struct ReadingWidgetView: View {
               Text("books finished").font(.caption).foregroundStyle(soft)
             }
           }
-          if !(data.goal_covers ?? []).isEmpty { ReadingProgress(fraction: goal.fraction) }
+          if !availableGoalCovers(data).isEmpty { ReadingProgress(fraction: goal.fraction) }
         }
         Text(goal.remaining == 0 ? "Goal reached" : "\(goal.remaining) \(goal.remaining == 1 ? "book" : "books") to go").font(.system(size: 12)).foregroundStyle(soft)
         if expanded {
@@ -451,14 +489,16 @@ struct ReadingWidgetView: View {
       }
     } else { empty("Read at your own pace", detail: "If you’d like a yearly goal, choose one in Settings.", symbol: "book.circle") }
   }
+  private func availableGoalCovers(_ data: ReadingData) -> [(String, UIImage)] {
+    guard data.recent_finished_year == Calendar.current.component(.year, from: entry.date) else { return [] }
+    return (data.goal_covers ?? []).compactMap { cover in cover.picture.map { (cover.document, $0) } }
+  }
   private func goalCovers(_ data: ReadingData, limit: Int) -> some View {
     HStack(spacing: -20) {
-      ForEach(Array((data.recent_finished_year == Calendar.current.component(.year, from: entry.date) ? data.goal_covers ?? [] : []).prefix(limit).enumerated()), id: \.element.document) { index, cover in
-        if let image = cover.picture {
-          Image(uiImage: image).resizable().fullColorInTint().scaledToFill().frame(width: 40, height: 60).clipped()
-            .clipShape(RoundedRectangle(cornerRadius: 3)).shadow(color: .black.opacity(0.2), radius: 2, x: 1, y: 1)
-            .zIndex(Double(limit - index))
-        }
+      ForEach(Array(availableGoalCovers(data).prefix(limit).enumerated()), id: \.element.0) { index, cover in
+        Image(uiImage: cover.1).resizable().fullColorInTint().scaledToFill().frame(width: 40, height: 60).clipped()
+          .clipShape(RoundedRectangle(cornerRadius: 3)).shadow(color: .black.opacity(0.2), radius: 2, x: 1, y: 1)
+          .zIndex(Double(limit - index))
       }
     }.accessibilityHidden(true)
   }
