@@ -311,6 +311,74 @@ describe('v1 clippings sync', () => {
     db.close();
   });
 
+  it('delivers manually merged clippings beyond timestamps held on destination aliases', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const filename = 'Destination alias watermark.epub';
+    const alias = md5Hex(filename);
+    const source = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const second = 1797422400;
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(second * 1000));
+    try {
+      const put = (document: string, items: object[]) => app.request(`/api/v1/clippings/${document}`, {
+        method: 'PUT', headers, body: JSON.stringify({ items }),
+      });
+      await put(alias, ['one', 'two', 'three'].map(id => ({ ...CLIP, id })));
+      const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+      db.prepare('INSERT INTO documents(user_id,document,filename,updated_at) VALUES(?,?,?,1)').run(userId, DOC, filename);
+      db.prepare('INSERT INTO progress(user_id,document,device_id,percentage,progress,updated_at) VALUES(?,?,?,0.5,?,1)')
+        .run(userId, DOC, 'reader', 'p');
+      expect(adoptFilenameTwin(db, userId, alias, filename, second)).toBe(DOC);
+      const before = await (await app.request(`/api/v1/clippings/${DOC}?since=0`, { headers })).json();
+      vi.setSystemTime(new Date((second + 1) * 1000));
+      await put(source, [{ ...CLIP, id: 'source-only' }]);
+      mergeDocuments(db, userId, source, DOC, second + 1);
+      const delta = await (await app.request(`/api/v1/clippings/${DOC}?since=${before.until}`, { headers })).json();
+      expect(delta.items).toContainEqual(expect.objectContaining({ id: 'source-only' }));
+    } finally {
+      vi.useRealTimers();
+      db.close();
+    }
+  });
+
+  it('versions a protected note held only by a source alias during manual merge', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const filename = 'Source alias note.epub';
+    const alias = md5Hex(filename);
+    const source = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const put = (document: string, note: string) => app.request(`/api/v1/clippings/${document}`, {
+      method: 'PUT', headers, body: JSON.stringify({ items: [{ ...CLIP, note }] }),
+    });
+    const read = async (document: string) => (await (await app.request(`/api/v1/clippings/${document}`, { headers })).json()).items[0];
+    await put(alias, 'Source reader');
+    const aliasClip = await read(alias);
+    await app.request(`/api/v1/clippings/${alias}/${CLIP.id}`, {
+      method: 'PATCH', headers, body: JSON.stringify({ note: 'Source web note', revision: aliasClip.revision }),
+    });
+    const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+    db.prepare('INSERT INTO documents(user_id,document,filename,updated_at) VALUES(?,?,?,1)').run(userId, source, filename);
+    db.prepare('INSERT INTO progress(user_id,document,device_id,percentage,progress,updated_at) VALUES(?,?,?,0.5,?,1)')
+      .run(userId, source, 'reader', 'p');
+    expect(adoptFilenameTwin(db, userId, alias, filename, 1)).toBe(source);
+    await put(DOC, 'Destination reader');
+    await put(DOC, 'Destination reader');
+    await put(DOC, 'Destination reader');
+    const before = await read(DOC);
+    mergeDocuments(db, userId, source, DOC, Math.floor(Date.now() / 1000));
+    const after = await read(DOC);
+    expect(after.note).toBe('Source web note');
+    expect(after.revision).toBeGreaterThan(before.revision);
+    const delta = await (await app.request(`/api/v1/clippings/${DOC}?cursor=${before.revision}`, { headers })).json();
+    expect(delta.items).toContainEqual(expect.objectContaining({ id: CLIP.id, note: 'Source web note' }));
+    const stale = await app.request(`/api/v1/clippings/${DOC}/${CLIP.id}`, {
+      method: 'PATCH', headers, body: JSON.stringify({ note: 'Stale replacement', revision: before.revision }),
+    });
+    expect(stale.status).toBe(409);
+    db.close();
+  });
+
   it('keeps the newer twin layout when reconciling a canonical web note', async () => {
     const { app, db } = makeTestApp();
     const { headers } = await registerUser(app);

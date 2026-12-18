@@ -175,6 +175,14 @@ export function mergeDocuments(
   mergeStats = true
 ): void {
   withTransaction(db, () => {
+    type VisibleClipping = Record<string, unknown> & { id: string };
+    const visibleClippings = (document: string) => {
+      const documents = clippingDocuments(db, userId, document);
+      const rows = db.prepare(`${mergedClippingsCte(documents.length)} SELECT * FROM merged WHERE document = ?`)
+        .all(userId, ...documents, document) as VisibleClipping[];
+      return new Map(rows.map((row) => [row.id, row]));
+    };
+    const beforeClippings = visibleClippings(into);
     // progress PK (user, document, device_id): keep the furthest row per device.
     db.prepare(
       `DELETE FROM progress WHERE user_id = ? AND document = ? AND EXISTS (
@@ -361,6 +369,35 @@ export function mergeDocuments(
     db.prepare(
       'INSERT OR REPLACE INTO document_aliases (user_id, alias, document, created_at, merge_stats) VALUES (?, ?, ?, ?, ?)'
     ).run(userId, from, into, now, mergeStats ? 1 : 0);
+    // Reparenting aliases can reveal a different clipping or protected note
+    // even when neither canonical hash has a physical row to transfer.
+    // Compare the complete visible family, then version every changed result
+    // beyond the family-wide legacy timestamp watermark.
+    const afterClippings = visibleClippings(into);
+    const documents = clippingDocuments(db, userId, into);
+    const timestamp = db.prepare(`SELECT MAX(updated_at) AS latest FROM clippings
+      WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})`)
+      .get(userId, ...documents) as { latest: number | null };
+    let nextTimestamp = Math.max(now, (timestamp.latest ?? 0) + 1);
+    const signature = (row: VisibleClipping | undefined) => {
+      if (!row) return null;
+      const { revision: _revision, updated_at: _updatedAt, ...visible } = row;
+      return JSON.stringify(visible);
+    };
+    const winningRow = db.prepare(`SELECT document FROM clippings
+      WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')}) AND id = ?
+      ORDER BY deleted DESC, revision DESC, updated_at DESC, (document = ?) DESC, document LIMIT 1`);
+    const stampVisibleClipping = db.prepare(`UPDATE clippings SET
+      revision = (SELECT revision FROM clipping_sync_clock WHERE id = 1),
+      updated_at = MAX(updated_at + 1, ?)
+      WHERE user_id = ? AND document = ? AND id = ?`);
+    for (const [id, after] of afterClippings) {
+      if (signature(beforeClippings.get(id)) === signature(after)) continue;
+      const winner = winningRow.get(userId, ...documents, id, into) as { document: string } | undefined;
+      if (!winner) continue;
+      bumpClippingRevision.run();
+      stampVisibleClipping.run(nextTimestamp++, userId, winner.document, id);
+    }
   });
   // Selections from an unmatched duplicate may now belong to a matched book.
   // Schedule only after all clippings, matches, and aliases have been settled.
