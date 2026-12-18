@@ -229,8 +229,11 @@ export async function renderCard({ quote, title, author, chapter, coverUrl, sour
   ctx.font = '600 46px Lora'
   const allTitleLines = wrap(ctx, title, tw)
   const titleLines = allTitleLines.slice(0, 2)
-  titleLines.forEach((l, i) => ctx.fillText(fitLine(ctx, l, tw, i === 1 && allTitleLines.length > 2), tx, cy + 44 + i * 56))
-  let y = cy + 44 + titleLines.length * 56
+  // Centered beside the cover: the title's cap height, its lines, and what follows below.
+  const below = source ? 91 : chapter ? (author ? 114 : 64) : author ? 60 : 0
+  const ty = cy + (ch + 32 - (titleLines.length - 1) * 56 - below) / 2
+  titleLines.forEach((l, i) => ctx.fillText(fitLine(ctx, l, tw, i === 1 && allTitleLines.length > 2), tx, ty + i * 56))
+  let y = ty + titleLines.length * 56
   if (author && !source) {
     ctx.fillStyle = C.soft
     ctx.font = '500 32px "Inter Variable"'
