@@ -198,6 +198,45 @@ describe('v1 clippings sync', () => {
     }
   });
 
+  it('refreshes backed-off alias highlights after a manual merge changes their note', async () => {
+    process.env.TOKEN_ENC_KEY = 'a'.repeat(64);
+    resetEncryptionKeyCache();
+    try {
+      const { app, db } = makeTestApp();
+      const { headers } = await registerUser(app);
+      const source = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+      const alias = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+      const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+      for (const document of [DOC, alias, source]) {
+        db.prepare('INSERT INTO documents(user_id,document,title,author,updated_at) VALUES(?,?,?,?,0)')
+          .run(userId, document, 'The Great Gatsby', 'F. Scott Fitzgerald');
+      }
+      upsertAccount(db, userId, 'bookorbit', { server: 'https://orbit.test', username: 'reader', password: 'pw' }, null);
+      const put = (document: string, note: string) => app.request(`/api/v1/clippings/${document}`, {
+        method: 'PUT', headers, body: JSON.stringify({ items: [{ ...CLIP, note }] }),
+      });
+      await put(DOC, 'Destination note');
+      await put(alias, 'Old alias note');
+      db.prepare('INSERT INTO document_aliases(user_id,alias,document,created_at) VALUES(?,?,?,1)')
+        .run(userId, alias, DOC);
+      db.prepare("UPDATE connector_queue SET next_try_at = ? WHERE user_id = ? AND document = ? AND kind = ?")
+        .run(Math.floor(Date.now() / 1000) + 3600, userId, alias, `highlight:${CLIP.id}`);
+      await put(source, 'Source note');
+      const sourceClip = (await (await app.request(`/api/v1/clippings/${source}`, { headers })).json()).items[0];
+      await app.request(`/api/v1/clippings/${source}/${CLIP.id}`, {
+        method: 'PATCH', headers, body: JSON.stringify({ note: 'New web note', revision: sourceClip.revision }),
+      });
+      mergeDocuments(db, userId, source, DOC, Math.floor(Date.now() / 1000));
+      const pending = db.prepare("SELECT payload FROM connector_queue WHERE user_id = ? AND document = ? AND kind = ? AND status = 'pending'")
+        .get(userId, alias, `highlight:${CLIP.id}`) as { payload: string };
+      expect(JSON.parse(pending.payload).highlight.note).toBe('New web note');
+      db.close();
+    } finally {
+      delete process.env.TOKEN_ENC_KEY;
+      resetEncryptionKeyCache();
+    }
+  });
+
   it('delivers a twin-only clipping after the canonical legacy watermark', async () => {
     const { app, db } = makeTestApp();
     const { headers } = await registerUser(app);
@@ -251,6 +290,60 @@ describe('v1 clippings sync', () => {
       expect(adoptFilenameTwin(db, userId, alias, filename, second + 1)).toBe(DOC);
       const delta = await (await app.request(`/api/v1/clippings/${alias}?since=${before.until}`, { headers })).json();
       expect(delta.items).toContainEqual(expect.objectContaining({ id: 'one', layout_signature: 222, start_offset: 100, end_offset: 105 }));
+    } finally {
+      vi.useRealTimers();
+      db.close();
+    }
+  });
+
+  it('delivers canonical-only clippings to an incoming-hash legacy reader after adoption', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const filename = 'Incoming canonical only.epub';
+    const alias = md5Hex(filename);
+    const second = 1797422400;
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(second * 1000));
+    try {
+      const put = (document: string, items: object[]) => app.request(`/api/v1/clippings/${document}`, {
+        method: 'PUT', headers, body: JSON.stringify({ items }),
+      });
+      await put(alias, ['one', 'two', 'three'].map(id => ({ ...CLIP, id })));
+      const before = await (await app.request(`/api/v1/clippings/${alias}?since=0`, { headers })).json();
+      vi.setSystemTime(new Date((second + 1) * 1000));
+      await put(DOC, [{ ...CLIP, id: 'canonical-only' }]);
+      const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+      db.prepare('INSERT INTO documents(user_id,document,filename,updated_at) VALUES(?,?,?,1)').run(userId, DOC, filename);
+      db.prepare('INSERT INTO progress(user_id,document,device_id,percentage,progress,updated_at) VALUES(?,?,?,0.5,?,1)')
+        .run(userId, DOC, 'reader', 'p');
+      adoptFilenameTwin(db, userId, alias, filename, second + 1);
+      const delta = await (await app.request(`/api/v1/clippings/${alias}?since=${before.until}`, { headers })).json();
+      expect(delta.items).toContainEqual(expect.objectContaining({ id: 'canonical-only' }));
+    } finally {
+      vi.useRealTimers();
+      db.close();
+    }
+  });
+
+  it('delivers destination-only clippings to a source-hash legacy reader after manual merge', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const source = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const second = 1797422400;
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(second * 1000));
+    try {
+      const put = (document: string, items: object[]) => app.request(`/api/v1/clippings/${document}`, {
+        method: 'PUT', headers, body: JSON.stringify({ items }),
+      });
+      await put(source, ['one', 'two', 'three'].map(id => ({ ...CLIP, id })));
+      const before = await (await app.request(`/api/v1/clippings/${source}?since=0`, { headers })).json();
+      vi.setSystemTime(new Date((second + 1) * 1000));
+      await put(DOC, [{ ...CLIP, id: 'destination-only' }]);
+      const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+      mergeDocuments(db, userId, source, DOC, second + 1);
+      const delta = await (await app.request(`/api/v1/clippings/${source}?since=${before.until}`, { headers })).json();
+      expect(delta.items).toContainEqual(expect.objectContaining({ id: 'destination-only' }));
     } finally {
       vi.useRealTimers();
       db.close();

@@ -57,14 +57,12 @@ export function adoptFilenameTwin(db: DB, userId: number, document: string, file
       note: string | null; reader_note: string | null; reader_note_known: number;
       web_note_override: number; web_note_revision: number;
     };
-    // Compare every incoming ID with the family that was readable before the
-    // alias was added. This covers new clips, paired reader edits, deletions,
-    // and protected notes held only by previously adopted aliases.
+    // Compare every ID visible to either family before adoption. A canonical-
+    // only ID becomes newly visible to clients of the incoming hash.
     const rows = db.prepare(`SELECT id, document, deleted, revision, updated_at, note,
         reader_note, reader_note_known, web_note_override, web_note_revision
-      FROM clippings WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})
-        AND id IN (SELECT id FROM clippings WHERE user_id = ? AND document = ?)`)
-      .all(userId, ...documents, userId, document) as AdoptionRow[];
+      FROM clippings WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})`)
+      .all(userId, ...documents) as AdoptionRow[];
     const byId = new Map<string, AdoptionRow[]>();
     for (const row of rows) {
       const family = byId.get(row.id) ?? [];
@@ -106,7 +104,7 @@ export function adoptFilenameTwin(db: DB, userId: number, document: string, file
       const incomingChanged = incomingPhysical && (incomingPhysical.deleted !== newPhysical.deleted ||
         incomingPhysical.document !== newPhysical.document ||
         incomingNote?.web_note_revision !== newNote?.web_note_revision || incomingNote?.note !== newNote?.note);
-      const changed = canonicalChanged || incomingChanged;
+      const changed = canonicalChanged || incomingChanged || !incomingPhysical;
       if (!changed) continue;
       const revision = (bump.get() as { revision: number }).revision;
       if (newNote && !newPhysical.deleted) {
@@ -197,6 +195,7 @@ export function mergeDocuments(
       return new Map(rows.map((row) => [row.id, row]));
     };
     const beforeClippings = visibleClippings(into);
+    const beforeSourceClippings = visibleClippings(from);
     // progress PK (user, document, device_id): keep the furthest row per device.
     db.prepare(
       `DELETE FROM progress WHERE user_id = ? AND document = ? AND EXISTS (
@@ -395,7 +394,8 @@ export function mergeDocuments(
       updated_at = MAX(updated_at + 1, ?)
       WHERE user_id = ? AND document = ? AND id = ?`);
     for (const [id, after] of afterClippings) {
-      if (signature(beforeClippings.get(id)) === signature(after)) continue;
+      if (signature(beforeClippings.get(id)) === signature(after) &&
+          signature(beforeSourceClippings.get(id)) === signature(after)) continue;
       const winner = winningRow.get(userId, ...documents, id, into) as { document: string } | undefined;
       if (!winner) continue;
       bumpClippingRevision.run();
@@ -403,6 +403,7 @@ export function mergeDocuments(
       stampVisibleClipping.run(stampedAt, userId, winner.document, id);
       if (after.deleted === 0) highlightsToQueue.push({ id, row: after, timestamp: stampedAt });
     }
+    refreshPendingClippingHighlights(db, userId, into, afterClippings.keys());
   });
   const meta = documentMeta(db, userId, into);
   for (const { id, row, timestamp } of highlightsToQueue) {
