@@ -83,6 +83,42 @@ async function amazonAuth(tld, path, body) {
   return json;
 }
 
+let checking = null; // a reopened popup waits for the check that is already running
+
+async function checkCode() {
+  const { pendingCode } = await store.get(['pendingCode']);
+  if (!(pendingCode?.expiresAt > Date.now())) throw new Error('The code expired. Start again.');
+  const { tld, serial, pair } = pendingCode;
+  // Amazon refuses a name the account already has, so linking again needs a new one.
+  const deviceName = `CrossPoint Sync (Kindle) ${serial.slice(0, 4)}`;
+  const json = await amazonAuth(tld, 'register', {
+    auth_data: {
+      code_pair: { public_code: pair.public_code, private_code: pair.private_code },
+      use_global_authentication: 'true',
+    },
+    requested_token_type: ['bearer', 'mac_dms', 'website_cookies'],
+    cookies: { website_cookies: [], domain: `.amazon.${tld}` },
+    registration_data: { ...KINDLE_IOS, device_name: deviceName, device_serial: serial },
+    requested_extensions: ['device_info', 'customer_info'],
+  });
+  // Cancelled while Amazon was answering.
+  if ((await store.get(['pendingCode'])).pendingCode?.serial !== serial) return { ok: true };
+  const key = json?.response?.success?.tokens?.mac_dms;
+  if (!key?.adp_token || !key.device_private_key) throw new Error('Amazon sent no device key');
+  await store.set({
+    credential: {
+      adp_token: key.adp_token,
+      private_key: key.device_private_key,
+      device_serial: serial,
+      device_name: deviceName,
+    },
+    pendingCode: null,
+    lastError: null,
+  });
+  await uploadBestEffort();
+  return { ok: true };
+}
+
 // --- upload --------------------------------------------------------------------------
 
 async function uploadCredential() {
@@ -156,39 +192,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         });
         return { ok: true };
       }
-      case 'code-check': {
-        const { pendingCode } = await store.get(['pendingCode']);
-        if (!(pendingCode?.expiresAt > Date.now())) throw new Error('The code expired. Start again.');
-        const { tld, serial, pair } = pendingCode;
-        // Amazon refuses a name the account already has, so linking again needs a new one.
-        const deviceName = `CrossPoint Sync (Kindle) ${serial.slice(0, 4)}`;
-        const json = await amazonAuth(tld, 'register', {
-          auth_data: {
-            code_pair: { public_code: pair.public_code, private_code: pair.private_code },
-            use_global_authentication: 'true',
-          },
-          requested_token_type: ['bearer', 'mac_dms', 'website_cookies'],
-          cookies: { website_cookies: [], domain: `.amazon.${tld}` },
-          registration_data: { ...KINDLE_IOS, device_name: deviceName, device_serial: serial },
-          requested_extensions: ['device_info', 'customer_info'],
-        });
-        // Cancelled while Amazon was answering.
-        if ((await store.get(['pendingCode'])).pendingCode?.serial !== serial) return { ok: true };
-        const key = json?.response?.success?.tokens?.mac_dms;
-        if (!key?.adp_token || !key.device_private_key) throw new Error('Amazon sent no device key');
-        await store.set({
-          credential: {
-            adp_token: key.adp_token,
-            private_key: key.device_private_key,
-            device_serial: serial,
-            device_name: deviceName,
-          },
-          pendingCode: null,
-          lastError: null,
-        });
-        await uploadBestEffort();
-        return { ok: true };
-      }
+      case 'code-check':
+        return (checking ??= checkCode().finally(() => { checking = null; }));
       case 'cancel': {
         await store.set({ pendingCode: null, pendingRegistration: null });
         return { ok: true };

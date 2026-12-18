@@ -65,3 +65,10 @@ it('stores nothing when cancelled while Amazon answers', async () => {
   expect(await check).toEqual({ ok: true });
   expect(data.credential).toBeUndefined();
 });
+
+it('asks Amazon once when the popup is reopened during a check', async () => {
+  answer = { status: 200, body: registered };
+  const both = await Promise.all([send({ type: 'code-check' }), send({ type: 'code-check' })]);
+  expect(both).toEqual([{ ok: true }, { ok: true }]);
+  expect(calls.filter((url) => url.endsWith('/auth/register'))).toHaveLength(1);
+});
