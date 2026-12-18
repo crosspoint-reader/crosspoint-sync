@@ -126,7 +126,8 @@ export async function pollConnector(
         const freshMatch = getMatch(db, userId, connectorId, match.document);
         if (change?.undated) {
           const latest = latestProgress(db, userId, match.document);
-          const moved = latest?.updated_at !== current?.updated_at || latest?.progress !== current?.progress;
+          const moved = latest?.updated_at !== current?.updated_at || latest?.progress !== current?.progress ||
+            latest?.percentage !== current?.percentage || latest?.device_id !== current?.device_id;
           const same = current?.progress === change.progress && current?.percentage === change.percentage;
           if (moved || same) continue;
           // Left at 0 (older than ours), it only wins on first contact, when further ahead.

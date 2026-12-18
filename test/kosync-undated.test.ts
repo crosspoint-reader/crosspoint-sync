@@ -78,14 +78,16 @@ describe('KOSync server that sends no time', () => {
     expect(await s.reader()).toBe(0.6);
   });
 
-  it('a push from the reader during the request wins', async () => {
-    const s = await undatedServer();
-    await s.link('kosync', 'ko.test'); await s.push(0.5); await s.drain();
-    s.read(0.3);
-    s.k.onGet = () => {
-      s.db.prepare('UPDATE progress SET percentage = 0.8, progress = ? WHERE document = ?').run('/body/p[8]', DOC);
-    };
-    expect(await s.reader()).toBe(0.8);
+  it('a push from the reader during the request wins, even in the same second at the same place', async () => {
+    for (const progress of ['/body/p[8]', '/body/p[5]']) {
+      const s = await undatedServer();
+      await s.link('kosync', 'ko.test'); await s.push(0.5); await s.drain();
+      s.read(0.3);
+      s.k.onGet = () => {
+        s.db.prepare('UPDATE progress SET percentage = 0.8, progress = ? WHERE document = ?').run(progress, DOC);
+      };
+      expect(await s.reader()).toBe(0.8);
+    }
   });
 
   it('on first contact the server only wins when it is further ahead', async () => {
