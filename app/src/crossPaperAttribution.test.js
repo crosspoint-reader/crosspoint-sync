@@ -73,7 +73,7 @@ describe('CrossPaper clipping credit', () => {
     const drawn = []
     const ctx = {
       fillRect() {}, save() {}, translate() {}, rotate() {}, restore() {}, beginPath() {},
-      roundRect() {}, moveTo() {}, lineTo() {}, stroke() {}, setLineDash() {}, fill() {}, clip() {}, drawImage() {},
+      roundRect() {}, moveTo() {}, lineTo() {}, arcTo() {}, stroke() {}, setLineDash() {}, fill() {}, clip() {}, drawImage() {},
       fillText(text) { drawn.push(text) },
       measureText(text) { return { width: text.length * 12 } },
     }
@@ -123,7 +123,7 @@ describe('CrossPaper clipping credit', () => {
     const drawn = []
     const ctx = {
       fillRect() {}, save() {}, translate() {}, rotate() {}, restore() {}, beginPath() {},
-      roundRect() {}, moveTo() {}, lineTo() {}, stroke() {}, setLineDash() {}, fill() {}, clip() {}, drawImage() {},
+      roundRect() {}, moveTo() {}, lineTo() {}, arcTo() {}, stroke() {}, setLineDash() {}, fill() {}, clip() {}, drawImage() {},
       fillText(text) { drawn.push(text) },
       measureText(text) { return { width: text.length * 12 } },
     }

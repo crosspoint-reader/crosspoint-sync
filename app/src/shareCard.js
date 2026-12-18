@@ -163,12 +163,20 @@ export async function renderCard({ quote, title, author, chapter, coverUrl, sour
     ctx.clip()
     ctx.fillStyle = C.tray
     ctx.fillRect(edge, trayY, W - edge * 2, tray)
-    ctx.strokeStyle = C.rule
-    ctx.lineWidth = 3
-    ctx.setLineDash([10, 8])
+    // The perforated edge runs around a small pull tab at its centre; filling the path fills the tab.
+    const tab = W / 2 - 46
     ctx.beginPath()
     ctx.moveTo(edge, trayY)
+    ctx.lineTo(tab, trayY)
+    ctx.arcTo(tab, trayY + 12, W / 2, trayY + 12, 10)
+    ctx.arcTo(W - tab, trayY + 12, W - tab, trayY, 10)
+    ctx.lineTo(W - tab, trayY)
     ctx.lineTo(W - edge, trayY)
+    ctx.fillStyle = '#fff'
+    ctx.fill()
+    ctx.strokeStyle = '#c8c9bb'
+    ctx.lineWidth = 3
+    ctx.setLineDash([10, 8])
     ctx.stroke()
   }
   ctx.restore()
