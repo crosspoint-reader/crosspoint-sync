@@ -224,17 +224,16 @@ describe('several KOSync servers: edge cases', () => {
     expect((await s.link('kosync-2', 'https://one.test/library')).status).toBe(200);
   });
 
-  it('first sync with two servers: the newest place wins, whichever answers first', async () => {
+  it('first sync with a new reader: the furthest place wins, whichever server answers first', async () => {
     const at = (pct: number, ago: number) => (_u: string, m: string): Reply => (m !== 'GET' ? { status: 200 } : { status: 200, body: {
       document: DOC, progress: `/body/p[${pct * 10}]`, percentage: pct, device_id: 'x', timestamp: Math.floor(Date.now() / 1000) - ago } });
     for (const [first, second] of [['new.test', 'old.test'], ['old.test', 'new.test']]) {
       const s = await setup({ 'new.test': at(0.3, 100), 'old.test': at(0.5, 200) });
-      await s.push(0.2);
-      s.db.prepare('UPDATE progress SET updated_at = updated_at - 300').run();
+      await s.push(0.1);
       await s.link('kosync', first); await s.link('kosync-2', second);
       s.db.prepare('DELETE FROM connector_queue').run(); s.db.prepare('DELETE FROM connector_matches').run();
       const r = await (await s.app.request(`/syncs/progress/${DOC}`, { headers: s.headers })).json() as { percentage: number };
-      expect(r.percentage).toBe(0.3);
+      expect(r.percentage).toBe(0.5);
     }
   });
 });

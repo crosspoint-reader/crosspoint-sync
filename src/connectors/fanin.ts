@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { withTransaction, type DB } from '../db/db.js';
 import { nowSeconds } from '../models/sync.js';
-import { KOSYNC_IDS, getConnector, fetchTransport } from './registry.js';
+import { getConnector, fetchTransport } from './registry.js';
 import { fanOutHighlight, fanOutProgress } from './fanout.js';
 import { scheduleMicroblogClippings } from './microblog-clippings.js';
 import { clippingDocuments, clippingTimestampFloor } from '../models/merge.js';
@@ -73,9 +73,7 @@ export async function pollConnector(
     if (dated && current && updatedAt <= current.updated_at) {
       // A book the service has already read further: its place wins, stamped newest for devices
       // to pick up, instead of a fresh device's page 1 overwriting it.
-      // Between two KOSync servers the newest place wins.
-      if (!options.firstContact || pct <= current.percentage + ECHO_EPSILON ||
-          (KOSYNC_IDS.includes(connectorId) && KOSYNC_IDS.includes(current.device_id))) return 0;
+      if (!options.firstContact || pct <= current.percentage + ECHO_EPSILON) return 0;
       updatedAt = Math.max(nowSeconds(), current.updated_at + 1);
     }
     // Furthest-read-only sources (Kindle FRL): apply only when ADVANCING the
