@@ -379,6 +379,67 @@ describe('v1 clippings sync', () => {
     db.close();
   });
 
+  it('keeps a destination alias layout when an older source row is moved', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const filename = 'Destination layout alias.epub';
+    const alias = md5Hex(filename);
+    const source = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const put = (document: string, item: object) => app.request(`/api/v1/clippings/${document}`, {
+      method: 'PUT', headers, body: JSON.stringify({ items: [item] }),
+    });
+    await put(source, { ...CLIP, layout_signature: 111 });
+    await put(alias, { ...CLIP, layout_signature: 222, start_offset: 100, end_offset: 105 });
+    const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+    db.prepare('INSERT INTO documents(user_id,document,filename,updated_at) VALUES(?,?,?,1)').run(userId, DOC, filename);
+    db.prepare('INSERT INTO progress(user_id,document,device_id,percentage,progress,updated_at) VALUES(?,?,?,0.5,?,1)')
+      .run(userId, DOC, 'reader', 'p');
+    expect(adoptFilenameTwin(db, userId, alias, filename, 1)).toBe(DOC);
+    const before = (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0];
+    expect(before).toMatchObject({ layout_signature: 222, start_offset: 100, end_offset: 105 });
+    mergeDocuments(db, userId, source, DOC, 2);
+    const after = (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0];
+    expect(after).toMatchObject({ layout_signature: 222, start_offset: 100, end_offset: 105 });
+    db.close();
+  });
+
+  it('requeues the resolved note when pending highlight jobs collide during merge', async () => {
+    process.env.TOKEN_ENC_KEY = 'a'.repeat(64);
+    resetEncryptionKeyCache();
+    try {
+      const { app, db } = makeTestApp();
+      const { headers } = await registerUser(app);
+      const source = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+      const put = (document: string) => app.request(`/api/v1/clippings/${document}`, {
+        method: 'PUT', headers, body: JSON.stringify({ items: [CLIP] }),
+      });
+      const read = async (document: string) => (await (await app.request(`/api/v1/clippings/${document}`, { headers })).json()).items[0];
+      const patch = async (document: string, note: string) => app.request(`/api/v1/clippings/${document}/${CLIP.id}`, {
+        method: 'PATCH', headers, body: JSON.stringify({ note, revision: (await read(document)).revision }),
+      });
+      const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+      for (const document of [DOC, source]) {
+        db.prepare('INSERT INTO documents(user_id,document,title,author,updated_at) VALUES(?,?,?,?,0)')
+          .run(userId, document, 'The Great Gatsby', 'F. Scott Fitzgerald');
+      }
+      upsertAccount(db, userId, 'bookorbit', { server: 'https://orbit.test', username: 'reader', password: 'pw' }, null);
+      await put(DOC);
+      await put(source);
+      expect((await patch(DOC, 'Older note')).status).toBe(200);
+      expect((await patch(source, 'Newer note')).status).toBe(200);
+      expect(db.prepare("SELECT COUNT(*) AS n FROM connector_queue WHERE connector_id = 'bookorbit' AND kind = ?")
+        .get(`highlight:${CLIP.id}`)).toMatchObject({ n: 2 });
+      mergeDocuments(db, userId, source, DOC, Math.floor(Date.now() / 1000));
+      const queue = db.prepare("SELECT payload FROM connector_queue WHERE connector_id = 'bookorbit' AND document = ? AND kind = ?")
+        .get(DOC, `highlight:${CLIP.id}`) as { payload: string };
+      expect(JSON.parse(queue.payload)).toMatchObject({ document: DOC, highlight: { note: 'Newer note' } });
+      db.close();
+    } finally {
+      delete process.env.TOKEN_ENC_KEY;
+      resetEncryptionKeyCache();
+    }
+  });
+
   it('keeps the newer twin layout when reconciling a canonical web note', async () => {
     const { app, db } = makeTestApp();
     const { headers } = await registerUser(app);

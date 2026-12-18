@@ -5,6 +5,8 @@ import { autoUnpause } from './pause.js';
 import { mergeMicroblogClippings, scheduleMicroblogClippings } from '../connectors/microblog-clippings.js';
 import { MANUAL_COLUMNS, mergeManualSql } from './manual-details.js';
 import { purgeDocumentStats } from '../connectors/queue.js';
+import { fanOutHighlight, highlightFromRow, type ClippingHighlightRow } from '../connectors/fanout.js';
+import { documentMeta } from '../connectors/store.js';
 
 /**
  * Manual document merges. The kosync document key is client-computed and
@@ -174,8 +176,11 @@ export function mergeDocuments(
   now: number,
   mergeStats = true
 ): void {
+  const highlightsToQueue: { id: string; row: ClippingHighlightRow; timestamp: number }[] = [];
   withTransaction(db, () => {
-    type VisibleClipping = Record<string, unknown> & { id: string };
+    type VisibleClipping = ClippingHighlightRow & {
+      id: string; deleted: number; revision: number; updated_at: number; [key: string]: unknown;
+    };
     const visibleClippings = (document: string) => {
       const documents = clippingDocuments(db, userId, document);
       const rows = db.prepare(`${mergedClippingsCte(documents.length)} SELECT * FROM merged WHERE document = ?`)
@@ -335,10 +340,12 @@ export function mergeDocuments(
       const latest = (latestClippingTimestamp.get(userId, from, into) as { timestamp: number | null }).timestamp ?? 0;
       deleteClipping.run(Math.max(now, latest + 1), userId, into, clipping.id);
     }
+    const destinationDocuments = clippingDocuments(db, userId, into);
     const movedClippings = db.prepare(`SELECT old.id FROM clippings AS old
-      LEFT JOIN clippings AS kept ON kept.user_id = old.user_id AND kept.document = ? AND kept.id = old.id
-      WHERE old.user_id = ? AND old.document = ? AND kept.id IS NULL
-      ORDER BY old.id`).all(into, userId, from) as unknown as { id: string }[];
+      WHERE old.user_id = ? AND old.document = ? AND NOT EXISTS (
+        SELECT 1 FROM clippings AS kept WHERE kept.user_id = old.user_id
+          AND kept.document IN (${destinationDocuments.map(() => '?').join(',')}) AND kept.id = old.id)
+      ORDER BY old.id`).all(userId, from, ...destinationDocuments) as unknown as { id: string }[];
     // Uniquely-keyed side tables: move what fits, drop the (rare) conflicts.
     for (const table of ['bookmarks', 'clippings', 'connector_matches', 'connector_queue']) {
       db.prepare(`UPDATE OR IGNORE ${table} SET document = ? WHERE user_id = ? AND document = ?`).run(
@@ -396,9 +403,15 @@ export function mergeDocuments(
       const winner = winningRow.get(userId, ...documents, id, into) as { document: string } | undefined;
       if (!winner) continue;
       bumpClippingRevision.run();
-      stampVisibleClipping.run(nextTimestamp++, userId, winner.document, id);
+      const stampedAt = nextTimestamp++;
+      stampVisibleClipping.run(stampedAt, userId, winner.document, id);
+      if (after.deleted === 0) highlightsToQueue.push({ id, row: after, timestamp: stampedAt });
     }
   });
+  const meta = documentMeta(db, userId, into);
+  for (const { id, row, timestamp } of highlightsToQueue) {
+    fanOutHighlight(db, userId, into, id, highlightFromRow(row, meta), timestamp);
+  }
   // Selections from an unmatched duplicate may now belong to a matched book.
   // Schedule only after all clippings, matches, and aliases have been settled.
   try {
