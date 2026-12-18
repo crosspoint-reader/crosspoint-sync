@@ -21,7 +21,6 @@ vi.mock('./Send.jsx', () => ({ default: () => null }))
 vi.mock('./Wallpaper.jsx', () => ({ default: () => null }))
 vi.mock('./Browse.jsx', () => ({ default: () => null }))
 vi.mock('./Clippings.jsx', () => ({ default: () => null }))
-vi.mock('./Install.jsx', () => ({ default: () => null }))
 const { api, loadSession } = await import('./api.js')
 const { default: App } = await import('./App.jsx')
 
