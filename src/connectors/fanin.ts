@@ -24,6 +24,7 @@ import {
   inProgressDocuments,
   seedMatchSnapshots,
 } from './store.js';
+import { positionDelivered } from './queue.js';
 import { resolveMatch } from './runner.js';
 import { spotifyPaused } from './spotify.js';
 import { ConnectorOperationError, type InboundChange, type InboundHighlight, type HttpTransport } from './types.js';
@@ -111,6 +112,8 @@ export async function pollConnector(
       if (!match?.external_id) continue;
       try {
         const current = latestProgress(db, userId, match.document);
+        const delivered = !current || current.device_id === connectorId ||
+          positionDelivered(db, userId, connectorId, match.document);
         const pulled = {
           externalId: match.external_id, externalEdition: match.external_edition,
           confidence: match.confidence, fromSidecar: match.source === 'sidecar',
@@ -121,6 +124,16 @@ export async function pollConnector(
         const freshAccount = getAccount(db, userId, connectorId);
         if (!freshAccount?.enabled || freshAccount.cred_enc !== account.cred_enc || freshAccount.status !== 'ok') break;
         const freshMatch = getMatch(db, userId, connectorId, match.document);
+        if (change?.undated) {
+          const latest = latestProgress(db, userId, match.document);
+          const moved = latest?.updated_at !== current?.updated_at || latest?.progress !== current?.progress;
+          const same = current?.progress === change.progress && current?.percentage === change.percentage;
+          if (moved || same) continue;
+          // Left at 0 (older than ours), it only wins on first contact, when further ahead.
+          if (!current || (delivered && !options.firstContact)) {
+            change.updatedAtMs = Math.max(nowSeconds(), (current?.updated_at ?? 0) + 1) * 1000;
+          }
+        }
         if (change && freshMatch?.external_id === match.external_id && freshMatch.source === match.source) {
           applied += apply(change, match.document,
             () => conn.progressStored?.(pulled, change, { db, userId, document: match.document }));

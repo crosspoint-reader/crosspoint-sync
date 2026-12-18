@@ -1,0 +1,108 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { DOC, makeTestApp, registerUser } from './helpers.js';
+import { resetEncryptionKeyCache } from '../src/crypto/secrets.js';
+import type { HttpTransport } from '../src/connectors/types.js';
+import { drainQueue } from '../src/connectors/runner.js';
+
+beforeEach(() => { process.env.TOKEN_ENC_KEY = 'a'.repeat(64); resetEncryptionKeyCache(); });
+afterEach(() => { delete process.env.TOKEN_ENC_KEY; resetEncryptionKeyCache(); });
+
+type Reply = { status: number; body?: unknown };
+function hosts(rules: Record<string, (url: string, method: string) => Reply>) {
+  const calls: { host: string; url: string; method: string; body?: string }[] = [];
+  const t: HttpTransport = async (url, init) => {
+    const host = new URL(url).host;
+    calls.push({ host, url, method: init.method, body: init.body });
+    const r = rules[host]?.(url, init.method) ?? { status: 200, body: {} };
+    return { status: r.status, text: async () => JSON.stringify(r.body ?? {}), json: async () => r.body ?? {} };
+  };
+  return { t, calls };
+}
+
+async function setup(rules: Record<string, (url: string, method: string) => Reply>) {
+  const h = hosts(rules);
+  const { app, db } = makeTestApp({}, { connectorTransport: h.t });
+  const { headers } = await registerUser(app);
+  const link = (id: string, server: string, username = 'u') => app.request(`/api/v1/connectors/${id}`, {
+    method: 'PUT', headers, body: JSON.stringify({ credential: { server, username, password: 'p' } }),
+  });
+  const push = (pct: number) => app.request('/syncs/progress', {
+    method: 'PUT', headers, body: JSON.stringify({ document: DOC, progress: `/body/p[${pct * 10}]`, percentage: pct, device_id: 'd1' }),
+  });
+  return { app, db, headers, link, push, calls: h.calls, t: h.t };
+}
+
+describe('Komga (no time, one position per book)', () => {
+  /** Keeps the last write, like Komga; `fail` refuses pushes. */
+  const komga = async () => {
+    const k = { at: null as Record<string, unknown> | null, fail: false, onGet: () => {} };
+    const s = await setup({ 'komga.test': (u, m) => {
+      if (m === 'PUT') return { status: k.fail ? 500 : 200 };
+      if (!u.includes('/syncs/progress/')) return { status: 200 };
+      k.onGet();
+      return { status: 200, body: k.at ?? { status: 200, message: 'No progress found for this book' } };
+    } });
+    const read = (pct: number, device_id = 'komga-web') => { k.at = { document: DOC, progress: `/body/DocFragment[${pct * 10}].0`, percentage: pct, device: 'x', device_id }; };
+    const reader = async () => (await (await s.app.request(`/syncs/progress/${DOC}`, { headers: s.headers })).json() as { percentage: number }).percentage;
+    const drain = () => drainQueue(s.db, s.t, 10);
+    const puts = () => s.calls.filter((c) => c.method === 'PUT').length;
+    return { ...s, k, read, reader, drain, puts };
+  };
+
+  it('takes a position read in Komga after our push, also further back, without sending it back', async () => {
+    const s = await komga();
+    await s.link('kosync', 'komga.test'); await s.push(0.5); await s.drain();
+    s.read(0.7);
+    expect(await s.reader()).toBe(0.7);
+    s.read(0.4);
+    expect(await s.reader()).toBe(0.4);
+    const n = s.puts();
+    expect(await s.reader()).toBe(0.4);
+    await s.drain();
+    expect(s.puts()).toBe(n);
+  });
+
+  it('keeps the reader\'s place while our push is waiting or failed, and ignores our own push', async () => {
+    const s = await komga();
+    await s.link('kosync', 'komga.test'); await s.push(0.5); await s.drain();
+    s.read(0.3);
+    await s.push(0.6);
+    expect(await s.reader()).toBe(0.6);
+    s.k.fail = true;
+    await s.drain();
+    expect(await s.reader()).toBe(0.6);
+    s.k.fail = false;
+    s.db.prepare("UPDATE connector_queue SET next_try_at = 0 WHERE status = 'pending'").run();
+    await s.drain();
+    s.read(0.429, 'crosspoint-sync-mirror');
+    expect(await s.reader()).toBe(0.6);
+  });
+
+  it('a push from the reader during the request wins', async () => {
+    const s = await komga();
+    await s.link('kosync', 'komga.test'); await s.push(0.5); await s.drain();
+    s.read(0.3);
+    s.k.onGet = () => {
+      s.db.prepare('UPDATE progress SET percentage = 0.8, progress = ? WHERE document = ?').run('/body/p[8]', DOC);
+    };
+    expect(await s.reader()).toBe(0.8);
+  });
+
+  it('on first contact Komga only wins when it is further ahead', async () => {
+    for (const [there, want] of [[0.3, 0.5], [0.7, 0.7]]) {
+      const s = await komga();
+      await s.push(0.5); s.read(there);
+      await s.link('kosync', 'komga.test');
+      expect(await s.reader()).toBe(want);
+      expect(await s.reader()).toBe(want);
+    }
+  });
+
+  it('a book only read in Komga so far gets a real time', async () => {
+    const s = await komga();
+    await s.link('kosync', 'komga.test'); s.read(0.4);
+    expect(await s.reader()).toBe(0.4);
+    const row = s.db.prepare('SELECT updated_at FROM progress WHERE document = ?').get(DOC) as { updated_at: number };
+    expect(row.updated_at).toBeGreaterThan(1_700_000_000);
+  });
+});

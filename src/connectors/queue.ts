@@ -82,6 +82,16 @@ export function markDone(db: DB, row: Pick<QueueRow, 'id' | 'payload'>, now = no
     .run(now, row.id, row.payload);
 }
 
+/** Whether the service has our last position of this book: it was sent and nothing newer is waiting. */
+export function positionDelivered(db: DB, userId: number, connectorId: string, document: string): boolean {
+  const row = db.prepare(
+    `SELECT status FROM connector_queue
+     WHERE user_id = ? AND connector_id = ? AND document = ? AND kind IN ('progress', 'finished')
+     ORDER BY status = 'pending' DESC, updated_at DESC, id DESC LIMIT 1`
+  ).get(userId, connectorId, document) as { status: string } | undefined;
+  return row?.status === 'done';
+}
+
 /** Whether this clipping was delivered, or an equivalent payload is still queued. */
 export function highlightQueued(
   db: DB,

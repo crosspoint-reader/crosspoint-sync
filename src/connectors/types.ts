@@ -102,6 +102,11 @@ export interface InboundChange {
   /** Source last-update timestamp, ms epoch — used as the poll cursor. */
   updatedAtMs: number;
   /**
+   * The source keeps one position per book and gives no time (Komga), and another
+   * device wrote this one: it is newer than our last push if that push arrived.
+   */
+  undated?: boolean;
+  /**
    * The source only reports a FURTHEST-read location (Kindle FRL), possibly
    * without a trustworthy timestamp. The fan-in applier must apply it only when
    * it ADVANCES the canonical position — furthest-read can't be ahead of a

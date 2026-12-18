@@ -154,11 +154,14 @@ async function pullProgress(cred: Credential, m: Match, http: HttpTransport): Pr
   // A book the target has never seen is 200 with an empty object.
   const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body.progress !== 'string' || !body.progress || typeof body.percentage !== 'number' ||
-      typeof body.timestamp !== 'number' || body.device_id === MIRROR_DEVICE_ID) return null;
+      body.device_id === MIRROR_DEVICE_ID) return null;
+  // Komga sends no time, only which device wrote last.
+  const undated = body.timestamp === undefined && typeof body.device_id === 'string';
+  if (!undated && typeof body.timestamp !== 'number') return null;
   const percentage = Math.max(0, Math.min(1, body.percentage));
   return {
     externalId: m.externalId, percentage, progress: body.progress,
-    finished: percentage >= 0.999, updatedAtMs: body.timestamp * 1000,
+    finished: percentage >= 0.999, updatedAtMs: undated ? 0 : Number(body.timestamp) * 1000, undated,
   };
 }
 
