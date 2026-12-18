@@ -491,16 +491,28 @@ function materializeProtectedClippingNotes(db: DB, userId: number, document: str
 
 /** Refresh queued snapshots after an alias change or web note save. */
 export function refreshPendingClippingHighlights(db: DB, userId: number, document: string, ids: Iterable<string>): void {
+  const wanted = new Set(ids);
+  if (!wanted.size) return;
   const documents = clippingDocuments(db, userId, document);
   const readVisible = db.prepare(`${mergedClippingsCte(documents.length, true)}
     SELECT * FROM merged WHERE document = ? AND deleted = 0`);
   const pendingJobs = db.prepare(`SELECT connector_id, document, kind, payload FROM connector_queue
     WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})
-      AND kind = ? AND status = 'pending'`);
-  const meta = documentMeta(db, userId, document);
-  for (const id of ids) {
-    const jobs = pendingJobs.all(userId, ...documents, `highlight:${id}`) as
+      AND kind LIKE 'highlight:%' AND status = 'pending'`)
+    .all(userId, ...documents) as
       { connector_id: string; document: string; kind: string; payload: string }[];
+  const jobsById = new Map<string, typeof pendingJobs>();
+  for (const job of pendingJobs) {
+    if (!job.kind.startsWith('highlight:')) continue;
+    const id = job.kind.slice('highlight:'.length);
+    if (!wanted.has(id)) continue;
+    const jobs = jobsById.get(id) ?? [];
+    jobs.push(job);
+    jobsById.set(id, jobs);
+  }
+  const meta = documentMeta(db, userId, document);
+  for (const id of wanted) {
+    const jobs = jobsById.get(id) ?? [];
     if (!jobs.length) continue;
     const visible = readVisible.get(userId, ...documents, id, document) as
       (ClippingHighlightRow & { updated_at: number }) | undefined;
