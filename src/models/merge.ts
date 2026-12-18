@@ -4,9 +4,10 @@ import { md5Hex } from '../auth/password.js';
 import { autoUnpause } from './pause.js';
 import { mergeMicroblogClippings, scheduleMicroblogClippings } from '../connectors/microblog-clippings.js';
 import { MANUAL_COLUMNS, mergeManualSql } from './manual-details.js';
-import { purgeDocumentStats } from '../connectors/queue.js';
+import { enqueue, purgeDocumentStats } from '../connectors/queue.js';
 import { fanOutHighlight, highlightFromRow, type ClippingHighlightRow } from '../connectors/fanout.js';
 import { documentMeta } from '../connectors/store.js';
+import type { OutboundEvent } from '../connectors/types.js';
 
 /**
  * Manual document merges. The kosync document key is client-computed and
@@ -105,6 +106,31 @@ export function adoptFilenameTwin(db: DB, userId: number, document: string, file
         adoptNote.run(newNote.note, newNote.reader_note, newNote.reader_note_known,
           newNote.web_note_revision, revision, nextTimestamp++, userId, newPhysical.document, id);
       } else stamp.run(revision, nextTimestamp++, userId, newPhysical.document, id);
+    }
+    // Pending jobs uploaded under an unmapped filename still carry their old
+    // snapshot. Refresh those payloads from the newly visible clipping before
+    // a connector can send an obsolete reader note or location.
+    const readVisible = db.prepare(`${mergedClippingsCte(documents.length, true)}
+      SELECT * FROM merged WHERE document = ? AND deleted = 0`);
+    const pendingJobs = db.prepare(`SELECT connector_id, document, kind, payload FROM connector_queue
+      WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})
+        AND kind = ? AND status = 'pending'`);
+    const meta = documentMeta(db, userId, twin);
+    for (const id of byId.keys()) {
+      const jobs = pendingJobs.all(userId, ...documents, `highlight:${id}`) as
+        { connector_id: string; document: string; kind: string; payload: string }[];
+      if (!jobs.length) continue;
+      const visible = readVisible.get(userId, ...documents, id, twin) as
+        (ClippingHighlightRow & { updated_at: number }) | undefined;
+      if (!visible) continue;
+      const highlight = highlightFromRow(visible, meta);
+      for (const job of jobs) {
+        let previous: OutboundEvent;
+        try { previous = JSON.parse(job.payload) as OutboundEvent; } catch { continue; }
+        if (previous.kind !== 'highlight' || JSON.stringify(previous.highlight) === JSON.stringify(highlight)) continue;
+        enqueue(db, userId, job.connector_id,
+          { ...previous, document: job.document, timestamp: visible.updated_at, highlight }, job.kind);
+      }
     }
   });
   return twin;

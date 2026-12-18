@@ -151,6 +151,46 @@ describe('v1 clippings sync', () => {
     expect((await read()).note).toBe('Stale reader note');
   });
 
+  it('refreshes pending alias highlight jobs with the protected note on adoption', async () => {
+    process.env.TOKEN_ENC_KEY = 'a'.repeat(64);
+    resetEncryptionKeyCache();
+    try {
+      const { app, db } = makeTestApp();
+      const { headers } = await registerUser(app);
+      const filename = 'Queued twin note.epub';
+      const alias = md5Hex(filename);
+      const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+      for (const document of [DOC, alias]) {
+        db.prepare('INSERT INTO documents(user_id,document,title,author,filename,updated_at) VALUES(?,?,?,?,?,1)')
+          .run(userId, document, 'The Great Gatsby', 'F. Scott Fitzgerald', filename);
+      }
+      db.prepare('INSERT INTO progress(user_id,document,device_id,percentage,progress,updated_at) VALUES(?,?,?,0.5,?,1)')
+        .run(userId, DOC, 'reader', 'p');
+      upsertAccount(db, userId, 'bookorbit', { server: 'https://orbit.test', username: 'reader', password: 'pw' }, null);
+      const put = (document: string, note: string) => app.request(`/api/v1/clippings/${document}`, {
+        method: 'PUT', headers, body: JSON.stringify({ items: [{ ...CLIP, note }] }),
+      });
+      await put(DOC, 'Reader note');
+      const canonical = (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0];
+      await app.request(`/api/v1/clippings/${DOC}/${CLIP.id}`, {
+        method: 'PATCH', headers, body: JSON.stringify({ note: 'Protected web note', revision: canonical.revision }),
+      });
+      db.prepare("UPDATE connector_queue SET status = 'done' WHERE user_id = ? AND document = ? AND kind = ?")
+        .run(userId, DOC, `highlight:${CLIP.id}`);
+      await put(alias, 'Stale reader note');
+      const pending = () => db.prepare("SELECT payload FROM connector_queue WHERE user_id = ? AND document = ? AND kind = ? AND status = 'pending'")
+        .get(userId, alias, `highlight:${CLIP.id}`) as { payload: string };
+      expect(JSON.parse(pending().payload).highlight.note).toBe('Stale reader note');
+      expect(adoptFilenameTwin(db, userId, alias, filename, 1)).toBe(DOC);
+      expect((await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0].note).toBe('Protected web note');
+      expect(JSON.parse(pending().payload).highlight.note).toBe('Protected web note');
+      db.close();
+    } finally {
+      delete process.env.TOKEN_ENC_KEY;
+      resetEncryptionKeyCache();
+    }
+  });
+
   it('delivers a twin-only clipping after the canonical legacy watermark', async () => {
     const { app, db } = makeTestApp();
     const { headers } = await registerUser(app);
