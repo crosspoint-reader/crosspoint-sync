@@ -20,12 +20,14 @@ function markdown(groups) {
   return groups
     .map(({ book, clips }) =>
       [
-        `## ${book.title || book.filename}${book.author ? ` by ${book.author}` : ''}`,
+        `## ${bookName(book)}${book.author ? ` by ${book.author}` : ''}`,
         ...clips.map((c) => [`> ${c.text.replace(/\n/g, '\n> ')}`, c.chapter ? `\n*${c.chapter}*` : '', c.source ? `\n${crossPaperCredit(c.source)}` : '', c.note ? `\n${c.note}` : ''].join('')),
       ].join('\n\n')
     )
     .join('\n\n---\n\n')
 }
+
+const bookName = (book) => book.title || book.filename || 'Untitled book'
 
 // Long titles get smaller on a phone, as on the book page.
 function headingSize(title) {
@@ -53,7 +55,7 @@ function Clip({ session, clip, book, onShare, onDelete, onSaved, showBook, onMic
         <a href={`#/book/${book.document}`} className="mt-6 flex items-center gap-3 pr-5 text-left md:justify-center md:pr-0">
           <Cover session={session} book={book} small className="w-8" />
           <div className="min-w-0">
-            <p className="text-sm font-medium text-stone-900">{book.title || book.filename}</p>
+            <p className="text-sm font-medium text-stone-900">{bookName(book)}</p>
             <p className="truncate text-xs text-stone-500">{book.author}</p>
           </div>
         </a>
@@ -82,7 +84,7 @@ export default function Clippings({ session, books }) {
   const [postData, postError, reloadPosts] = useLoad(() => microblog ? api.microblogClippingPosts(session) : Promise.resolve({ items: [] }), [session, microblog])
   const [recreating, setRecreating] = useState(null)
   const [query, setQuery] = useState('')
-  const [only, setOnly] = useState(null) // document
+  const [picked, setOnly] = useState(null) // document
   const [sharing, setSharing] = useState(null)
   const [deleting, setDeleting] = useState(null)
   const [note, setNote] = useState(null)
@@ -94,6 +96,9 @@ export default function Clippings({ session, books }) {
 
   // Only clippings of books the library shows (metadata-less ones are hidden everywhere unless Settings shows them).
   const all = (items ?? []).filter((c) => byDoc.has(c.document))
+  const counts = all.reduce((m, c) => m.set(c.document, (m.get(c.document) ?? 0) + 1), new Map())
+  // The filter ends with the book's last clipping.
+  const only = counts.has(picked) ? picked : null
   const q = query.trim().toLowerCase()
   const matches = all.filter((c) => {
     if (only && c.document !== only) return false
@@ -101,7 +106,6 @@ export default function Clippings({ session, books }) {
     return !q || [c.text, c.note].some((s) => s?.toLowerCase().includes(q))
   })
   const groups = [...new Set(matches.map((c) => c.document))].map((doc) => ({ book: byDoc.get(doc), clips: matches.filter((c) => c.document === doc) }))
-  const counts = all.reduce((m, c) => m.set(c.document, (m.get(c.document) ?? 0) + 1), new Map())
   const daily = all.length ? ofTheDay(all) : null
 
   async function addToMicroblog(clip) {
@@ -154,7 +158,7 @@ export default function Clippings({ session, books }) {
         {missingPosts.map((post) => {
           const book = byDoc.get(post.document)
           return <div key={post.document} className="mt-3 text-sm">
-            <a href={`#/book/${post.document}`} className="font-medium text-stone-900">{book.title || book.filename}</a>
+            <a href={`#/book/${post.document}`} className="font-medium text-stone-900">{bookName(book)}</a>
             {book.author && <p className="text-stone-500">{book.author}</p>}
             <p className="mt-1 text-stone-600">The Micro.blog post was deleted. Clippings are retained while publishing is paused.</p>
             <button type="button" onClick={() => setRecreating(post)} className="min-h-11 font-medium text-brand-600">Recreate clippings post</button>
@@ -221,7 +225,7 @@ export default function Clippings({ session, books }) {
                 <select aria-label="Filter clippings by book" value={only ?? ''} onChange={(e) => setOnly(e.target.value || null)} className="absolute inset-0 w-full cursor-pointer text-base opacity-0">
                   <option value="">All books ({all.length})</option>
                   {[...counts].map(([doc, n]) => (
-                    <option key={doc} value={doc}>{byDoc.get(doc).title || byDoc.get(doc).filename} ({n})</option>
+                    <option key={doc} value={doc}>{bookName(byDoc.get(doc))} ({n})</option>
                   ))}
                 </select>
               </div>
@@ -238,7 +242,7 @@ export default function Clippings({ session, books }) {
               <a href={`#/book/${book.document}`} className="flex items-center gap-4">
                 <Cover session={session} book={book} small className="w-12" />
                 <div className="min-w-0">
-                  <h2 className={`font-display font-semibold break-words text-pretty! text-stone-900 ${headingSize(book.title || book.filename)}`}>{book.title || book.filename}</h2>
+                  <h2 className={`font-display font-semibold break-words text-pretty! text-stone-900 ${headingSize(bookName(book))}`}>{bookName(book)}</h2>
                   <p className="mt-1 truncate text-sm text-stone-500">{book.author}</p>
                 </div>
               </a>

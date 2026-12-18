@@ -408,6 +408,25 @@ it('filters clippings by book with the picker and restores all books', async () 
   expect(screen.getAllByText('Another passage').length).toBeGreaterThan(0)
 })
 
+it('shows clippings of a book without a title or file name', async () => {
+  render(<Clippings session={session} books={[{ document: 'book' }]} />)
+  expect(await screen.findByRole('heading', { name: 'Untitled book' })).toBeTruthy()
+})
+
+it('drops the book filter when that book has no clippings left', async () => {
+  api.allClippings.mockResolvedValue([
+    { id: 'one', document: 'book', text: 'A passage', created_at: 1 },
+    { id: 'two', document: 'other', text: 'Another passage', created_at: 2 },
+  ])
+  const other = { document: 'other', title: 'Other' }
+  const view = render(<Clippings session={session} books={[...books, other]} />)
+  fireEvent.change(await screen.findByRole('combobox', { name: 'Filter clippings by book' }), { target: { value: 'other' } })
+  expect(screen.queryByRole('heading', { name: 'Test book' })).toBeNull()
+  view.rerender(<Clippings session={session} books={books} />)
+  expect(await screen.findByRole('heading', { name: 'Test book' })).toBeTruthy()
+  expect(screen.queryByText('No clippings match')).toBeNull()
+})
+
 it('searches clipping text, not book title or author', async () => {
   api.allClippings.mockResolvedValue([{ id: 'one', document: 'book', text: 'A passage', note: 'my note', created_at: 1 }])
   render(<Clippings session={session} books={books} />)
