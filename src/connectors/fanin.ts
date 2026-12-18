@@ -4,7 +4,7 @@ import { nowSeconds } from '../models/sync.js';
 import { getConnector, fetchTransport } from './registry.js';
 import { fanOutHighlight, fanOutProgress } from './fanout.js';
 import { scheduleMicroblogClippings } from './microblog-clippings.js';
-import { clippingDocuments } from '../models/merge.js';
+import { clippingDocuments, clippingTimestampFloor } from '../models/merge.js';
 import { nearestProgressSample, recordProgressSample, upsertProgress } from '../routes/kosync.js';
 import {
   decryptCredential,
@@ -197,6 +197,8 @@ function importHighlights(db: DB, userId: number, document: string, items: Inbou
   const fresh = items.filter((h) => Buffer.byteLength(h.text) <= MAX_TEXT);
   if (!fresh.length) return;
   const now = nowSeconds();
+  const documents = clippingDocuments(db, userId, document);
+  const nextUpdatedAt = () => Math.max(now, clippingTimestampFloor(db, userId, documents) + 1);
   const bump = db.prepare('UPDATE clipping_sync_clock SET revision = revision + 1 WHERE id = 1');
   const insert = db.prepare(
     `INSERT INTO clippings (user_id, document, id, spine_index, start_page, end_page, page_count,
@@ -214,7 +216,7 @@ function importHighlights(db: DB, userId: number, document: string, items: Inbou
       const note = h.note && Buffer.byteLength(h.note) <= 4096 ? h.note : null;
       bump.run();
       const r = insert.run(userId, document, id, h.spine, (h.chapter ?? '').slice(0, 64), h.text, note,
-        h.createdAt || now, now, h.startOffset, h.endOffset);
+        h.createdAt || now, nextUpdatedAt(), h.startOffset, h.endOffset);
       if (r.changes) { added.push({ id, h }); known.add(squash(h.text)); }
     }
   });

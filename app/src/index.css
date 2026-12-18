@@ -278,3 +278,8 @@ body::before {
   .in-browser, .in-browser body { overscroll-behavior-y: none; }
   .in-browser .app-sidebar { overscroll-behavior-y: contain; }
 }
+
+/* A note pocket opening at the foot of a clipping card. */
+@keyframes pocket-open {
+  from { opacity: 0; transform: translateY(-4px); }
+}

@@ -99,6 +99,10 @@ describe.each(['', '/reading', '/services/reading'])('deployment at %j', (basePa
       method: 'OPTIONS', headers: { origin: 'https://reader.test', 'access-control-request-method': 'GET' },
     });
     expect(preflight.headers.get('access-control-allow-origin')).toBe('*');
+    const notePreflight = await app.request(`${basePath}/api/v1/clippings/${'a'.repeat(32)}/clip`, {
+      method: 'OPTIONS', headers: { origin: 'https://reader.test', 'access-control-request-method': 'PATCH' },
+    });
+    expect(notePreflight.headers.get('access-control-allow-methods')).toContain('PATCH');
   });
 
   it('scopes session cookies consistently for signup, login, logout and deletion', async () => {

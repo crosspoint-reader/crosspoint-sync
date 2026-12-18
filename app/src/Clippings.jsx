@@ -4,6 +4,7 @@ import { api, cached, isApp } from './api.js'
 import { saveFile } from './shareCard.js'
 import { crossPaperCredit } from './crossPaperAttribution.js'
 import { ClipMenu, ClipShare, DeleteClip, hold } from './Book.jsx'
+import ClippingNoteEditor, { AddNote, SavedNote } from './ClippingNoteEditor.jsx'
 import { ActionSheet, Cover, EmptyState, ErrorNote, ShareIcon, Spinner, useLoad } from './ui.jsx'
 
 const date = (unix) => unix && new Date(unix * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
@@ -20,21 +21,19 @@ function markdown(groups) {
     .map(({ book, clips }) =>
       [
         `## ${book.title || book.filename}${book.author ? ` by ${book.author}` : ''}`,
-        ...clips.map((c) => [`> ${c.text.replace(/\n/g, '\n> ')}`, c.note ? `\n${c.note}` : '', c.chapter ? `\n*${c.chapter}*` : '', c.source ? `\n${crossPaperCredit(c.source)}` : ''].join('')),
+        ...clips.map((c) => [`> ${c.text.replace(/\n/g, '\n> ')}`, c.chapter ? `\n*${c.chapter}*` : '', c.source ? `\n${crossPaperCredit(c.source)}` : '', c.note ? `\n${c.note}` : ''].join('')),
       ].join('\n\n')
     )
     .join('\n\n---\n\n')
 }
 
-function Clip({ session, clip, book, onShare, onDelete, showBook, onMicroblog, sending }) {
+function Clip({ session, clip, book, onShare, onDelete, onSaved, showBook, onMicroblog, sending }) {
+  const [editing, setEditing] = useState(null)
   return (
-    <article className={`group relative pointer-coarse:select-none [-webkit-touch-callout:none] ${showBook
-      ? 'border-b border-stone-200 pt-6 pb-4 md:px-8 md:pt-4'
-      : 'border-b border-stone-200 py-5 md:pr-8'}`} {...hold(() => onDelete(clip))}>
+    <article className="group relative flex flex-col rounded-xl bg-surface shadow-sm ring-1 ring-stone-950/10 pointer-coarse:select-none [-webkit-touch-callout:none]" {...hold(() => onDelete(clip))}>
       <ClipMenu onDelete={() => onDelete(clip)} />
+      <div className={`px-5 pt-5 pb-2 ${showBook ? 'md:px-8 md:pt-7' : 'md:pr-10'}`}>
       <blockquote className={`font-display text-lg/relaxed text-stone-800 ${showBook ? 'md:text-xl/relaxed' : ''}`}>{clip.text}</blockquote>
-      {clip.note && <p className="mt-3 font-hand text-lg/6 text-brand-700">{clip.note}</p>}
-      {clip.source && <p className="mt-2 text-xs text-stone-500">{crossPaperCredit(clip.source)}</p>}
       {showBook && (
         <a href={`#/book/${book.document}`} className="mt-6 flex items-center gap-3 pr-5 text-left md:justify-center md:pr-0">
           <Cover session={session} book={book} small className="w-8" />
@@ -53,14 +52,23 @@ function Clip({ session, clip, book, onShare, onDelete, showBook, onMicroblog, s
             Add clipping to Micro.blog
           </button>
         )}
-        <p className="truncate text-xs text-stone-500">{[clip.chapter, date(clip.created_at)].filter(Boolean).join(' · ')}</p>
+        {!clip.source && <p className="truncate text-xs text-stone-500">{[clip.chapter, date(clip.created_at)].filter(Boolean).join(' · ')}</p>}
+      </div>
+      {clip.source && <p className={`mt-1 text-xs text-stone-500 ${showBook ? 'md:text-center' : ''}`}>{[crossPaperCredit(clip.source), date(clip.created_at)].filter(Boolean).join(' · ')}</p>}
+      </div>
+      <div className="mt-auto text-left">
+        {editing ? <ClippingNoteEditor session={session} clip={clip} onClose={() => setEditing((current) => current === editing ? null : current)} onDone={(saved) => {
+        onSaved(clip, saved)
+        setEditing((current) => current === editing ? null : current)
+      }} />
+          : clip.note ? <SavedNote note={clip.note} onEdit={() => setEditing({})} /> : <AddNote onClick={() => setEditing({})} />}
       </div>
     </article>
   )
 }
 
 export default function Clippings({ session, books }) {
-  const [items, error, reload] = useLoad(() => api.allClippings(session, books), [session, books], `clippings:${session.username}`, () => cached.clippings(session))
+  const [items, error, reload, , , , updateMemo] = useLoad(() => api.allClippings(session, books), [session, books], `clippings:${session.username}`, () => cached.clippings(session), { retries: 2 })
   const [connectors] = useLoad(() => api.connectors(session).then((r) => r.connectors), [session], `clipping-connectors:${session.username}`)
   const microblog = connectors?.some((c) => c.id === 'microblog' && c.linked)
   const [postData, postError, reloadPosts] = useLoad(() => microblog ? api.microblogClippingPosts(session) : Promise.resolve({ items: [] }), [session, microblog])
@@ -121,6 +129,12 @@ export default function Clippings({ session, books }) {
     }
   }
 
+  function savedNote(clip, saved) {
+    const newer = (item) => item.id === clip.id && (item.revision ?? 0) <= (saved.revision ?? 0)
+    updateMemo?.(`clippings:${session.username}`, (current) => current?.map((item) => newer(item) && item.document === clip.document ? { ...item, ...saved } : item))
+    updateMemo?.(`clips:${clip.document}`, (current) => current?.map((item) => newer(item) ? { ...item, ...saved } : item))
+  }
+
   return (
     <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
       <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight text-stone-900 md:mt-0 md:flex md:h-11 md:items-center md:text-4xl">Clippings</h1>
@@ -156,7 +170,7 @@ export default function Clippings({ session, books }) {
             <section className="mt-6 md:mt-10 md:text-center">
               <p className="inline-block -rotate-1 font-hand text-xl text-brand-600">Clipping of the day</p>
               <div className="mt-2 md:mx-auto md:max-w-3xl">
-                <Clip session={session} clip={daily} book={byDoc.get(daily.document)} onShare={setSharing} onDelete={setDeleting} showBook onMicroblog={microblog ? addToMicroblog : null} sending={sending} />
+                <Clip key={`${daily.document}:${daily.id}`} session={session} clip={daily} book={byDoc.get(daily.document)} onShare={setSharing} onDelete={setDeleting} onSaved={savedNote} showBook onMicroblog={microblog ? addToMicroblog : null} sending={sending} />
               </div>
             </section>
           )}
@@ -218,9 +232,9 @@ export default function Clippings({ session, books }) {
                   <p className="truncate text-sm text-stone-500">{book.author}</p>
                 </div>
               </a>
-              <div className="mt-3 grid grid-cols-1 gap-x-8 md:grid-cols-2">
+              <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-5">
                 {clips.map((c) => (
-                  <Clip key={c.id} session={session} clip={c} book={book} onShare={setSharing} onDelete={setDeleting} onMicroblog={microblog ? addToMicroblog : null} sending={sending} />
+                  <Clip key={c.id} session={session} clip={c} book={book} onShare={setSharing} onDelete={setDeleting} onSaved={savedNote} onMicroblog={microblog ? addToMicroblog : null} sending={sending} />
                 ))}
               </div>
             </section>

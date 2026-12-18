@@ -52,7 +52,7 @@ export function createApp(db: DB, config: Config, opts: AppOptions = {}): Hono<A
   // Access-Control-Allow-Credentials, browsers never attach session cookies.
   const apiCors = cors({
     origin: config.corsOrigins === '*' ? '*' : config.corsOrigins,
-    allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowHeaders: ['Content-Type', 'Accept', 'x-auth-user', 'x-auth-key', 'X-Sleep-Percent'],
     maxAge: 86400,
   });

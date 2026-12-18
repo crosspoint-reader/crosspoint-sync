@@ -5,7 +5,7 @@ import { isValidDocument } from '../kosync.js';
 import { isItemId, nowSeconds, parseListParams } from '../../models/sync.js';
 import { fanOutHighlight, highlightFromRow, type ClippingHighlightRow } from '../../connectors/fanout.js';
 import { documentMeta } from '../../connectors/store.js';
-import { clippingDocuments, mergedClippingsCte, resolveDocument } from '../../models/merge.js';
+import { clippingDocuments, clippingTimestampFloor, mergedClippingsCte, refreshPendingClippingHighlights, resolveDocument } from '../../models/merge.js';
 import { scheduleMicroblogClippings } from '../../connectors/microblog-clippings.js';
 import { matchCrossPaperSource, sourceFromClipping } from '../../models/crosspaper-attribution.js';
 
@@ -27,6 +27,10 @@ interface ClippingRow {
   chapter_title: string;
   text: string;
   note: string | null;
+  reader_note: string | null;
+  reader_note_known: number;
+  web_note_override: number;
+  web_note_revision: number;
   color: string | null;
   created_at: number;
   deleted: number;
@@ -54,16 +58,17 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
     const rows = db
       .prepare(
         `${mergedClippingsCte()}
-         SELECT document, id, spine_index, paragraph_index, start_offset, chapter_title, text, note, created_at, source_json
+         SELECT document, id, revision, spine_index, paragraph_index, start_offset, chapter_title, text, note, created_at, source_json
          FROM merged WHERE deleted = 0 ORDER BY created_at DESC, id LIMIT 5000`
       )
-      .all(user.id) as unknown as (Pick<ClippingRow, 'id' | 'spine_index' | 'paragraph_index' | 'start_offset' | 'chapter_title' | 'text' | 'note' | 'created_at' | 'source_json'> & { document: string })[];
+      .all(user.id) as unknown as (Pick<ClippingRow, 'id' | 'revision' | 'spine_index' | 'paragraph_index' | 'start_offset' | 'chapter_title' | 'text' | 'note' | 'created_at' | 'source_json'> & { document: string })[];
     return c.json({
       items: rows.map((r) => {
         const source = sourceFromClipping(r);
         return {
         document: r.document,
         id: r.id,
+        revision: r.revision,
         spine: r.spine_index,
         para: r.paragraph_index,
         start_offset: r.start_offset,
@@ -108,7 +113,8 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
       .all(user.id, ...documents, canonical, revisionMode ? cursor : since, limit + 1) as unknown as ClippingRow[];
     const more = rows.length > limit;
     const items = more ? rows.slice(0, limit) : rows;
-    const until = more ? items[items.length - 1].updated_at : nowSeconds();
+    const until = more ? items[items.length - 1].updated_at
+      : Math.max(since, ...items.map((item) => item.updated_at));
     const readerFormat = c.req.query('format') === 'reader';
     return c.json({
       document,
@@ -144,6 +150,73 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
     });
   });
 
+  app.patch('/clippings/:document/:id', async (c) => {
+    const document = c.req.param('document');
+    const id = c.req.param('id');
+    if (!isValidDocument(document) || !isItemId(id)) return c.json({ message: 'Invalid clipping' }, 400);
+    let body: unknown;
+    try { body = await c.req.json(); } catch { return c.json({ message: 'Invalid request' }, 400); }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return c.json({ message: 'Invalid request' }, 400);
+    const { note, revision } = body as Record<string, unknown>;
+    if ((note !== null && typeof note !== 'string') ||
+        (typeof note === 'string' && Buffer.byteLength(note) > MAX_NOTE) ||
+        typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) {
+      return c.json({ message: 'Invalid note or revision' }, 400);
+    }
+    const userId = c.get('user').id;
+    const canonical = resolveDocument(db, userId, document);
+    const documents = clippingDocuments(db, userId, canonical);
+    let editedDocument: string | null = null;
+    let result: { status: 200 | 404 | 409; body: { message: string } | { note: string | null; revision: number } } =
+      { status: 404, body: { message: 'Clipping not found' } };
+    withTransaction(db, () => {
+      const row = db.prepare(`${mergedClippingsCte(documents.length, true)}
+        SELECT candidates.document, candidates.sync_revision AS revision, candidates.deleted,
+          CASE WHEN candidates.family_web_note_override = 1 THEN candidates.family_web_note
+               ELSE candidates.saved_note END AS note
+        FROM candidates WHERE row_rank = 1`)
+        .get(userId, ...documents, id) as { document: string; revision: number; deleted: number; note: string | null } | undefined;
+      if (!row || row.deleted) return;
+      if (row.revision !== revision) {
+        result = { status: 409, body: { message: 'Clipping changed. Reload it and try again.' } };
+        return;
+      }
+      const value = note === '' ? null : note;
+      if (row.note === value) {
+        result = { status: 200, body: { note: value, revision: row.revision } };
+        return;
+      }
+      const nextRevision = (db.prepare('UPDATE clipping_sync_clock SET revision = revision + 1 WHERE id = 1 RETURNING revision')
+        .get() as { revision: number }).revision;
+      db.prepare(`UPDATE clippings SET note = ?, reader_note = CASE WHEN reader_note_known = 0 THEN ? ELSE reader_note END,
+                  reader_note_known = 1, web_note_override = 1, web_note_revision = ?
+                  WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')}) AND id = ? AND deleted = 0`)
+        .run(value, row.note, nextRevision, userId, ...documents, id);
+      db.prepare('UPDATE clippings SET note = ?, updated_at = MAX(updated_at + 1, ?), revision = ? WHERE user_id = ? AND document = ? AND id = ?')
+        .run(value, Math.max(nowSeconds(), clippingTimestampFloor(db, userId, documents) + 1),
+          nextRevision, userId, row.document, id);
+      editedDocument = row.document;
+      result = { status: 200, body: { note: value, revision: nextRevision } };
+    });
+    if (editedDocument !== null) {
+      const edited = db.prepare(`SELECT text, note, created_at, spine_index, start_offset, end_offset,
+                                       chapter_title, source_json, updated_at
+                                FROM clippings WHERE user_id = ? AND document = ? AND id = ?`)
+        .get(userId, editedDocument, id) as (ClippingHighlightRow & { updated_at: number }) | undefined;
+      if (edited) {
+        fanOutHighlight(db, userId, canonical, id, highlightFromRow(edited, documentMeta(db, userId, canonical)), edited.updated_at);
+      }
+      refreshPendingClippingHighlights(db, userId, canonical, [id]);
+      try {
+        scheduleMicroblogClippings(db, userId, canonical);
+      } catch (err) {
+        console.error(JSON.stringify({ msg: 'microblog schedule failed', user_id: userId, document: canonical,
+          error: err instanceof Error ? err.message : String(err) }));
+      }
+    }
+    return c.json(result.body, result.status);
+  });
+
   app.put('/clippings/:document', async (c) => {
     const document = c.req.param('document');
     if (!isValidDocument(document)) {
@@ -164,14 +237,15 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
     const now = nowSeconds();
     const documents = clippingDocuments(db, user.id, canonical);
     const readPrevious = db.prepare(`${mergedClippingsCte(documents.length, true)} SELECT * FROM merged`);
+    const nextUpdatedAt = () => Math.max(now, clippingTimestampFloor(db, user.id, documents) + 1);
 
     const bumpRevision = db.prepare('UPDATE clipping_sync_clock SET revision = revision + 1 WHERE id = 1');
     const upsert = db.prepare(
       `INSERT INTO clippings (user_id, document, id, spine_index, start_page, end_page, page_count,
                               start_word, end_word, word_count, paragraph_index, chapter_title, text,
-                              note, color, created_at, deleted, updated_at, layout_signature, start_offset, end_offset,
+                              note, reader_note, reader_note_known, web_note_override, web_note_revision, color, created_at, deleted, updated_at, layout_signature, start_offset, end_offset,
                               source_document, source_json, revision)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?,
                ?, ?, (SELECT revision FROM clipping_sync_clock WHERE id = 1))
        ON CONFLICT(user_id, document, id) DO UPDATE SET
          spine_index = excluded.spine_index,
@@ -184,13 +258,16 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
          paragraph_index = excluded.paragraph_index,
          chapter_title = excluded.chapter_title,
          text = excluded.text,
-         note = CASE WHEN ? THEN excluded.note ELSE clippings.note END,
+         note = excluded.note,
+         reader_note = excluded.reader_note,
+         reader_note_known = excluded.reader_note_known,
+         web_note_override = excluded.web_note_override,
+         web_note_revision = excluded.web_note_revision,
          color = CASE WHEN ? THEN excluded.color ELSE clippings.color END,
          -- Pre-v2 firmware sends no time (0): keep the one the server already has.
          created_at = CASE WHEN excluded.created_at > 0 THEN excluded.created_at ELSE clippings.created_at END,
          deleted = 0,
-         updated_at = CASE WHEN clippings.source_json IS NOT NULL
-           THEN MAX(excluded.updated_at, clippings.updated_at + 1) ELSE excluded.updated_at END,
+         updated_at = MAX(excluded.updated_at, clippings.updated_at + 1),
          layout_signature = excluded.layout_signature,
          start_offset = excluded.start_offset,
          end_offset = excluded.end_offset,
@@ -204,7 +281,7 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
        VALUES (?, ?, ?, 1, ?, (SELECT revision FROM clipping_sync_clock WHERE id = 1))
        ON CONFLICT(user_id, document, id) DO UPDATE SET
          deleted = 1,
-         updated_at = excluded.updated_at,
+         updated_at = MAX(excluded.updated_at, clippings.updated_at + 1),
          revision = excluded.revision`
     );
 
@@ -221,7 +298,9 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
       }
       const id = o.id;
       if (o.deleted === 1 || o.deleted === true) {
-        ops.push(() => tombstone.run(user.id, canonical, id, now));
+        ops.push(() => {
+          tombstone.run(user.id, canonical, id, nextUpdatedAt());
+        });
         continue;
       }
       const spine = uint(o.spine);
@@ -267,13 +346,19 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
         if (previous?.deleted) return;
         const source = matchCrossPaperSource(db, user.id, document, text, chapter, spine, now)
           ?? (previous?.text === text ? sourceFromClipping(previous) : null);
+        const hasNote = Object.hasOwn(o, 'note');
+        const previousReaderNote = previous?.reader_note_known ? previous.reader_note : (previous?.note ?? null);
+        const readerNote = hasNote ? note : previousReaderNote;
+        const savedNote = !previous?.web_note_override && hasNote && note !== previousReaderNote
+          ? note : (previous?.note ?? null);
         const result = upsert.run(
           user.id, canonical, id, spine, startPage, endPage, pages,
           startWord, endWord, words, para, chapter, text,
-          Object.hasOwn(o, 'note') ? note : (previous?.note ?? null),
+          savedNote, readerNote, hasNote ? 1 : (previous?.reader_note_known ?? 0), previous?.web_note_override ?? 0,
+          previous?.web_note_revision ?? 0,
           Object.hasOwn(o, 'color') ? color : (previous?.color ?? null),
-          createdAt || now, now, layoutSignature, startOffset, endOffset,
-          document, source ? JSON.stringify(source) : null, 1, 1
+          createdAt || now, nextUpdatedAt(), layoutSignature, startOffset, endOffset,
+          document, source ? JSON.stringify(source) : null, 1
         );
         if (result.changes) highlightIds.add(id);
       });

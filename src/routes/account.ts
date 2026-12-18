@@ -44,6 +44,7 @@ export function deleteKosyncUserData(db: DB, userId: number, username: string, {
       'stats_device_global',
       'stats_device_day',
       'clippings',
+      'clipping_document_watermarks',
       'bookmarks',
       'document_aliases',
       'documents',

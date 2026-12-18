@@ -51,6 +51,49 @@ it('copies and prefills a multiline Markdown clipping independently of the image
   ))
 })
 
+it('includes a clipping note in shared Markdown only when selected', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  vi.stubGlobal('navigator', { userAgent: 'iPhone', clipboard: { writeText } })
+  const view = render(<ShareSheet clipping heading="Share clipping"
+    meta={{ quote: 'A line', title: 'The Book', note: 'My note' }}
+    render={() => new Promise(() => {})} renderKey="clip" onClose={() => {}} />)
+  expect(view.getByRole('button', { name: 'Include note' }).getAttribute('aria-pressed')).toBe('false')
+  fireEvent.click(view.getByRole('button', { name: 'Text' }))
+  expect(view.getByRole('textbox', { name: 'Markdown preview' }).value).toBe('> A line\n\n— The Book')
+  fireEvent.click(view.getByRole('button', { name: 'Include note' }))
+  expect(view.getByRole('textbox', { name: 'Markdown preview' }).value).toBe('> A line\n\nMy note\n\n— The Book')
+  expect(view.getByRole('button', { name: 'Remove note' }).getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(view.getByRole('button', { name: 'Copy Markdown' }))
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith('> A line\n\nMy note\n\n— The Book'))
+  fireEvent.click(view.getByRole('button', { name: 'Remove note' }))
+  expect(view.getByRole('textbox', { name: 'Markdown preview' }).value).toBe('> A line\n\n— The Book')
+})
+
+it('rerenders the image with the note when Include note is selected', async () => {
+  const renderCard = vi.fn(() => new Promise(() => {}))
+  const view = render(<ShareSheet clipping heading="Share clipping"
+    meta={{ quote: 'A line', title: 'The Book', note: 'My note' }}
+    render={renderCard} renderKey="clip" onClose={() => {}} />)
+  expect(renderCard).toHaveBeenCalledWith(expect.objectContaining({ note: undefined }))
+  fireEvent.click(view.getByRole('button', { name: 'Include note' }))
+  await waitFor(() => expect(renderCard).toHaveBeenLastCalledWith(expect.objectContaining({ note: 'My note' })))
+})
+
+it('places the note button below the image preview', async () => {
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL() { return 'blob:clipping' }
+    static revokeObjectURL() {}
+  })
+  const view = render(<ShareSheet clipping heading="Share clipping"
+    meta={{ quote: 'A line', title: 'The Book', note: 'My note' }}
+    render={async () => new Blob(['image'], { type: 'image/png' })} renderKey="clip" onClose={() => {}} />)
+  const image = await view.findByRole('img', { name: 'Share card preview' })
+  const choice = view.getByRole('button', { name: 'Include note' })
+  const helper = view.getByText('Long notes may be shortened on the image.')
+  expect(image.compareDocumentPosition(choice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(choice.parentElement.contains(helper)).toBe(true)
+})
+
 it('opens named destinations directly and reserves the native chooser for Share', async () => {
   const open = vi.spyOn(window, 'open').mockImplementation(() => null)
   const share = vi.fn().mockResolvedValue(undefined)

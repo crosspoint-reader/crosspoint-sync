@@ -269,7 +269,7 @@ describe('kosync account linked under a master account', () => {
 
 describe('deletion', () => {
   it('deletes the kosync account and its data, freeing the username', async () => {
-    const { app } = makeTestApp();
+    const { app, db } = makeTestApp();
     const { cookie } = await signupSession(app, 'julia');
     await createKosync(app, cookie, 'julia', 'pw');
     // Push some data.
@@ -279,8 +279,13 @@ describe('deletion', () => {
       headers,
       body: JSON.stringify({ document: DOC, progress: 'p', percentage: 0.4, device_id: 'd1' }),
     });
+    const userId = (db.prepare('SELECT id FROM users WHERE username = ?').get('julia') as { id: number }).id;
+    db.prepare('INSERT INTO clipping_document_watermarks(user_id,document,timestamp) VALUES(?,?,100)')
+      .run(userId, DOC);
     const del = await app.request('/account/kosync/data', { method: 'DELETE', headers: { cookie } });
     expect(del.status).toBe(200);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM clipping_document_watermarks WHERE user_id = ?')
+      .get(userId)).toMatchObject({ n: 0 });
     // kosync auth no longer works; v1 falls back to 409 (no linked sync).
     expect((await app.request('/users/auth', { headers })).status).toBe(401);
     expect((await app.request('/api/v1/connectors', { headers: { cookie } })).status).toBe(409);

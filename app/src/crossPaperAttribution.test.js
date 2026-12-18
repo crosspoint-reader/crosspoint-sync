@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import { crossPaperCredit } from './crossPaperAttribution.js'
-import { renderCard, shareText } from './shareCard.js'
+import { clippingMarkdown, renderCard, shareText } from './shareCard.js'
+import parseTweet from 'twitter-text/dist/parseTweet.js'
 
 describe('CrossPaper clipping credit', () => {
   const article = { kind: 'article', title: 'Harbour watch', feed: 'Harbour Journal' }
@@ -19,6 +20,78 @@ describe('CrossPaper clipping credit', () => {
     const meta = { quote: 'A passage', title: 'CrossPaper Dec 1 2026', author: 'CrossPoint' }
     expect(shareText({ ...meta, source: article })).toContain('Harbour watch — Harbour Journal · via CrossPaper')
     expect(shareText(meta)).toBe('“A passage”\n— CrossPaper Dec 1 2026, CrossPoint')
+  })
+
+  it('puts an included note before attribution in text and Markdown', () => {
+    const meta = { quote: 'A passage', title: 'CrossPaper Dec 1 2026', author: 'CrossPoint', source: article, note: 'My note' }
+    expect(shareText(meta)).toBe('“A passage”\n\nMy note\n— Harbour watch — Harbour Journal · via CrossPaper')
+    expect(clippingMarkdown(meta)).toBe('> A passage\n\nMy note\n\n— Harbour watch — Harbour Journal · via CrossPaper')
+  })
+
+  it('keeps the passage in short platform drafts when a long optional note is included', () => {
+    const meta = { quote: 'A passage', title: 'The Book', note: 'N'.repeat(400) }
+    const bluesky = clippingMarkdown(meta, 300, 'bluesky')
+    const x = clippingMarkdown(meta, 280, 'x')
+    expect(bluesky).toContain('> A passage\n\n')
+    expect(bluesky).toContain('\n\n— The Book')
+    expect(x).toContain('> A passage\n\n')
+    expect(x).toContain('\n\n— The Book')
+    expect(Array.from(new Intl.Segmenter().segment(bluesky)).length).toBeLessThanOrEqual(300)
+    expect(parseTweet(x).weightedLength).toBeLessThanOrEqual(280)
+  })
+
+  it('keeps an X draft within its weighted limit when almost no note room remains', () => {
+    const draft = clippingMarkdown({ quote: 'Q'.repeat(269), title: 'B', note: 'abc' }, 280, 'x')
+    expect(parseTweet(draft).weightedLength).toBeLessThanOrEqual(280)
+  })
+
+  it('keeps an included note in long-quote platform drafts', () => {
+    const meta = { quote: 'Q'.repeat(500), title: 'The Book', note: 'Remember this' }
+    const bluesky = clippingMarkdown(meta, 300, 'bluesky')
+    const x = clippingMarkdown(meta, 280, 'x')
+    for (const draft of [bluesky, x]) {
+      expect(draft).toContain('> Q')
+      expect(draft).toContain('\n\nRemember this\n\n— The Book')
+    }
+    expect(Array.from(new Intl.Segmenter().segment(bluesky)).length).toBeLessThanOrEqual(300)
+    expect(parseTweet(x).weightedLength).toBeLessThanOrEqual(280)
+  })
+
+  it('keeps a short passage when long credit leaves room for a note excerpt', () => {
+    const meta = { quote: 'A passage', title: 'T'.repeat(220), note: 'N'.repeat(400) }
+    const bluesky = clippingMarkdown(meta, 300, 'bluesky')
+    const x = clippingMarkdown(meta, 280, 'x')
+    for (const draft of [bluesky, x]) {
+      expect(draft).toContain('> A passage')
+      expect(draft).toContain('\n\nN')
+    }
+    expect(Array.from(new Intl.Segmenter().segment(bluesky)).length).toBeLessThanOrEqual(300)
+    expect(parseTweet(x).weightedLength).toBeLessThanOrEqual(280)
+  })
+
+  it('fits a single over-width note token inside a share image', async () => {
+    const drawn = []
+    const ctx = {
+      fillRect() {}, save() {}, translate() {}, rotate() {}, restore() {}, beginPath() {},
+      roundRect() {}, fill() {}, clip() {}, drawImage() {},
+      fillText(text) { drawn.push(text) },
+      measureText(text) { return { width: text.length * 12 } },
+    }
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((done) => done(new Blob()))
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('No logo in test')))
+    Object.defineProperty(document, 'fonts', { configurable: true, value: { load: async () => [] } })
+    try {
+      await renderCard({ quote: 'A passage', title: 'The Book', note: 'W'.repeat(1000) })
+      const note = drawn.find((line) => line.startsWith('W'))
+      expect(note).toBeTruthy()
+      expect(ctx.measureText(note).width).toBeLessThanOrEqual(840)
+      expect(drawn).toContain('NOTE')
+      expect(note).toContain('…')
+    } finally {
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+    }
   })
 
   it('keeps long sourced share text within the post limit and retains the marker', () => {
@@ -43,8 +116,10 @@ describe('CrossPaper clipping credit', () => {
     Object.defineProperty(document, 'fonts', { configurable: true, value: { load: async () => [] } })
     try {
       await renderCard({ quote: 'A substantial Kagi summary passage', title: 'CrossPaper Dec 1 2026',
-        author: 'CrossPoint', chapter: 'Morning briefing', source: kagi })
+        author: 'CrossPoint', chapter: 'Morning briefing', source: kagi, note: 'My note' })
       expect(drawn).toContain('via CrossPaper · Kagi News · Technology')
+      expect(drawn.indexOf('NOTE')).toBeLessThan(drawn.indexOf('via CrossPaper · Kagi News · Technology'))
+      expect(drawn.indexOf('My note')).toBeLessThan(drawn.indexOf('via CrossPaper · Kagi News · Technology'))
       expect(drawn).not.toContain('CrossPoint')
     } finally {
       vi.restoreAllMocks()

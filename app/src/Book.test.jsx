@@ -1,20 +1,138 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 vi.hoisted(() => {
   window.matchMedia = vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
 })
-vi.mock('./api.js', () => ({ isApp: false, untitled: (b) => !b.title && !b.filename, api: { setStatus: vi.fn(), setRating: vi.fn(), merge: vi.fn(), unmerge: vi.fn(), removeBook: vi.fn(), syncBook: vi.fn(), setInfo: vi.fn() } }))
+vi.mock('./api.js', () => ({ isApp: false, untitled: (b) => !b.title && !b.filename, api: { setStatus: vi.fn(), setRating: vi.fn(), merge: vi.fn(), unmerge: vi.fn(), removeBook: vi.fn(), syncBook: vi.fn(), setInfo: vi.fn(), saveClippingNote: vi.fn(), connectors: vi.fn().mockResolvedValue({ connectors: [] }) } }))
 const loads = vi.hoisted(() => ({}))
-vi.mock('./ui.jsx', async (original) => ({ ...await original(), useLoad: (fn, deps, memo) => [loads[memo] ?? null] }))
+const loadActions = vi.hoisted(() => ({ updates: {}, reloads: {}, cacheUpdate: null }))
+vi.mock('./ui.jsx', async (original) => ({ ...await original(), useLoad: (fn, deps, memo) => [loads[memo] ?? null, null, loadActions.reloads[memo] ?? vi.fn(), false, null, loadActions.updates[memo] ?? vi.fn(), loadActions.cacheUpdate ?? vi.fn()] }))
 vi.mock('./tabbar.js', () => ({ useSheet() {}, useNativeBack() {}, useNativeButton() {} }))
 vi.mock('./SpotifyCard.jsx', () => ({ default: () => null }))
-import Book from './Book.jsx'
+import Book, { ClipShare } from './Book.jsx'
 import { api } from './api.js'
 
 const book = { document: 'book', title: 'Middlemarch', status: 'reading', percentage: 0.62, cover_url: '/cover.jpg' }
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.restoreAllMocks() })
+
+it('opens the note editor from a book clipping and saves to that book', async () => {
+  loads['clips:book'] = [{ id: 'one', text: 'A passage', note: null, revision: 4, created_at: 1 }]
+  api.saveClippingNote.mockResolvedValue({ note: 'My note', revision: 5 })
+  render(<Book session={{}} book={book} books={[book]} onChange={vi.fn()} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Add a note' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.getByRole('textbox', { name: 'Your note' }).closest('article')).toBeTruthy()
+  fireEvent.change(screen.getByRole('textbox', { name: 'Your note' }), { target: { value: 'My note' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+  await waitFor(() => expect(api.saveClippingNote).toHaveBeenCalledWith({}, 'book', 'one', 'My note', 4))
+  delete loads['clips:book']
+})
+
+it('does not apply a saved note to another book with the same clipping ID', async () => {
+  const otherBook = { ...book, document: 'other', title: 'Other' }
+  loads['clips:book'] = [{ id: 'one', text: 'A passage', note: 'Old', revision: 1, created_at: 1 }]
+  loads['clips:other'] = [{ id: 'one', text: 'Other passage', note: 'Other', revision: 1, created_at: 1 }]
+  const updateOther = vi.fn()
+  loadActions.updates['clips:other'] = updateOther
+  const cacheUpdate = vi.fn()
+  loadActions.cacheUpdate = cacheUpdate
+  api.connectors.mockResolvedValue({ connectors: [] })
+  let finish
+  api.saveClippingNote.mockImplementation(() => new Promise((resolve) => { finish = resolve }))
+  const view = render(<Book session={{}} book={book} books={[book, otherBook]} onChange={vi.fn()} />)
+  const pencil = screen.getByRole('button', { name: 'Edit note' })
+  expect(pencil.textContent).toBe('Edit note')
+  fireEvent.click(pencil)
+  fireEvent.change(screen.getByRole('textbox', { name: 'Your note' }), { target: { value: 'Saved for A' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+  view.rerender(<Book session={{}} book={otherBook} books={[book, otherBook]} onChange={vi.fn()} />)
+  await act(async () => finish({ note: 'Saved for A', revision: 2 }))
+  await waitFor(() => expect(api.saveClippingNote).toHaveBeenCalledOnce())
+  expect(updateOther).not.toHaveBeenCalled()
+  expect(cacheUpdate).toHaveBeenCalledWith('clips:book', expect.any(Function))
+  expect(cacheUpdate.mock.calls[0][1](loads['clips:book'])[0]).toMatchObject({ note: 'Saved for A', revision: 2 })
+  delete loads['clips:book']; delete loads['clips:other']; delete loadActions.updates['clips:other']; loadActions.cacheUpdate = null
+})
+
+it('refreshes the saved book after returning to it during a pending save', async () => {
+  const otherBook = { ...book, document: 'other', title: 'Other' }
+  loads['clips:book'] = [{ id: 'one', text: 'A passage', note: 'Old', revision: 1, created_at: 1 }]
+  loads['clips:other'] = [{ id: 'two', text: 'Other passage', revision: 1, created_at: 1 }]
+  const reloadBook = vi.fn()
+  loadActions.reloads['clips:book'] = reloadBook
+  const cacheUpdate = vi.fn()
+  loadActions.cacheUpdate = cacheUpdate
+  api.connectors.mockResolvedValue({ connectors: [] })
+  let finish
+  api.saveClippingNote.mockImplementation(() => new Promise((resolve) => { finish = resolve }))
+  const view = render(<Book session={{}} book={book} books={[book, otherBook]} onChange={vi.fn()} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Edit note' }))
+  fireEvent.change(screen.getByRole('textbox', { name: 'Your note' }), { target: { value: 'Saved for A' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+  view.rerender(<Book session={{}} book={otherBook} books={[book, otherBook]} onChange={vi.fn()} />)
+  view.rerender(<Book session={{}} book={book} books={[book, otherBook]} onChange={vi.fn()} />)
+  finish({ note: 'Saved for A', revision: 2 })
+  await waitFor(() => expect(reloadBook).toHaveBeenCalledOnce())
+  expect(cacheUpdate).toHaveBeenCalledWith('clips:book', expect.any(Function))
+  delete loads['clips:book']; delete loads['clips:other']; delete loadActions.reloads['clips:book']; loadActions.cacheUpdate = null
+})
+
+it('keeps a second inline note editor open when the first save completes', async () => {
+  loads['clips:book'] = [
+    { id: 'one', text: 'First passage', note: 'First note', revision: 1, created_at: 1 },
+    { id: 'two', text: 'Second passage', note: 'Second note', revision: 1, created_at: 1 },
+  ]
+  let finish
+  api.saveClippingNote.mockImplementation(() => new Promise((resolve) => { finish = resolve }))
+  render(<Book session={{}} book={book} books={[book]} onChange={vi.fn()} />)
+  fireEvent.click(screen.getAllByRole('button', { name: 'Edit note' })[0])
+  fireEvent.change(screen.getByRole('textbox', { name: 'Your note' }), { target: { value: 'Saved first' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Edit note' }))
+  const second = screen.getByRole('textbox', { name: 'Your note' })
+  expect(second.value).toBe('Second note')
+  await act(async () => finish({ note: 'Saved first', revision: 2 }))
+  expect(screen.getByRole('textbox', { name: 'Your note' }).value).toBe('Second note')
+  delete loads['clips:book']
+})
+
+it('keeps a reopened editor for the same clipping when an earlier save completes', async () => {
+  loads['clips:book'] = [
+    { id: 'one', text: 'First passage', note: 'First note', revision: 1, created_at: 1 },
+    { id: 'two', text: 'Second passage', note: 'Second note', revision: 1, created_at: 1 },
+  ]
+  let finish
+  api.saveClippingNote.mockImplementation(() => new Promise((resolve) => { finish = resolve }))
+  render(<Book session={{}} book={book} books={[book]} onChange={vi.fn()} />)
+  fireEvent.click(screen.getAllByRole('button', { name: 'Edit note' })[0])
+  fireEvent.change(screen.getByRole('textbox', { name: 'Your note' }), { target: { value: 'Saved first' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Edit note' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Edit note' }))
+  fireEvent.change(screen.getByRole('textbox', { name: 'Your note' }), { target: { value: 'New draft' } })
+  await act(async () => finish({ note: 'Saved first', revision: 2 }))
+  expect(screen.getByRole('textbox', { name: 'Your note' }).value).toBe('New draft')
+  delete loads['clips:book']
+})
+
+it('shows a clipping note below its attribution on the book page', () => {
+  loads['clips:book'] = [{ id: 'one', text: 'A passage', note: 'My note', revision: 4, created_at: 1,
+    source: { kind: 'article', title: 'Harbour watch', feed: 'Harbour Journal' } }]
+  render(<Book session={{}} book={book} books={[book]} onChange={vi.fn()} />)
+  const credit = screen.getByText('Harbour watch — Harbour Journal · via CrossPaper')
+  expect(credit.compareDocumentPosition(screen.getByText('My note')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  const pencil = screen.getByRole('button', { name: 'Edit note' })
+  expect(pencil.textContent).toBe('Edit note')
+  expect(screen.getByText('My note').closest('div').contains(pencil)).toBe(true)
+  delete loads['clips:book']
+})
+
+it('offers the note as an option when sharing a clipping that has one', () => {
+  render(<ClipShare session={{}} book={book} clip={{ id: 'one', text: 'A passage', note: 'My note' }} onClose={vi.fn()} />)
+  expect(screen.getByRole('button', { name: 'Include note' })).toBeTruthy()
+})
 
 it('syncs just this book, disables repeat clicks and refreshes its details', async () => {
   loads['matches book'] = [{ id: 'bookorbit', name: 'BookOrbit', matched: true, sync: { read: true, write: true, enabled: true } }]

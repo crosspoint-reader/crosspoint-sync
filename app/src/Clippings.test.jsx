@@ -2,11 +2,12 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 vi.hoisted(() => { window.scrollTo = vi.fn(); window.matchMedia = vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) })
-vi.mock('./api.js', () => ({ isApp: false, cached: { clippings: () => null }, api: { allClippings: vi.fn(), connectors: vi.fn(), addMicroblogClipping: vi.fn(), microblogClippingPosts: vi.fn(), recreateMicroblogPost: vi.fn(), microblogDestinations: vi.fn() } }))
+vi.mock('./api.js', () => ({ isApp: false, cached: { clippings: () => null }, api: { allClippings: vi.fn(), clippings: vi.fn(), connectors: vi.fn(), addMicroblogClipping: vi.fn(), microblogClippingPosts: vi.fn(), recreateMicroblogPost: vi.fn(), microblogDestinations: vi.fn(), saveClippingNote: vi.fn() } }))
 vi.mock('./tabbar.js', () => ({ useSheet() {}, useNativeBack() {}, useNativeButton() {} }))
 vi.mock('./ui.jsx', async (original) => ({ ...await original(), Cover: () => null }))
 import Clippings from './Clippings.jsx'
 import { api } from './api.js'
+import { LoadCacheProvider, useLoad } from './ui.jsx'
 
 const session = { server: 'https://sync.test', username: 'reader', key: 'secret' }
 const books = [{ document: 'book', title: 'Test book', author: 'An author', cover_url: '/cover.jpg' }]
@@ -18,8 +19,220 @@ beforeEach(() => {
   api.microblogClippingPosts.mockResolvedValue({ items: [] })
   api.recreateMicroblogPost.mockResolvedValue({ queued: true })
   api.microblogDestinations.mockResolvedValue({ items: [{ uid: 'https://first.micro.blog/', name: 'Previous' }, { uid: 'https://new.micro.blog/', name: 'New' }], selected: 'https://new.micro.blog/' })
+  api.saveClippingNote.mockResolvedValue({ note: 'My thought', revision: 2 })
 })
 afterEach(() => { cleanup(); vi.clearAllMocks() })
+
+it('recovers a clipping list with no saved copy after a note save invalidates its read', async () => {
+  vi.useFakeTimers()
+  try {
+    const stale = Object.assign(new Error('Reading data changed while loading'), { stale: true })
+    api.allClippings.mockRejectedValueOnce(stale)
+      .mockResolvedValueOnce([{ id: 'one', document: 'book', text: 'Fresh passage', created_at: 1 }])
+    render(<LoadCacheProvider><Clippings session={session} books={books} /></LoadCacheProvider>)
+    await act(async () => {})
+    expect(screen.getByText('Reading data changed while loading')).toBeTruthy()
+    await act(async () => vi.advanceTimersByTimeAsync(1000))
+    expect(screen.getAllByText('Fresh passage')).toHaveLength(2)
+    expect(screen.queryByText('Reading data changed while loading')).toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('adds a note to a clipping and refreshes both copies of it', async () => {
+  api.allClippings.mockResolvedValueOnce([{ id: 'one', document: 'book', text: 'A passage', note: null, revision: 1, created_at: 1 }])
+    .mockResolvedValue([{ id: 'one', document: 'book', text: 'A passage', note: 'My thought', revision: 2, created_at: 1 }])
+  render(<Clippings session={session} books={books} />)
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Add a note' }))[0])
+  expect(screen.getByPlaceholderText('What stood out to you? Add a thought, make a connection, ask a question, or write down something you want to remember')).toBeTruthy()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.getByRole('textbox', { name: 'Your note' }).closest('article')).toBeTruthy()
+  expect(screen.getAllByRole('button', { name: 'Add a note' })).toHaveLength(1)
+  fireEvent.change(screen.getByRole('textbox', { name: 'Your note' }), { target: { value: 'My thought' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+  await waitFor(() => expect(api.saveClippingNote).toHaveBeenCalledWith(session, 'book', 'one', 'My thought', 1))
+  await waitFor(() => expect(screen.getAllByText('My thought')).toHaveLength(2))
+})
+
+it('updates a book memo after a note is saved from the hub', async () => {
+  api.clippings.mockResolvedValueOnce([{ id: 'one', text: 'A passage', note: 'Old note', revision: 1, created_at: 1 }])
+    .mockImplementation(() => new Promise(() => {}))
+  api.allClippings.mockResolvedValue([{ id: 'one', document: 'book', text: 'A passage', note: 'Old note', revision: 1, created_at: 1 }])
+  api.saveClippingNote.mockResolvedValue({ note: 'New note', revision: 2 })
+  function BookMemo() {
+    const [items] = useLoad(() => api.clippings(session, 'book'), [session], 'clips:book')
+    return <div>{items?.[0]?.note ?? 'Loading book memo'}</div>
+  }
+  const view = render(<LoadCacheProvider><BookMemo /></LoadCacheProvider>)
+  await screen.findByText('Old note')
+  view.rerender(<LoadCacheProvider><Clippings session={session} books={books} /></LoadCacheProvider>)
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Edit note' }))[0])
+  fireEvent.change(screen.getByRole('textbox', { name: 'Your note' }), { target: { value: 'New note' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+  await waitFor(() => expect(screen.getAllByText('New note')).toHaveLength(2))
+  view.rerender(<LoadCacheProvider><BookMemo /></LoadCacheProvider>)
+  expect(screen.getByText('New note')).toBeTruthy()
+})
+
+it('updates the active book when a hub save completes after navigation', async () => {
+  const old = { id: 'one', document: 'book', text: 'A passage', note: 'Old note', revision: 1, created_at: 1 }
+  api.allClippings.mockResolvedValue([old])
+  api.clippings.mockResolvedValue([{ ...old }])
+  let finishSave
+  api.saveClippingNote.mockImplementation(() => new Promise((resolve) => { finishSave = resolve }))
+  function BookMemo() {
+    const [items] = useLoad(() => api.clippings(session, 'book'), [session], 'clips:book')
+    return <div>{items?.[0]?.note ?? 'Loading book memo'}</div>
+  }
+  const view = render(<LoadCacheProvider><Clippings session={session} books={books} /></LoadCacheProvider>)
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Edit note' }))[0])
+  fireEvent.change(screen.getByRole('textbox', { name: 'Your note' }), { target: { value: 'New note' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+  await waitFor(() => expect(api.saveClippingNote).toHaveBeenCalled())
+  view.rerender(<LoadCacheProvider><BookMemo /></LoadCacheProvider>)
+  await screen.findByText('Old note')
+  await act(async () => finishSave({ note: 'New note', revision: 2 }))
+  expect(screen.getByText('New note')).toBeTruthy()
+})
+
+it('closes an unsaved inline note field without changing the clipping', async () => {
+  render(<Clippings session={session} books={books} />)
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Add a note' }))[0])
+  fireEvent.change(screen.getByRole('textbox', { name: 'Your note' }), { target: { value: 'Draft' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+  expect(screen.queryByRole('textbox', { name: 'Your note' })).toBeNull()
+  expect(screen.getAllByRole('button', { name: 'Add a note' })).toHaveLength(2)
+  expect(api.saveClippingNote).not.toHaveBeenCalled()
+})
+
+it('does not treat a long press inside the note field as a clipping deletion', async () => {
+  render(<Clippings session={session} books={books} />)
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Add a note' }))[0])
+  const field = screen.getByRole('textbox', { name: 'Your note' })
+  vi.useFakeTimers()
+  try {
+    fireEvent.pointerDown(field, { pointerType: 'touch' })
+    await act(async () => vi.advanceTimersByTime(600))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  } finally {
+    fireEvent.pointerUp(field, { pointerType: 'touch' })
+    vi.useRealTimers()
+  }
+})
+
+it('edits and clears an existing note without losing text after a failed save', async () => {
+  api.allClippings.mockResolvedValue([{ id: 'one', document: 'book', text: 'A passage', note: 'Old note', revision: 1, created_at: 1 }])
+  api.saveClippingNote.mockRejectedValueOnce(new Error('Connection lost')).mockResolvedValue({ note: null, revision: 2 })
+  render(<Clippings session={session} books={books} />)
+  const pencil = (await screen.findAllByRole('button', { name: 'Edit note' }))[0]
+  expect(pencil.textContent).toBe('Edit note')
+  expect(pencil.closest('div').textContent).toContain('Old note')
+  fireEvent.click(pencil)
+  const input = screen.getByRole('textbox', { name: 'Your note' })
+  expect(input.value).toBe('Old note')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  fireEvent.change(input, { target: { value: '' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+  expect((await screen.findByRole('alert')).textContent).toContain('Connection lost')
+  expect(input.value).toBe('')
+  fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+  await waitFor(() => expect(api.saveClippingNote).toHaveBeenLastCalledWith(session, 'book', 'one', null, 1))
+})
+
+it('shows the saved note even if the refresh fails', async () => {
+  api.allClippings.mockResolvedValueOnce([{ id: 'one', document: 'book', text: 'A passage', note: null, revision: 1, created_at: 1 }])
+    .mockRejectedValue(new Error('offline'))
+  render(<Clippings session={session} books={books} />)
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Add a note' }))[0])
+  fireEvent.change(screen.getByRole('textbox', { name: 'Your note' }), { target: { value: 'My thought' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+  await waitFor(() => expect(screen.getAllByText('My thought')).toHaveLength(2))
+})
+
+it('keeps a newer visible clipping when an older save response arrives late', async () => {
+  api.allClippings.mockResolvedValueOnce([{ id: 'one', document: 'book', text: 'A passage', note: 'Original', revision: 1, created_at: 1 }])
+    .mockResolvedValue([{ id: 'one', document: 'book', text: 'A passage', note: 'Newer', revision: 3, created_at: 1 }])
+  let finishSave
+  api.saveClippingNote.mockImplementationOnce(() => new Promise((resolve) => { finishSave = resolve }))
+  const view = render(<Clippings session={session} books={books} />)
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Edit note' }))[0])
+  fireEvent.change(screen.getByRole('textbox', { name: 'Your note' }), { target: { value: 'Delayed' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+  view.rerender(<Clippings session={session} books={[...books]} />)
+  await screen.findAllByText('Newer')
+  await act(async () => finishSave({ note: 'Delayed', revision: 2 }))
+  expect(screen.getAllByText('Newer')).toHaveLength(2)
+  expect(screen.queryByText('Delayed')).toBeNull()
+})
+
+it('reviews the latest saved note after a conflict while keeping the draft', async () => {
+  api.allClippings.mockResolvedValue([{ id: 'one', document: 'book', text: 'A passage', note: 'Original', revision: 1, created_at: 1 }])
+  api.saveClippingNote.mockRejectedValueOnce(Object.assign(new Error('Clipping changed'), { status: 409 }))
+    .mockResolvedValueOnce({ note: 'My draft', revision: 4 })
+  api.clippings.mockResolvedValue([{ id: 'one', note: 'Someone else wrote this', revision: 3 }])
+  render(<Clippings session={session} books={books} />)
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Edit note' }))[0])
+  fireEvent.change(screen.getByRole('textbox', { name: 'Your note' }), { target: { value: 'My draft' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+  await screen.findByRole('alert')
+  fireEvent.click(screen.getByRole('button', { name: 'Review latest note' }))
+  await screen.findByText(/Latest saved note: Someone else wrote this/)
+  expect(api.clippings).toHaveBeenCalledWith(session, 'book', { requireOnline: true })
+  expect(screen.getByRole('textbox', { name: 'Your note' }).value).toBe('My draft')
+  fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+  await waitFor(() => expect(api.saveClippingNote).toHaveBeenLastCalledWith(session, 'book', 'one', 'My draft', 3))
+})
+
+it('can review the current note after a save response is lost', async () => {
+  api.allClippings.mockResolvedValue([{ id: 'one', document: 'book', text: 'A passage', note: 'Original', revision: 1, created_at: 1 }])
+  api.saveClippingNote.mockRejectedValueOnce(new Error('Connection lost'))
+  api.clippings.mockResolvedValue([{ id: 'one', note: 'My draft', revision: 2 }])
+  render(<Clippings session={session} books={books} />)
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Edit note' }))[0])
+  fireEvent.change(screen.getByRole('textbox', { name: 'Your note' }), { target: { value: 'My draft' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+  await screen.findByRole('alert')
+  fireEvent.click(screen.getByRole('button', { name: 'Review latest note' }))
+  await screen.findByText(/Latest saved note: My draft/)
+  expect(screen.getByRole('textbox', { name: 'Your note' }).value).toBe('My draft')
+})
+
+it('deletes a note confirmed by review after its save response was lost', async () => {
+  api.allClippings.mockResolvedValue([{ id: 'one', document: 'book', text: 'A passage', note: null, revision: 1, created_at: 1 }])
+  api.saveClippingNote.mockRejectedValueOnce(new Error('Connection lost'))
+    .mockResolvedValueOnce({ note: null, revision: 3 })
+  api.clippings.mockResolvedValue([{ id: 'one', note: 'Saved despite disconnect', revision: 2 }])
+  render(<Clippings session={session} books={books} />)
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Add a note' }))[0])
+  fireEvent.change(screen.getByRole('textbox', { name: 'Your note' }), { target: { value: 'Saved despite disconnect' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+  await screen.findByRole('alert')
+  fireEvent.click(screen.getByRole('button', { name: 'Review latest note' }))
+  await screen.findByText(/Latest saved note: Saved despite disconnect/)
+  fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+  await waitFor(() => expect(api.saveClippingNote).toHaveBeenLastCalledWith(session, 'book', 'one', null, 2))
+})
+
+it('requires a fresh review before deleting after another uncertain save', async () => {
+  api.allClippings.mockResolvedValue([{ id: 'one', document: 'book', text: 'A passage', note: null, revision: 1, created_at: 1 }])
+  api.saveClippingNote.mockRejectedValue(new Error('Connection lost'))
+  api.clippings.mockResolvedValueOnce([{ id: 'one', note: null, revision: 1 }])
+    .mockResolvedValueOnce([{ id: 'one', note: 'Saved on retry', revision: 2 }])
+  render(<Clippings session={session} books={books} />)
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Add a note' }))[0])
+  fireEvent.change(screen.getByRole('textbox', { name: 'Your note' }), { target: { value: 'Saved on retry' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+  await screen.findByRole('alert')
+  fireEvent.click(screen.getByRole('button', { name: 'Review latest note' }))
+  await screen.findByText(/Latest saved note: \(empty\)/)
+  fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+  await screen.findByRole('alert')
+  expect(screen.getByRole('button', { name: 'Delete' }).disabled).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Review latest note' }))
+  await screen.findByText(/Latest saved note: Saved on retry/)
+  expect(screen.getByRole('button', { name: 'Delete' }).disabled).toBe(false)
+})
 
 it('credits CrossPaper in Markdown while leaving book clipping export unchanged', async () => {
   const copy = vi.fn().mockResolvedValue()
@@ -33,11 +246,15 @@ it('credits CrossPaper in Markdown while leaving book clipping export unchanged'
   expect(ordinary).not.toContain('via CrossPaper')
   view.unmount()
   copy.mockClear()
-  api.allClippings.mockResolvedValue([{ ...clipping, source: { kind: 'article', title: 'Harbour watch', feed: 'Harbour Journal' } }])
+  api.allClippings.mockResolvedValue([{ ...clipping, note: 'My note', source: { kind: 'article', title: 'Harbour watch', feed: 'Harbour Journal' } }])
   render(<Clippings session={session} books={books} />)
+  const credit = await screen.findAllByText(/Harbour watch — Harbour Journal · via CrossPaper/)
+  const note = screen.getAllByText('My note')[0]
+  expect(credit[0].compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(credit[0].closest('article').textContent.match(/via CrossPaper/g)).toHaveLength(1)
   fireEvent.click(await screen.findByRole('button', { name: 'Copy Markdown' }))
   await waitFor(() => expect(copy).toHaveBeenCalledOnce())
-  expect(copy.mock.calls[0][0]).toContain('Harbour watch — Harbour Journal · via CrossPaper')
+  expect(copy.mock.calls[0][0]).toContain('Harbour watch — Harbour Journal · via CrossPaper\nMy note')
 })
 
 it('shows the action on both daily and book clippings with configured Micro.blog', async () => {
@@ -199,4 +416,13 @@ it('searches clipping text, not book title or author', async () => {
   expect(screen.getByText('No clippings match')).toBeTruthy()
   fireEvent.change(search, { target: { value: 'my note' } })
   expect(screen.queryByText('No clippings match')).toBeNull()
+})
+
+it('deletes a saved note from the editor', async () => {
+  api.allClippings.mockResolvedValue([{ id: 'one', document: 'book', text: 'A passage', note: 'Old note', revision: 1, created_at: 1 }])
+  api.saveClippingNote.mockResolvedValue({ note: null, revision: 2 })
+  render(<Clippings session={session} books={books} />)
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Edit note' }))[0])
+  fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+  await waitFor(() => expect(api.saveClippingNote).toHaveBeenCalledWith(session, 'book', 'one', null, 1))
 })

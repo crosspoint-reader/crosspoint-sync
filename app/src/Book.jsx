@@ -5,6 +5,7 @@ import { renderCard, renderProgressCard } from './shareCard.js'
 import { crossPaperCredit } from './crossPaperAttribution.js'
 import { isPace, moodEmoji } from './moods.js'
 import ShareSheet from './ShareSheet.jsx'
+import ClippingNoteEditor, { AddNote, SavedNote } from './ClippingNoteEditor.jsx'
 import { useNativeBack, useNativeButton } from './tabbar.js'
 import SpotifyCard from './SpotifyCard.jsx'
 import AbsCard from './AbsCard.jsx'
@@ -228,7 +229,7 @@ function Stats({ session, doc, aliases, activity: a, wide = false, revision = 0 
 
 // A clipping's share card: the quote with its book's cover, title and author.
 export function ClipShare({ session, book, clip, onClose }) {
-  const meta = { quote: clip.text, title: book.title || book.filename || 'Untitled book', author: book.author, chapter: clip.chapter, ...(clip.source ? { source: clip.source } : {}) }
+  const meta = { quote: clip.text, title: book.title || book.filename || 'Untitled book', author: book.author, chapter: clip.chapter, note: clip.note, ...(clip.source ? { source: clip.source } : {}) }
   return (
     <ShareSheet
       heading="Share clipping"
@@ -236,9 +237,9 @@ export function ClipShare({ session, book, clip, onClose }) {
       meta={meta}
       renderKey={clip.id}
       onClose={onClose}
-      render={async () => {
+      render={async (sharedMeta) => {
         const coverUrl = book.cover_url ?? (await api.cover(session, book.document).then((r) => r.url, () => null))
-        return renderCard({ ...meta, coverUrl })
+        return renderCard({ ...sharedMeta, coverUrl })
       }}
     />
   )
@@ -389,9 +390,21 @@ export function DeleteClip({ session, clip, document, onDone, onClose }) {
 }
 
 function Clippings({ session, book, revision = 0 }) {
-  const [items, error, reload] = useLoad(() => api.clippings(session, book.document), [session, book.document, revision], `clips:${book.document}`)
+  const [items, error, reload, , , , updateMemo] = useLoad(() => api.clippings(session, book.document), [session, book.document, revision], `clips:${book.document}`, undefined, { retries: 2 })
+  const activeDocument = useRef(book.document)
+  activeDocument.current = book.document
   const [sharing, setSharing] = useState(null)
   const [deleting, setDeleting] = useState(null)
+  const [editing, setEditing] = useState(null)
+  const editSequence = useRef(0)
+  const openNoteEditor = (clip) => setEditing({ ...clip, document: book.document, instance: ++editSequence.current })
+  const savedNote = (saved, clip) => {
+    const applySaved = (current) => current?.map((item) => item.id === clip.id && (item.revision ?? 0) <= (saved.revision ?? 0) ? { ...item, ...saved } : item)
+    updateMemo?.(`clips:${clip.document}`, applySaved)
+    if (clip.document === activeDocument.current) reload()
+    updateMemo?.(`clippings:${session.username}`, (current) => current?.map((item) => item.id === clip.id && item.document === clip.document && (item.revision ?? 0) <= (saved.revision ?? 0) ? { ...item, ...saved } : item))
+    setEditing((current) => current?.instance === clip.instance ? null : current)
+  }
   if (error) return <ErrorNote error={error} />
   if (!items) return <Spinner />
   if (!items.length) {
@@ -413,24 +426,27 @@ function Clippings({ session, book, revision = 0 }) {
       {chapters.map(({ chapter, clips }) => (
         <div key={clips[0].id}>
           {chapter && <p className="mt-5 mb-2 text-sm font-medium text-stone-500">{chapter}</p>}
-          <div className="space-y-3 md:grid md:grid-cols-2 md:gap-x-8 md:space-y-0">
+          <div className="grid gap-4 md:grid-cols-2 md:gap-5">
             {clips.map((c) => (
-              <article key={c.id} className="group relative border-b border-stone-200 py-5 md:pr-8 pointer-coarse:select-none [-webkit-touch-callout:none]" {...hold(() => setDeleting(c))}>
+              <article key={c.id} className="group relative flex flex-col rounded-xl bg-surface shadow-sm ring-1 ring-stone-950/10 pointer-coarse:select-none [-webkit-touch-callout:none]" {...hold(() => setDeleting(c))}>
                 <ClipMenu onDelete={() => setDeleting(c)} />
+                <div className="px-5 pt-5 pb-2 md:pr-10">
                 <blockquote className="font-display text-lg/relaxed text-stone-800">
                   {c.text}
                 </blockquote>
-                {c.note && <p className="mt-3 font-hand text-lg/6 text-brand-700">{c.note}</p>}
                 {c.source && <p className="mt-2 text-xs text-stone-500">{crossPaperCredit(c.source)}</p>}
                 <div className="mt-2 flex items-center justify-between">
-                  <button
-                    onClick={() => setSharing(c)}
-                    className="-ml-2 flex h-9 items-center gap-1.5 rounded-full px-2 text-sm font-medium text-brand-600 active:bg-stone-100"
-                    aria-label="Share clipping"
-                  >
-                    <ShareIcon className="size-4" /> Share
-                  </button>
+                  <div className="flex items-center gap-3">
+                    <button onClick={() => setSharing(c)} className="-ml-2 flex h-9 items-center gap-1.5 rounded-full px-2 text-sm font-medium text-brand-600 active:bg-stone-100" aria-label="Share clipping">
+                      <ShareIcon className="size-4" /> Share
+                    </button>
+                  </div>
                   <p className="text-xs text-stone-500">{date(c.created_at)}</p>
+                </div>
+                </div>
+                <div className="mt-auto">
+                  {editing?.id === c.id && editing.document === book.document ? <ClippingNoteEditor key={editing.instance} session={session} clip={editing} onClose={() => setEditing((current) => current?.instance === editing.instance ? null : current)} onDone={(saved) => savedNote(saved, editing)} />
+                    : c.note ? <SavedNote note={c.note} onEdit={() => openNoteEditor(c)} /> : <AddNote onClick={() => openNoteEditor(c)} />}
                 </div>
               </article>
             ))}

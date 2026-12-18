@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ACCOUNT_TABLES } from '../src/models/account-data.js';
+import { md5Hex } from '../src/auth/password.js';
+import { adoptFilenameTwin } from '../src/models/merge.js';
 import { seedStatsCounters } from '../src/models/stats-counters.js';
 import { DOC, makeTestApp, registerUser } from './helpers.js';
 
@@ -13,6 +15,8 @@ async function seed(s: Awaited<ReturnType<typeof fixture>>) {
   await s.app.request('/syncs/progress', { method: 'PUT', headers: s.headers, body: JSON.stringify({ document: DOC, device_id: 'reader', progress: '/body/p[2]', percentage: 0.4, metadata: { title: '日本語', authors: 'Author', filename: 'book.epub' } }) });
   s.db.prepare('INSERT INTO bookmarks (user_id, document, id, updated_at) VALUES (?, ?, ?, 12)').run(s.id, DOC, 'bookmark');
   s.db.prepare('INSERT INTO clippings (user_id, document, id, text, updated_at) VALUES (?, ?, ?, ?, 12)').run(s.id, DOC, 'clip', 'A highlight');
+  s.db.prepare('INSERT INTO clipping_document_watermarks (user_id, document, timestamp) VALUES (?, ?, 14)')
+    .run(s.id, DOC);
   s.db.prepare('INSERT INTO stats_device_day VALUES (?, ?, ?, ?, ?)').run(s.id, 'reader', '2026-10-01', 123, 12);
   s.db.prepare('INSERT INTO stats_device_book_day VALUES (?, ?, ?, ?, ?, ?)').run(s.id, 'reader', DOC, '2026-10-01', 123, 12);
   s.db.prepare('INSERT INTO stats_device_global VALUES (?, ?, ?, ?, ?)').run(s.id, 'reader', 'Reader', '{"total_reading_time":123}', 12);
@@ -28,6 +32,67 @@ const archiveOf = async (s: Awaited<ReturnType<typeof fixture>>) => (await s.app
 const restore = (s: Awaited<ReturnType<typeof fixture>>, archive: unknown, mode = 'empty') => s.app.request('/api/v1/account/import', { method: 'POST', headers: s.headers, body: JSON.stringify({ archive, mode }) });
 
 describe('account migration', () => {
+  it('accepts older archives without separated clipping watermarks', async () => {
+    const source = await fixture();
+    await seed(source);
+    const archive = await archiveOf(source);
+    delete archive.data.clipping_document_watermarks;
+    const target = await fixture();
+    expect((await restore(target, archive)).status).toBe(200);
+    expect(target.db.prepare('SELECT COUNT(*) AS n FROM clipping_document_watermarks WHERE user_id = ?')
+      .get(target.id)).toMatchObject({ n: 0 });
+    source.db.close(); target.db.close();
+  });
+
+  it('rebases imported note versions without exhausting the shared clipping clock', async () => {
+    const server = await fixture();
+    await seed(server);
+    server.db.prepare(`UPDATE clippings SET note = 'Imported note', web_note_override = 1,
+      web_note_revision = ? WHERE user_id = ? AND document = ? AND id = 'clip'`)
+      .run(Number.MAX_SAFE_INTEGER - 2, server.id, DOC);
+    const archive = await archiveOf(server);
+    const other = await registerUser(server.app);
+    const otherId = server.db.prepare('SELECT id FROM users WHERE username = ?').get(other.username)!.id as number;
+    const target = { ...server, ...other, id: otherId };
+    expect((await restore(target, archive)).status).toBe(200);
+    expect((server.db.prepare('SELECT revision FROM clipping_sync_clock').get() as { revision: number }).revision).toBeLessThan(100);
+    const read = async () => (await (await server.app.request(`/api/v1/clippings/${DOC}`, { headers: server.headers })).json()).items[0];
+    for (let i = 0; i < 3; i++) {
+      const before = await read();
+      const saved = await server.app.request(`/api/v1/clippings/${DOC}/clip`, {
+        method: 'PATCH', headers: server.headers,
+        body: JSON.stringify({ note: `Fresh note ${i}`, revision: before.revision }),
+      });
+      expect(saved.status).toBe(200);
+    }
+    expect((await read()).note).toBe('Fresh note 2');
+    server.db.close();
+  });
+
+  it('keeps a post-restore web note newer than protected notes from the archive', async () => {
+    const source = await fixture();
+    await seed(source);
+    const alias = md5Hex('book.epub');
+    source.db.prepare(`UPDATE clippings SET note = 'Canonical old', web_note_override = 1,
+      web_note_revision = 100 WHERE user_id = ? AND document = ? AND id = 'clip'`).run(source.id, DOC);
+    source.db.prepare(`INSERT INTO clippings
+      (user_id, document, id, text, note, web_note_override, web_note_revision, updated_at)
+      VALUES (?, ?, 'clip', 'A highlight', 'Alias old', 1, 102, 1)`).run(source.id, alias);
+    const archive = await archiveOf(source);
+    const target = await fixture();
+    expect((await restore(target, archive)).status).toBe(200);
+    const before = await (await target.app.request(`/api/v1/clippings/${DOC}`, { headers: target.headers })).json();
+    const saved = await target.app.request(`/api/v1/clippings/${DOC}/clip`, {
+      method: 'PATCH', headers: target.headers,
+      body: JSON.stringify({ note: 'New web note', revision: before.items[0].revision }),
+    });
+    expect(saved.status).toBe(200);
+    expect(adoptFilenameTwin(target.db, target.id, alias, 'book.epub', 1)).toBe(DOC);
+    const after = await (await target.app.request(`/api/v1/clippings/${DOC}`, { headers: target.headers })).json();
+    expect(after.items[0].note).toBe('New web note');
+    source.db.close(); target.db.close();
+  });
+
   it('round trips clipping credit and clears temporary delivery snapshots on replacement', async () => {
     const source = await fixture();
     source.db.prepare('INSERT INTO clippings(user_id,document,id,text,source_document,source_json,updated_at) VALUES(?,?,?,?,?,?,1)')

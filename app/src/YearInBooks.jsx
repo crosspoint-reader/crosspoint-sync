@@ -320,7 +320,7 @@ function NativeButton({ id, onClick, onSelect, ...options }) {
 
 export default function YearInBooks({ session, books, activity, summary, notice }) {
   const includeCrossPaper = useIncludeCrossPaperInFinishedBooks(session)
-  const [clippings] = useLoad(() => api.allClippings(session, books), [session, books], `clippings:${session.username}`, () => cached.clippings(session))
+  const [clippings] = useLoad(() => api.allClippings(session, books), [session, books], `clippings:${session.username}`, () => cached.clippings(session), { retries: 2 })
   const years = useMemo(() => {
     const info = new Map(books.map((b) => [b.document, b]))
     const ys = new Set(countedFinishes(activity, info, includeCrossPaper).map((b) => new Date(b.finished_at * 1000).getFullYear()))

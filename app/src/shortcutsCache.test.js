@@ -108,6 +108,13 @@ it('makes complete legacy per-book caches available offline without inventing fr
   await flush()
   expect(snapshot().clippings.items).toMatchObject([{ id: 'legacy', cachedAt: null }])
 })
+it('requires a live clipping read when reviewing a note conflict', async () => {
+  http.mockResolvedValueOnce(response({ items: [{ id: 'one', note: 'old', revision: 1 }], more: false }))
+  await api.clippings(session, 'one')
+  http.mockRejectedValue(new Error('offline'))
+  await expect(api.clippings(session, 'one', { requireOnline: true })).rejects.toThrow('offline')
+  expect(await api.clippings(session, 'one')).toMatchObject([{ note: 'old', revision: 1 }])
+})
 it('does not republish old clippings after logout', async () => {
   let resolve
   http.mockReturnValueOnce(new Promise((r) => { resolve = r }))
@@ -297,6 +304,48 @@ it('retains clipping caches when a server deletion fails', async () => {
   await expect(api.deleteClipping(session, 'one', 'keep')).rejects.toThrow('offline')
   await flush()
   expect(snapshot()).toEqual(before)
+})
+it('updates both cached clipping views after a successful note edit', async () => {
+  http.mockResolvedValueOnce(response({ items: [{ document: 'one', id: 'keep', text: 'Saved', note: null, revision: 1 }] }))
+  await api.allClippings(session, [book])
+  http.mockResolvedValueOnce(response({ items: [{ id: 'keep', text: 'Saved', note: null, revision: 1 }], more: false }))
+  await api.clippings(session, 'one')
+  http.mockResolvedValueOnce(response({ note: 'New note', revision: 2 }))
+  await api.saveClippingNote(session, 'one', 'keep', 'New note', 1)
+  expect(http.mock.calls.at(-1)[1]).toMatchObject({ method: 'PATCH', body: JSON.stringify({ note: 'New note', revision: 1 }) })
+  http.mockRejectedValue(new Error('offline'))
+  expect((await api.clippings(session, 'one'))[0].note).toBe('New note')
+  expect((await api.allClippings(session, [book]))[0].note).toBe('New note')
+})
+it('keeps a newer clipping cache when an older PATCH response arrives late', async () => {
+  http.mockResolvedValueOnce(response({ items: [{ document: 'one', id: 'keep', text: 'Saved', note: 'Original', revision: 1 }] }))
+  await api.allClippings(session, [book])
+  http.mockResolvedValueOnce(response({ items: [{ id: 'keep', text: 'Saved', note: 'Original', revision: 1 }], more: false }))
+  await api.clippings(session, 'one')
+  let finishSave
+  http.mockImplementationOnce(() => new Promise((resolve) => { finishSave = resolve }))
+  const saving = api.saveClippingNote(session, 'one', 'keep', 'Delayed', 1)
+  http.mockResolvedValueOnce(response({ items: [{ document: 'one', id: 'keep', text: 'Saved', note: 'Newer', revision: 3 }] }))
+  await api.allClippings(session, [book])
+  http.mockResolvedValueOnce(response({ items: [{ id: 'keep', text: 'Saved', note: 'Newer', revision: 3 }], more: false }))
+  await api.clippings(session, 'one')
+  finishSave(response({ note: 'Delayed', revision: 2 }))
+  await saving
+  http.mockRejectedValue(new Error('offline'))
+  expect((await api.allClippings(session, [book]))[0]).toMatchObject({ note: 'Newer', revision: 3 })
+  expect((await api.clippings(session, 'one'))[0]).toMatchObject({ note: 'Newer', revision: 3 })
+})
+it('rejects a book clipping read started before a successful note edit', async () => {
+  let finishRead
+  http.mockReturnValueOnce(new Promise((resolve) => { finishRead = resolve }))
+  const pending = api.clippings(session, 'one')
+  const rejected = expect(pending).rejects.toMatchObject({ stale: true })
+  http.mockResolvedValueOnce(response({ note: 'New note', revision: 2 }))
+  await api.saveClippingNote(session, 'one', 'keep', 'New note', 1)
+  finishRead(response({ items: [{ id: 'keep', text: 'Saved', note: null, revision: 1 }], more: false }))
+  await rejected
+  http.mockResolvedValueOnce(response({ items: [{ id: 'keep', text: 'Saved', note: 'New note', revision: 2 }], more: false }))
+  expect(await api.clippings(session, 'one')).toMatchObject([{ note: 'New note', revision: 2 }])
 })
 it('does not republish the old account when its clipping deletion completes after switching accounts', async () => {
   let finishDelete

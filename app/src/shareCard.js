@@ -21,6 +21,7 @@ const C = {
   brand: '#3d6652',
   brandSoft: '#b3cfc2',
   brandRule: '#8fb9a6',
+  notePaper: '#e2ebe4',
 }
 
 async function loadImage(url, viaApp) {
@@ -48,6 +49,13 @@ function wrap(ctx, text, width) {
     if (line) lines.push(line)
   }
   return lines
+}
+
+function fitLine(ctx, line, width, forceEllipsis = false) {
+  if (!forceEllipsis && ctx.measureText(line).width <= width) return line
+  const parts = Array.from(graphemes.segment(line), ({ segment }) => segment)
+  while (parts.length && ctx.measureText(`${parts.join('')}…`).width > width) parts.pop()
+  return `${parts.join('').trimEnd()}…`
 }
 
 // Largest font size (68 down to 34) whose wrapped quote fits the box; beyond that, truncate.
@@ -78,9 +86,9 @@ function coverPlaceholder(ctx, x, y, w, h, title, r = 10) {
     .forEach((l, i) => ctx.fillText(l, x + 14, y + 38 + i * 28))
 }
 
-export async function renderCard({ quote, title, author, chapter, coverUrl, source }) {
+export async function renderCard({ quote, title, author, chapter, coverUrl, source, note }) {
   await Promise.all(
-    ['italic 400 48px Lora', '600 48px Lora', '500 34px "Inter Variable"', '500 40px Caveat', '400 24px "Geist Mono"'].map((f) =>
+    ['italic 400 48px Lora', '600 48px Lora', '500 34px "Inter Variable"', '500 40px Caveat', '500 30px Caveat', '400 24px "Geist Mono"'].map((f) =>
       document.fonts.load(f)
     )
   )
@@ -108,7 +116,8 @@ export async function renderCard({ quote, title, author, chapter, coverUrl, sour
 
   // The passage beside a green rule, with a big opening quote mark just above it.
   const top = 330
-  const bottom = H - 450
+  const hasNote = Boolean(note?.trim())
+  const bottom = H - (hasNote ? 620 : 450)
   const textX = PAD + 44
   const { size, lh, lines } = fitQuote(ctx, quote, W - textX - PAD, bottom - top)
   const blockH = lines.length * lh
@@ -121,6 +130,24 @@ export async function renderCard({ quote, title, author, chapter, coverUrl, sour
   ctx.fillRect(PAD, y0 + lh * 0.2, 5, blockH - lh * 0.1)
   ctx.fillStyle = C.ink
   lines.forEach((l, i) => ctx.fillText(l, textX, y0 + (i + 0.78) * lh))
+
+  // A note belongs to the passage, so it sits between the passage and the book.
+  if (hasNote) {
+    const noteTop = H - 580
+    ctx.fillStyle = C.notePaper
+    ctx.beginPath()
+    ctx.roundRect(PAD, noteTop, W - PAD * 2, 170, 14)
+    ctx.fill()
+    ctx.fillStyle = C.brand
+    ctx.font = '700 21px "Geist Mono"'
+    ctx.fillText('NOTE', PAD + 24, noteTop + 37)
+    ctx.fillStyle = C.ink
+    ctx.font = '600 36px "Inter Variable"'
+    const noteWidth = W - PAD * 2 - 48
+    const lines = wrap(ctx, note.trim(), noteWidth)
+    const shown = lines.slice(0, 2).map((line, index) => fitLine(ctx, line, noteWidth, index === 1 && lines.length > 2))
+    shown.forEach((line, i) => ctx.fillText(line, PAD + 24, noteTop + 88 + i * 43))
+  }
 
   // Book: cover, title, author, chapter.
   ctx.fillStyle = C.rule
@@ -176,7 +203,6 @@ export async function renderCard({ quote, title, author, chapter, coverUrl, sour
       ? `Kagi News${source.category ? ` · ${source.category}` : ''}` : source.feed
     ctx.fillText(wrap(ctx, `via CrossPaper · ${origin}`, tw)[0], tx, y + 35)
   }
-
   // Maker's mark.
   ctx.fillStyle = C.faint
   ctx.font = '500 26px "Inter Variable"'
@@ -216,7 +242,11 @@ const limitedSourceByline = (source, limit) => {
 export function shareText(meta, limit = Infinity) {
   // Stats and other non-quote cards bring their own text.
   if (meta.text) return meta.text.length > limit ? `${meta.text.slice(0, limit - 1).replace(/\s+\S*$/, '')}\u2026` : meta.text
-  const tail = `\u201D\n\u2014 ${meta.source && Number.isFinite(limit) ? limitedSourceByline(meta.source, Math.max(0, limit - 6)) : byline(meta)}`
+  const bylineTail = `\u201D\n\u2014 ${meta.source && Number.isFinite(limit) ? limitedSourceByline(meta.source, Math.max(0, limit - 6)) : byline(meta)}`
+  const note = meta.note?.trim() || ''
+  const noteRoom = Number.isFinite(limit) ? Math.max(0, limit - bylineTail.length - 5) : Infinity
+  const noteTail = note && noteRoom > 0 ? `\n\n${note.length > noteRoom ? `${note.slice(0, noteRoom - 1).trimEnd()}…` : note}` : ''
+  const tail = `\u201D${noteTail}${bylineTail.slice(1)}`
   const room = limit - tail.length - 1
   const quote = meta.quote.length > room ? `${meta.quote.slice(0, Math.max(0, room - 1)).replace(/\s+\S*$/, '')}\u2026` : meta.quote
   return `\u201C${quote}${tail}`
@@ -225,6 +255,7 @@ export function shareText(meta, limit = Infinity) {
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 
 function xPrefix(text, limit) {
+  if (limit <= 0) return ''
   const normalized = text.normalize()
   const result = parseTweet(normalized, { ...tweetConfigs.defaults, maxWeightedTweetLength: limit })
   if (result.weightedLength <= limit) return normalized
@@ -251,10 +282,45 @@ function clippingMarkdownForX(quote, attribution, limit) {
 }
 
 export function clippingMarkdown(meta, limit = Infinity, platformId) {
+  if (Number.isFinite(limit) && meta.note?.trim()) {
+    const note = meta.note.trim()
+    const measure = platformId === 'x'
+      ? (value) => parseTweet(value).weightedLength
+      : (value) => Array.from(graphemes.segment(value)).length
+    const withoutNote = { ...meta, note: null }
+    const addNote = (base) => {
+      const attributionAt = base.lastIndexOf('\n\n— ')
+      if (attributionAt < 0) return null
+      const beforeCredit = base.slice(0, attributionAt)
+      const credit = base.slice(attributionAt)
+      const withNote = (value) => `${beforeCredit}\n\n${value}${credit}`
+      const room = limit - measure(base) - measure('\n\n')
+      if (room <= 0) return null
+      if (measure(note) <= room) {
+        const candidate = withNote(note)
+        return measure(candidate) <= limit ? candidate : null
+      }
+      const excerpt = platformId === 'x'
+        ? xPrefix(note, room - measure('…'))
+        : Array.from(graphemes.segment(note), ({ segment }) => segment).slice(0, room - 1).join('')
+      if (!excerpt) return null
+      const candidate = withNote(`${excerpt.trimEnd()}…`)
+      return measure(candidate) <= limit ? candidate : null
+    }
+    const base = clippingMarkdown(withoutNote, limit, platformId)
+    const included = addNote(base)
+    if (included) return included
+    // Only shorten the passage when the full-limit draft has no room for a
+    // visible note excerpt. Keep the credit and reserve a short note preview.
+    const noteRoom = Math.min(measure(note), 24)
+    const shortened = clippingMarkdown(withoutNote, Math.max(0, limit - noteRoom - measure('\n\n')), platformId)
+    return addNote(shortened) ?? base
+  }
   const quote = meta.quote.trim().split(/\r\n?|\n/).map((line) => line ? `> ${line}` : '>').join('\n')
   const attribution = `\n\n— ${byline(meta).replace(/\s+/g, ' ')}`
+  const note = meta.note?.trim() ? `\n\n${meta.note.trim()}` : ''
   if (platformId === 'x') return clippingMarkdownForX(quote, attribution, limit)
-  const full = quote + attribution
+  const full = quote + note + attribution
   if (full.length <= limit) return full
 
   const parts = Array.from(graphemes.segment(quote), ({ segment }) => segment)

@@ -186,6 +186,11 @@ export function reconcileCrossPaperClippings(db: DB, userId: number, document: s
     WHERE user_id = ? AND document = ? AND deleted = 0 AND source_json IS NULL AND source_document IS NOT NULL`)
     .all(userId, document) as unknown as { id: string; text: string; chapter_title: string; spine_index: number; source_document: string }[];
   const bump = db.prepare('UPDATE clipping_sync_clock SET revision = revision + 1 WHERE id = 1');
+  const latest = db.prepare(`SELECT MAX(timestamp) AS timestamp FROM (
+    SELECT MAX(updated_at) AS timestamp FROM clippings WHERE user_id = ?
+      AND (document = ? OR document IN (SELECT alias FROM document_aliases WHERE user_id = ? AND document = ?))
+    UNION ALL SELECT MAX(timestamp) FROM clipping_document_watermarks WHERE user_id = ?
+      AND (document = ? OR document IN (SELECT alias FROM document_aliases WHERE user_id = ? AND document = ?)))`);
   const update = db.prepare(`UPDATE clippings SET source_json = ?,
     revision = (SELECT revision FROM clipping_sync_clock WHERE id = 1),
     updated_at = MAX(updated_at + 1, ?)
@@ -195,7 +200,9 @@ export function reconcileCrossPaperClippings(db: DB, userId: number, document: s
     const source = matchCrossPaperSource(db, userId, row.source_document, row.text, row.chapter_title, row.spine_index, at);
     if (!source) continue;
     bump.run();
-    update.run(JSON.stringify(source), at, userId, document, row.id);
+    const timestamp = (latest.get(userId, document, userId, document,
+      userId, document, userId, document) as { timestamp: number | null }).timestamp ?? 0;
+    update.run(JSON.stringify(source), Math.max(at, timestamp + 1), userId, document, row.id);
     matched.push(row.id);
   }
   return matched;

@@ -10,7 +10,7 @@ import { parseCounterId } from './stats.js';
 // Only portable reading data belongs here; never authentication, secrets, queues or caches.
 export const ACCOUNT_TABLES = [
   'documents', 'document_aliases', 'progress', 'progress_samples', 'progress_log',
-  'bookmarks', 'clippings', 'stats_device_global', 'stats_device_book',
+  'bookmarks', 'clippings', 'clipping_document_watermarks', 'stats_device_global', 'stats_device_book',
   'stats_device_day', 'stats_device_book_day', 'reading_sessions',
   'reading_goals',
   'stats_counter_snapshots', 'stats_counter_days', 'reader_history_pages',
@@ -48,6 +48,7 @@ export function importAccountData(db: DB, userId: number, input: unknown, replac
   const data: Record<string, unknown> = { ...input.data, reading_goals: input.data.reading_goals === undefined ? [] : input.data.reading_goals,
     stats_counter_snapshots: input.data.stats_counter_snapshots === undefined ? [] : input.data.stats_counter_snapshots,
     stats_counter_days: input.data.stats_counter_days === undefined ? [] : input.data.stats_counter_days,
+    clipping_document_watermarks: input.data.clipping_document_watermarks === undefined ? [] : input.data.clipping_document_watermarks,
     reader_history_pages: input.data.reader_history_pages === undefined ? [] : input.data.reader_history_pages };
   const { profile } = input;
   const days = profile.auto_pause_days;
@@ -109,6 +110,9 @@ export function importAccountData(db: DB, userId: number, input: unknown, replac
     }
     for (const item of seen) checked.add(item);
   }
+  const clippingRows = data.clippings as Row[];
+  const importedNoteVersions = [...new Set(clippingRows.filter(row => row.web_note_override === 1)
+    .map(row => Number(row.web_note_revision ?? 0)))].sort((a, b) => a - b);
   withTransaction(db, () => {
     const existing = ACCOUNT_TABLES.some(table => db.prepare(`SELECT 1 FROM ${table} WHERE user_id = ? LIMIT 1`).get(userId));
     if (existing && !replace) throw new AccountImportError('This account already has reading data. Export a backup, then choose Replace existing data to continue.', 409);
@@ -116,12 +120,24 @@ export function importAccountData(db: DB, userId: number, input: unknown, replac
     for (const table of ['connector_queue', 'connector_matches', 'epub_maps', 'crosspaper_deliveries', ...ACCOUNT_TABLES.slice().reverse()]) {
       db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(userId);
     }
+    // Archive versions describe order, not a value to install in the server-wide
+    // clock. Rebase distinct edits above the local clock before assigning row
+    // revisions; copies of the same edit keep the same note version.
+    const clock = db.prepare('SELECT revision FROM clipping_sync_clock WHERE id = 1').get() as { revision: number };
+    if (clock.revision > Number.MAX_SAFE_INTEGER - importedNoteVersions.length - clippingRows.length - 1) {
+      throw new AccountImportError('Clipping revisions exceed the supported range.');
+    }
+    const noteVersions = new Map(importedNoteVersions.map((version, index) => [version, clock.revision + index + 1]));
+    db.prepare('UPDATE clipping_sync_clock SET revision = ? WHERE id = 1').run(clock.revision + importedNoteVersions.length);
     try {
       for (const table of ACCOUNT_TABLES) {
         for (const source of data[table] as Row[]) {
           const row: Row = { ...source, user_id: userId };
           if (table === 'progress') row.server_change_seq = row.change_seq = nextChangeSeq(db);
           if (table === 'clippings' || table === 'bookmarks') {
+            if (table === 'clippings' && row.web_note_override === 1) {
+              row.web_note_revision = noteVersions.get(Number(row.web_note_revision ?? 0))!;
+            }
             row.revision = db.prepare(`UPDATE ${table === 'clippings' ? 'clipping' : 'bookmark'}_sync_clock SET revision = revision + 1 WHERE id = 1 RETURNING revision`).get()!.revision as number;
           }
           const keys = Object.keys(row);
