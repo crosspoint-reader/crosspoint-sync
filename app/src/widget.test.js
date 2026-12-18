@@ -97,7 +97,7 @@ describe('widget account data', () => {
     resolve({ ok: false })
     await pending
     expect(data().title).toBe('Sign in to see your reading')
-    expect(invoke).toHaveBeenCalledTimes(1)
+    expect(invoke).toHaveBeenCalledTimes(2)
   })
 
   it('publishes again when another account has the same current book', async () => {
@@ -110,6 +110,66 @@ describe('widget account data', () => {
 })
 
 describe('widget covers', () => {
+  it('publishes a corrected goal cover URL even when the goal and book list are otherwise unchanged', async () => {
+    const year = new Date().getFullYear()
+    const first = 'https://covers.test/first.jpg'
+    const corrected = 'https://covers.test/corrected.jpg'
+    const blobs = new Map([[first, new Blob(['first'])], [corrected, new Blob(['corrected'])]])
+    vi.stubGlobal('caches', { open: async () => ({ match: async url => blobs.has(url) ? { blob: async () => blobs.get(url) } : undefined }) })
+    vi.stubGlobal('createImageBitmap', vi.fn(async blob => ({ width: 56, height: 84, close() {}, bytes: await blob.text() })))
+    let drawn
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: image => { drawn = image.bytes } })
+    const toDataURL = vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation(() => `data:image/png;base64,${drawn}`)
+    const goals = { year, goals: [{ year, target: 10, completed: 1 }], recent_finished: [{ document: 'finished' }] }
+    await updateWidget({ books: [{ document: 'finished', status: 'finished', cover_url: first }], goals })
+    expect(data().goal_covers[0]).toMatchObject({ cover_url: first, image: 'first' })
+    await updateWidget({ books: [{ document: 'finished', status: 'finished', cover_url: corrected }], goals })
+    expect(data().goal_covers[0]).toMatchObject({ cover_url: corrected, image: 'corrected' })
+    getContext.mockRestore()
+    toDataURL.mockRestore()
+  })
+
+  it.each(['goal', 'current'])('publishes changed metrics while a %s cover request is pending', async (kind) => {
+    const year = new Date().getFullYear()
+    let resolveRequest
+    let started
+    const requested = new Promise(resolve => { started = resolve })
+    http.mockImplementationOnce(() => { started(); return new Promise(resolve => { resolveRequest = resolve }) })
+    const books = kind === 'goal'
+      ? [{ document: 'finished', status: 'finished', cover_url: 'https://covers.test/finished.jpg' }]
+      : [{ ...book, cover_url: 'https://covers.test/current.jpg' }]
+    const goals = kind === 'goal'
+      ? { year, goals: [{ year, target: 10, completed: 1 }], recent_finished: [{ document: 'finished' }] }
+      : undefined
+    const pending = updateWidget({ books, goals, activity: { books: [], reading_days: [localDay(new Date())] } })
+    await requested
+    expect(data()).toMatchObject({ current_streak: 1, goal: goals?.goals[0] ?? null })
+    resolveRequest({ ok: false })
+    await pending
+  })
+
+  it('retries an unchanged goal cover after its request stalls', async () => {
+    vi.useFakeTimers()
+    try {
+      const year = new Date().getFullYear()
+      const books = [{ document: 'finished', status: 'finished', cover_url: 'https://covers.test/stalled.jpg' }]
+      const goals = { year, goals: [{ year, target: 10, completed: 1 }], recent_finished: [{ document: 'finished' }] }
+      let started
+      const requested = new Promise(resolve => { started = resolve })
+      http.mockImplementation(() => { started(); return new Promise(() => {}) })
+      const first = updateWidget({ books, goals })
+      await requested
+      await vi.advanceTimersByTimeAsync(10_000)
+      await first
+      const second = updateWidget({ books, goals })
+      await vi.advanceTimersByTimeAsync(10_000)
+      await second
+      expect(http).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('publishes the latest three goal covers in order and clears them with the goal', async () => {
     const year = new Date().getFullYear()
     const books = ['a', 'b', 'c', 'd'].map(document => ({ document, title: document, status: 'finished', cover_url: `https://covers.test/${document}.jpg` }))
