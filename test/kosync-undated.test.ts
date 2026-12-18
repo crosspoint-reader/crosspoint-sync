@@ -3,6 +3,7 @@ import { DOC, makeTestApp, registerUser } from './helpers.js';
 import { resetEncryptionKeyCache } from '../src/crypto/secrets.js';
 import type { HttpTransport } from '../src/connectors/types.js';
 import { drainQueue } from '../src/connectors/runner.js';
+import { fanOutProgress } from '../src/connectors/fanout.js';
 
 beforeEach(() => { process.env.TOKEN_ENC_KEY = 'a'.repeat(64); resetEncryptionKeyCache(); });
 afterEach(() => { delete process.env.TOKEN_ENC_KEY; resetEncryptionKeyCache(); });
@@ -76,6 +77,25 @@ describe('KOSync server that sends no time', () => {
     await s.drain();
     s.read(0.429, 'crosspoint-sync-mirror');
     expect(await s.reader()).toBe(0.6);
+  });
+
+  it('a book marked finished is sent, even when the server changed before or during the pull', async () => {
+    for (const during of [false, true]) {
+      const s = await undatedServer();
+      await s.link('kosync', 'ko.test'); await s.push(0.3); await s.drain();
+      s.read(0.4);
+      expect(await s.reader()).toBe(0.4);
+      // Imported a minute ago, finished half a minute ago, pulled again now.
+      s.db.prepare('UPDATE progress SET updated_at = updated_at - 60').run();
+      const finish = () => fanOutProgress(s.db, 1, DOC, 1, Math.floor(Date.now() / 1000) - 30);
+      if (during) s.k.onGet = finish; else finish();
+      s.read(0.5);
+      await s.reader();
+      s.k.onGet = () => {};
+      await s.drain();
+      const sent = s.calls.filter((c) => c.method === 'PUT').map((c) => JSON.parse(c.body!).percentage);
+      expect(sent.at(-1)).toBe(1);
+    }
   });
 
   it('a push from the reader during the request wins, even in the same second at the same place', async () => {

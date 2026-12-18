@@ -24,7 +24,7 @@ import {
   inProgressDocuments,
   seedMatchSnapshots,
 } from './store.js';
-import { positionDelivered } from './queue.js';
+import { positionPushStatus } from './queue.js';
 import { resolveMatch } from './runner.js';
 import { spotifyPaused } from './spotify.js';
 import { ConnectorOperationError, type InboundChange, type InboundHighlight, type HttpTransport } from './types.js';
@@ -112,8 +112,8 @@ export async function pollConnector(
       if (!match?.external_id) continue;
       try {
         const current = latestProgress(db, userId, match.document);
-        const delivered = !current || current.device_id === connectorId ||
-          positionDelivered(db, userId, connectorId, match.document);
+        const pushStatus = () => positionPushStatus(db, userId, connectorId, match.document);
+        const pushBefore = pushStatus();
         const pulled = {
           externalId: match.external_id, externalEdition: match.external_edition,
           confidence: match.confidence, fromSidecar: match.source === 'sidecar',
@@ -129,8 +129,10 @@ export async function pollConnector(
           const moved = latest?.updated_at !== current?.updated_at || latest?.progress !== current?.progress ||
             latest?.percentage !== current?.percentage || latest?.device_id !== current?.device_id;
           const same = current?.progress === change.progress && current?.percentage === change.percentage;
-          if (moved || same) continue;
+          const waiting = pushBefore === 'pending' || pushStatus() === 'pending';
+          if (moved || same || (waiting && !options.firstContact)) continue;
           // Left at 0 (older than ours), it only wins on first contact, when further ahead.
+          const delivered = pushBefore === 'done' || current?.device_id === connectorId;
           if (!current || (delivered && !options.firstContact)) {
             change.updatedAtMs = Math.max(nowSeconds(), (current?.updated_at ?? 0) + 1) * 1000;
           }
