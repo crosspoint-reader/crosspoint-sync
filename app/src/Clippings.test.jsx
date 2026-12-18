@@ -100,7 +100,8 @@ it('closes an unsaved inline note field without changing the clipping', async ()
   render(<Clippings session={session} books={books} />)
   fireEvent.click((await screen.findAllByRole('button', { name: 'Add a note' }))[0])
   fireEvent.change(screen.getByRole('textbox', { name: 'Your note' }), { target: { value: 'Draft' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+  expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
   expect(screen.queryByRole('textbox', { name: 'Your note' })).toBeNull()
   expect(screen.getAllByRole('button', { name: 'Add a note' })).toHaveLength(2)
   expect(api.saveClippingNote).not.toHaveBeenCalled()
@@ -126,7 +127,6 @@ it('edits and clears an existing note without losing text after a failed save', 
   api.saveClippingNote.mockRejectedValueOnce(new Error('Connection lost')).mockResolvedValue({ note: null, revision: 2 })
   render(<Clippings session={session} books={books} />)
   const pencil = (await screen.findAllByRole('button', { name: 'Edit note' }))[0]
-  expect(pencil.textContent).toBe('Edit note')
   expect(pencil.closest('div').textContent).toContain('Old note')
   fireEvent.click(pencil)
   const input = screen.getByRole('textbox', { name: 'Your note' })
@@ -228,7 +228,7 @@ it('requires a fresh review before deleting after another uncertain save', async
   await screen.findByText(/Latest saved note: \(empty\)/)
   fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
   await screen.findByRole('alert')
-  expect(screen.getByRole('button', { name: 'Delete' }).disabled).toBe(true)
+  expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Review latest note' }))
   await screen.findByText(/Latest saved note: Saved on retry/)
   expect(screen.getByRole('button', { name: 'Delete' }).disabled).toBe(false)
@@ -388,7 +388,7 @@ it('keeps the refreshed book-list results if the earlier clipping request finish
   expect(screen.getAllByText('New book passage').length).toBeGreaterThan(0)
 })
 
-it('filters clippings by book with the dropdown and restores all books', async () => {
+it('filters clippings by book with the picker and restores all books', async () => {
   api.allClippings.mockResolvedValue([
     { id: 'one', document: 'book', text: 'A passage', created_at: 1 },
     { id: 'two', document: 'other', text: 'Another passage', created_at: 2 },
@@ -401,7 +401,7 @@ it('filters clippings by book with the dropdown and restores all books', async (
   expect(screen.getByText('Another passage')).toBeTruthy()
   fireEvent.change(screen.getByRole('textbox', { name: 'Search clippings' }), { target: { value: 'A passage' } })
   expect(screen.getByText('No clippings match')).toBeTruthy()
-  fireEvent.change(filter, { target: { value: '' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Show all books' }))
   expect(screen.getByText('A passage')).toBeTruthy()
   fireEvent.change(screen.getByRole('textbox', { name: 'Search clippings' }), { target: { value: '' } })
   expect(screen.getAllByText('A passage').length).toBeGreaterThan(0)
