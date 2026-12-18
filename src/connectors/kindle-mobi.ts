@@ -96,9 +96,9 @@ function sizeOfTrailingEntry(data: Buffer): number {
 
 /**
  * Strips the trailing data a record's Extra Record Data Flags say is appended after its LZ77
- * stream: one size-prefixed chunk per set bit above bit 0 (removed first, outermost chunk last),
- * then — if bit 0 is set — 1-4 bytes of multibyte-character overlap taken from the low 2 bits of
- * the final remaining byte.
+ * stream: one size-prefixed chunk per set bit above bit 0, each read back from the end of the
+ * record, so the chunk appended last is removed first; then — if bit 0 is set — 1-4 bytes of
+ * multibyte-character overlap taken from the low 2 bits of the final remaining byte.
  */
 function stripTrailingData(record: Buffer, extraFlags: number): Buffer {
   let data = record;

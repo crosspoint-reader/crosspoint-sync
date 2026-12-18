@@ -125,6 +125,17 @@ describe('palmDocTextLength', () => {
     expect(palmDocTextLength(mobi)).toBe(3);
   });
 
+  it('reads a trailing entry whose size spans two bytes (extra flags bit 1)', () => {
+    // "abc" + a 131-byte trailer payload + the size entry [0x81, 0x05], which reads back as 133
+    // (the high bit on 0x81 terminates the backwards read, so both bytes belong to the count).
+    // A decoder that used only the final byte would strip 5 bytes, leave trailer bytes behind and
+    // return 131 here instead of 3.
+    const trailer = Buffer.alloc(131, 0x41);
+    const rec = Buffer.concat([Buffer.from([0x03, 0x61, 0x62, 0x63]), trailer, Buffer.from([0x81, 0x05])]);
+    const mobi = makeMobi({ compression: 2, textRecords: [rec], declaredTextLength: 3, extraFlags: 0b10 });
+    expect(palmDocTextLength(mobi)).toBe(3);
+  });
+
   it('rejects when the decompressed length diverges wildly from the header', () => {
     const mobi = makeMobi({
       compression: 2,
