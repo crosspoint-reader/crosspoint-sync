@@ -155,7 +155,7 @@ async function pullProgress(cred: Credential, m: Match, http: HttpTransport): Pr
   const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body.progress !== 'string' || !body.progress || typeof body.percentage !== 'number' ||
       body.device_id === MIRROR_DEVICE_ID) return null;
-  // Komga sends no time, only which device wrote last.
+  // Some servers send no time, only which device wrote last (Komga).
   const undated = body.timestamp === undefined && typeof body.device_id === 'string';
   if (!undated && typeof body.timestamp !== 'number') return null;
   const percentage = Math.max(0, Math.min(1, body.percentage));

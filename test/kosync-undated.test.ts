@@ -32,26 +32,26 @@ async function setup(rules: Record<string, (url: string, method: string) => Repl
   return { app, db, headers, link, push, calls: h.calls, t: h.t };
 }
 
-describe('Komga (no time, one position per book)', () => {
-  /** Keeps the last write, like Komga; `fail` refuses pushes. */
-  const komga = async () => {
+describe('KOSync server that sends no time', () => {
+  /** Keeps one position per book without a time, like Komga; `fail` refuses pushes. */
+  const undatedServer = async () => {
     const k = { at: null as Record<string, unknown> | null, fail: false, onGet: () => {} };
-    const s = await setup({ 'komga.test': (u, m) => {
+    const s = await setup({ 'ko.test': (u, m) => {
       if (m === 'PUT') return { status: k.fail ? 500 : 200 };
       if (!u.includes('/syncs/progress/')) return { status: 200 };
       k.onGet();
       return { status: 200, body: k.at ?? { status: 200, message: 'No progress found for this book' } };
     } });
-    const read = (pct: number, device_id = 'komga-web') => { k.at = { document: DOC, progress: `/body/DocFragment[${pct * 10}].0`, percentage: pct, device: 'x', device_id }; };
+    const read = (pct: number, device_id = 'web') => { k.at = { document: DOC, progress: `/body/DocFragment[${pct * 10}].0`, percentage: pct, device: 'x', device_id }; };
     const reader = async () => (await (await s.app.request(`/syncs/progress/${DOC}`, { headers: s.headers })).json() as { percentage: number }).percentage;
     const drain = () => drainQueue(s.db, s.t, 10);
     const puts = () => s.calls.filter((c) => c.method === 'PUT').length;
     return { ...s, k, read, reader, drain, puts };
   };
 
-  it('takes a position read in Komga after our push, also further back, without sending it back', async () => {
-    const s = await komga();
-    await s.link('kosync', 'komga.test'); await s.push(0.5); await s.drain();
+  it('takes a position saved there after our push, also further back, without sending it back', async () => {
+    const s = await undatedServer();
+    await s.link('kosync', 'ko.test'); await s.push(0.5); await s.drain();
     s.read(0.7);
     expect(await s.reader()).toBe(0.7);
     s.read(0.4);
@@ -63,8 +63,8 @@ describe('Komga (no time, one position per book)', () => {
   });
 
   it('keeps the reader\'s place while our push is waiting or failed, and ignores our own push', async () => {
-    const s = await komga();
-    await s.link('kosync', 'komga.test'); await s.push(0.5); await s.drain();
+    const s = await undatedServer();
+    await s.link('kosync', 'ko.test'); await s.push(0.5); await s.drain();
     s.read(0.3);
     await s.push(0.6);
     expect(await s.reader()).toBe(0.6);
@@ -79,8 +79,8 @@ describe('Komga (no time, one position per book)', () => {
   });
 
   it('a push from the reader during the request wins', async () => {
-    const s = await komga();
-    await s.link('kosync', 'komga.test'); await s.push(0.5); await s.drain();
+    const s = await undatedServer();
+    await s.link('kosync', 'ko.test'); await s.push(0.5); await s.drain();
     s.read(0.3);
     s.k.onGet = () => {
       s.db.prepare('UPDATE progress SET percentage = 0.8, progress = ? WHERE document = ?').run('/body/p[8]', DOC);
@@ -88,19 +88,19 @@ describe('Komga (no time, one position per book)', () => {
     expect(await s.reader()).toBe(0.8);
   });
 
-  it('on first contact Komga only wins when it is further ahead', async () => {
+  it('on first contact the server only wins when it is further ahead', async () => {
     for (const [there, want] of [[0.3, 0.5], [0.7, 0.7]]) {
-      const s = await komga();
+      const s = await undatedServer();
       await s.push(0.5); s.read(there);
-      await s.link('kosync', 'komga.test');
+      await s.link('kosync', 'ko.test');
       expect(await s.reader()).toBe(want);
       expect(await s.reader()).toBe(want);
     }
   });
 
-  it('a book only read in Komga so far gets a real time', async () => {
-    const s = await komga();
-    await s.link('kosync', 'komga.test'); s.read(0.4);
+  it('a book only read there so far gets a real time', async () => {
+    const s = await undatedServer();
+    await s.link('kosync', 'ko.test'); s.read(0.4);
     expect(await s.reader()).toBe(0.4);
     const row = s.db.prepare('SELECT updated_at FROM progress WHERE document = ?').get(DOC) as { updated_at: number };
     expect(row.updated_at).toBeGreaterThan(1_700_000_000);
