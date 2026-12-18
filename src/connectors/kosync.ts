@@ -155,13 +155,14 @@ async function pullProgress(cred: Credential, m: Match, http: HttpTransport): Pr
   const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body.progress !== 'string' || !body.progress || typeof body.percentage !== 'number' ||
       body.device_id === MIRROR_DEVICE_ID) return null;
-  // Some servers send no time, only which device wrote last (Komga).
-  const undated = body.timestamp === undefined && typeof body.device_id === 'string';
+  // Some servers send no time (Komga): their position only counts when further ahead.
+  const undated = body.timestamp === undefined;
   if (!undated && typeof body.timestamp !== 'number') return null;
   const percentage = Math.max(0, Math.min(1, body.percentage));
   return {
     externalId: m.externalId, percentage, progress: body.progress,
-    finished: percentage >= 0.999, updatedAtMs: undated ? 0 : Number(body.timestamp) * 1000, undated,
+    finished: percentage >= 0.999, updatedAtMs: undated ? Date.now() : Number(body.timestamp) * 1000,
+    furthestReadOnly: undated,
   };
 }
 

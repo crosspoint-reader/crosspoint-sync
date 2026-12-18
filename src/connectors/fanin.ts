@@ -24,7 +24,7 @@ import {
   inProgressDocuments,
   seedMatchSnapshots,
 } from './store.js';
-import { positionPushStatus } from './queue.js';
+import { positionWaiting } from './queue.js';
 import { resolveMatch } from './runner.js';
 import { spotifyPaused } from './spotify.js';
 import { ConnectorOperationError, type InboundChange, type InboundHighlight, type HttpTransport } from './types.js';
@@ -112,8 +112,8 @@ export async function pollConnector(
       if (!match?.external_id) continue;
       try {
         const current = latestProgress(db, userId, match.document);
-        const pushStatus = () => positionPushStatus(db, userId, connectorId, match.document);
-        const pushBefore = pushStatus();
+        const waiting = () => connectorId.startsWith('kosync') && positionWaiting(db, userId, connectorId, match.document);
+        const waitedBefore = waiting();
         const pulled = {
           externalId: match.external_id, externalEdition: match.external_edition,
           confidence: match.confidence, fromSidecar: match.source === 'sidecar',
@@ -124,19 +124,8 @@ export async function pollConnector(
         const freshAccount = getAccount(db, userId, connectorId);
         if (!freshAccount?.enabled || freshAccount.cred_enc !== account.cred_enc || freshAccount.status !== 'ok') break;
         const freshMatch = getMatch(db, userId, connectorId, match.document);
-        if (change?.undated) {
-          const latest = latestProgress(db, userId, match.document);
-          const moved = latest?.updated_at !== current?.updated_at || latest?.progress !== current?.progress ||
-            latest?.percentage !== current?.percentage || latest?.device_id !== current?.device_id;
-          const same = current?.progress === change.progress && current?.percentage === change.percentage;
-          const waiting = pushBefore === 'pending' || pushStatus() === 'pending';
-          if (moved || same || (waiting && !options.firstContact)) continue;
-          // Left at 0 (older than ours), it only wins on first contact, when further ahead.
-          const delivered = pushBefore === 'done' || current?.device_id === connectorId;
-          if (!current || (delivered && !options.firstContact)) {
-            change.updatedAtMs = Math.max(nowSeconds(), (current?.updated_at ?? 0) + 1) * 1000;
-          }
-        }
+        // A KOSync position without a time must not undo one of ours that is still on its way there.
+        if (change?.furthestReadOnly && !options.firstContact && (waitedBefore || waiting())) continue;
         if (change && freshMatch?.external_id === match.external_id && freshMatch.source === match.source) {
           applied += apply(change, match.document,
             () => conn.progressStored?.(pulled, change, { db, userId, document: match.document }));

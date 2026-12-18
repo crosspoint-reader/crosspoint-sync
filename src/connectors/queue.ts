@@ -82,14 +82,12 @@ export function markDone(db: DB, row: Pick<QueueRow, 'id' | 'payload'>, now = no
     .run(now, row.id, row.payload);
 }
 
-/** How our last position push of this book went: 'pending' while any waits, 'done', 'dead', or undefined without one. */
-export function positionPushStatus(db: DB, userId: number, connectorId: string, document: string): string | undefined {
-  const row = db.prepare(
-    `SELECT status FROM connector_queue
-     WHERE user_id = ? AND connector_id = ? AND document = ? AND kind IN ('progress', 'finished')
-     ORDER BY status = 'pending' DESC, updated_at DESC, id DESC LIMIT 1`
-  ).get(userId, connectorId, document) as { status: string } | undefined;
-  return row?.status;
+/** Whether a position of this book still waits to be sent to the service. */
+export function positionWaiting(db: DB, userId: number, connectorId: string, document: string): boolean {
+  return !!db.prepare(
+    `SELECT 1 FROM connector_queue WHERE user_id = ? AND connector_id = ? AND document = ?
+       AND kind IN ('progress', 'finished') AND status = 'pending'`
+  ).get(userId, connectorId, document);
 }
 
 /** Whether this clipping was delivered, or an equivalent payload is still queued. */

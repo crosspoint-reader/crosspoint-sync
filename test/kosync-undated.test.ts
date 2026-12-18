@@ -47,46 +47,62 @@ describe('KOSync server that sends no time', () => {
     const reader = async () => (await (await s.app.request(`/syncs/progress/${DOC}`, { headers: s.headers })).json() as { percentage: number }).percentage;
     const drain = () => drainQueue(s.db, s.t, 10);
     const puts = () => s.calls.filter((c) => c.method === 'PUT').length;
-    return { ...s, k, read, reader, drain, puts };
+    /** A minute passes. */
+    const later = () => s.db.prepare('UPDATE progress SET updated_at = updated_at - 60').run();
+    return { ...s, k, read, reader, drain, puts, later };
   };
 
-  it('takes a position saved there after our push, also further back, without sending it back', async () => {
+  it('takes a position further ahead, without sending it back', async () => {
     const s = await undatedServer();
-    await s.link('kosync', 'ko.test'); await s.push(0.5); await s.drain();
+    await s.link('kosync', 'ko.test'); await s.push(0.5); await s.drain(); s.later();
     s.read(0.7);
     expect(await s.reader()).toBe(0.7);
-    s.read(0.4);
-    expect(await s.reader()).toBe(0.4);
     const n = s.puts();
-    expect(await s.reader()).toBe(0.4);
+    expect(await s.reader()).toBe(0.7);
     await s.drain();
     expect(s.puts()).toBe(n);
   });
 
-  it('keeps the reader\'s place while our push is waiting or failed, and ignores our own push', async () => {
+  it('a position further back does not move the reader (opened at the chapter start, say)', async () => {
     const s = await undatedServer();
-    await s.link('kosync', 'ko.test'); await s.push(0.5); await s.drain();
-    s.read(0.3);
-    await s.push(0.6);
-    expect(await s.reader()).toBe(0.6);
-    s.k.fail = true;
+    await s.link('kosync', 'ko.test'); await s.push(0.5); await s.drain(); s.later();
+    s.read(0.4);
+    expect(await s.reader()).toBe(0.5);
+  });
+
+  it('moving the book back here wins over the server, before and after it is sent', async () => {
+    const s = await undatedServer();
+    await s.link('kosync', 'ko.test'); await s.push(0.5); await s.drain(); s.later();
+    s.read(0.7);
+    expect(await s.reader()).toBe(0.7);
+    s.later();
+    const r = await s.app.request('/api/v1/progress', {
+      method: 'PUT', headers: s.headers, body: JSON.stringify({ document: DOC, progress: '/body/p[2]', percentage: 0.2, device: 'app', device_id: 'app' }),
+    });
+    expect(r.status).toBe(200);
+    s.later();
+    expect(await s.reader()).toBe(0.2);
     await s.drain();
-    expect(await s.reader()).toBe(0.6);
-    s.k.fail = false;
-    s.db.prepare("UPDATE connector_queue SET next_try_at = 0 WHERE status = 'pending'").run();
-    await s.drain();
-    s.read(0.429, 'crosspoint-sync-mirror');
-    expect(await s.reader()).toBe(0.6);
+    expect(s.calls.filter((c) => c.method === 'PUT').map((c) => JSON.parse(c.body!).percentage).at(-1)).toBe(0.2);
+    s.read(0.2, 'crosspoint-sync-mirror');
+    expect(await s.reader()).toBe(0.2);
+  });
+
+  it('ignores our own push', async () => {
+    const s = await undatedServer();
+    await s.link('kosync', 'ko.test'); await s.push(0.5); await s.drain(); s.later();
+    s.read(0.6, 'crosspoint-sync-mirror');
+    expect(await s.reader()).toBe(0.5);
   });
 
   it('a book marked finished is sent, even when the server changed before or during the pull', async () => {
     for (const during of [false, true]) {
       const s = await undatedServer();
-      await s.link('kosync', 'ko.test'); await s.push(0.3); await s.drain();
+      await s.link('kosync', 'ko.test'); await s.push(0.3); await s.drain(); s.later();
       s.read(0.4);
       expect(await s.reader()).toBe(0.4);
       // Imported a minute ago, finished half a minute ago, pulled again now.
-      s.db.prepare('UPDATE progress SET updated_at = updated_at - 60').run();
+      s.later();
       const finish = () => fanOutProgress(s.db, 1, DOC, 1, Math.floor(Date.now() / 1000) - 30);
       if (during) s.k.onGet = finish; else finish();
       s.read(0.5);
@@ -95,18 +111,6 @@ describe('KOSync server that sends no time', () => {
       await s.drain();
       const sent = s.calls.filter((c) => c.method === 'PUT').map((c) => JSON.parse(c.body!).percentage);
       expect(sent.at(-1)).toBe(1);
-    }
-  });
-
-  it('a push from the reader during the request wins, even in the same second at the same place', async () => {
-    for (const progress of ['/body/p[8]', '/body/p[5]']) {
-      const s = await undatedServer();
-      await s.link('kosync', 'ko.test'); await s.push(0.5); await s.drain();
-      s.read(0.3);
-      s.k.onGet = () => {
-        s.db.prepare('UPDATE progress SET percentage = 0.8, progress = ? WHERE document = ?').run(progress, DOC);
-      };
-      expect(await s.reader()).toBe(0.8);
     }
   });
 
