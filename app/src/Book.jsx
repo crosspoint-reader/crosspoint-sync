@@ -5,7 +5,7 @@ import { renderCard, renderProgressCard } from './shareCard.js'
 import { crossPaperCredit } from './crossPaperAttribution.js'
 import { isPace, moodEmoji } from './moods.js'
 import ShareSheet from './ShareSheet.jsx'
-import ClippingNoteEditor from './ClippingNoteEditor.jsx'
+import ClippingNoteEditor, { AddNote, SavedNote } from './ClippingNoteEditor.jsx'
 import { useNativeBack, useNativeButton } from './tabbar.js'
 import SpotifyCard from './SpotifyCard.jsx'
 import AbsCard from './AbsCard.jsx'
@@ -426,30 +426,27 @@ function Clippings({ session, book, revision = 0 }) {
       {chapters.map(({ chapter, clips }) => (
         <div key={clips[0].id}>
           {chapter && <p className="mt-5 mb-2 text-sm font-medium text-stone-500">{chapter}</p>}
-          <div className="space-y-3 md:grid md:grid-cols-2 md:gap-x-8 md:space-y-0">
+          <div className="grid gap-4 md:grid-cols-2 md:gap-5">
             {clips.map((c) => (
-              <article key={c.id} className="group relative border-b border-stone-200 py-5 md:pr-8 pointer-coarse:select-none [-webkit-touch-callout:none]" {...hold(() => setDeleting(c))}>
+              <article key={c.id} className="group relative flex flex-col rounded-xl bg-surface shadow-sm ring-1 ring-stone-950/10 pointer-coarse:select-none [-webkit-touch-callout:none]" {...hold(() => setDeleting(c))}>
                 <ClipMenu onDelete={() => setDeleting(c)} />
+                <div className="px-5 pt-5 pb-2 md:pr-10">
                 <blockquote className="font-display text-lg/relaxed text-stone-800">
                   {c.text}
                 </blockquote>
                 {c.source && <p className="mt-2 text-xs text-stone-500">{crossPaperCredit(c.source)}</p>}
-                {c.note && !(editing?.id === c.id && editing.document === book.document) && <div className="mt-4 rounded-r-lg border-l-4 border-brand-500 bg-brand-50 px-4 py-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-[11px] font-bold tracking-widest text-brand-700 uppercase">Note</p>
-                    <button type="button" aria-label="Edit note" title="Edit note" onPointerDown={(event) => event.stopPropagation()} onClick={() => openNoteEditor(c)} className="-my-2 grid size-11 place-items-center rounded-full text-brand-600 hover:bg-brand-100"><PenLine aria-hidden="true" className="size-4" /></button>
-                  </div>
-                  <p className="mt-1 whitespace-pre-wrap text-base/6 font-medium text-stone-900">{c.note}</p>
-                </div>}
-                {editing?.id === c.id && editing.document === book.document && <ClippingNoteEditor key={editing.instance} session={session} clip={editing} onClose={() => setEditing((current) => current?.instance === editing.instance ? null : current)} onDone={(saved) => savedNote(saved, editing)} />}
                 <div className="mt-2 flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     <button onClick={() => setSharing(c)} className="-ml-2 flex h-9 items-center gap-1.5 rounded-full px-2 text-sm font-medium text-brand-600 active:bg-stone-100" aria-label="Share clipping">
                       <ShareIcon className="size-4" /> Share
                     </button>
-                    {!c.note && !(editing?.id === c.id && editing.document === book.document) && <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => openNoteEditor(c)} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-brand-600"><PenLine aria-hidden="true" className="size-4" />Add note</button>}
                   </div>
                   <p className="text-xs text-stone-500">{date(c.created_at)}</p>
+                </div>
+                </div>
+                <div className="mt-auto">
+                  {editing?.id === c.id && editing.document === book.document ? <ClippingNoteEditor key={editing.instance} session={session} clip={editing} onClose={() => setEditing((current) => current?.instance === editing.instance ? null : current)} onDone={(saved) => savedNote(saved, editing)} />
+                    : c.note ? <SavedNote note={c.note} onEdit={() => openNoteEditor(c)} /> : <AddNote onClick={() => openNoteEditor(c)} />}
                 </div>
               </article>
             ))}

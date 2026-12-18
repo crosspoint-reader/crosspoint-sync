@@ -1,10 +1,10 @@
 import { useMemo, useRef, useState } from 'react'
-import { ChevronDown, Copy, FileDown, MessageSquareQuote, PenLine, Search } from 'lucide-react'
+import { ChevronDown, Copy, FileDown, MessageSquareQuote, Search } from 'lucide-react'
 import { api, cached, isApp } from './api.js'
 import { saveFile } from './shareCard.js'
 import { crossPaperCredit } from './crossPaperAttribution.js'
 import { ClipMenu, ClipShare, DeleteClip, hold } from './Book.jsx'
-import ClippingNoteEditor from './ClippingNoteEditor.jsx'
+import ClippingNoteEditor, { AddNote, SavedNote } from './ClippingNoteEditor.jsx'
 import { ActionSheet, Cover, EmptyState, ErrorNote, ShareIcon, Spinner, useLoad } from './ui.jsx'
 
 const date = (unix) => unix && new Date(unix * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
@@ -30,22 +30,10 @@ function markdown(groups) {
 function Clip({ session, clip, book, onShare, onDelete, onSaved, showBook, onMicroblog, sending }) {
   const [editing, setEditing] = useState(null)
   return (
-    <article className={`group relative pointer-coarse:select-none [-webkit-touch-callout:none] ${showBook
-      ? 'border-b border-stone-200 pt-6 pb-4 md:px-8 md:pt-4'
-      : 'border-b border-stone-200 py-5 md:pr-8'}`} {...hold(() => onDelete(clip))}>
+    <article className="group relative flex flex-col rounded-xl bg-surface shadow-sm ring-1 ring-stone-950/10 pointer-coarse:select-none [-webkit-touch-callout:none]" {...hold(() => onDelete(clip))}>
       <ClipMenu onDelete={() => onDelete(clip)} />
+      <div className={`px-5 pt-5 pb-2 ${showBook ? 'md:px-8 md:pt-7' : 'md:pr-10'}`}>
       <blockquote className={`font-display text-lg/relaxed text-stone-800 ${showBook ? 'md:text-xl/relaxed' : ''}`}>{clip.text}</blockquote>
-      {clip.note && !editing && <div className="mt-4 rounded-r-lg border-l-4 border-brand-500 bg-brand-50 px-4 py-3">
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-[11px] font-bold tracking-widest text-brand-700 uppercase">Note</p>
-          <button type="button" aria-label="Edit note" title="Edit note" onPointerDown={(event) => event.stopPropagation()} onClick={() => setEditing({})} className="-my-2 grid size-11 place-items-center rounded-full text-brand-600 hover:bg-brand-100"><PenLine aria-hidden="true" className="size-4" /></button>
-        </div>
-        <p className="mt-1 whitespace-pre-wrap text-base/6 font-medium text-stone-900">{clip.note}</p>
-      </div>}
-      {editing && <ClippingNoteEditor session={session} clip={clip} onClose={() => setEditing((current) => current === editing ? null : current)} onDone={(saved) => {
-        onSaved(clip, saved)
-        setEditing((current) => current === editing ? null : current)
-      }} />}
       {showBook && (
         <a href={`#/book/${book.document}`} className="mt-6 flex items-center gap-3 pr-5 text-left md:justify-center md:pr-0">
           <Cover session={session} book={book} small className="w-8" />
@@ -59,7 +47,6 @@ function Clip({ session, clip, book, onShare, onDelete, onSaved, showBook, onMic
         <button onClick={() => onShare(clip)} className="-ml-2 flex h-11 items-center gap-1.5 rounded-full px-2 text-sm font-medium text-brand-600 active:bg-stone-100">
           <ShareIcon className="size-4" /> Share
         </button>
-        {!clip.note && !editing && <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => setEditing({})} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-brand-600"><PenLine aria-hidden="true" className="size-4" />Add note</button>}
         {onMicroblog && (
           <button type="button" disabled={sending} onClick={() => onMicroblog(clip)} className="min-h-11 rounded-full px-2 text-sm font-medium text-brand-600 disabled:opacity-50">
             Add clipping to Micro.blog
@@ -68,6 +55,14 @@ function Clip({ session, clip, book, onShare, onDelete, onSaved, showBook, onMic
         {!clip.source && <p className="truncate text-xs text-stone-500">{[clip.chapter, date(clip.created_at)].filter(Boolean).join(' · ')}</p>}
       </div>
       {clip.source && <p className={`mt-1 text-xs text-stone-500 ${showBook ? 'md:text-center' : ''}`}>{[crossPaperCredit(clip.source), date(clip.created_at)].filter(Boolean).join(' · ')}</p>}
+      </div>
+      <div className="mt-auto text-left">
+        {editing ? <ClippingNoteEditor session={session} clip={clip} onClose={() => setEditing((current) => current === editing ? null : current)} onDone={(saved) => {
+        onSaved(clip, saved)
+        setEditing((current) => current === editing ? null : current)
+      }} />
+          : clip.note ? <SavedNote note={clip.note} onEdit={() => setEditing({})} /> : <AddNote onClick={() => setEditing({})} />}
+      </div>
     </article>
   )
 }
@@ -237,7 +232,7 @@ export default function Clippings({ session, books }) {
                   <p className="truncate text-sm text-stone-500">{book.author}</p>
                 </div>
               </a>
-              <div className="mt-3 grid grid-cols-1 gap-x-8 md:grid-cols-2">
+              <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-5">
                 {clips.map((c) => (
                   <Clip key={c.id} session={session} clip={c} book={book} onShare={setSharing} onDelete={setDeleting} onSaved={savedNote} onMicroblog={microblog ? addToMicroblog : null} sending={sending} />
                 ))}

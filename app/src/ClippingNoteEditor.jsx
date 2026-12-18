@@ -1,5 +1,11 @@
 import { useState } from 'react'
+import { ChevronDown, PenLine } from 'lucide-react'
 import { api } from './api.js'
+
+const stop = (event) => event.stopPropagation()
+// A tray hanging off the card under a perforated edge, with a small pull tab at its centre.
+const pocket = "relative rounded-b-xl border-t border-dashed border-stone-300 bg-stone-100/60 before:absolute before:-top-px before:left-1/2 before:h-[3px] before:w-8 before:-translate-x-1/2 before:rounded-b before:border before:border-t-0 before:border-stone-300 before:bg-surface before:content-['']"
+const inset = 'shadow-[inset_0_3px_8px_rgb(0_0_0/0.035)]'
 
 export default function ClippingNoteEditor({ session, clip, onDone, onClose }) {
   const [note, setNote] = useState(clip.note ?? '')
@@ -10,13 +16,16 @@ export default function ClippingNoteEditor({ session, clip, onDone, onClose }) {
   const [error, setError] = useState(null)
   const bytes = new TextEncoder().encode(note).length
 
-  async function save(event) {
+  // Delete saves an empty note; with nothing saved yet it only drops the draft.
+  const remove = (event) => clip.note ? save(event, '') : onClose()
+
+  async function save(event, text = note) {
     event.preventDefault()
-    if (busy || bytes > 4096) return
+    if (busy || new TextEncoder().encode(text).length > 4096) return
     setBusy(true)
     setError(null)
     try {
-      const result = await api.saveClippingNote(session, clip.document, clip.id, note || null, revision)
+      const result = await api.saveClippingNote(session, clip.document, clip.id, text || null, revision)
       onDone(result)
     } catch (err) {
       setError(err.message || 'Could not save note.')
@@ -44,24 +53,43 @@ export default function ClippingNoteEditor({ session, clip, onDone, onClose }) {
   }
 
   return (
-    <form aria-label={clip.note ? 'Edit note' : 'Add note'} onSubmit={save} onPointerDown={(event) => event.stopPropagation()}
-      className="mt-4 rounded-r-xl border-l-4 border-brand-500 bg-brand-50 px-4 py-4 text-left select-text [-webkit-touch-callout:default]">
-        <p className="text-left text-sm/6 italic text-stone-600">What stood out to you? Add a thought, make a connection, ask a question, or write down something you want to remember</p>
-        <label className="mt-3 block text-left text-sm font-medium text-stone-700">
-          Note
-          <textarea autoFocus value={note} onChange={(event) => setNote(event.target.value)} disabled={busy}
-            rows={4} className="mt-2 w-full rounded-xl bg-surface p-3 text-left text-base text-stone-900 ring-1 ring-stone-950/10 outline-none focus:ring-2 focus:ring-brand-500/60 disabled:opacity-60" />
-        </label>
-        <p className={`mt-1 text-left text-xs ${bytes > 4096 ? 'text-red-600' : 'text-stone-500'}`}>{bytes} / 4096 bytes</p>
+    <form aria-label={clip.note ? 'Edit note' : 'Add a note'} onSubmit={save} onPointerDown={stop}
+      className={`${pocket} ${inset} px-5 py-4 text-left select-text [-webkit-touch-callout:default] motion-safe:animate-[pocket-open_240ms_cubic-bezier(0.22,1,0.36,1)]`}>
+        <textarea autoFocus aria-label="Your note" value={note} onChange={(event) => setNote(event.target.value)} disabled={busy}
+          placeholder="What stood out to you? Add a thought, make a connection, ask a question, or write down something you want to remember"
+          rows={3} className="block w-full rounded-xl bg-surface px-3.5 py-3 text-left font-hand text-[1.375rem]/7 text-stone-900 caret-brand-500 ring-1 ring-stone-300 outline-none placeholder:text-stone-400 focus:ring-2 focus:ring-brand-500/60 disabled:opacity-60" />
+        {bytes > 3600 && <p className={`mt-1 text-left text-xs ${bytes > 4096 ? 'text-red-600' : 'text-stone-500'}`}>{bytes} / 4096 bytes</p>}
         {error && <p role="alert" className="mt-3 text-sm text-red-600">{error}</p>}
         {conflict && <button type="button" disabled={busy} onClick={reviewLatest} className="mt-2 text-sm font-medium text-brand-600">Review latest note</button>}
         {latest !== null && <p className="mt-3 text-sm text-stone-600">Latest saved note: {latest || '(empty)'}. Your draft is still above; save it to replace this note.</p>}
-        <div className="mt-4 flex flex-wrap gap-2">
+        <div className="mt-3 flex flex-wrap items-center justify-end gap-2 font-sans">
+          <button type="button" disabled={busy} onClick={remove} className="min-h-11 rounded-xl px-4 text-sm font-medium text-stone-500 hover:bg-stone-950/5 hover:text-red-600 disabled:opacity-60">Delete</button>
           <button type="submit" disabled={busy || bytes > 4096} className="min-h-11 rounded-xl bg-brand-500 px-5 text-sm font-semibold text-white active:bg-brand-600 disabled:opacity-60">
             {busy ? 'Saving…' : 'Save note'}
           </button>
-          <button type="button" disabled={busy} onClick={onClose} className="min-h-11 rounded-xl bg-surface px-5 text-sm font-semibold text-stone-700 ring-1 ring-stone-950/10 disabled:opacity-60">Cancel</button>
         </div>
     </form>
+  )
+}
+
+// The note lives in a tray at the foot of the clipping card: "Add a note" pulls
+// it open into the editor above, then it holds the saved note.
+export function AddNote({ onClick }) {
+  return (
+    <div className={pocket}>
+      <button type="button" onPointerDown={stop} onClick={onClick} className="group/note flex w-full flex-col items-center gap-0.5 rounded-b-xl pt-3 pb-2.5 text-brand-600 transition-colors hover:bg-stone-100">
+        <span className="font-hand text-2xl/7 font-medium">Add a note</span>
+        <ChevronDown aria-hidden="true" className="size-3.5 opacity-65 transition-transform group-hover/note:translate-y-0.5" />
+      </button>
+    </div>
+  )
+}
+
+export function SavedNote({ note, onEdit }) {
+  return (
+    <div className={`${pocket} ${inset} px-5 pt-4 pb-1`}>
+      <p className="border-l-2 border-brand-500/45 pl-3 font-hand text-[1.375rem]/7 break-words whitespace-pre-wrap text-stone-800">{note}</p>
+      <button type="button" onPointerDown={stop} onClick={onEdit} className="mx-auto flex min-h-11 items-center gap-1.5 font-hand text-xl font-medium text-brand-600"><PenLine aria-hidden="true" className="size-3.5" />Edit note</button>
+    </div>
   )
 }
