@@ -56,8 +56,7 @@ export function baseUrl(server: string): string {
   return url;
 }
 
-/** Komga answers 403 for a wrong API key. */
-const isUnauthorized = (status: number) => status === 401 || status === 403;
+const BAD_LOGIN = 'invalid sync credentials';
 
 /** Same server and user, however the URL is typed. */
 export function kosyncAccountKey(cred: Credential): string {
@@ -89,7 +88,8 @@ async function validate(cred: Credential, http: HttpTransport): Promise<Validate
     });
     // Not the username: for Komga that is an API key.
     if (res.status === 200) return { ok: true, accountLabel: c.server.replace(/^https?:\/\//i, '') };
-    if (isUnauthorized(res.status)) return { ok: false, error: 'invalid sync credentials' };
+    // Komga answers 403 for a wrong API key.
+    if (res.status === 401 || res.status === 403) return { ok: false, error: BAD_LOGIN };
     return { ok: false, error: `unexpected status ${res.status}` };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -141,7 +141,9 @@ async function push(
     if (res.status === 200 || res.status === 202) return { ok: true };
     // Komga answers 404 for a book it doesn't have: normal when each server holds different books.
     if (res.status === 404) return { ok: true, note: 'This server does not have this book.' };
-    if (isUnauthorized(res.status)) return { ok: false, retryable: false, needsReauth: true, error: 'unauthorized' };
+    // 403 is a refused book on KOReader's server, but a refused API key on Komga.
+    const badLogin = res.status === 401 || (res.status === 403 && (await validate(cred, http)).error === BAD_LOGIN);
+    if (badLogin) return { ok: false, retryable: false, needsReauth: true, error: 'unauthorized' };
     if (res.status === 429) return { ok: false, retryable: true, error: 'rate limited' };
     if (res.status >= 500) return { ok: false, retryable: true, error: `server ${res.status}` };
     return { ok: false, retryable: false, error: `unexpected status ${res.status}` };
@@ -159,7 +161,7 @@ async function pullProgress(cred: Credential, m: Match, http: HttpTransport): Pr
     // (two instances mirroring each other would otherwise wait on one another).
     headers: { ...authHeaders(c), 'x-crosspoint-mirror': '1' },
   });
-  if (isUnauthorized(res.status)) throw new ConnectorOperationError('unauthorized', false, true);
+  if (res.status === 401) throw new ConnectorOperationError('unauthorized', false, true);
   if (res.status >= 500 || res.status === 429) throw new ConnectorOperationError(`server ${res.status}`, true);
   if (res.status !== 200) return null;
   // A book the target has never seen is 200 with an empty object.

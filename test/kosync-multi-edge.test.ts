@@ -139,6 +139,14 @@ describe('several KOSync servers: edge cases', () => {
     expect((await (await s.link('kosync', 'komga.test/koreader', 'wrong')).json()).message).toBe('invalid sync credentials');
   });
 
+  it('KOReader server: a refused book (403) keeps the server linked', async () => {
+    const s = await setup({ 'ko.test': (url) => ({ status: url.endsWith('/users/auth') ? 200 : 403 }) });
+    await s.link('kosync', 'https://ko.test', 'me');
+    await s.push(0.5);
+    await drainQueue(s.db, s.t, 10);
+    expect((await s.list())[0].status).toBe('ok');
+  });
+
   it('a server without the book is not an error (Komga answers 404)', async () => {
     const s = await setup({ 'komga.test': (u, m) => (m === 'PUT' || u.includes('/syncs/progress/') ? { status: 404 } : { status: 200 }) });
     await s.link('kosync', 'komga.test'); await s.link('kosync-2', 'books.test');
