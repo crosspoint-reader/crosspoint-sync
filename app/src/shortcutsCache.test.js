@@ -335,6 +335,18 @@ it('keeps a newer clipping cache when an older PATCH response arrives late', asy
   expect((await api.allClippings(session, [book]))[0]).toMatchObject({ note: 'Newer', revision: 3 })
   expect((await api.clippings(session, 'one'))[0]).toMatchObject({ note: 'Newer', revision: 3 })
 })
+it('rejects a book clipping read started before a successful note edit', async () => {
+  let finishRead
+  http.mockReturnValueOnce(new Promise((resolve) => { finishRead = resolve }))
+  const pending = api.clippings(session, 'one')
+  const rejected = expect(pending).rejects.toMatchObject({ stale: true })
+  http.mockResolvedValueOnce(response({ note: 'New note', revision: 2 }))
+  await api.saveClippingNote(session, 'one', 'keep', 'New note', 1)
+  finishRead(response({ items: [{ id: 'keep', text: 'Saved', note: null, revision: 1 }], more: false }))
+  await rejected
+  http.mockResolvedValueOnce(response({ items: [{ id: 'keep', text: 'Saved', note: 'New note', revision: 2 }], more: false }))
+  expect(await api.clippings(session, 'one')).toMatchObject([{ note: 'New note', revision: 2 }])
+})
 it('does not republish the old account when its clipping deletion completes after switching accounts', async () => {
   let finishDelete
   http.mockReturnValueOnce(new Promise((r) => { finishDelete = r }))

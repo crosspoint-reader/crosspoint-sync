@@ -390,7 +390,7 @@ export function DeleteClip({ session, clip, document, onDone, onClose }) {
 }
 
 function Clippings({ session, book, revision = 0 }) {
-  const [items, error, reload, , , , updateMemo] = useLoad(() => api.clippings(session, book.document), [session, book.document, revision], `clips:${book.document}`)
+  const [items, error, reload, , , , updateMemo] = useLoad(() => api.clippings(session, book.document), [session, book.document, revision], `clips:${book.document}`, undefined, { retries: 2 })
   const activeDocument = useRef(book.document)
   activeDocument.current = book.document
   const [sharing, setSharing] = useState(null)

@@ -23,6 +23,23 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
+it('recovers a clipping list with no saved copy after a note save invalidates its read', async () => {
+  vi.useFakeTimers()
+  try {
+    const stale = Object.assign(new Error('Reading data changed while loading'), { stale: true })
+    api.allClippings.mockRejectedValueOnce(stale)
+      .mockResolvedValueOnce([{ id: 'one', document: 'book', text: 'Fresh passage', created_at: 1 }])
+    render(<LoadCacheProvider><Clippings session={session} books={books} /></LoadCacheProvider>)
+    await act(async () => {})
+    expect(screen.getByText('Reading data changed while loading')).toBeTruthy()
+    await act(async () => vi.advanceTimersByTimeAsync(1000))
+    expect(screen.getAllByText('Fresh passage')).toHaveLength(2)
+    expect(screen.queryByText('Reading data changed while loading')).toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it('adds a note to a clipping and refreshes both copies of it', async () => {
   api.allClippings.mockResolvedValueOnce([{ id: 'one', document: 'book', text: 'A passage', note: null, revision: 1, created_at: 1 }])
     .mockResolvedValue([{ id: 'one', document: 'book', text: 'A passage', note: 'My thought', revision: 2, created_at: 1 }])
