@@ -36,6 +36,9 @@ function showCode({ publicCode, confirmUrl: url }) {
   $('codeUrl').textContent = new URL(url).host + new URL(url).pathname;
 }
 
+// The code this popup shows: confirm and cancel act on that pair only, not on whichever is current.
+const shownCode = () => $('codeValue').textContent;
+
 async function refresh() {
   const st = await send({ type: 'status' });
   const configured = !!st?.configured;
@@ -95,7 +98,7 @@ $('codeOpen').addEventListener('click', () => { if (confirmUrl) chrome.tabs.crea
 
 $('codeDone').addEventListener('click', (e) =>
   guard(e.target, async () => {
-    const r = await send({ type: 'codepair-register' });
+    const r = await send({ type: 'codepair-register', publicCode: shownCode() });
     if (!r?.ok) await refresh(); // a refused code ends the attempt: show the form again
     if (r?.ok && r.state === 'pending') return { ok: false, error: 'Amazon has not received the code yet. Enter it on the Amazon page, then try again.' };
     if (r?.ok && r.state === 'cancelled') { await refresh(); return { ok: false, error: 'That sign-in was cancelled or replaced. Start again.' }; }
@@ -107,7 +110,7 @@ $('codeDone').addEventListener('click', (e) =>
 
 $('codeCancel').addEventListener('click', (e) =>
   guard(e.target, async () => {
-    const r = await send({ type: 'codepair-cancel' });
+    const r = await send({ type: 'codepair-cancel', publicCode: shownCode() });
     await refresh();
     return r;
   })

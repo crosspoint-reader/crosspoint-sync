@@ -103,8 +103,10 @@ async function uploadBestEffort() {
 
 // Two popups (or a double click) may confirm the same pair: they share one in-flight attempt.
 const confirming = new Map(); // privateCode -> promise
-async function confirmPendingPair() {
+async function confirmPendingPair(shownCode) {
   const { pendingCode } = await store.get(['pendingCode']);
+  // The popup that asks may show an older pair than the current one: that answer is not for it.
+  if (shownCode && pendingCode?.publicCode !== shownCode) return { ok: true, state: 'cancelled' };
   const key = pendingCode?.privateCode;
   if (key && confirming.has(key)) return confirming.get(key);
   const attempt = confirmOnce(pendingCode);
@@ -200,8 +202,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         return { ok: true };
       }
       case 'codepair-register':
-        return confirmPendingPair();
+        return confirmPendingPair(msg.publicCode);
       case 'codepair-cancel': {
+        const { pendingCode } = await store.get(['pendingCode']);
+        // A popup that shows an older pair must not discard the current one.
+        if (msg.publicCode && pendingCode && pendingCode.publicCode !== msg.publicCode) return { ok: true };
+        beginGen++; // a begin still waiting for Amazon must not publish its pair after this
         await store.set({ pendingCode: null });
         return { ok: true };
       }

@@ -191,4 +191,32 @@ describe('device-code sign-in, confirmed by the user', () => {
     expect(r.error).toContain('expired');
     expect(data.pendingCode).toMatchObject({ privateCode: 'PB' });
   });
+
+  it('does not let a popup that shows an older pair confirm the current one', async () => {
+    data.pendingCode = pending({ privateCode: 'P2', publicCode: 'NEW' }); // another window began a new pair
+    (globalThis as any).fetch = vi.fn();
+    expect(await send({ type: 'codepair-register', publicCode: 'ABC' })).toEqual({ ok: true, state: 'cancelled' });
+    expect((globalThis as any).fetch).not.toHaveBeenCalled();
+    expect(data.pendingCode).toMatchObject({ privateCode: 'P2' });
+  });
+
+  it('does not let a popup that shows an older pair cancel the current one', async () => {
+    data.pendingCode = pending({ privateCode: 'P2', publicCode: 'NEW' });
+    expect(await send({ type: 'codepair-cancel', publicCode: 'ABC' })).toEqual({ ok: true });
+    expect(data.pendingCode).toMatchObject({ privateCode: 'P2' });
+  });
+
+  it('cancel stops a begin that is still waiting for Amazon from publishing its pair', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    (globalThis as any).fetch = vi.fn(async () => {
+      await held;
+      return { ok: true, status: 200, json: async () => ({ public_code: 'ABC', private_code: 'P1', expires_in: 600 }) };
+    });
+    const begin = send({ type: 'codepair-begin', marketplace: 'com' });
+    expect(await send({ type: 'codepair-cancel' })).toEqual({ ok: true });
+    release();
+    expect(await begin).toEqual({ ok: true, state: 'superseded' });
+    expect(data.pendingCode).toBeNull();
+  });
 });
