@@ -18,7 +18,6 @@ vi.mock('./tabbar.js', () => ({ nativeTabBar: false, mountTabBar: vi.fn(), selec
 vi.mock('./Settings.jsx', () => ({ default: ({ session, onSignIn }) => (session ? null : <button onClick={onSignIn}>Guest settings</button>), Matches: () => null }))
 vi.mock('./Browse.jsx', () => ({ default: () => <p>Browse page</p> }))
 vi.mock('./Send.jsx', () => ({ default: () => <p>Send page</p> }))
-vi.mock('./Install.jsx', () => ({ default: () => null }))
 vi.mock('./Library.jsx', () => ({ default: () => null }))
 vi.mock('./Book.jsx', () => ({ default: () => null }))
 vi.mock('./Stats.jsx', () => ({ default: () => null }))

@@ -19,7 +19,6 @@ import Settings, { Matches } from './Settings.jsx'
 import Browse from './Browse.jsx'
 import Clippings from './Clippings.jsx'
 import { clearWidget, updateWidget } from './widget.js'
-import InstallPrompt from './Install.jsx'
 import { mountTabBar, nativeTabBar, selectNativeTab, useNativeButton } from './tabbar.js'
 
 // A filled, full-width field with a leading icon: the native mobile idiom.
@@ -700,8 +699,6 @@ export default function App() {
         }}
         onLogout={handleLogout}
       />
-      {/* After sign-in, so the card never covers the sign-in button. */}
-      <InstallPrompt />
     </LoadCacheProvider>
   )
 }
