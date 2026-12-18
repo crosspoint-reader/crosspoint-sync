@@ -184,6 +184,13 @@ describe('v1 clippings sync', () => {
       expect(adoptFilenameTwin(db, userId, alias, filename, 1)).toBe(DOC);
       expect((await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0].note).toBe('Protected web note');
       expect(JSON.parse(pending().payload).highlight.note).toBe('Protected web note');
+      db.prepare("UPDATE connector_queue SET next_try_at = ? WHERE user_id = ? AND document = ? AND kind = ?")
+        .run(Math.floor(Date.now() / 1000) + 3600, userId, alias, `highlight:${CLIP.id}`);
+      const adopted = (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0];
+      await app.request(`/api/v1/clippings/${DOC}/${CLIP.id}`, {
+        method: 'PATCH', headers, body: JSON.stringify({ note: 'Later web note', revision: adopted.revision }),
+      });
+      expect(JSON.parse(pending().payload).highlight.note).toBe('Later web note');
       db.close();
     } finally {
       delete process.env.TOKEN_ENC_KEY;
@@ -215,6 +222,35 @@ describe('v1 clippings sync', () => {
       expect(adoptFilenameTwin(db, userId, alias, filename, second + 1)).toBe(DOC);
       const delta = await (await app.request(`/api/v1/clippings/${DOC}?since=${before.until}`, { headers })).json();
       expect(delta.items).toContainEqual(expect.objectContaining({ id: 'twin-only' }));
+    } finally {
+      vi.useRealTimers();
+      db.close();
+    }
+  });
+
+  it('delivers canonical changes to a legacy client of the newly adopted hash', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const filename = 'Incoming legacy cursor.epub';
+    const alias = md5Hex(filename);
+    const second = 1797422400;
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(second * 1000));
+    try {
+      const put = (document: string, items: object[]) => app.request(`/api/v1/clippings/${document}`, {
+        method: 'PUT', headers, body: JSON.stringify({ items }),
+      });
+      await put(alias, ['one', 'two', 'three'].map(id => ({ ...CLIP, id, layout_signature: 111 })));
+      const before = await (await app.request(`/api/v1/clippings/${alias}?since=0`, { headers })).json();
+      vi.setSystemTime(new Date((second + 1) * 1000));
+      await put(DOC, [{ ...CLIP, id: 'one', layout_signature: 222, start_offset: 100, end_offset: 105 }]);
+      const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+      db.prepare('INSERT INTO documents(user_id,document,filename,updated_at) VALUES(?,?,?,1)').run(userId, DOC, filename);
+      db.prepare('INSERT INTO progress(user_id,document,device_id,percentage,progress,updated_at) VALUES(?,?,?,0.5,?,1)')
+        .run(userId, DOC, 'reader', 'p');
+      expect(adoptFilenameTwin(db, userId, alias, filename, second + 1)).toBe(DOC);
+      const delta = await (await app.request(`/api/v1/clippings/${alias}?since=${before.until}`, { headers })).json();
+      expect(delta.items).toContainEqual(expect.objectContaining({ id: 'one', layout_signature: 222, start_offset: 100, end_offset: 105 }));
     } finally {
       vi.useRealTimers();
       db.close();

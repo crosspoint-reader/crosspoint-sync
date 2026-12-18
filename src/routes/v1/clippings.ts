@@ -5,7 +5,7 @@ import { isValidDocument } from '../kosync.js';
 import { isItemId, nowSeconds, parseListParams } from '../../models/sync.js';
 import { fanOutHighlight, highlightFromRow, type ClippingHighlightRow } from '../../connectors/fanout.js';
 import { documentMeta } from '../../connectors/store.js';
-import { clippingDocuments, mergedClippingsCte, resolveDocument } from '../../models/merge.js';
+import { clippingDocuments, mergedClippingsCte, refreshPendingClippingHighlights, resolveDocument } from '../../models/merge.js';
 import { scheduleMicroblogClippings } from '../../connectors/microblog-clippings.js';
 import { matchCrossPaperSource, sourceFromClipping } from '../../models/crosspaper-attribution.js';
 
@@ -207,6 +207,7 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
       if (edited) {
         fanOutHighlight(db, userId, canonical, id, highlightFromRow(edited, documentMeta(db, userId, canonical)), edited.updated_at);
       }
+      refreshPendingClippingHighlights(db, userId, canonical, [id]);
       try {
         scheduleMicroblogClippings(db, userId, canonical);
       } catch (err) {

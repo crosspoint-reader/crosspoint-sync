@@ -94,12 +94,19 @@ export function adoptFilenameTwin(db: DB, userId: number, document: string, file
       const oldPhysical = physical(before);
       const newPhysical = physical(family);
       if (!newPhysical) continue;
+      const incoming = family.filter((row) => row.document === document);
+      const incomingPhysical = physical(incoming);
       const oldNote = protectedNote(before);
       const newNote = protectedNote(family);
+      const incomingNote = protectedNote(incoming);
       const noteChanged = oldNote?.web_note_revision !== newNote?.web_note_revision || oldNote?.note !== newNote?.note;
-      const changed = newPhysical.deleted
+      const canonicalChanged = newPhysical.deleted
         ? !oldPhysical || oldPhysical.deleted === 0
         : !oldPhysical || oldPhysical.deleted === 1 || oldPhysical.document !== newPhysical.document || noteChanged;
+      const incomingChanged = incomingPhysical && (incomingPhysical.deleted !== newPhysical.deleted ||
+        incomingPhysical.document !== newPhysical.document ||
+        incomingNote?.web_note_revision !== newNote?.web_note_revision || incomingNote?.note !== newNote?.note);
+      const changed = canonicalChanged || incomingChanged;
       if (!changed) continue;
       const revision = (bump.get() as { revision: number }).revision;
       if (newNote && !newPhysical.deleted) {
@@ -107,31 +114,7 @@ export function adoptFilenameTwin(db: DB, userId: number, document: string, file
           newNote.web_note_revision, revision, nextTimestamp++, userId, newPhysical.document, id);
       } else stamp.run(revision, nextTimestamp++, userId, newPhysical.document, id);
     }
-    // Pending jobs uploaded under an unmapped filename still carry their old
-    // snapshot. Refresh those payloads from the newly visible clipping before
-    // a connector can send an obsolete reader note or location.
-    const readVisible = db.prepare(`${mergedClippingsCte(documents.length, true)}
-      SELECT * FROM merged WHERE document = ? AND deleted = 0`);
-    const pendingJobs = db.prepare(`SELECT connector_id, document, kind, payload FROM connector_queue
-      WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})
-        AND kind = ? AND status = 'pending'`);
-    const meta = documentMeta(db, userId, twin);
-    for (const id of byId.keys()) {
-      const jobs = pendingJobs.all(userId, ...documents, `highlight:${id}`) as
-        { connector_id: string; document: string; kind: string; payload: string }[];
-      if (!jobs.length) continue;
-      const visible = readVisible.get(userId, ...documents, id, twin) as
-        (ClippingHighlightRow & { updated_at: number }) | undefined;
-      if (!visible) continue;
-      const highlight = highlightFromRow(visible, meta);
-      for (const job of jobs) {
-        let previous: OutboundEvent;
-        try { previous = JSON.parse(job.payload) as OutboundEvent; } catch { continue; }
-        if (previous.kind !== 'highlight' || JSON.stringify(previous.highlight) === JSON.stringify(highlight)) continue;
-        enqueue(db, userId, job.connector_id,
-          { ...previous, document: job.document, timestamp: visible.updated_at, highlight }, job.kind);
-      }
-    }
+    refreshPendingClippingHighlights(db, userId, twin, byId.keys());
   });
   return twin;
 }
@@ -452,6 +435,33 @@ export function clippingDocuments(db: DB, userId: number, document: string): str
   const rows = db.prepare('SELECT alias FROM document_aliases WHERE user_id = ? AND document = ?')
     .all(userId, document) as unknown as { alias: string }[];
   return [document, ...rows.map((r) => r.alias)];
+}
+
+/** Refresh queued snapshots after an alias change or web note save. */
+export function refreshPendingClippingHighlights(db: DB, userId: number, document: string, ids: Iterable<string>): void {
+  const documents = clippingDocuments(db, userId, document);
+  const readVisible = db.prepare(`${mergedClippingsCte(documents.length, true)}
+    SELECT * FROM merged WHERE document = ? AND deleted = 0`);
+  const pendingJobs = db.prepare(`SELECT connector_id, document, kind, payload FROM connector_queue
+    WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})
+      AND kind = ? AND status = 'pending'`);
+  const meta = documentMeta(db, userId, document);
+  for (const id of ids) {
+    const jobs = pendingJobs.all(userId, ...documents, `highlight:${id}`) as
+      { connector_id: string; document: string; kind: string; payload: string }[];
+    if (!jobs.length) continue;
+    const visible = readVisible.get(userId, ...documents, id, document) as
+      (ClippingHighlightRow & { updated_at: number }) | undefined;
+    if (!visible) continue;
+    const highlight = highlightFromRow(visible, meta);
+    for (const job of jobs) {
+      let previous: OutboundEvent;
+      try { previous = JSON.parse(job.payload) as OutboundEvent; } catch { continue; }
+      if (previous.kind !== 'highlight' || JSON.stringify(previous.highlight) === JSON.stringify(highlight)) continue;
+      enqueue(db, userId, job.connector_id,
+        { ...previous, document: job.document, timestamp: visible.updated_at, highlight }, job.kind);
+    }
+  }
 }
 
 /**
