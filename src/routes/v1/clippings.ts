@@ -5,7 +5,7 @@ import { isValidDocument } from '../kosync.js';
 import { isItemId, nowSeconds, parseListParams } from '../../models/sync.js';
 import { fanOutHighlight, highlightFromRow, type ClippingHighlightRow } from '../../connectors/fanout.js';
 import { documentMeta } from '../../connectors/store.js';
-import { clippingDocuments, mergedClippingsCte, refreshPendingClippingHighlights, resolveDocument } from '../../models/merge.js';
+import { clippingDocuments, clippingTimestampFloor, mergedClippingsCte, refreshPendingClippingHighlights, resolveDocument } from '../../models/merge.js';
 import { scheduleMicroblogClippings } from '../../connectors/microblog-clippings.js';
 import { matchCrossPaperSource, sourceFromClipping } from '../../models/crosspaper-attribution.js';
 
@@ -166,8 +166,6 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
     const userId = c.get('user').id;
     const canonical = resolveDocument(db, userId, document);
     const documents = clippingDocuments(db, userId, canonical);
-    const familyTimestamp = db.prepare(`SELECT MAX(updated_at) AS latest FROM clippings
-      WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})`);
     let editedDocument: string | null = null;
     let result: { status: 200 | 404 | 409; body: { message: string } | { note: string | null; revision: number } } =
       { status: 404, body: { message: 'Clipping not found' } };
@@ -195,7 +193,7 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
                   WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')}) AND id = ? AND deleted = 0`)
         .run(value, row.note, nextRevision, userId, ...documents, id);
       db.prepare('UPDATE clippings SET note = ?, updated_at = MAX(updated_at + 1, ?), revision = ? WHERE user_id = ? AND document = ? AND id = ?')
-        .run(value, Math.max(nowSeconds(), ((familyTimestamp.get(userId, ...documents) as { latest: number | null }).latest ?? 0) + 1),
+        .run(value, Math.max(nowSeconds(), clippingTimestampFloor(db, userId, documents) + 1),
           nextRevision, userId, row.document, id);
       editedDocument = row.document;
       result = { status: 200, body: { note: value, revision: nextRevision } };
@@ -239,10 +237,7 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
     const now = nowSeconds();
     const documents = clippingDocuments(db, user.id, canonical);
     const readPrevious = db.prepare(`${mergedClippingsCte(documents.length, true)} SELECT * FROM merged`);
-    const familyTimestamp = db.prepare(`SELECT MAX(updated_at) AS latest FROM clippings
-      WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})`);
-    const nextUpdatedAt = () => Math.max(now,
-      ((familyTimestamp.get(user.id, ...documents) as { latest: number | null }).latest ?? 0) + 1);
+    const nextUpdatedAt = () => Math.max(now, clippingTimestampFloor(db, user.id, documents) + 1);
 
     const bumpRevision = db.prepare('UPDATE clipping_sync_clock SET revision = revision + 1 WHERE id = 1');
     const upsert = db.prepare(

@@ -16,14 +16,15 @@ export default function ClippingNoteEditor({ session, clip, onDone, onClose }) {
   const [error, setError] = useState(null)
   const bytes = new TextEncoder().encode(note).length
 
-  // Delete saves an empty note; with nothing saved yet it only drops the draft.
-  const remove = (event) => clip.note ? save(event, '') : onClose()
+  // A reviewed server note is newer than the clipping snapshot used to open the editor.
+  const remove = (event) => (latest !== null ? latest : clip.note) ? save(event, '') : onClose()
 
   async function save(event, text = note) {
     event.preventDefault()
     if (busy || new TextEncoder().encode(text).length > 4096) return
     setBusy(true)
     setError(null)
+    setLatest(null)
     try {
       const result = await api.saveClippingNote(session, clip.document, clip.id, text || null, revision)
       onDone(result)
@@ -63,7 +64,7 @@ export default function ClippingNoteEditor({ session, clip, onDone, onClose }) {
         {conflict && <button type="button" disabled={busy} onClick={reviewLatest} className="mt-2 text-sm font-medium text-brand-600">Review latest note</button>}
         {latest !== null && <p className="mt-3 text-sm text-stone-600">Latest saved note: {latest || '(empty)'}. Your draft is still above; save it to replace this note.</p>}
         <div className="mt-3 flex flex-wrap items-center justify-end gap-2 font-sans">
-          <button type="button" disabled={busy} onClick={remove} className="min-h-11 rounded-xl px-4 text-sm font-medium text-stone-500 hover:bg-stone-950/5 hover:text-red-600 disabled:opacity-60">Delete</button>
+          <button type="button" disabled={busy || conflict} onClick={remove} className="min-h-11 rounded-xl px-4 text-sm font-medium text-stone-500 hover:bg-stone-950/5 hover:text-red-600 disabled:opacity-60">Delete</button>
           <button type="submit" disabled={busy || bytes > 4096} className="min-h-11 rounded-xl bg-brand-500 px-5 text-sm font-semibold text-white active:bg-brand-600 disabled:opacity-60">
             {busy ? 'Saving…' : 'Save note'}
           </button>

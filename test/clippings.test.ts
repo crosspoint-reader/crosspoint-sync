@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { migrate, openDatabase } from '../src/db/db.js';
 import { resetEncryptionKeyCache } from '../src/crypto/secrets.js';
 import { md5Hex } from '../src/auth/password.js';
-import { adoptFilenameTwin, mergeDocuments } from '../src/models/merge.js';
+import { adoptFilenameTwin, mergeDocuments, unmergeDocument } from '../src/models/merge.js';
 import { upsertAccount } from '../src/connectors/store.js';
 import { DOC, makeTestApp, registerUser } from './helpers.js';
 
@@ -358,6 +358,38 @@ describe('v1 clippings sync', () => {
       adoptFilenameTwin(db, userId, alias, filename, second + 1);
       const delta = await (await app.request(`/api/v1/clippings/${alias}?since=${before.until}`, { headers })).json();
       expect(delta.items).toContainEqual(expect.objectContaining({ id: 'canonical-only' }));
+    } finally {
+      vi.useRealTimers();
+      db.close();
+    }
+  });
+
+  it('preserves the issued legacy watermark after separating an adopted alias', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const filename = 'Separated twin cursor 3.epub';
+    const alias = md5Hex(filename);
+    const second = 1797422400;
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(second * 1000));
+    try {
+      const put = (document: string, items: object[]) => app.request(`/api/v1/clippings/${document}`, {
+        method: 'PUT', headers, body: JSON.stringify({ items }),
+      });
+      await put(DOC, [{ ...CLIP, id: 'canonical' }]);
+      await put(alias, ['one', 'two', 'three'].map(id => ({ ...CLIP, id })));
+      const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+      db.prepare('INSERT INTO documents(user_id,document,filename,updated_at) VALUES(?,?,?,1)').run(userId, DOC, filename);
+      db.prepare('INSERT INTO progress(user_id,document,device_id,percentage,progress,updated_at) VALUES(?,?,?,0.5,?,1)')
+        .run(userId, DOC, 'reader', 'p');
+      vi.setSystemTime(new Date((second + 1) * 1000));
+      expect(adoptFilenameTwin(db, userId, alias, filename, second + 1)).toBe(DOC);
+      const before = await (await app.request(`/api/v1/clippings/${DOC}?since=0`, { headers })).json();
+      expect(unmergeDocument(db, userId, alias)).toBe(true);
+      vi.setSystemTime(new Date((second + 2) * 1000));
+      await put(DOC, [{ ...CLIP, id: 'after-separation' }]);
+      const delta = await (await app.request(`/api/v1/clippings/${DOC}?since=${before.until}`, { headers })).json();
+      expect(delta.items).toContainEqual(expect.objectContaining({ id: 'after-separation' }));
     } finally {
       vi.useRealTimers();
       db.close();

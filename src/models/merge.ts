@@ -76,10 +76,7 @@ export function adoptFilenameTwin(db: DB, userId: number, document: string, file
     const protectedNote = (family: AdoptionRow[]) => family.filter((row) => !row.deleted && row.web_note_override === 1)
       .sort((a, b) => b.web_note_revision - a.web_note_revision || b.revision - a.revision ||
         b.updated_at - a.updated_at || a.document.localeCompare(b.document))[0];
-    const latest = db.prepare(`SELECT MAX(updated_at) AS timestamp FROM clippings
-      WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})`);
-    let nextTimestamp = Math.max(now,
-      ((latest.get(userId, ...documents) as { timestamp: number | null }).timestamp ?? 0) + 1);
+    let nextTimestamp = Math.max(now, clippingTimestampFloor(db, userId, documents) + 1);
     const bump = db.prepare('UPDATE clipping_sync_clock SET revision = revision + 1 WHERE id = 1 RETURNING revision');
     const stamp = db.prepare('UPDATE clippings SET revision = ?, updated_at = MAX(updated_at + 1, ?) WHERE user_id = ? AND document = ? AND id = ?');
     const adoptNote = db.prepare(`UPDATE clippings SET note = ?,
@@ -211,10 +208,9 @@ export function mergeDocuments(
     };
     const beforeClippings = visibleClippings(into);
     const beforeSourceClippings = visibleClippings(from);
-    let preMergeTimestamp = 0;
-    for (const family of [beforeClippings, beforeSourceClippings]) {
-      for (const row of family.values()) preMergeTimestamp = Math.max(preMergeTimestamp, row.updated_at);
-    }
+    const preMergeTimestamp = Math.max(
+      clippingTimestampFloor(db, userId, clippingDocuments(db, userId, into)),
+      clippingTimestampFloor(db, userId, clippingDocuments(db, userId, from)));
     // progress PK (user, document, device_id): keep the furthest row per device.
     db.prepare(
       `DELETE FROM progress WHERE user_id = ? AND document = ? AND EXISTS (
@@ -318,7 +314,6 @@ export function mergeDocuments(
         id: string; text: string; source_document: string | null; source_json: string;
       }[];
     const bumpClippingRevision = db.prepare('UPDATE clipping_sync_clock SET revision = revision + 1 WHERE id = 1');
-    const latestClippingTimestamp = db.prepare('SELECT MAX(updated_at) AS timestamp FROM clippings WHERE user_id = ? AND document IN (?, ?)');
     const sourceTarget = db.prepare(`SELECT document, text, source_json FROM clippings
       WHERE user_id = ? AND document IN (${destinationDocuments.map(() => '?').join(',')}) AND id = ? AND deleted = 0
       ORDER BY revision DESC, updated_at DESC, (document = ?) DESC, document LIMIT 1`);
@@ -369,7 +364,8 @@ export function mergeDocuments(
       WHERE user_id = ? AND document = ? AND id = ?`);
     for (const clipping of sourceDeletes) {
       bumpClippingRevision.run();
-      const latest = (latestClippingTimestamp.get(userId, from, into) as { timestamp: number | null }).timestamp ?? 0;
+      const latest = clippingTimestampFloor(db, userId,
+        [...destinationDocuments, ...clippingDocuments(db, userId, from)]);
       deleteClipping.run(Math.max(now, latest + 1), userId, into, clipping.id);
     }
     // Uniquely-keyed side tables: move what fits, drop the (rare) conflicts.
@@ -397,10 +393,8 @@ export function mergeDocuments(
     const afterClippings = visibleClippings(into);
     const documents = clippingDocuments(db, userId, into);
     materializeProtectedClippingNotes(db, userId, into, afterClippings.keys());
-    const timestamp = db.prepare(`SELECT MAX(updated_at) AS latest FROM clippings
-      WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})`)
-      .get(userId, ...documents) as { latest: number | null };
-    let nextTimestamp = Math.max(now, preMergeTimestamp + 1, (timestamp.latest ?? 0) + 1);
+    let nextTimestamp = Math.max(now, preMergeTimestamp + 1,
+      clippingTimestampFloor(db, userId, documents) + 1);
     const signature = (row: VisibleClipping | undefined) => {
       if (!row) return null;
       const { revision: _revision, updated_at: _updatedAt, web_note_revision: _noteRevision, ...visible } = row;
@@ -445,10 +439,19 @@ export function mergeDocuments(
  * Its per-book stats were never moved, so they go back with it.
  */
 export function unmergeDocument(db: DB, userId: number, alias: string): boolean {
-  const res = db
-    .prepare('DELETE FROM document_aliases WHERE user_id = ? AND alias = ?')
-    .run(userId, alias);
-  return res.changes > 0;
+  const mapping = db.prepare('SELECT document FROM document_aliases WHERE user_id = ? AND alias = ?')
+    .get(userId, alias) as { document: string } | undefined;
+  if (!mapping) return false;
+  withTransaction(db, () => {
+    const family = clippingDocuments(db, userId, mapping.document);
+    const watermark = clippingTimestampFloor(db, userId, family);
+    const reserve = db.prepare(`INSERT INTO clipping_document_watermarks(user_id, document, timestamp)
+      VALUES (?, ?, ?) ON CONFLICT(user_id, document) DO UPDATE SET timestamp = MAX(timestamp, excluded.timestamp)`);
+    reserve.run(userId, mapping.document, watermark);
+    reserve.run(userId, alias, watermark);
+    db.prepare('DELETE FROM document_aliases WHERE user_id = ? AND alias = ?').run(userId, alias);
+  });
+  return true;
 }
 
 /** Canonical clipping hash plus its aliases, irrespective of stats merge policy. */
@@ -456,6 +459,18 @@ export function clippingDocuments(db: DB, userId: number, document: string): str
   const rows = db.prepare('SELECT alias FROM document_aliases WHERE user_id = ? AND document = ?')
     .all(userId, document) as unknown as { alias: string }[];
   return [document, ...rows.map((r) => r.alias)];
+}
+
+/** Include previously issued legacy cursors whose rows later left this family. */
+export function clippingTimestampFloor(db: DB, userId: number, documents: string[]): number {
+  const placeholders = documents.map(() => '?').join(',');
+  const physical = db.prepare(`SELECT MAX(updated_at) AS timestamp FROM clippings
+    WHERE user_id = ? AND document IN (${placeholders})`)
+    .get(userId, ...documents) as { timestamp: number | null };
+  const reserved = db.prepare(`SELECT MAX(timestamp) AS timestamp FROM clipping_document_watermarks
+    WHERE user_id = ? AND document IN (${placeholders})`)
+    .get(userId, ...documents) as { timestamp: number | null };
+  return Math.max(physical.timestamp ?? 0, reserved.timestamp ?? 0);
 }
 
 /** Keep resolved web notes on physical rows used by connector backfills. */

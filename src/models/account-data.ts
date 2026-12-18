@@ -10,7 +10,7 @@ import { parseCounterId } from './stats.js';
 // Only portable reading data belongs here; never authentication, secrets, queues or caches.
 export const ACCOUNT_TABLES = [
   'documents', 'document_aliases', 'progress', 'progress_samples', 'progress_log',
-  'bookmarks', 'clippings', 'stats_device_global', 'stats_device_book',
+  'bookmarks', 'clippings', 'clipping_document_watermarks', 'stats_device_global', 'stats_device_book',
   'stats_device_day', 'stats_device_book_day', 'reading_sessions',
   'reading_goals',
   'stats_counter_snapshots', 'stats_counter_days', 'reader_history_pages',
@@ -48,6 +48,7 @@ export function importAccountData(db: DB, userId: number, input: unknown, replac
   const data: Record<string, unknown> = { ...input.data, reading_goals: input.data.reading_goals === undefined ? [] : input.data.reading_goals,
     stats_counter_snapshots: input.data.stats_counter_snapshots === undefined ? [] : input.data.stats_counter_snapshots,
     stats_counter_days: input.data.stats_counter_days === undefined ? [] : input.data.stats_counter_days,
+    clipping_document_watermarks: input.data.clipping_document_watermarks === undefined ? [] : input.data.clipping_document_watermarks,
     reader_history_pages: input.data.reader_history_pages === undefined ? [] : input.data.reader_history_pages };
   const { profile } = input;
   const days = profile.auto_pause_days;

@@ -15,6 +15,8 @@ async function seed(s: Awaited<ReturnType<typeof fixture>>) {
   await s.app.request('/syncs/progress', { method: 'PUT', headers: s.headers, body: JSON.stringify({ document: DOC, device_id: 'reader', progress: '/body/p[2]', percentage: 0.4, metadata: { title: '日本語', authors: 'Author', filename: 'book.epub' } }) });
   s.db.prepare('INSERT INTO bookmarks (user_id, document, id, updated_at) VALUES (?, ?, ?, 12)').run(s.id, DOC, 'bookmark');
   s.db.prepare('INSERT INTO clippings (user_id, document, id, text, updated_at) VALUES (?, ?, ?, ?, 12)').run(s.id, DOC, 'clip', 'A highlight');
+  s.db.prepare('INSERT INTO clipping_document_watermarks (user_id, document, timestamp) VALUES (?, ?, 14)')
+    .run(s.id, DOC);
   s.db.prepare('INSERT INTO stats_device_day VALUES (?, ?, ?, ?, ?)').run(s.id, 'reader', '2026-10-01', 123, 12);
   s.db.prepare('INSERT INTO stats_device_book_day VALUES (?, ?, ?, ?, ?, ?)').run(s.id, 'reader', DOC, '2026-10-01', 123, 12);
   s.db.prepare('INSERT INTO stats_device_global VALUES (?, ?, ?, ?, ?)').run(s.id, 'reader', 'Reader', '{"total_reading_time":123}', 12);
@@ -30,6 +32,18 @@ const archiveOf = async (s: Awaited<ReturnType<typeof fixture>>) => (await s.app
 const restore = (s: Awaited<ReturnType<typeof fixture>>, archive: unknown, mode = 'empty') => s.app.request('/api/v1/account/import', { method: 'POST', headers: s.headers, body: JSON.stringify({ archive, mode }) });
 
 describe('account migration', () => {
+  it('accepts older archives without separated clipping watermarks', async () => {
+    const source = await fixture();
+    await seed(source);
+    const archive = await archiveOf(source);
+    delete archive.data.clipping_document_watermarks;
+    const target = await fixture();
+    expect((await restore(target, archive)).status).toBe(200);
+    expect(target.db.prepare('SELECT COUNT(*) AS n FROM clipping_document_watermarks WHERE user_id = ?')
+      .get(target.id)).toMatchObject({ n: 0 });
+    source.db.close(); target.db.close();
+  });
+
   it('rebases imported note versions without exhausting the shared clipping clock', async () => {
     const server = await fixture();
     await seed(server);

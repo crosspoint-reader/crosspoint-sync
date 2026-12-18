@@ -4,7 +4,7 @@ import { nowSeconds } from '../models/sync.js';
 import { getConnector, fetchTransport } from './registry.js';
 import { fanOutHighlight, fanOutProgress } from './fanout.js';
 import { scheduleMicroblogClippings } from './microblog-clippings.js';
-import { clippingDocuments } from '../models/merge.js';
+import { clippingDocuments, clippingTimestampFloor } from '../models/merge.js';
 import { nearestProgressSample, recordProgressSample, upsertProgress } from '../routes/kosync.js';
 import {
   decryptCredential,
@@ -198,10 +198,7 @@ function importHighlights(db: DB, userId: number, document: string, items: Inbou
   if (!fresh.length) return;
   const now = nowSeconds();
   const documents = clippingDocuments(db, userId, document);
-  const latestTimestamp = db.prepare(`SELECT MAX(updated_at) AS latest FROM clippings
-    WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})`);
-  const nextUpdatedAt = () => Math.max(now,
-    ((latestTimestamp.get(userId, ...documents) as { latest: number | null }).latest ?? 0) + 1);
+  const nextUpdatedAt = () => Math.max(now, clippingTimestampFloor(db, userId, documents) + 1);
   const bump = db.prepare('UPDATE clipping_sync_clock SET revision = revision + 1 WHERE id = 1');
   const insert = db.prepare(
     `INSERT INTO clippings (user_id, document, id, spine_index, start_page, end_page, page_count,
