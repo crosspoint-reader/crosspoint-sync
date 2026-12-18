@@ -73,7 +73,7 @@ describe('CrossPaper clipping credit', () => {
     const drawn = []
     const ctx = {
       fillRect() {}, save() {}, translate() {}, rotate() {}, restore() {}, beginPath() {},
-      roundRect() {}, fill() {}, clip() {}, drawImage() {},
+      roundRect() {}, moveTo() {}, lineTo() {}, arcTo() {}, stroke() {}, setLineDash() {}, fill() {}, clip() {}, drawImage() {},
       fillText(text) { drawn.push(text) },
       measureText(text) { return { width: text.length * 12 } },
     }
@@ -83,11 +83,44 @@ describe('CrossPaper clipping credit', () => {
     Object.defineProperty(document, 'fonts', { configurable: true, value: { load: async () => [] } })
     try {
       await renderCard({ quote: 'A passage', title: 'The Book', note: 'W'.repeat(1000) })
-      const note = drawn.find((line) => line.startsWith('W'))
-      expect(note).toBeTruthy()
-      expect(ctx.measureText(note).width).toBeLessThanOrEqual(840)
-      expect(drawn).toContain('NOTE')
-      expect(note).toContain('…')
+      const note = drawn.filter((line) => line.startsWith('W'))
+      expect(note).toHaveLength(4)
+      for (const line of note) expect(ctx.measureText(line).width).toBeLessThanOrEqual(856)
+      expect(note.at(-1)).toContain('…')
+    } finally {
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('breaks a quote and title without spaces inside a share image', async () => {
+    const drawn = []
+    const ctx = new Proxy({}, { get: (_, key) => key === 'measureText' ? (text) => ({ width: text.length * 30 }) : (text) => { if (key === 'fillText') drawn.push(text) }, set: () => true })
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((done) => done(new Blob()))
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('No logo in test')))
+    Object.defineProperty(document, 'fonts', { configurable: true, value: { load: async () => [] } })
+    try {
+      const quote = '海辺の灯台に住んでいた人々'.repeat(6)
+      await renderCard({ quote, title: 'a_file_name_'.repeat(8) })
+      expect(drawn.filter((line) => /^[\u3000-\u9fff]+$/.test(line)).join('')).toBe(quote)
+      for (const line of drawn) expect(line.length * 30).toBeLessThanOrEqual(844)
+    } finally {
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('loads the fonts for every script on a share image, not only the note', async () => {
+    const asked = new Set()
+    const ctx = new Proxy({}, { get: (_, key) => key === 'measureText' ? () => ({ width: 10 }) : () => {}, set: () => true })
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((done) => done(new Blob()))
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('No logo in test')))
+    Object.defineProperty(document, 'fonts', { configurable: true, value: { load: async (_, text = '') => { asked.add(text) } } })
+    try {
+      await renderCard({ quote: 'Все счастливые семьи', title: 'Anna Karenina', author: 'Лев Толстой', chapter: '第一章', note: 'First line' })
+      for (const text of asked) for (const part of ['Все счастливые семьи', 'Anna Karenina', 'Лев Толстой', '第一章', 'First line']) expect(text).toContain(part)
     } finally {
       vi.restoreAllMocks()
       vi.unstubAllGlobals()
@@ -106,7 +139,7 @@ describe('CrossPaper clipping credit', () => {
     const drawn = []
     const ctx = {
       fillRect() {}, save() {}, translate() {}, rotate() {}, restore() {}, beginPath() {},
-      roundRect() {}, fill() {}, clip() {}, drawImage() {},
+      roundRect() {}, moveTo() {}, lineTo() {}, arcTo() {}, stroke() {}, setLineDash() {}, fill() {}, clip() {}, drawImage() {},
       fillText(text) { drawn.push(text) },
       measureText(text) { return { width: text.length * 12 } },
     }

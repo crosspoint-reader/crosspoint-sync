@@ -21,8 +21,10 @@ const C = {
   brand: '#3d6652',
   brandSoft: '#b3cfc2',
   brandRule: '#8fb9a6',
-  notePaper: '#e2ebe4',
+  tray: '#e8e6dd',
 }
+const NOTE_FONT = '500 46px Caveat'
+const NOTE_LH = 64
 
 async function loadImage(url, viaApp) {
   try {
@@ -45,6 +47,18 @@ function wrap(ctx, text, width) {
         lines.push(line)
         line = word
       } else line = next
+      // File names and Japanese have no spaces to break at, so split them where the line is full.
+      if (ctx.measureText(line).width > width) {
+        let part = ''
+        for (const { segment } of graphemes.segment(line)) {
+          if (part && ctx.measureText(part + segment).width > width) {
+            lines.push(part)
+            part = ''
+          }
+          part += segment
+        }
+        line = part
+      }
     }
     if (line) lines.push(line)
   }
@@ -60,7 +74,7 @@ function fitLine(ctx, line, width, forceEllipsis = false) {
 
 // Largest font size (68 down to 34) whose wrapped quote fits the box; beyond that, truncate.
 function fitQuote(ctx, text, width, height) {
-  for (let size = 68; size >= 34; size -= 2) {
+  for (let size = 88; size >= 34; size -= 2) {
     ctx.font = `italic 400 ${size}px Lora`
     const lh = Math.round(size * 1.42)
     const lines = wrap(ctx, text, width)
@@ -70,7 +84,8 @@ function fitQuote(ctx, text, width, height) {
   const lh = Math.round(size * 1.42)
   ctx.font = `italic 400 ${size}px Lora`
   const lines = wrap(ctx, text, width).slice(0, Math.floor(height / lh))
-  lines[lines.length - 1] = lines[lines.length - 1].replace(/\s*\S*$/, '…')
+  const last = lines[lines.length - 1]
+  lines[lines.length - 1] = /\s/.test(last) ? last.replace(/\s*\S*$/, '…') : fitLine(ctx, last, width, true)
   return { size, lh, lines }
 }
 
@@ -87,9 +102,11 @@ function coverPlaceholder(ctx, x, y, w, h, title, r = 10) {
 }
 
 export async function renderCard({ quote, title, author, chapter, coverUrl, source, note }) {
+  // Fonts are split by script, so ask for the letters of everything drawn.
+  const text = ['A passage worth keeping', quote, title, author, chapter, note, ...Object.values(source ?? {})].join(' ')
   await Promise.all(
     ['italic 400 48px Lora', '600 48px Lora', '500 34px "Inter Variable"', '500 40px Caveat', '500 30px Caveat', '400 24px "Geist Mono"'].map((f) =>
-      document.fonts.load(f)
+      document.fonts.load(f, text)
     )
   )
   const [cover, logo] = await Promise.all([coverUrl ? loadImage(coverUrl, isApp) : null, loadImage(`${import.meta.env.BASE_URL}logo.png`, false)])
@@ -105,55 +122,87 @@ export async function renderCard({ quote, title, author, chapter, coverUrl, sour
   ctx.fillStyle = 'rgba(0,0,0,0.035)'
   for (let i = 0; i < 9000; i++) ctx.fillRect(Math.random() * W, Math.random() * H, 1.5, 1.5)
 
+  // The clipping's card as on the page: the passage, and its note in a tray below. The tray shows
+  // up to four lines, or as few as two when the passage needs the room.
   ctx.textBaseline = 'alphabetic'
-  ctx.fillStyle = C.brand
-  ctx.font = '500 44px Caveat'
+  const edge = 64
+  const textX = edge + 64
+  const textW = W - textX * 2
+  ctx.font = NOTE_FONT
+  const noteLines = note?.trim() ? wrap(ctx, note.trim(), textW - 32) : []
+  let shown = Math.min(noteLines.length, 4)
+  let tray, fitted
+  do {
+    tray = shown && shown * NOTE_LH + 112
+    fitted = fitQuote(ctx, quote, textW, 560 - tray)
+  } while (fitted.size < 52 && shown > 2 && shown--)
+  const { size, lh, lines } = fitted
+  const y0 = 156
+  const trayY = y0 + lines.length * lh + 64
+  const cardH = trayY + tray
+  // Heading, card and book sit in the middle of the picture as one group.
+  const top = (H - 260 - cardH) / 2
   ctx.save()
-  ctx.translate(PAD, 150)
+  ctx.translate(0, top)
+  ctx.fillStyle = C.brand
+  ctx.font = '500 48px Caveat'
+  ctx.save()
+  ctx.translate(edge + 8, -56)
   ctx.rotate(-0.02)
   ctx.fillText('A passage worth keeping', 0, 0)
   ctx.restore()
 
-  // The passage beside a green rule, with a big opening quote mark just above it.
-  const top = 330
-  const hasNote = Boolean(note?.trim())
-  const bottom = H - (hasNote ? 620 : 450)
-  const textX = PAD + 44
-  const { size, lh, lines } = fitQuote(ctx, quote, W - textX - PAD, bottom - top)
-  const blockH = lines.length * lh
-  const y0 = top + Math.max(0, (bottom - top - blockH) / 2)
+  ctx.save()
+  ctx.shadowColor = 'rgba(0,0,0,0.12)'
+  ctx.shadowBlur = 14
+  ctx.shadowOffsetY = 4
+  ctx.fillStyle = '#fff'
+  ctx.beginPath()
+  ctx.roundRect(edge, 0, W - edge * 2, cardH, 30)
+  ctx.fill()
+  if (shown) {
+    ctx.shadowColor = 'transparent'
+    ctx.clip()
+    ctx.fillStyle = C.tray
+    ctx.fillRect(edge, trayY, W - edge * 2, tray)
+    // The perforated edge runs around a small pull tab at its centre; filling the path fills the tab.
+    const tab = W / 2 - 46
+    ctx.beginPath()
+    ctx.moveTo(edge, trayY)
+    ctx.lineTo(tab, trayY)
+    ctx.arcTo(tab, trayY + 12, W / 2, trayY + 12, 10)
+    ctx.arcTo(W - tab, trayY + 12, W - tab, trayY, 10)
+    ctx.lineTo(W - tab, trayY)
+    ctx.lineTo(W - edge, trayY)
+    ctx.fillStyle = '#fff'
+    ctx.fill()
+    ctx.strokeStyle = '#c8c9bb'
+    ctx.lineWidth = 3
+    ctx.setLineDash([10, 8])
+    ctx.stroke()
+  }
+  ctx.restore()
   ctx.fillStyle = C.brandSoft
-  ctx.font = '600 240px Lora'
-  ctx.fillText('“', PAD - 18, y0 + 40)
+  ctx.font = '600 180px Lora'
+  ctx.fillText('“', textX - 12, y0 + 42)
   ctx.font = `italic 400 ${size}px Lora`
-  ctx.fillStyle = C.brandRule
-  ctx.fillRect(PAD, y0 + lh * 0.2, 5, blockH - lh * 0.1)
   ctx.fillStyle = C.ink
   lines.forEach((l, i) => ctx.fillText(l, textX, y0 + (i + 0.78) * lh))
 
-  // A note belongs to the passage, so it sits between the passage and the book.
-  if (hasNote) {
-    const noteTop = H - 580
-    ctx.fillStyle = C.notePaper
-    ctx.beginPath()
-    ctx.roundRect(PAD, noteTop, W - PAD * 2, 170, 14)
-    ctx.fill()
-    ctx.fillStyle = C.brand
-    ctx.font = '700 21px "Geist Mono"'
-    ctx.fillText('NOTE', PAD + 24, noteTop + 37)
+  if (shown) {
+    ctx.fillStyle = C.brandRule
+    ctx.fillRect(textX, trayY + 56, 5, shown * NOTE_LH)
     ctx.fillStyle = C.ink
-    ctx.font = '600 36px "Inter Variable"'
-    const noteWidth = W - PAD * 2 - 48
-    const lines = wrap(ctx, note.trim(), noteWidth)
-    const shown = lines.slice(0, 2).map((line, index) => fitLine(ctx, line, noteWidth, index === 1 && lines.length > 2))
-    shown.forEach((line, i) => ctx.fillText(line, PAD + 24, noteTop + 88 + i * 43))
+    ctx.font = NOTE_FONT
+    noteLines.slice(0, shown).forEach((line, i) =>
+      ctx.fillText(fitLine(ctx, line, textW - 32, i === shown - 1 && noteLines.length > shown), textX + 32, trayY + 56 + (i + 0.72) * NOTE_LH)
+    )
   }
+  ctx.restore()
 
   // Book: cover, title, author, chapter.
-  ctx.fillStyle = C.rule
-  ctx.fillRect(PAD, H - 380, W - PAD * 2, 2)
-  const cx = PAD
-  const cy = H - 330
+  const cx = edge
+  const cy = top + cardH + 68
   const cw = 150
   const ch = 225
   if (cover) {
@@ -177,22 +226,26 @@ export async function renderCard({ quote, title, author, chapter, coverUrl, sour
   } else coverPlaceholder(ctx, cx, cy, cw, ch, title)
 
   const tx = cx + cw + 44
-  const tw = W - tx - PAD
+  const tw = W - tx - edge
   ctx.fillStyle = C.ink
   ctx.font = '600 46px Lora'
-  const titleLines = wrap(ctx, title, tw).slice(0, 2)
-  titleLines.forEach((l, i) => ctx.fillText(l, tx, cy + 44 + i * 56))
-  let y = cy + 44 + titleLines.length * 56
+  const allTitleLines = wrap(ctx, title, tw)
+  const titleLines = allTitleLines.slice(0, 2)
+  // Centered beside the cover: the title's cap height, its lines, and what follows below.
+  const below = source ? 91 : chapter ? (author ? 114 : 64) : author ? 60 : 0
+  const ty = cy + (ch + 32 - (titleLines.length - 1) * 56 - below) / 2
+  titleLines.forEach((l, i) => ctx.fillText(fitLine(ctx, l, tw, i === 1 && allTitleLines.length > 2), tx, ty + i * 56))
+  let y = ty + titleLines.length * 56
   if (author && !source) {
     ctx.fillStyle = C.soft
     ctx.font = '500 32px "Inter Variable"'
-    ctx.fillText(author, tx, y + 4)
+    ctx.fillText(fitLine(ctx, author, tw), tx, y + 4)
     y += 50
   }
   if (chapter && !source) {
     ctx.fillStyle = C.faint
     ctx.font = '400 24px "Geist Mono"'
-    ctx.fillText(chapter.toUpperCase().slice(0, 40), tx, y + 8)
+    ctx.fillText(fitLine(ctx, chapter.toUpperCase().slice(0, 40), tw), tx, y + 8)
   }
   if (source) {
     ctx.fillStyle = C.soft
@@ -207,15 +260,15 @@ export async function renderCard({ quote, title, author, chapter, coverUrl, sour
   ctx.fillStyle = C.faint
   ctx.font = '500 26px "Inter Variable"'
   ctx.textAlign = 'right'
-  ctx.fillText('CrossPoint Sync', W - PAD, H - 58)
+  ctx.fillText('CrossPoint Sync', W - edge, H - 58)
   ctx.textAlign = 'left'
   if (logo) {
     const lw = ctx.measureText('CrossPoint Sync').width
     ctx.save()
     ctx.beginPath()
-    ctx.roundRect(W - PAD - lw - 50, H - 90, 38, 38, 9)
+    ctx.roundRect(W - edge - lw - 50, H - 90, 38, 38, 9)
     ctx.clip()
-    ctx.drawImage(logo, W - PAD - lw - 50, H - 90, 38, 38)
+    ctx.drawImage(logo, W - edge - lw - 50, H - 90, 38, 38)
     ctx.restore()
   }
 
@@ -802,13 +855,13 @@ export async function renderProgressCard({ title, author, series, coverUrl, prog
   const tx = cx + cw + 60
   const tw = W - tx - PAD
   // Largest title size (60 down to 40) that wraps to four lines that fit; past that, the fourth is
-  // cut, and a word too long for the column (no spaces to wrap at) is cut to fit.
+  // cut. A word too long for the column shrinks the title first, and is split only at the smallest size.
   let size = 60
   let lines
   for (; ; size -= 4) {
     ctx.font = `600 ${size}px Lora`
     lines = wrap(ctx, title, tw)
-    if ((lines.length <= 4 && lines.every((l) => ctx.measureText(l).width <= tw)) || size <= 40) break
+    if ((lines.length <= 4 && title.split(/\s+/).every((word) => ctx.measureText(word).width <= tw)) || size <= 40) break
   }
   if (lines.length > 4) lines = [...lines.slice(0, 3), `${lines[3]} ${lines[4]}`]
   lines = lines.map((l) => fit(ctx, l, tw))

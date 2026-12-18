@@ -43,7 +43,6 @@ it('does not apply a saved note to another book with the same clipping ID', asyn
   api.saveClippingNote.mockImplementation(() => new Promise((resolve) => { finish = resolve }))
   const view = render(<Book session={{}} book={book} books={[book, otherBook]} onChange={vi.fn()} />)
   const pencil = screen.getByRole('button', { name: 'Edit note' })
-  expect(pencil.textContent).toBe('Edit note')
   fireEvent.click(pencil)
   fireEvent.change(screen.getByRole('textbox', { name: 'Your note' }), { target: { value: 'Saved for A' } })
   fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
@@ -121,10 +120,9 @@ it('shows a clipping note below its attribution on the book page', () => {
   loads['clips:book'] = [{ id: 'one', text: 'A passage', note: 'My note', revision: 4, created_at: 1,
     source: { kind: 'article', title: 'Harbour watch', feed: 'Harbour Journal' } }]
   render(<Book session={{}} book={book} books={[book]} onChange={vi.fn()} />)
-  const credit = screen.getByText('Harbour watch — Harbour Journal · via CrossPaper')
+  const credit = screen.getByText(/Harbour watch — Harbour Journal · via CrossPaper/)
   expect(credit.compareDocumentPosition(screen.getByText('My note')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   const pencil = screen.getByRole('button', { name: 'Edit note' })
-  expect(pencil.textContent).toBe('Edit note')
   expect(screen.getByText('My note').closest('div').contains(pencil)).toBe(true)
   delete loads['clips:book']
 })

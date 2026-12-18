@@ -329,7 +329,7 @@ export function hold(fn) {
 export function ClipMenu({ onDelete }) {
   const [open, setOpen] = useState(false)
   return (
-    <div className={`absolute top-2 right-2 hidden md:block ${open ? '' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'}`}>
+    <div className={`relative hidden md:block ${open ? '' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'}`}>
       <button
         type="button"
         aria-label="Clip actions"
@@ -429,24 +429,24 @@ function Clippings({ session, book, revision = 0 }) {
           <div className="grid gap-4 md:grid-cols-2 md:gap-5">
             {clips.map((c) => (
               <article key={c.id} className="group relative flex flex-col rounded-xl bg-surface shadow-sm ring-1 ring-stone-950/10 pointer-coarse:select-none [-webkit-touch-callout:none]" {...hold(() => setDeleting(c))}>
-                <ClipMenu onDelete={() => setDeleting(c)} />
-                <div className="px-5 pt-5 pb-2 md:pr-10">
+                <div className="p-5">
+                <div className="-mt-3 -mr-3 flex items-center justify-between gap-2">
+                  <p className="min-w-0 py-3 text-xs text-pretty text-stone-500">{[c.source && crossPaperCredit(c.source), date(c.created_at)].filter(Boolean).join(' · ')}</p>
+                  <div className="flex shrink-0 items-center">
+                    <ClipMenu onDelete={() => setDeleting(c)} />
+                    {!c.note && !(editing?.id === c.id && editing.document === book.document) && <AddNote onClick={() => openNoteEditor(c)} />}
+                    <button onClick={() => setSharing(c)} className="grid size-11 place-items-center rounded-full text-brand-600 active:bg-stone-100" aria-label="Share clipping" title="Share clipping">
+                      <ShareIcon className="size-4.5" />
+                    </button>
+                  </div>
+                </div>
                 <blockquote className="font-display text-lg/relaxed text-stone-800">
                   {c.text}
                 </blockquote>
-                {c.source && <p className="mt-2 text-xs text-stone-500">{crossPaperCredit(c.source)}</p>}
-                <div className="mt-2 flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <button onClick={() => setSharing(c)} className="-ml-2 flex h-9 items-center gap-1.5 rounded-full px-2 text-sm font-medium text-brand-600 active:bg-stone-100" aria-label="Share clipping">
-                      <ShareIcon className="size-4" /> Share
-                    </button>
-                  </div>
-                  <p className="text-xs text-stone-500">{date(c.created_at)}</p>
-                </div>
                 </div>
                 <div className="mt-auto">
                   {editing?.id === c.id && editing.document === book.document ? <ClippingNoteEditor key={editing.instance} session={session} clip={editing} onClose={() => setEditing((current) => current?.instance === editing.instance ? null : current)} onDone={(saved) => savedNote(saved, editing)} />
-                    : c.note ? <SavedNote note={c.note} onEdit={() => openNoteEditor(c)} /> : <AddNote onClick={() => openNoteEditor(c)} />}
+                    : c.note && <SavedNote note={c.note} onEdit={() => openNoteEditor(c)} />}
                 </div>
               </article>
             ))}
@@ -1179,7 +1179,7 @@ function NextInSeries({ book, data }) {
 }
 
 // CJK characters are twice as wide as Latin ones.
-const textWidth = (t) => t.replace(/[\u2e80-\uffef]/g, 'xx').length
+export const textWidth = (t) => t.replace(/[\u2e80-\uffef]/g, 'xx').length
 
 // The longer the title, the smaller, so that it still fits beside the cover. A book without
 // a series line has room for a bigger one.
