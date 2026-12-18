@@ -478,3 +478,12 @@ it('keeps the newest tap when a reload from an older save arrives', async () => 
   await waitFor(() => expect(api.setRating).toHaveBeenCalledTimes(2))
   await waitFor(() => expect(screen.getByText('Your rating: 4 of 5 stars, Really liked it')).toBeTruthy())
 })
+
+it('shows the year and the Hardcover rating with moods and genres', () => {
+  const { rerender } = render(<Book session={{}} book={{ ...book, rating: 4.23, release_year: 1871 }} books={[book]} onChange={vi.fn()} />)
+  expect(screen.getByText('Published').nextSibling.textContent).toBe('1871')
+  expect(screen.getByText('Hardcover rating').nextSibling.textContent).toBe('4.2')
+  rerender(<Book session={{}} book={book} books={[book]} onChange={vi.fn()} />)
+  expect(screen.queryByText('Published')).toBeNull()
+  expect(screen.queryByText('Hardcover rating')).toBeNull()
+})

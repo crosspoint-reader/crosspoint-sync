@@ -102,7 +102,7 @@ export function StarRating({ session, book, onChange }) {
   const words = hover ? RATING_WORDS[hover - 1] : whole ? RATING_WORDS[whole - 1] : 'Tap to rate'
   return (
     // The label moves under the stars when they fill the line.
-    <div className="mt-2 flex flex-wrap items-center gap-x-1">
+    <div className="flex flex-wrap items-center gap-x-1 max-[479px]:-mt-1.5">
       {/* Read first, so VoiceOver hears the saved rating without finding the checked star. */}
       <span className="sr-only">{value ? `Your rating: ${value} of 5 stars, ${RATING_WORDS[whole - 1]}` : 'Not rated yet'}</span>
       <div role="radiogroup" aria-label="Your rating" className="-ml-2.5 flex" onMouseLeave={() => setHover(null)} onKeyDown={onKeyDown}>
@@ -137,7 +137,7 @@ export function StarRating({ session, book, onChange }) {
           )
         })}
       </div>
-      <span aria-hidden className={`whitespace-nowrap text-sm ${hover || value ? 'font-medium text-stone-700' : 'text-stone-500'}`}>{words}</span>
+      <span aria-hidden className={`whitespace-nowrap text-xs max-[479px]:-mt-1 max-[479px]:leading-3.5 ${hover || value ? 'font-medium text-stone-700' : 'text-stone-500'}`}>{words}</span>
       <span aria-live="polite" className="sr-only">{announce}</span>
     </div>
   )
@@ -160,7 +160,7 @@ function StatusPicker({ session, book, onChange }) {
   }
   return (
     <div>
-      <label className="flex min-h-11 items-center justify-between gap-4 border-y border-stone-200 py-2 text-sm text-stone-500">
+      <label className="flex min-h-11 items-center justify-between gap-4 border-y border-stone-200 py-2 text-sm text-stone-500 md:py-0">
         Reading status
         <select
           value={book.status}
@@ -217,9 +217,9 @@ function Stats({ session, doc, aliases, activity: a, wide = false, revision = 0 
   return (
     <Card className={`mt-4 gap-px overflow-hidden bg-stone-100 ${wide ? 'flex flex-wrap' : 'grid grid-cols-2'}`}>
       {cells.map(([l, v]) => (
-        <div key={l} className={`bg-surface py-3 ${wide ? 'min-w-fit flex-1 px-3 whitespace-nowrap lg:px-4' : 'px-4'}`}>
-          <p className="text-xs text-stone-500">{l}</p>
-          <p className={`mt-0.5 font-display font-semibold text-stone-900 ${wide ? 'text-base lg:text-lg' : 'text-lg'}`}>{v}</p>
+        <div key={l} className={`bg-surface py-3 ${wide ? 'min-w-fit flex-1 px-3 whitespace-nowrap lg:px-4' : 'px-4 last:odd:col-span-2'}`}>
+          <p className="text-xs font-medium text-stone-500">{l}</p>
+          <p className="mt-1 font-display text-base text-stone-800">{v}</p>
         </div>
       ))}
     </Card>
@@ -957,17 +957,17 @@ function BookMenu({ session, book, books, activity, onChange }) {
   )
 }
 
-// Moods, genres and content warnings from Hardcover's catalog (when the server has them).
+// Moods, genres, content warnings, year and rating from Hardcover's catalog (when the server has them).
 function Details({ book }) {
   const moods = (book.moods ?? []).filter((m) => !isPace(m)).slice(0, 5)
   const pace = (book.moods ?? []).find(isPace)
   const genres = (book.genres ?? []).slice(0, 5)
   const warnings = book.content_warnings ?? []
-  if (!moods.length && !genres.length && !warnings.length) return null
+  if (!moods.length && !genres.length && !warnings.length && !book.release_year && !(book.rating > 0)) return null
   return (
-    <Card className="mt-4 space-y-4 p-4">
+    <Card className="mt-4 grid grid-cols-2 gap-x-8 gap-y-4 p-4 md:col-span-2">
       {moods.length > 0 && (
-        <div>
+        <div className={`col-span-2 ${genres.length ? 'md:col-span-1' : ''}`}>
           <p className="text-xs font-medium text-stone-500">Moods{pace ? ` · ${pace.toLowerCase()} ${moodEmoji(pace)}` : ''}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             {moods.map((m) => (
@@ -983,16 +983,31 @@ function Details({ book }) {
         </div>
       )}
       {genres.length > 0 && (
-        <div>
+        <div className={`col-span-2 ${moods.length ? 'md:col-span-1' : ''}`}>
           <p className="text-xs font-medium text-stone-500">Genres</p>
           <p className="mt-1 font-display text-base text-stone-800">{genres.join(' · ')}</p>
         </div>
       )}
       {warnings.length > 0 && (
-        <details className="text-xs text-stone-500">
+        <details className="col-span-2 text-xs text-stone-500">
           <summary className="cursor-pointer font-medium">Content warnings ({warnings.length})</summary>
           <p className="mt-1.5 text-stone-600">{warnings.join(', ')}</p>
         </details>
+      )}
+      {book.release_year && (
+        <div>
+          <p className="text-xs font-medium text-stone-500">Published</p>
+          <p className="mt-1 font-display text-base text-stone-800">{book.release_year}</p>
+        </div>
+      )}
+      {book.rating > 0 && (
+        <div>
+          <p className="text-xs font-medium text-stone-500">Hardcover rating</p>
+          <p className="mt-1 font-display text-base text-stone-800">
+            <Star aria-hidden className="-mt-1 mr-1 inline size-4 fill-current text-amber-500" strokeWidth={0} />
+            {book.rating.toFixed(1)}
+          </p>
+        </div>
       )}
     </Card>
   )
@@ -1147,6 +1162,22 @@ function NextInSeries({ book, data }) {
   )
 }
 
+// CJK characters are twice as wide as Latin ones.
+const textWidth = (t) => t.replace(/[\u2e80-\uffef]/g, 'xx').length
+
+// The longer the title, the smaller, so that it still fits beside the cover. A book without
+// a series line has room for a bigger one.
+function titleSize(title, hasSeries) {
+  const width = textWidth(title)
+  const room = hasSeries ? 0 : 20
+  if (width > 130) return 'text-xs/tight md:text-lg/tight'
+  if (width > 84 + room) return 'text-sm/tight md:text-xl/tight'
+  if (width > 60 + room) return 'text-base/tight md:text-xl/tight'
+  if (width > 44 + room) return 'text-lg/tight md:text-2xl/tight'
+  if (width > 44) return 'text-xl/tight md:text-2xl/tight'
+  return `${width > 30 ? 'text-xl/tight' : 'text-2xl/tight'} md:text-3xl/tight`
+}
+
 const seriesLabel = (b) =>
   b.series ? `${b.series}${b.series_position ? ` · Book ${Number.isInteger(b.series_position) ? b.series_position : b.series_position.toFixed(1)}` : ''}` : null
 
@@ -1157,6 +1188,7 @@ export default function Book({ session, book, books, activity, back = { href: '#
   const synced = () => { setRevision((n) => n + 1); onChange() }
   useNativeBack(back.href)
   if (!book) return <p className="py-16 text-center text-sm text-stone-500">Book not found.</p>
+  const title = book.title || book.filename || 'Untitled book'
   return (
     <div className="px-4 pt-6 pb-6 md:px-8 md:pt-6 lg:px-12">
       <div className="-mr-2 mb-6 flex h-11 items-center md:mb-0">
@@ -1172,11 +1204,11 @@ export default function Book({ session, book, books, activity, back = { href: '#
       <div className="md:mt-4">
         <div>
           {/* Phone: cover beside the title, status buttons full width below. Wider: status sits under the title, beside the cover. */}
-          <div className="relative grid grid-cols-[7rem_1fr] gap-x-4 md:mt-0 md:grid-cols-[11rem_1fr] md:grid-rows-[auto_1fr] md:gap-x-8 lg:grid-cols-[13rem_1fr]">
+          <div className="relative grid grid-cols-[8rem_1fr] gap-x-4 md:mt-0 md:grid-cols-[11rem_1fr] md:grid-rows-[1fr_auto] md:gap-x-8 lg:grid-cols-[13rem_1fr]">
             <Cover session={session} book={book} className="w-full md:row-span-2" />
-            <div className="min-w-0 pt-1 md:pt-0">
-              <h1 className="font-display text-2xl/tight font-semibold md:text-3xl/tight tracking-tight text-balance text-stone-900">
-                {book.title || book.filename || 'Untitled book'}
+            <div className="flex min-w-0 flex-col">
+              <h1 className={`font-display font-semibold tracking-tight text-pretty! text-stone-900 ${titleSize(title, !!book.series)}`}>
+                {title}
               </h1>
               <p className="mt-1 text-sm text-stone-500">{book.author}</p>
               {untitled(book) && (
@@ -1193,23 +1225,24 @@ export default function Book({ session, book, books, activity, back = { href: '#
                   </button>
                 </div>
               )}
-              {seriesLabel(book) && <p className="mt-1 text-xs text-stone-500">{seriesLabel(book)}</p>}
-              {/* Rated once read; a book in progress keeps a rating it already has (an import, a reread). */}
-              {(book.status === 'finished' || book.status === 'dnf' || book.user_rating > 0) && <StarRating session={session} book={book} onChange={onChange} />}
-              {book.rating && (
-                <p className="mt-1 flex items-center gap-1 text-xs text-stone-500">
-                  <Star className="size-3.5 fill-current text-amber-500" strokeWidth={0} />
-                  <span className="font-medium text-stone-700">{book.rating.toFixed(1)}</span>
-                  {book.release_year ? <span>· {book.release_year}</span> : null}
-                </p>
-              )}
-              <p className="mt-3 font-mono text-xs text-stone-500">
+              {seriesLabel(book) && <p className="mt-1 text-xs text-balance text-stone-500">{seriesLabel(book)}</p>}
+              {/* On a phone the stars sit midway between author and progress, whose bar ends level with the cover. */}
+              <div className="flex flex-1 items-center min-[480px]:pt-2 md:flex-none md:pt-0">
+                {/* Rated once read; a book in progress keeps a rating it already has (an import, a reread). */}
+                {(book.status === 'finished' || book.status === 'dnf' || book.user_rating > 0) && <StarRating session={session} book={book} onChange={onChange} />}
+              </div>
+              <p className="mt-1 font-mono text-[11px]/4 text-stone-500 md:mt-2 md:text-xs">
                 {book.history_only ? 'Historical reading · No synced position' : <><span className="font-semibold text-brand-600">{pct(book.percentage)}</span> · {book.device || book.device_id} · {ago(book.timestamp)}</>}
               </p>
-              {!book.history_only && <ProgressBar value={book.percentage} className="mt-2" />}
-              {wide && <Stats session={session} doc={book.document} aliases={book.aliases} activity={activity} wide revision={revision} />}
+              {!book.history_only && <ProgressBar value={book.percentage} className="mt-1.5 md:mt-2" />}
+              {/* Midway between the progress bar and the status, which ends level with the cover. */}
+              {wide && (
+                <div className="flex flex-1 flex-col justify-center">
+                  <Stats session={session} doc={book.document} aliases={book.aliases} activity={activity} wide revision={revision} />
+                </div>
+              )}
             </div>
-            <div className="col-span-2 mt-6 md:col-span-1 md:col-start-2 md:self-end">
+            <div className="col-span-2 mt-6 md:col-span-1 md:col-start-2 md:mt-4">
               <StatusPicker session={session} book={book} onChange={onChange} />
             </div>
           </div>
