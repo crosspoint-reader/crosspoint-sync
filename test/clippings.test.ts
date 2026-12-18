@@ -403,6 +403,67 @@ describe('v1 clippings sync', () => {
     db.close();
   });
 
+  it('keeps a destination alias layout when transferring a source web note', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const filename = 'Destination layout and source note.epub';
+    const alias = md5Hex(filename);
+    const source = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const put = (document: string, item: object) => app.request(`/api/v1/clippings/${document}`, {
+      method: 'PUT', headers, body: JSON.stringify({ items: [item] }),
+    });
+    const read = async (document: string) => (await (await app.request(`/api/v1/clippings/${document}`, { headers })).json()).items[0];
+    await put(DOC, { ...CLIP, layout_signature: 111 });
+    await put(alias, { ...CLIP, note: 'Alias reader', layout_signature: 222, start_offset: 100, end_offset: 105 });
+    const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+    db.prepare('INSERT INTO documents(user_id,document,filename,updated_at) VALUES(?,?,?,1)').run(userId, DOC, filename);
+    db.prepare('INSERT INTO progress(user_id,document,device_id,percentage,progress,updated_at) VALUES(?,?,?,0.5,?,1)')
+      .run(userId, DOC, 'reader', 'p');
+    expect(adoptFilenameTwin(db, userId, alias, filename, 1)).toBe(DOC);
+    await put(source, { ...CLIP, note: 'Source reader' });
+    const beforeSource = await read(source);
+    await app.request(`/api/v1/clippings/${source}/${CLIP.id}`, {
+      method: 'PATCH', headers, body: JSON.stringify({ note: 'Source web note', revision: beforeSource.revision }),
+    });
+    const before = await read(DOC);
+    expect(before).toMatchObject({ layout_signature: 222, start_offset: 100, end_offset: 105 });
+    mergeDocuments(db, userId, source, DOC, 2);
+    const after = await read(DOC);
+    expect(after).toMatchObject({ note: 'Source web note', layout_signature: 222, start_offset: 100, end_offset: 105 });
+    expect(after.revision).toBeGreaterThan(before.revision);
+    expect(db.prepare('SELECT note, reader_note FROM clippings WHERE user_id = ? AND document = ? AND id = ?')
+      .get(userId, alias, CLIP.id)).toMatchObject({ note: 'Source web note', reader_note: 'Alias reader' });
+    db.close();
+  });
+
+  it('keeps a destination alias layout and verified source credit during manual merge', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const filename = 'CrossPaper Dec 1 2026.epub';
+    const alias = md5Hex(filename);
+    const source = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const put = (document: string, item: object) => app.request(`/api/v1/clippings/${document}`, {
+      method: 'PUT', headers, body: JSON.stringify({ items: [item] }),
+    });
+    const read = async () => (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0];
+    await put(DOC, { ...CLIP, layout_signature: 111 });
+    await put(alias, { ...CLIP, layout_signature: 222, start_offset: 100, end_offset: 105 });
+    const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+    db.prepare('INSERT INTO documents(user_id,document,title,author,filename,updated_at) VALUES(?,?,?,?,?,1)')
+      .run(userId, DOC, 'CrossPaper Dec 1 2026', 'CrossPoint', filename);
+    db.prepare('INSERT INTO progress(user_id,document,device_id,percentage,progress,updated_at) VALUES(?,?,?,0.5,?,1)')
+      .run(userId, DOC, 'reader', 'p');
+    expect(adoptFilenameTwin(db, userId, alias, filename, 1)).toBe(DOC);
+    await put(source, { ...CLIP });
+    db.prepare('UPDATE clippings SET source_document = ?, source_json = ? WHERE user_id = ? AND document = ? AND id = ?')
+      .run(source, JSON.stringify({ kind: 'article', title: 'Harbour watch', feed: 'Harbour Journal' }), userId, source, CLIP.id);
+    expect(await read()).toMatchObject({ layout_signature: 222, start_offset: 100, end_offset: 105 });
+    mergeDocuments(db, userId, source, DOC, 2);
+    expect(await read()).toMatchObject({ layout_signature: 222, start_offset: 100, end_offset: 105,
+      source: { title: 'Harbour watch' } });
+    db.close();
+  });
+
   it('requeues the resolved note when pending highlight jobs collide during merge', async () => {
     process.env.TOKEN_ENC_KEY = 'a'.repeat(64);
     resetEncryptionKeyCache();

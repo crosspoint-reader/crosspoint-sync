@@ -277,28 +277,31 @@ export function mergeDocuments(
 
     mergeMicroblogClippings(db, userId, from, into);
     if (!mergeStats) purgeDocumentStats(db, userId, from);
+    const destinationDocuments = clippingDocuments(db, userId, into);
     // A duplicate clipping ID can represent the same highlight under two reader
     // hashes. Keep verified attribution only when the surviving book is still
     // CrossPaper and both copies contain the exact same passage.
-    const sourceTransfers = db.prepare(`SELECT kept.id, old.source_document, old.source_json FROM clippings AS kept
+    const sourceTransfers = db.prepare(`SELECT kept.id, kept.text, old.source_document, old.source_json FROM clippings AS kept
       JOIN documents AS book ON book.user_id = kept.user_id AND book.document = kept.document
       JOIN clippings AS old ON old.user_id = kept.user_id AND old.document = ? AND old.id = kept.id
       WHERE kept.user_id = ? AND kept.document = ? AND kept.deleted = 0 AND kept.source_json IS NULL
         AND book.title GLOB 'CrossPaper *' AND book.author = 'CrossPoint'
         AND old.deleted = 0 AND old.text = kept.text AND old.source_json IS NOT NULL
       ORDER BY kept.id`).all(from, userId, into) as unknown as {
-        id: string; source_document: string | null; source_json: string;
+        id: string; text: string; source_document: string | null; source_json: string;
       }[];
     const bumpClippingRevision = db.prepare('UPDATE clipping_sync_clock SET revision = revision + 1 WHERE id = 1');
     const latestClippingTimestamp = db.prepare('SELECT MAX(updated_at) AS timestamp FROM clippings WHERE user_id = ? AND document IN (?, ?)');
-    const copyClippingSource = db.prepare(`UPDATE clippings SET source_document = ?, source_json = ?,
-      revision = (SELECT revision FROM clipping_sync_clock WHERE id = 1),
-      updated_at = MAX(updated_at + 1, ?)
+    const sourceTarget = db.prepare(`SELECT document, text, source_json FROM clippings
+      WHERE user_id = ? AND document IN (${destinationDocuments.map(() => '?').join(',')}) AND id = ? AND deleted = 0
+      ORDER BY revision DESC, updated_at DESC, (document = ?) DESC, document LIMIT 1`);
+    const copyClippingSource = db.prepare(`UPDATE clippings SET source_document = ?, source_json = ?
       WHERE user_id = ? AND document = ? AND id = ? AND deleted = 0 AND source_json IS NULL`);
     for (const clipping of sourceTransfers) {
-      bumpClippingRevision.run();
-      const latest = (latestClippingTimestamp.get(userId, from, into) as { timestamp: number | null }).timestamp ?? 0;
-      copyClippingSource.run(clipping.source_document, clipping.source_json, Math.max(now, latest + 1), userId, into, clipping.id);
+      const winner = sourceTarget.get(userId, ...destinationDocuments, clipping.id, into) as
+        { document: string; text: string; source_json: string | null } | undefined;
+      const target = winner?.text === clipping.text && winner.source_json === null ? winner.document : into;
+      copyClippingSource.run(clipping.source_document, clipping.source_json, userId, target, clipping.id);
     }
     // A conflicting source row will be deleted below. Preserve its newer web
     // note on the surviving clipping, while retaining the surviving reader
@@ -317,15 +320,17 @@ export function mergeDocuments(
     const copyClippingNote = db.prepare(`UPDATE clippings SET note = ?,
       reader_note = CASE WHEN reader_note_known = 0 THEN ? ELSE reader_note END,
       reader_note_known = CASE WHEN reader_note_known = 0 THEN ? ELSE reader_note_known END,
-      web_note_override = 1, web_note_revision = ?,
-      revision = (SELECT revision FROM clipping_sync_clock WHERE id = 1),
-      updated_at = MAX(updated_at + 1, ?)
+      web_note_override = 1, web_note_revision = ?
       WHERE user_id = ? AND document = ? AND id = ?`);
+    const newerDestinationNote = db.prepare(`SELECT 1 FROM clippings
+      WHERE user_id = ? AND document IN (${destinationDocuments.map(() => '?').join(',')})
+        AND id = ? AND deleted = 0 AND web_note_override = 1 AND web_note_revision >= ? LIMIT 1`);
     for (const clipping of noteTransfers) {
-      bumpClippingRevision.run();
-      const latest = (latestClippingTimestamp.get(userId, from, into) as { timestamp: number | null }).timestamp ?? 0;
+      if (newerDestinationNote.get(userId, ...destinationDocuments, clipping.id, clipping.web_note_revision)) continue;
+      const winner = sourceTarget.get(userId, ...destinationDocuments, clipping.id, into) as
+        { document: string } | undefined;
       copyClippingNote.run(clipping.note, clipping.reader_note, clipping.reader_note_known,
-        clipping.web_note_revision, Math.max(now, latest + 1), userId, into, clipping.id);
+        clipping.web_note_revision, userId, winner?.document ?? into, clipping.id);
     }
     const sourceDeletes = db.prepare(`SELECT kept.id FROM clippings AS kept
       JOIN clippings AS old ON old.user_id = kept.user_id AND old.document = ? AND old.id = kept.id
@@ -340,7 +345,6 @@ export function mergeDocuments(
       const latest = (latestClippingTimestamp.get(userId, from, into) as { timestamp: number | null }).timestamp ?? 0;
       deleteClipping.run(Math.max(now, latest + 1), userId, into, clipping.id);
     }
-    const destinationDocuments = clippingDocuments(db, userId, into);
     const movedClippings = db.prepare(`SELECT old.id FROM clippings AS old
       WHERE old.user_id = ? AND old.document = ? AND NOT EXISTS (
         SELECT 1 FROM clippings AS kept WHERE kept.user_id = old.user_id
