@@ -198,6 +198,45 @@ describe('v1 clippings sync', () => {
     }
   });
 
+  it('queues an adopted note when the earlier canonical highlight is done', async () => {
+    process.env.TOKEN_ENC_KEY = 'a'.repeat(64);
+    resetEncryptionKeyCache();
+    try {
+      const { app, db } = makeTestApp();
+      const { headers } = await registerUser(app);
+      const filename = 'Unmatched twin note.epub';
+      const alias = md5Hex(filename);
+      const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+      db.prepare('INSERT INTO documents(user_id,document,title,author,filename,updated_at) VALUES(?,?,?,?,?,1)')
+        .run(userId, DOC, 'The Great Gatsby', 'F. Scott Fitzgerald', filename);
+      db.prepare('INSERT INTO progress(user_id,document,device_id,percentage,progress,updated_at) VALUES(?,?,?,0.5,?,1)')
+        .run(userId, DOC, 'reader', 'p');
+      upsertAccount(db, userId, 'bookorbit', { server: 'https://orbit.test', username: 'reader', password: 'pw' }, null);
+      const put = (document: string, note: string) => app.request(`/api/v1/clippings/${document}`, {
+        method: 'PUT', headers, body: JSON.stringify({ items: [{ ...CLIP, note }] }),
+      });
+      await put(DOC, 'Old reader note');
+      db.prepare("UPDATE connector_queue SET status = 'done' WHERE user_id = ? AND document = ? AND kind = ?")
+        .run(userId, DOC, `highlight:${CLIP.id}`);
+      await put(alias, 'Alias reader note');
+      const aliasClip = (await (await app.request(`/api/v1/clippings/${alias}`, { headers })).json()).items[0];
+      await app.request(`/api/v1/clippings/${alias}/${CLIP.id}`, {
+        method: 'PATCH', headers, body: JSON.stringify({ note: 'Adopted web note', revision: aliasClip.revision }),
+      });
+      expect(db.prepare("SELECT COUNT(*) AS n FROM connector_queue WHERE user_id = ? AND document = ? AND kind = ?")
+        .get(userId, alias, `highlight:${CLIP.id}`)).toMatchObject({ n: 0 });
+      expect(adoptFilenameTwin(db, userId, alias, filename, 1)).toBe(DOC);
+      const queued = db.prepare("SELECT status, payload FROM connector_queue WHERE user_id = ? AND document = ? AND kind = ?")
+        .get(userId, DOC, `highlight:${CLIP.id}`) as { status: string; payload: string };
+      expect(queued.status).toBe('pending');
+      expect(JSON.parse(queued.payload).highlight.note).toBe('Adopted web note');
+      db.close();
+    } finally {
+      delete process.env.TOKEN_ENC_KEY;
+      resetEncryptionKeyCache();
+    }
+  });
+
   it('refreshes backed-off alias highlights after a manual merge changes their note', async () => {
     process.env.TOKEN_ENC_KEY = 'a'.repeat(64);
     resetEncryptionKeyCache();
@@ -863,6 +902,8 @@ describe('v1 clippings sync', () => {
       .run(userId, DOC, 'reader', 'p');
     expect(adoptFilenameTwin(db, userId, alias, filename, 1)).toBe(DOC);
     expect((await read(DOC)).note).toBe('Newer web note');
+    expect(db.prepare('SELECT note FROM clippings WHERE user_id = ? AND document = ? AND id = ?')
+      .get(userId, DOC, CLIP.id)).toMatchObject({ note: 'Newer web note' });
     expect((await read(DOC)).revision).toBeGreaterThan(before.revision);
     await put(DOC, 'Canonical reader');
     expect((await read(DOC)).note).toBe('Newer web note');

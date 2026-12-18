@@ -47,6 +47,7 @@ export function adoptFilenameTwin(db: DB, userId: number, document: string, file
     twin = rows.find((r) => md5Hex(r.filename) === document && hasProgress(r.document))?.document;
   }
   if (!twin) return document;
+  const changedCanonicalIds = new Set<string>();
   withTransaction(db, () => {
     db.prepare(
       'INSERT INTO document_aliases (user_id, alias, document, created_at, merge_stats) VALUES (?, ?, ?, ?, 1)'
@@ -111,9 +112,22 @@ export function adoptFilenameTwin(db: DB, userId: number, document: string, file
         adoptNote.run(newNote.note, newNote.reader_note, newNote.reader_note_known,
           newNote.web_note_revision, revision, nextTimestamp++, userId, newPhysical.document, id);
       } else stamp.run(revision, nextTimestamp++, userId, newPhysical.document, id);
+      if (canonicalChanged && !newPhysical.deleted) changedCanonicalIds.add(id);
     }
+    materializeProtectedClippingNotes(db, userId, twin, byId.keys());
     refreshPendingClippingHighlights(db, userId, twin, byId.keys());
   });
+  if (changedCanonicalIds.size) {
+    const documents = clippingDocuments(db, userId, twin);
+    const readVisible = db.prepare(`${mergedClippingsCte(documents.length, true)}
+      SELECT * FROM merged WHERE document = ? AND deleted = 0`);
+    const meta = documentMeta(db, userId, twin);
+    for (const id of changedCanonicalIds) {
+      const row = readVisible.get(userId, ...documents, id, twin) as
+        (ClippingHighlightRow & { updated_at: number }) | undefined;
+      if (row) fanOutHighlight(db, userId, twin, id, highlightFromRow(row, meta), row.updated_at);
+    }
+  }
   return twin;
 }
 
@@ -382,16 +396,7 @@ export function mergeDocuments(
     // beyond the family-wide legacy timestamp watermark.
     const afterClippings = visibleClippings(into);
     const documents = clippingDocuments(db, userId, into);
-    // A protected note may live only on an alias while a different physical
-    // row supplies the layout. Backfills read physical rows, so carry the
-    // resolved note to every live copy without replacing reader layout data.
-    const materializeNote = db.prepare(`UPDATE clippings SET note = ?, web_note_override = 1,
-      web_note_revision = ? WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})
-      AND id = ? AND deleted = 0 AND (note IS NOT ? OR web_note_override != 1 OR web_note_revision != ?)`);
-    for (const [id, row] of afterClippings) {
-      if (row.deleted || row.web_note_override !== 1) continue;
-      materializeNote.run(row.note, row.web_note_revision, userId, ...documents, id, row.note, row.web_note_revision);
-    }
+    materializeProtectedClippingNotes(db, userId, into, afterClippings.keys());
     const timestamp = db.prepare(`SELECT MAX(updated_at) AS latest FROM clippings
       WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})`)
       .get(userId, ...documents) as { latest: number | null };
@@ -451,6 +456,22 @@ export function clippingDocuments(db: DB, userId: number, document: string): str
   const rows = db.prepare('SELECT alias FROM document_aliases WHERE user_id = ? AND document = ?')
     .all(userId, document) as unknown as { alias: string }[];
   return [document, ...rows.map((r) => r.alias)];
+}
+
+/** Keep resolved web notes on physical rows used by connector backfills. */
+function materializeProtectedClippingNotes(db: DB, userId: number, document: string, ids: Iterable<string>): void {
+  const documents = clippingDocuments(db, userId, document);
+  const readVisible = db.prepare(`${mergedClippingsCte(documents.length, true)} SELECT note, web_note_revision,
+    web_note_override, deleted FROM merged WHERE document = ?`);
+  const materialize = db.prepare(`UPDATE clippings SET note = ?, web_note_override = 1,
+    web_note_revision = ? WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})
+    AND id = ? AND deleted = 0 AND (note IS NOT ? OR web_note_override != 1 OR web_note_revision != ?)`);
+  for (const id of ids) {
+    const row = readVisible.get(userId, ...documents, id, document) as
+      { note: string | null; web_note_revision: number; web_note_override: number; deleted: number } | undefined;
+    if (!row || row.deleted || row.web_note_override !== 1) continue;
+    materialize.run(row.note, row.web_note_revision, userId, ...documents, id, row.note, row.web_note_revision);
+  }
 }
 
 /** Refresh queued snapshots after an alias change or web note save. */
