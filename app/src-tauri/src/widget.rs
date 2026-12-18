@@ -4,9 +4,10 @@
 //! MainActivity instead; elsewhere there's no widget, so this is a no-op.
 
 #[tauri::command]
-pub fn update_widget(json: String, cover: String) -> Result<(), String> {
+pub fn update_widget(json: String, cover: String, images_only: bool) -> Result<(), String> {
   #[cfg(target_os = "ios")]
   {
+    let mut json = json;
     use base64::{engine::general_purpose::STANDARD, Engine};
     use std::os::fd::AsRawFd;
     let dir = group_dir().ok_or("App Group container unavailable")?;
@@ -21,10 +22,25 @@ pub fn update_widget(json: String, cover: String) -> Result<(), String> {
     if unsafe { flock(file.as_raw_fd(), 2) } != 0 { return Err("Widget snapshot lock unavailable".into()); }
     let guard = Lock(file);
     let cover_path = dir.join("cover.png");
-    if cover.is_empty() {
-      let incoming = serde_json::from_str::<serde_json::Value>(&json).map_err(|e| e.to_string())?;
-      let previous = std::fs::read(dir.join("widget.json")).ok()
-        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
+    let mut incoming = serde_json::from_str::<serde_json::Value>(&json).map_err(|e| e.to_string())?;
+    let previous = std::fs::read(dir.join("widget.json")).ok()
+      .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
+    let mut matching_image_cover = false;
+    if images_only {
+      let Some(mut latest) = previous.clone() else { return Ok(()); };
+      matching_image_cover = !cover.is_empty() && matching_cover(&incoming, &latest);
+      let changed_goals = merge_goal_images(&incoming, &mut latest);
+      if !matching_image_cover && !changed_goals { return Ok(()); }
+      incoming = latest;
+    } else if let Some(old) = &previous { retain_goal_covers(&mut incoming, old); }
+    json = serde_json::to_string(&incoming).map_err(|e| e.to_string())?;
+    if images_only {
+      if matching_image_cover {
+        let temp = dir.join("cover.tmp");
+        std::fs::write(&temp, STANDARD.decode(cover).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        std::fs::rename(temp, cover_path).map_err(|e| e.to_string())?;
+      }
+    } else if cover.is_empty() {
       // An offline app update may have no image bytes. Keep the saved cover
       // only when its account, document and exact URL still identify this book.
       let same_cover = previous.as_ref().is_some_and(|old| matching_cover(&incoming, old));
@@ -42,8 +58,48 @@ pub fn update_widget(json: String, cover: String) -> Result<(), String> {
     unsafe { crosspoint_reload_widgets() };
   }
   #[cfg(not(target_os = "ios"))]
-  let _ = (json, cover);
+  let _ = (json, cover, images_only);
   Ok(())
+}
+
+#[cfg(any(target_os = "ios", test))]
+fn retain_goal_covers(incoming: &mut serde_json::Value, previous: &serde_json::Value) {
+  let same_account = ["server", "username"].iter().all(|key|
+    incoming["session"][*key].is_string() && incoming["session"][*key] == previous["session"][*key]);
+  if !same_account { return; }
+  let Some(covers) = incoming["goal_covers"].as_array_mut() else { return; };
+  let Some(saved) = previous["goal_covers"].as_array() else { return; };
+  for cover in covers {
+    if cover["image"].as_str().is_some_and(|s| !s.is_empty()) { continue; }
+    if let Some(old) = saved.iter().find(|old|
+      old["document"].is_string() && old["document"] == cover["document"] &&
+      old["cover_url"].is_string() && old["cover_url"] == cover["cover_url"] &&
+      old["image"].as_str().is_some_and(|s| !s.is_empty())) {
+      cover["image"] = old["image"].clone();
+    }
+  }
+}
+
+#[cfg(any(target_os = "ios", test))]
+fn merge_goal_images(incoming: &serde_json::Value, latest: &mut serde_json::Value) -> bool {
+  let same_account = ["server", "username"].iter().all(|key|
+    incoming["session"][*key].is_string() && incoming["session"][*key] == latest["session"][*key]);
+  if !same_account { return false; }
+  let Some(images) = incoming["goal_covers"].as_array() else { return false; };
+  let Some(covers) = latest["goal_covers"].as_array_mut() else { return false; };
+  let mut changed = false;
+  for cover in covers {
+    if let Some(image) = images.iter().find(|image|
+      image["document"].is_string() && image["document"] == cover["document"] &&
+      image["cover_url"].is_string() && image["cover_url"] == cover["cover_url"] &&
+      image["image"].as_str().is_some_and(|value| !value.is_empty())) {
+      if cover["image"] != image["image"] {
+        cover["image"] = image["image"].clone();
+        changed = true;
+      }
+    }
+  }
+  changed
 }
 
 #[cfg(target_os = "ios")]
@@ -92,7 +148,7 @@ fn matching_cover(incoming: &serde_json::Value, previous: &serde_json::Value) ->
 
 #[cfg(test)]
 mod cover_tests {
-  use super::matching_cover;
+  use super::{matching_cover, merge_goal_images, retain_goal_covers};
   use serde_json::json;
 
   #[test]
@@ -118,5 +174,37 @@ mod cover_tests {
       assert!(!matching_cover(&saved, &cleared), "legacy missing {key}");
     }
     assert!(!matching_cover(&json!({}), &saved));
+  }
+
+  #[test]
+  fn retains_goal_images_only_for_matching_account_document_and_url() {
+    let saved = json!({"session":{"server":"https://sync.test","username":"reader"},
+      "goal_covers":[{"document":"a","cover_url":"https://covers.test/a.jpg","image":"old"}]});
+    let mut incoming = json!({"session":{"server":"https://sync.test","username":"reader"},
+      "goal_covers":[{"document":"a","cover_url":"https://covers.test/a.jpg","image":""},
+        {"document":"a","cover_url":"https://covers.test/new.jpg","image":""}]});
+    retain_goal_covers(&mut incoming, &saved);
+    assert_eq!(incoming["goal_covers"][0]["image"], "old");
+    assert_eq!(incoming["goal_covers"][1]["image"], "");
+    incoming["session"]["username"] = json!("other");
+    incoming["goal_covers"][0]["image"] = json!("");
+    retain_goal_covers(&mut incoming, &saved);
+    assert_eq!(incoming["goal_covers"][0]["image"], "");
+  }
+
+  #[test]
+  fn late_image_update_only_fills_matching_covers_in_the_latest_snapshot() {
+    let incoming = json!({"session":{"server":"https://sync.test","username":"reader"},
+      "goal_covers":[{"document":"a","cover_url":"https://covers.test/a.jpg","image":"new-a"},
+        {"document":"b","cover_url":"https://covers.test/old-b.jpg","image":"stale-b"}]});
+    let mut latest = json!({"session":{"server":"https://sync.test","username":"reader"},"percent":80,
+      "goal_covers":[{"document":"a","cover_url":"https://covers.test/a.jpg","image":""},
+        {"document":"b","cover_url":"https://covers.test/new-b.jpg","image":"current-b"}]});
+    assert!(merge_goal_images(&incoming, &mut latest));
+    assert_eq!(latest["percent"], 80);
+    assert_eq!(latest["goal_covers"][0]["image"], "new-a");
+    assert_eq!(latest["goal_covers"][1]["image"], "current-b");
+    latest["session"]["username"] = json!("other");
+    assert!(!merge_goal_images(&incoming, &mut latest));
   }
 }

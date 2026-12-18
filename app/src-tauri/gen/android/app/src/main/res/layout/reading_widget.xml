@@ -95,6 +95,7 @@
             android:textSize="11sp" />
     </LinearLayout>
     </LinearLayout>
+    <LinearLayout android:id="@+id/widget_goal_covers" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:orientation="horizontal" android:visibility="gone" />
     <LinearLayout android:id="@+id/widget_history" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:orientation="vertical" android:visibility="gone" />
     <TextView android:id="@+id/widget_detail" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:textColor="@color/widget_soft" android:textSize="14sp" android:maxLines="10" android:ellipsize="end" android:visibility="gone" />
 </LinearLayout>

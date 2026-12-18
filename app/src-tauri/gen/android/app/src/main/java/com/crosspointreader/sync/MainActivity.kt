@@ -231,11 +231,11 @@ class MainActivity : TauriActivity() {
     }
   }
 
-  // Home screen widget data: window.CrossPointWidget.update(json, coverPngBase64 or "").
+  // Home screen widget data: window.CrossPointWidget.update(json, coverPngBase64 or "", imagesOnly).
   inner class WidgetBridge {
     @JavascriptInterface
-    fun update(json: String, coverBase64: String) {
-      ReadingWidget.saveFromApp(this@MainActivity, json, coverBase64)
+    fun update(json: String, coverBase64: String, imagesOnly: Boolean) {
+      ReadingWidget.saveFromApp(this@MainActivity, json, coverBase64, imagesOnly)
     }
   }
 

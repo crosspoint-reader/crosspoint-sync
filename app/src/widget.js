@@ -9,9 +9,14 @@ import { includeCrossPaperInFinishedBooks, includeInFinishedBooks } from './cros
 let last = ''
 let version = 0
 
-async function publish(data, cover) {
-  if (window.CrossPointWidget) window.CrossPointWidget.update(JSON.stringify(data), cover)
-  else if (isApp) await invoke('update_widget', { json: JSON.stringify(data), cover }).catch(() => {})
+async function publish(data, cover, imagesOnly = false) {
+  try {
+    if (window.CrossPointWidget) window.CrossPointWidget.update(JSON.stringify(data), cover, imagesOnly)
+    else if (isApp) await invoke('update_widget', { json: JSON.stringify(data), cover, imagesOnly })
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function clearWidget() {
@@ -20,21 +25,29 @@ export function clearWidget() {
   return publish({ label: 'CROSSPOINT SYNC', title: 'Sign in to see your reading', author: '', percent: -1, stats: '' }, '')
 }
 
-async function coverBase64(url) {
+async function coverBase64(url, width = 168, height = 252) {
+  let timeout
   try {
-    const img = await createImageBitmap(await coverBlob(url))
-    // Widget-sized PNG: bitmaps cross IPC to the launcher and must stay small.
-    const canvas = document.createElement('canvas')
-    canvas.width = 168
-    canvas.height = 252
-    const ctx = canvas.getContext('2d')
-    const s = Math.max(168 / img.width, 252 / img.height)
-    ctx.drawImage(img, (168 - img.width * s) / 2, (252 - img.height * s) / 2, img.width * s, img.height * s)
-    const cover = canvas.toDataURL('image/png').split(',')[1]
-    img.close()
-    return cover
+    return await Promise.race([
+      (async () => {
+        const img = await createImageBitmap(await coverBlob(url))
+        // Widget-sized PNG: bitmaps cross IPC to the launcher and must stay small.
+        const canvas = document.createElement('canvas')
+        canvas.width = width
+        canvas.height = height
+        const ctx = canvas.getContext('2d')
+        const s = Math.max(width / img.width, height / img.height)
+        ctx.drawImage(img, (width - img.width * s) / 2, (height - img.height * s) / 2, img.width * s, img.height * s)
+        const cover = canvas.toDataURL('image/png').split(',')[1]
+        img.close()
+        return cover
+      })(),
+      new Promise(resolve => { timeout = setTimeout(() => resolve(''), 10_000) }),
+    ])
   } catch {
     return ''
+  } finally {
+    clearTimeout(timeout)
   }
 }
 
@@ -68,6 +81,14 @@ export async function updateWidget({ session, books, summary, activity, goals })
   data.goals = goals?.goals ?? []
   data.recent_finished = data.goal ? goals?.recent_finished ?? [] : []
   data.recent_finished_year = goals?.year ?? null
+  const byDocument = new Map(books.map(b => [b.document, b]))
+  const goalBooks = data.goal && goals?.year === year
+    ? data.recent_finished.map(({ document }) => {
+        const book = byDocument.get(document)
+        return book && { document, cover_url: book.cover_url ?? (session ? cached.cover(session, document) : null) }
+      }).filter(b => b?.cover_url).slice(0, 3)
+    : []
+  data.goal_covers = goalBooks.map(({ document, cover_url }) => ({ document, cover_url, image: '' }))
   data.goal_supported = goals ? true : null
   data.book_document = current?.document ?? null
   data.pages_read = pages
@@ -80,10 +101,21 @@ export async function updateWidget({ session, books, summary, activity, goals })
   if (key === last) return
   last = key
   const currentVersion = ++version
-  const cover = data.cover_url ? await coverBase64(data.cover_url) : ''
+  // Publish counts and identities before optional image requests. Native storage
+  // retains images for matching account, document and URL during this update.
+  if (!await publish(data, '')) {
+    if (currentVersion === version) last = ''
+    return
+  }
+  if (currentVersion !== version) return
+  const [cover, goalImages] = await Promise.all([
+    data.cover_url ? coverBase64(data.cover_url) : '',
+    Promise.all(goalBooks.map(async b => ({ document: b.document, cover_url: b.cover_url, image: await coverBase64(b.cover_url, 56, 84) }))),
+  ])
   if (currentVersion === version) {
-    await publish(data, cover)
+    const published = (cover || goalImages.some(b => b.image))
+      ? await publish({ ...data, goal_covers: goalImages }, cover, true) : true
     // A failed download must be retried even when reading data hasn't changed.
-    if (data.cover_url && !cover) last = ''
+    if (currentVersion === version && (!published || (data.cover_url && !cover) || goalImages.some(b => !b.image))) last = ''
   }
 }
