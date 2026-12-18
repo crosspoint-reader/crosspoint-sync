@@ -403,6 +403,30 @@ describe('v1 clippings sync', () => {
     db.close();
   });
 
+  it('keeps a source alias layout when its older canonical row is moved', async () => {
+    const { app, db } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const filename = 'Source layout alias.epub';
+    const alias = md5Hex(filename);
+    const source = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const put = (document: string, item: object) => app.request(`/api/v1/clippings/${document}`, {
+      method: 'PUT', headers, body: JSON.stringify({ items: [item] }),
+    });
+    await put(source, { ...CLIP, layout_signature: 111 });
+    await put(alias, { ...CLIP, layout_signature: 222, start_offset: 100, end_offset: 105 });
+    const userId = (db.prepare('SELECT id FROM users').get() as { id: number }).id;
+    db.prepare('INSERT INTO documents(user_id,document,filename,updated_at) VALUES(?,?,?,1)').run(userId, source, filename);
+    db.prepare('INSERT INTO progress(user_id,document,device_id,percentage,progress,updated_at) VALUES(?,?,?,0.5,?,1)')
+      .run(userId, source, 'reader', 'p');
+    expect(adoptFilenameTwin(db, userId, alias, filename, 1)).toBe(source);
+    const before = (await (await app.request(`/api/v1/clippings/${source}`, { headers })).json()).items[0];
+    expect(before).toMatchObject({ layout_signature: 222, start_offset: 100, end_offset: 105 });
+    mergeDocuments(db, userId, source, DOC, 2);
+    const after = (await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json()).items[0];
+    expect(after).toMatchObject({ layout_signature: 222, start_offset: 100, end_offset: 105 });
+    db.close();
+  });
+
   it('keeps a destination alias layout when transferring a source web note', async () => {
     const { app, db } = makeTestApp();
     const { headers } = await registerUser(app);
