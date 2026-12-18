@@ -21,7 +21,8 @@ const PROGRESS_SETUP = `<ol>
 const PLUGIN_SETUP = `<ol>
 <li>Download <a href="${PLUGIN}"><code>crosspoint-koreader.zip</code></a>, the latest <b>CrossPoint Sync for KOReader</b> release.</li>
 <li>Extract it into KOReader's <code>plugins</code> folder, so you have <code>koreader/plugins/crosspoint.koplugin/main.lua</code>. Restart KOReader.</li>
-<li>Open <b>CrossPoint Sync → Set up server and account</b> and enter the same server, username and password as Progress sync, plus your time zone.</li>
+<li>Tap the top of the screen to open KOReader's menu, then tap the first tab on the left. <b>CrossPoint Sync</b> is in that list, shown as <b>NEW: CrossPoint Sync</b>. If you don't see it, check the list's other pages.</li>
+<li>Tap <b>Set up server and account</b>. Enter the same server, username and password as in Progress sync, and your time zone, for example <code>America/New_York</code>, <code>Europe/London</code> or <code>UTC</code>.</li>
 <li>Keep using <b>Progress sync → Push progress</b> as normal. After each successful push, the plugin uploads your highlights, notes, bookmarks and reading history in the background. <b>Sync all highlights and bookmarks</b> backfills books you've already read.</li>
 </ol>`;
 const APPS = `the CrossPoint Sync app for <a href="${IOS}">iPhone</a> and <a href="${ANDROID}">Android</a>, or the <a href="/app/">web app</a>`;

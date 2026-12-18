@@ -372,7 +372,8 @@ need to open its menu for everyday syncing. Duplicate uploads are counted once.
 4. Configure KOReader's built-in **Progress sync** with your CrossPoint server
    URL and sync credentials. Use binary/content checksum matching so statistics
    and reading positions refer to the same books.
-5. Open **CrossPoint Sync → Set up server and account** once. Enter the
+5. Open KOReader's menu and tap the first tab on the left. Open
+   **NEW: CrossPoint Sync → Set up server and account** once. Enter the
    **same HTTPS server URL, sync username and password**, plus your reading time
    zone, such as `America/New_York`, `Europe/London`, or `UTC`.
 6. Use normal **Progress sync → Push progress**. After it succeeds, the plugin
