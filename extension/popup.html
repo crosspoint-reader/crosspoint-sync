@@ -44,7 +44,34 @@
   </section>
 
   <section id="registerSec" hidden>
-    <div id="regForm">
+    <div id="codeForm">
+      <label for="tld">Amazon store</label>
+      <select id="tld">
+        <option value="com">United States (amazon.com)</option>
+        <option value="com.au">Australia (amazon.com.au)</option>
+        <option value="com.br">Brazil (amazon.com.br)</option>
+        <option value="ca">Canada (amazon.ca)</option>
+        <option value="fr">France (amazon.fr)</option>
+        <option value="de">Germany (amazon.de)</option>
+        <option value="in">India (amazon.in)</option>
+        <option value="it">Italy (amazon.it)</option>
+        <option value="co.jp">Japan (amazon.co.jp)</option>
+        <option value="es">Spain (amazon.es)</option>
+        <option value="co.uk">United Kingdom (amazon.co.uk)</option>
+      </select>
+      <button id="codeBtn">Sign in on Amazon</button>
+      <p class="note">You sign in on Amazon's page, so this extension never sees your password. Your
+        account gets a new device, &ldquo;CrossPoint Sync (Kindle)&rdquo;.</p>
+      <p class="note"><a href="#" class="switch">Use email and password instead</a></p>
+    </div>
+    <div id="codeWait" hidden>
+      <p class="note">Confirm this code on <a id="codeOpen" target="_blank">Amazon's page</a>, then
+        open this extension again:</p>
+      <p id="codeValue" style="font-size:26px;letter-spacing:4px;text-align:center;margin:8px 0;font-weight:700"></p>
+      <button id="codeCheck">Check again</button>
+      <button class="secondary cancel">Cancel</button>
+    </div>
+    <div id="regForm" hidden>
       <label>Amazon email</label>
       <input id="email" type="email" autocomplete="off">
       <label>Amazon password</label>
@@ -53,13 +80,15 @@
       <p class="note">Used once to register a new device with Amazon (it appears in your account as
         something like &ldquo;Android Phone&rdquo;). Never stored, never leaves this browser.
         Amazon will email you a code.</p>
+      <p class="note"><a href="#" class="switch">Sign in on Amazon's page instead</a></p>
     </div>
     <div id="otpForm" hidden>
       <label>Code from Amazon's email</label>
       <input id="otp" type="text" inputmode="numeric" autocomplete="one-time-code">
       <button id="otpBtn">Complete registration</button>
+      <button class="secondary cancel">Start again</button>
       <p class="note">The code is valid for 10 minutes. No email? Amazon sends one only when the
-        password was right; close and reopen this popup to try again.</p>
+        password was right.</p>
     </div>
   </section>
 

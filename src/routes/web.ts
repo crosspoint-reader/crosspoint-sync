@@ -663,10 +663,10 @@ const TOKEN_HELP = {
     + '<li><a href="${basePath}/kindle-link.zip"><b>Download crosspoint-kindle-link.zip</b></a> and unzip it.</li>'
     + '<li>Open <code>chrome://extensions</code> and turn on <b>Developer mode</b>.</li>'
     + '<li>Choose <b>Load unpacked</b> and select the unzipped folder.</li>'
-    + '<li>Click the extension icon: connect it to this server (the same username and password as this dashboard), then register with Amazon — Amazon emails a one-time code.</li>'
+    + '<li>Click the extension icon: connect it to this server (the same username and password as this dashboard), then choose <b>Sign in on Amazon</b>. Confirm the code on Amazon\u2019s page, then open the extension again.</li>'
     + '<li>That\u2019s it — reading on your Kindle now syncs here. Purchased books match by title automatically; for Send-to-Kindle docs, paste the ASIN (from Manage Your Content &amp; Devices) on the match page.</li>'
     + '</ol>'
-    + '<p><b>Caution: beta and unofficial.</b> This connector uses Amazon\u2019s private device-sync protocol. It is not an official API and is technically against Amazon\u2019s Terms of Service; use it only with your own account and books, at your own risk. Your Amazon password is used once, inside your own browser, and never reaches this server. The extension registers a new device in your Amazon account (Amazon names it something like <b>&ldquo;Android Phone&rdquo;</b>, ignoring the name we request). Deregister it in Manage Your Content &amp; Devices to revoke access instantly.</p>'
+    + '<p><b>Caution: beta and unofficial.</b> This connector uses Amazon\u2019s private device-sync protocol. It is not an official API and is technically against Amazon\u2019s Terms of Service; use it only with your own account and books, at your own risk. You sign in on Amazon\u2019s own page, so the extension never sees your Amazon password and it never reaches this server. The extension registers a new device in your Amazon account named <b>&ldquo;CrossPoint Sync (Kindle)&rdquo;</b>. Deregister it in Manage Your Content &amp; Devices to revoke access instantly.</p>'
     + '<p style="margin-bottom:0">Advanced: if you already hold a device credential JSON, paste it below instead of using the extension.</p></div>'
 };
 
@@ -1051,7 +1051,7 @@ const KINDLE = (basePath: string) => shell(basePath,
    <div class="card" style="margin-top:18px">
      <h3 style="margin-top:0">Caution: beta and unofficial</h3>
      <p>This connector uses Amazon&rsquo;s private device-sync protocol. It is not an official API and is technically against Amazon&rsquo;s Terms of Service; use it only with your own account and books, at your own risk.</p>
-     <p style="margin-bottom:0">Your Amazon password is used once, inside your own browser, and never reaches this server. The setup registers a new device in your Amazon account (Amazon names it something like <b>&ldquo;Android Phone&rdquo;</b>, ignoring the name we request). Deregister it in Manage Your Content &amp; Devices to revoke access instantly.</p>
+     <p style="margin-bottom:0">You sign in on Amazon&rsquo;s own page, so the extension never sees your Amazon password and it never reaches this server. The setup registers a new device in your Amazon account named <b>&ldquo;CrossPoint Sync (Kindle)&rdquo;</b>. Deregister it in Manage Your Content &amp; Devices to revoke access instantly.</p>
    </div>
    <div class="card">
      <div class="step"><div class="n">1</div><div>
@@ -1062,7 +1062,7 @@ const KINDLE = (basePath: string) => shell(basePath,
        <p>Open <code>chrome://extensions</code>, turn on <b>Developer mode</b>, choose <b>Load unpacked</b> and select the unzipped folder.</p></div></div>
      <div class="step"><div class="n">3</div><div>
        <h3>Connect and register</h3>
-       <p>Click the extension icon: connect it to this server (the same username and password as this dashboard), then register with Amazon — Amazon emails a one-time code.</p></div></div>
+       <p>Click the extension icon: connect it to this server (the same username and password as this dashboard), then choose <b>Sign in on Amazon</b>. Confirm the code on Amazon&rsquo;s page, then open the extension again.</p></div></div>
      <div class="step"><div class="n">4</div><div>
        <h3>Read</h3>
        <p>Kindle positions flow into CrossPoint Sync automatically when your devices sync. Use the match page to fix a book by ASIN if a title doesn&rsquo;t line up.</p></div></div>

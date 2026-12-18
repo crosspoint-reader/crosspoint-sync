@@ -58,6 +58,67 @@ async function registerAttempt(email, password, serial) {
   };
 }
 
+// --- sign-in on Amazon's own page ----------------------------------------------------
+
+// Kindle for iOS, as in mkb79/kindle: Amazon gives this device the library and the books.
+const KINDLE_IOS = {
+  domain: 'Device',
+  app_name: 'Kindle for iOS',
+  app_version: '6.38.0.100',
+  device_model: 'iPhone',
+  device_type: 'AGZZ1ST63LKBW',
+  os_version: '14.4',
+  software_version: '1184366692',
+};
+
+async function amazonAuth(tld, path, body) {
+  const res = await fetch(`https://api.amazon.${tld}/auth/${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-amzn-identity-auth-domain': `api.amazon.${tld}` },
+    body: JSON.stringify(body),
+  });
+  if (res.status === 401) throw new Error('Not confirmed on Amazon yet. Finish there, then check again.');
+  const json = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(`Amazon: ${json?.response?.error?.message ?? json?.message ?? `HTTP ${res.status}`}`);
+  return json;
+}
+
+let checking = null; // a reopened popup waits for the check that is already running
+
+async function checkCode() {
+  const { pendingCode } = await store.get(['pendingCode']);
+  if (!(pendingCode?.expiresAt > Date.now())) throw new Error('The code expired. Start again.');
+  const { tld, serial, pair } = pendingCode;
+  // Amazon refuses a name the account already has, so linking again needs a new one.
+  const deviceName = `CrossPoint Sync (Kindle) ${serial.slice(0, 4)}`;
+  const json = await amazonAuth(tld, 'register', {
+    auth_data: {
+      code_pair: { public_code: pair.public_code, private_code: pair.private_code },
+      use_global_authentication: 'true',
+    },
+    requested_token_type: ['bearer', 'mac_dms', 'website_cookies'],
+    cookies: { website_cookies: [], domain: `.amazon.${tld}` },
+    registration_data: { ...KINDLE_IOS, device_name: deviceName, device_serial: serial },
+    requested_extensions: ['device_info', 'customer_info'],
+  });
+  // Cancelled while Amazon was answering.
+  if ((await store.get(['pendingCode'])).pendingCode?.serial !== serial) return { ok: true };
+  const key = json?.response?.success?.tokens?.mac_dms;
+  if (!key?.adp_token || !key.device_private_key) throw new Error('Amazon sent no device key');
+  await store.set({
+    credential: {
+      adp_token: key.adp_token,
+      private_key: key.device_private_key,
+      device_serial: serial,
+      device_name: deviceName,
+    },
+    pendingCode: null,
+    lastError: null,
+  });
+  await uploadBestEffort();
+  return { ok: true };
+}
+
 // --- upload --------------------------------------------------------------------------
 
 async function uploadCredential() {
@@ -119,6 +180,24 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         await uploadBestEffort();
         return { ok: true, otp: false };
       }
+      case 'code-begin': {
+        const serial = randomHex(20).toUpperCase();
+        const pair = await amazonAuth(msg.tld, 'create/codepair', {
+          code_data: { device_serial: serial, device_type: KINDLE_IOS.device_type, domain: 'Device' },
+          code_properties: { code_duration: '600', code_length: '5' },
+        });
+        // Stored, because the popup closes when the Amazon tab opens.
+        await store.set({
+          pendingCode: { tld: msg.tld, serial, pair, expiresAt: Date.now() + 10 * 60_000 },
+        });
+        return { ok: true };
+      }
+      case 'code-check':
+        return (checking ??= checkCode().finally(() => { checking = null; }));
+      case 'cancel': {
+        await store.set({ pendingCode: null, pendingRegistration: null });
+        return { ok: true };
+      }
       case 'register-complete': {
         const { pendingRegistration } = await store.get(['pendingRegistration']);
         if (!pendingRegistration || pendingRegistration.expiresAt < Date.now()) {
@@ -138,13 +217,16 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         return { ok: true };
       }
       case 'status': {
-        const s = await store.get(['server', 'username', 'authKey', 'credential', 'lastUpload', 'lastError', 'pendingRegistration']);
+        const s = await store.get(['server', 'username', 'authKey', 'credential', 'lastUpload', 'lastError', 'pendingRegistration', 'pendingCode']);
         return {
           ok: true,
           configured: Boolean(s.server && s.username && s.authKey),
           registered: Boolean(s.credential),
           // Survives the popup closing (e.g. to read the OTP email).
           otpPending: Boolean(s.pendingRegistration && s.pendingRegistration.expiresAt > Date.now()),
+          code: s.pendingCode?.expiresAt > Date.now()
+            ? { tld: s.pendingCode.tld, value: s.pendingCode.pair.public_code }
+            : null,
           deviceName: s.credential?.device_name ?? null,
           server: s.server ?? null,
           username: s.username ?? null,

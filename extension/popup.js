@@ -25,6 +25,8 @@ async function guard(btn, fn) {
   }
 }
 
+let passwordMode = false;
+
 async function refresh() {
   const st = await send({ type: 'status' });
   const configured = !!st?.configured;
@@ -32,9 +34,15 @@ async function refresh() {
   $('connectSec').hidden = configured;
   $('registerSec').hidden = !configured || registered;
   $('statusSec').hidden = !configured || !registered;
-  // A pending Amazon registration outlives the popup: show the code form again.
-  $('regForm').hidden = !!st?.otpPending;
+  // A pending Amazon sign-in outlives the popup: show it again.
+  $('codeWait').hidden = !st?.code;
+  $('codeForm').hidden = !!st?.code || !!st?.otpPending || passwordMode;
+  $('regForm').hidden = !!st?.code || !!st?.otpPending || !passwordMode;
   $('otpForm').hidden = !st?.otpPending;
+  if (st?.code) {
+    $('codeValue').textContent = st.code.value;
+    $('codeOpen').href = `https://www.amazon.${st.code.tld}/code?cbl-code=${st.code.value}`;
+  }
   if (!configured) return;
   if (registered) {
     $('stDevice').textContent = st.deviceName ?? 'registered';
@@ -60,6 +68,43 @@ $('connectBtn').addEventListener('click', (e) =>
   })
 );
 
+$('codeBtn').addEventListener('click', (e) =>
+  guard(e.target, async () => {
+    const r = await send({ type: 'code-begin', tld: $('tld').value });
+    if (r?.ok) {
+      await refresh();
+      $('codeOpen').click();
+    }
+    return r;
+  })
+);
+
+$('codeCheck').addEventListener('click', (e) =>
+  guard(e.target, async () => {
+    const r = await send({ type: 'code-check' });
+    await refresh();
+    return r;
+  })
+);
+
+for (const btn of document.querySelectorAll('.cancel')) {
+  btn.addEventListener('click', () =>
+    guard(btn, async () => {
+      const r = await send({ type: 'cancel' });
+      await refresh();
+      return r;
+    })
+  );
+}
+
+for (const link of document.querySelectorAll('.switch')) {
+  link.addEventListener('click', () => {
+    passwordMode = !passwordMode;
+    showError(null);
+    refresh();
+  });
+}
+
 $('registerBtn').addEventListener('click', (e) =>
   guard(e.target, async () => {
     const email = $('email').value.trim();
@@ -76,7 +121,7 @@ $('otpBtn').addEventListener('click', (e) =>
     const code = $('otp').value.trim();
     if (!code) return { ok: false, error: 'enter the code from Amazon’s email' };
     const r = await send({ type: 'register-complete', code });
-    if (r?.ok) await refresh();
+    await refresh(); // a wrong code ends the attempt: show the password form again
     return r;
   })
 );
@@ -97,4 +142,5 @@ $('unlinkBtn').addEventListener('click', (e) =>
   })
 );
 
-refresh();
+await refresh();
+if (!$('codeWait').hidden) $('codeCheck').click();
