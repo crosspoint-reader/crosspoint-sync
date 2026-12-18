@@ -123,7 +123,7 @@ export const GUIDES: Guide[] = [
     description: 'Send highlights and notes from KOReader to Readwise automatically after every sync, using the CrossPoint Sync KOReader plugin and Readwise connector.',
     body: `<p>KOReader's exporter can send highlights to Readwise, but only when you run it. To send them automatically, use the free CrossPoint Sync KOReader plugin and link Readwise once: new highlights and notes are uploaded after every progress sync and forwarded to Readwise.</p>
 <h2>Set up</h2>${PROGRESS_SETUP}${PLUGIN_SETUP}
-<ol start="5">
+<ol start="6">
 <li>In ${APPS}, open <b>Settings</b> and link <b>Readwise</b> with your Readwise access token.</li>
 </ol>
 <p>Your highlights also stay searchable in the CrossPoint Sync app, so you can use it as a free highlights library even without Readwise.</p>`,
