@@ -371,6 +371,8 @@ describe('audiobookshelf fan-in (audiobook -> ebook)', () => {
     await app.request('/syncs/progress', {
       method: 'PUT', headers, body: JSON.stringify({ document: DOC, progress: NEAR, percentage: 0.652, device_id: 'kindle' }),
     });
+    // Times are whole seconds: keep the audiobook's row the newest even if the clock ticked over.
+    db.prepare("UPDATE progress SET updated_at = updated_at - 60 WHERE device_id = 'kindle'").run();
     fake.on('/api/me/progress/li_1', 200, { libraryItemId: 'li_1', progress: 0.655, isFinished: false, lastUpdate: Date.now() + 9000 });
     expect(await pollConnector(db, userId, 'audiobookshelf', fake.transport)).toBe(1);
     got = await (await app.request(`/syncs/progress/${DOC}`, { headers })).json();
