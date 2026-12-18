@@ -4,7 +4,7 @@
 //! MainActivity instead; elsewhere there's no widget, so this is a no-op.
 
 #[tauri::command]
-pub fn update_widget(json: String, cover: String) -> Result<(), String> {
+pub fn update_widget(mut json: String, cover: String) -> Result<(), String> {
   #[cfg(target_os = "ios")]
   {
     use base64::{engine::general_purpose::STANDARD, Engine};
@@ -21,10 +21,12 @@ pub fn update_widget(json: String, cover: String) -> Result<(), String> {
     if unsafe { flock(file.as_raw_fd(), 2) } != 0 { return Err("Widget snapshot lock unavailable".into()); }
     let guard = Lock(file);
     let cover_path = dir.join("cover.png");
+    let mut incoming = serde_json::from_str::<serde_json::Value>(&json).map_err(|e| e.to_string())?;
+    let previous = std::fs::read(dir.join("widget.json")).ok()
+      .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
+    if let Some(old) = &previous { retain_goal_covers(&mut incoming, old); }
+    json = serde_json::to_string(&incoming).map_err(|e| e.to_string())?;
     if cover.is_empty() {
-      let incoming = serde_json::from_str::<serde_json::Value>(&json).map_err(|e| e.to_string())?;
-      let previous = std::fs::read(dir.join("widget.json")).ok()
-        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
       // An offline app update may have no image bytes. Keep the saved cover
       // only when its account, document and exact URL still identify this book.
       let same_cover = previous.as_ref().is_some_and(|old| matching_cover(&incoming, old));
@@ -44,6 +46,24 @@ pub fn update_widget(json: String, cover: String) -> Result<(), String> {
   #[cfg(not(target_os = "ios"))]
   let _ = (json, cover);
   Ok(())
+}
+
+#[cfg(any(target_os = "ios", test))]
+fn retain_goal_covers(incoming: &mut serde_json::Value, previous: &serde_json::Value) {
+  let same_account = ["server", "username"].iter().all(|key|
+    incoming["session"][*key].is_string() && incoming["session"][*key] == previous["session"][*key]);
+  if !same_account { return; }
+  let Some(covers) = incoming["goal_covers"].as_array_mut() else { return; };
+  let Some(saved) = previous["goal_covers"].as_array() else { return; };
+  for cover in covers {
+    if cover["image"].as_str().is_some_and(|s| !s.is_empty()) { continue; }
+    if let Some(old) = saved.iter().find(|old|
+      old["document"].is_string() && old["document"] == cover["document"] &&
+      old["cover_url"].is_string() && old["cover_url"] == cover["cover_url"] &&
+      old["image"].as_str().is_some_and(|s| !s.is_empty())) {
+      cover["image"] = old["image"].clone();
+    }
+  }
 }
 
 #[cfg(target_os = "ios")]
@@ -92,7 +112,7 @@ fn matching_cover(incoming: &serde_json::Value, previous: &serde_json::Value) ->
 
 #[cfg(test)]
 mod cover_tests {
-  use super::matching_cover;
+  use super::{matching_cover, retain_goal_covers};
   use serde_json::json;
 
   #[test]
@@ -118,5 +138,21 @@ mod cover_tests {
       assert!(!matching_cover(&saved, &cleared), "legacy missing {key}");
     }
     assert!(!matching_cover(&json!({}), &saved));
+  }
+
+  #[test]
+  fn retains_goal_images_only_for_matching_account_document_and_url() {
+    let saved = json!({"session":{"server":"https://sync.test","username":"reader"},
+      "goal_covers":[{"document":"a","cover_url":"https://covers.test/a.jpg","image":"old"}]});
+    let mut incoming = json!({"session":{"server":"https://sync.test","username":"reader"},
+      "goal_covers":[{"document":"a","cover_url":"https://covers.test/a.jpg","image":""},
+        {"document":"a","cover_url":"https://covers.test/new.jpg","image":""}]});
+    retain_goal_covers(&mut incoming, &saved);
+    assert_eq!(incoming["goal_covers"][0]["image"], "old");
+    assert_eq!(incoming["goal_covers"][1]["image"], "");
+    incoming["session"]["username"] = json!("other");
+    incoming["goal_covers"][0]["image"] = json!("");
+    retain_goal_covers(&mut incoming, &saved);
+    assert_eq!(incoming["goal_covers"][0]["image"], "");
   }
 }

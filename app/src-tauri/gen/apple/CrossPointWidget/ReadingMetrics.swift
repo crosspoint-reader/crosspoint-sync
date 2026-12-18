@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 // Read and compare under the provider's snapshot lock. Cover-only app writes
 // supersede in-flight network work just like a change to the JSON snapshot.
@@ -49,6 +50,14 @@ struct FinishedBook: Codable, Identifiable {
   var id: String { document }
 }
 
+struct GoalCover: Codable, Identifiable {
+  let document: String
+  let cover_url: String
+  let image: String
+  var id: String { document }
+  var picture: UIImage? { Data(base64Encoded: image).flatMap(UIImage.init(data:)) }
+}
+
 struct ReadingData: Codable {
   var label: String
   var title: String
@@ -71,6 +80,7 @@ struct ReadingData: Codable {
   var finished_this_year: Int?
   var recent_finished: [FinishedBook]?
   var recent_finished_year: Int?
+  var goal_covers: [GoalCover]?
 
   func activeGoal(at date: Date) -> ReadingGoal? {
     if let goals { return goals.first { $0.active(at: date) } }

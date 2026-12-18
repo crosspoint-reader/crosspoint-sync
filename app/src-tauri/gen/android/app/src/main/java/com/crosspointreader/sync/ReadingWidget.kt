@@ -93,9 +93,23 @@ open class ReadingWidget : AppWidgetProvider() {
         val sameCover = previous != null && session != null && oldSession != null &&
           listOf("server", "username").all { !session.isNull(it) && session.optString(it) == oldSession.optString(it) } &&
           listOf("book_document", "cover_url").all { !incoming.isNull(it) && incoming.optString(it) == previous.optString(it) }
+        val sameAccount = session != null && oldSession != null &&
+          listOf("server", "username").all { !session.isNull(it) && session.optString(it) == oldSession.optString(it) }
+        if (sameAccount) {
+          val covers = incoming.optJSONArray("goal_covers")
+          val saved = previous?.optJSONArray("goal_covers")
+          if (covers != null && saved != null) for (n in 0 until covers.length()) {
+            val image = covers.getJSONObject(n)
+            if (image.optString("image").isNotEmpty()) continue
+            val old = (0 until saved.length()).map { saved.getJSONObject(it) }.firstOrNull {
+              it.optString("document") == image.optString("document") && it.optString("cover_url") == image.optString("cover_url")
+            }
+            if (old != null && old.optString("image").isNotEmpty()) image.put("image", old.optString("image"))
+          }
+        }
         if (coverBase64.isNotEmpty()) file.writeBytes(Base64.decode(coverBase64, Base64.DEFAULT))
         else if (!sameCover) file.delete()
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("data", json).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("data", incoming.toString()).apply()
       }
       refresh(context)
     }
@@ -145,10 +159,19 @@ open class ReadingWidget : AppWidgetProvider() {
         }
         get(session, "/api/v1/account/reading-goals?tz=$tz")?.let { g ->
           loaded++
+          val priorCovers = data.optJSONArray("goal_covers") ?: JSONArray()
           val goals = g.optJSONArray("goals") ?: JSONArray()
           val goal = (0 until goals.length()).map { goals.getJSONObject(it) }.firstOrNull { it.optInt("year") == year() }
           data.put("goal", goal ?: JSONObject.NULL).put("goals", goals).put("goal_supported", true).put("recent_finished", g.optJSONArray("recent_finished") ?: JSONArray())
           data.put("recent_finished_year", g.optInt("year"))
+          val recent = data.optJSONArray("recent_finished") ?: JSONArray()
+          val ids = (0 until recent.length()).map { recent.getJSONObject(it).optString("document") }.toSet()
+          data.put("goal_covers", JSONArray().also { retained ->
+            if (goal != null && g.optInt("year") == year()) for (n in 0 until priorCovers.length()) {
+              val cover = priorCovers.getJSONObject(n)
+              if (ids.contains(cover.optString("document"))) retained.put(cover)
+            }
+          })
         }
         allBooks(session)?.let { items ->
           loaded++
@@ -166,6 +189,21 @@ open class ReadingWidget : AppWidgetProvider() {
           changedCover = url != old || current?.optString("document") != oldDocument || !hasCover
           if (changedCover && url != null) cover = runCatching { coverPng(url) }.getOrNull()
           data.put("cover_url", url ?: JSONObject.NULL)
+          val recent = if (data.optInt("recent_finished_year") == year()) data.optJSONArray("recent_finished") ?: JSONArray() else JSONArray()
+          val previous = data.optJSONArray("goal_covers") ?: JSONArray()
+          val covers = JSONArray()
+          for (n in 0 until recent.length()) {
+            if (covers.length() >= 3) break
+            val document = recent.getJSONObject(n).optString("document")
+            val book = (0 until items.length()).map { items.getJSONObject(it) }.firstOrNull { it.optString("document") == document } ?: continue
+            val link = book.takeUnless { it.isNull("cover_url") }?.optString("cover_url")?.takeIf { it.isNotEmpty() } ?: continue
+            val resolved = if (link.startsWith("/")) session.getString("server") + link else link
+            val saved = (0 until previous.length()).map { previous.getJSONObject(it) }
+              .firstOrNull { it.optString("document") == document && it.optString("cover_url") == resolved && it.optString("image").isNotEmpty() }
+            val image = saved?.optString("image") ?: runCatching { coverPng(resolved, 56, 84)?.let { Base64.encodeToString(it, Base64.NO_WRAP) } }.getOrNull()
+            if (!image.isNullOrEmpty()) covers.put(JSONObject().put("document", document).put("cover_url", resolved).put("image", image))
+          }
+          data.put("goal_covers", covers)
         }
         if (loaded == 0) return false
         if (loaded == 3) data.put("updated_at", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(java.util.Date()))
@@ -186,15 +224,15 @@ open class ReadingWidget : AppWidgetProvider() {
       return true
     }
     private fun title(book: JSONObject): String? = listOf("title", "filename").firstNotNullOfOrNull { k -> book.takeUnless { it.isNull(k) }?.optString(k)?.takeIf { it.isNotEmpty() } }
-    private fun coverPng(link: String): ByteArray? {
+    private fun coverPng(link: String, width: Int = 168, height: Int = 252): ByteArray? {
       val conn = URL(link).openConnection() as HttpURLConnection
       conn.connectTimeout = 10_000
       conn.readTimeout = 10_000
       val src = try { if (conn.responseCode != 200) return null; BitmapFactory.decodeStream(conn.inputStream) } finally { conn.disconnect() } ?: return null
-      val out = Bitmap.createBitmap(168, 252, Bitmap.Config.ARGB_8888)
-      val scale = max(168f / src.width, 252f / src.height)
+      val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+      val scale = max(width.toFloat() / src.width, height.toFloat() / src.height)
       val w = src.width * scale; val h = src.height * scale
-      Canvas(out).drawBitmap(src, null, android.graphics.RectF((168 - w) / 2, (252 - h) / 2, (168 + w) / 2, (252 + h) / 2), null)
+      Canvas(out).drawBitmap(src, null, android.graphics.RectF((width - w) / 2, (height - h) / 2, (width + w) / 2, (height + h) / 2), null)
       return java.io.ByteArrayOutputStream().also { out.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
     }
     fun refresh(context: Context) {
@@ -218,6 +256,8 @@ open class ReadingWidget : AppWidgetProvider() {
       views.setViewVisibility(R.id.widget_author, View.GONE)
       views.setViewVisibility(R.id.widget_history, View.GONE)
       views.setViewVisibility(R.id.widget_detail, View.GONE)
+      views.setViewVisibility(R.id.widget_goal_covers, View.GONE)
+      views.removeAllViews(R.id.widget_goal_covers)
       views.setTextViewText(R.id.widget_author, "")
       views.setTextViewText(R.id.widget_percent, "")
       views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, if (focus == "reading") (if (expanded) 22f else 16f) else (if (compact) 28f else 36f))
@@ -278,7 +318,25 @@ open class ReadingWidget : AppWidgetProvider() {
           views.setViewVisibility(R.id.widget_progress_row, View.VISIBLE)
           views.setProgressBar(R.id.widget_progress, target, completed.coerceIn(0, target), false)
           views.setTextViewText(R.id.widget_stats, if (remaining == 0) "Goal reached" else "$remaining ${if (remaining == 1) "book" else "books"} to go")
-          if (expanded) {
+          val covers = if (data.optInt("recent_finished_year") == year()) data.optJSONArray("goal_covers") ?: JSONArray() else JSONArray()
+          val images = (0 until covers.length()).mapNotNull { index ->
+            runCatching {
+              val bytes = Base64.decode(covers.getJSONObject(index).getString("image"), Base64.DEFAULT)
+              BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }.getOrNull()
+          }.take(if (expanded) 3 else 1)
+          if (expanded && images.isNotEmpty()) {
+            views.setViewVisibility(R.id.widget_goal_covers, View.VISIBLE)
+            images.forEach { image ->
+              val tile = RemoteViews(context.packageName, R.layout.widget_goal_cover)
+              tile.setImageViewBitmap(R.id.widget_goal_cover, image)
+              views.addView(R.id.widget_goal_covers, tile)
+            }
+          } else if (images.isNotEmpty()) {
+            views.setViewVisibility(R.id.widget_cover, View.VISIBLE)
+            views.setImageViewBitmap(R.id.widget_cover, images.first())
+          }
+          if (expanded && images.isEmpty()) {
             val recent = if (data.optInt("recent_finished_year") == year()) data.optJSONArray("recent_finished") ?: JSONArray() else JSONArray()
             val lines = (0 until minOf(4, recent.length())).map { "✓  ${recent.getJSONObject(it).optString("title")}" }
             views.setViewVisibility(R.id.widget_detail, View.VISIBLE)

@@ -20,16 +20,16 @@ export function clearWidget() {
   return publish({ label: 'CROSSPOINT SYNC', title: 'Sign in to see your reading', author: '', percent: -1, stats: '' }, '')
 }
 
-async function coverBase64(url) {
+async function coverBase64(url, width = 168, height = 252) {
   try {
     const img = await createImageBitmap(await coverBlob(url))
     // Widget-sized PNG: bitmaps cross IPC to the launcher and must stay small.
     const canvas = document.createElement('canvas')
-    canvas.width = 168
-    canvas.height = 252
+    canvas.width = width
+    canvas.height = height
     const ctx = canvas.getContext('2d')
-    const s = Math.max(168 / img.width, 252 / img.height)
-    ctx.drawImage(img, (168 - img.width * s) / 2, (252 - img.height * s) / 2, img.width * s, img.height * s)
+    const s = Math.max(width / img.width, height / img.height)
+    ctx.drawImage(img, (width - img.width * s) / 2, (height - img.height * s) / 2, img.width * s, img.height * s)
     const cover = canvas.toDataURL('image/png').split(',')[1]
     img.close()
     return cover
@@ -68,6 +68,14 @@ export async function updateWidget({ session, books, summary, activity, goals })
   data.goals = goals?.goals ?? []
   data.recent_finished = data.goal ? goals?.recent_finished ?? [] : []
   data.recent_finished_year = goals?.year ?? null
+  const byDocument = new Map(books.map(b => [b.document, b]))
+  const goalBooks = data.goal && goals?.year === year
+    ? data.recent_finished.map(({ document }) => {
+        const book = byDocument.get(document)
+        return book && { document, cover_url: book.cover_url ?? (session ? cached.cover(session, document) : null) }
+      }).filter(b => b?.cover_url).slice(0, 3)
+    : []
+  data.goal_covers = []
   data.goal_supported = goals ? true : null
   data.book_document = current?.document ?? null
   data.pages_read = pages
@@ -80,10 +88,14 @@ export async function updateWidget({ session, books, summary, activity, goals })
   if (key === last) return
   last = key
   const currentVersion = ++version
-  const cover = data.cover_url ? await coverBase64(data.cover_url) : ''
+  const [cover, goalImages] = await Promise.all([
+    data.cover_url ? coverBase64(data.cover_url) : '',
+    Promise.all(goalBooks.map(async b => ({ document: b.document, cover_url: b.cover_url, image: await coverBase64(b.cover_url, 56, 84) }))),
+  ])
   if (currentVersion === version) {
+    data.goal_covers = goalImages
     await publish(data, cover)
     // A failed download must be retried even when reading data hasn't changed.
-    if (data.cover_url && !cover) last = ''
+    if ((data.cover_url && !cover) || goalImages.some(b => !b.image)) last = ''
   }
 }

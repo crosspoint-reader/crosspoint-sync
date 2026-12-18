@@ -117,11 +117,15 @@ struct Provider: TimelineProvider {
         data.snapshot_day = ReadingMetrics.day(Date())
       }
       if let g = goals {
+        let priorCovers = data.goal_covers ?? []
         data.goal = g.goals.first { $0.active(at: Date()) }
         data.goals = g.goals
         data.goal_supported = true
         data.recent_finished = g.recent_finished
         data.recent_finished_year = g.year
+        let recentIds = Set((g.recent_finished ?? []).map(\.document))
+        data.goal_covers = data.goal == nil || g.year != Calendar.current.component(.year, from: Date())
+          ? [] : priorCovers.filter { recentIds.contains($0.document) }
       }
       if let books {
         let current = books.items.first { $0.status == "reading" && ($0.title ?? $0.filename) != nil }
@@ -140,6 +144,25 @@ struct Provider: TimelineProvider {
         }
         // A failed cover remains retryable on the next refresh.
         data.cover_url = currentCover
+        if data.recent_finished_year == Calendar.current.component(.year, from: Date()), data.activeGoal(at: Date()) != nil {
+          let byDocument = Dictionary(books.items.map { ($0.document, $0) }, uniquingKeysWith: { first, _ in first })
+          let previous = data.goal_covers ?? []
+          var covers: [GoalCover] = []
+          for finished in (data.recent_finished ?? []).prefix(4) {
+            guard covers.count < 3, let book = byDocument[finished.document],
+              let link = book.cover_url, !link.isEmpty else { continue }
+            let urlString = link.hasPrefix("/") ? session.server + link : link
+            if let saved = previous.first(where: { $0.document == finished.document && $0.cover_url == urlString && !$0.image.isEmpty }) {
+              covers.append(saved)
+            } else if let url = URL(string: urlString),
+              let (bytes, response) = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 10)),
+              (response as? HTTPURLResponse)?.statusCode == 200, let image = UIImage(data: bytes) {
+              covers.append(GoalCover(document: finished.document, cover_url: urlString,
+                image: coverPNG(image, size: CGSize(width: 56, height: 84)).base64EncodedString()))
+            }
+          }
+          data.goal_covers = covers
+        } else { data.goal_covers = [] }
       }
       if overview != nil && books != nil && goals != nil { data.updated_at = ISO8601DateFormatter().string(from: Date()) }
     } catch {
@@ -172,8 +195,7 @@ struct Provider: TimelineProvider {
       path = "/api/v1/progress?" + (query.percentEncodedQuery ?? "")
     }
   }
-  private func coverPNG(_ image: UIImage) -> Data {
-    let size = CGSize(width: 168, height: 252)
+  private func coverPNG(_ image: UIImage, size: CGSize = CGSize(width: 168, height: 252)) -> Data {
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1
     return UIGraphicsImageRenderer(size: size, format: format).pngData { _ in
@@ -386,6 +408,7 @@ struct ReadingWidgetView: View {
             Text("books finished").font(.title3).foregroundStyle(soft)
             ReadingProgress(fraction: goal.fraction)
             Text(goal.remaining == 0 ? "Goal reached" : "\(goal.remaining) books to go").font(.system(.title2, design: .serif)).foregroundStyle(brand)
+            goalCovers(data, limit: 3)
             Spacer(minLength: 0)
             Freshness(data: data)
           }.frame(maxWidth: .infinity, alignment: .leading)
@@ -395,22 +418,28 @@ struct ReadingWidgetView: View {
       VStack(alignment: .leading, spacing: expanded ? 18 : small ? 6 : 9) {
         Eyebrow(text: "\(String(goal.year)) READING GOAL")
         if small {
-          Text("\(goal.completed)").font(.system(size: 46, weight: .semibold, design: .serif)).foregroundStyle(brand).minimumScaleFactor(0.6)
+          HStack(alignment: .center, spacing: 5) {
+            Text("\(goal.completed)").font(.system(size: 46, weight: .semibold, design: .serif)).foregroundStyle(brand).minimumScaleFactor(0.6)
+            Spacer(minLength: 0)
+            goalCovers(data, limit: 1)
+          }
           Text("of \(goal.target) books").font(.system(size: 16, weight: .semibold, design: .serif)).foregroundStyle(ink)
           Spacer(minLength: 0)
           ReadingProgress(fraction: goal.fraction)
         } else {
           HStack(spacing: 20) {
-            ZStack {
+            if !(data.goal_covers ?? []).isEmpty { goalCovers(data, limit: expanded ? 3 : 2) }
+            else { ZStack {
               Circle().stroke(brand.opacity(0.12), lineWidth: 8)
               Circle().trim(from: 0, to: goal.fraction).stroke(brand, style: StrokeStyle(lineWidth: 8, lineCap: .round)).rotationEffect(.degrees(-90))
               Image(systemName: goal.remaining == 0 ? "checkmark" : "book.closed").font(expanded ? .largeTitle : .title2).foregroundStyle(brand)
-            }.frame(width: expanded ? 100 : 62, height: expanded ? 100 : 62).accessibilityHidden(true)
+            }.frame(width: expanded ? 100 : 62, height: expanded ? 100 : 62).accessibilityHidden(true) }
             VStack(alignment: .leading, spacing: 5) {
               Text("\(goal.completed) of \(goal.target)").font(.system(expanded ? .largeTitle : .title, design: .serif).weight(.semibold)).foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.6)
               Text("books finished").font(.caption).foregroundStyle(soft)
             }
           }
+          if !(data.goal_covers ?? []).isEmpty { ReadingProgress(fraction: goal.fraction) }
         }
         Text(goal.remaining == 0 ? "Goal reached" : "\(goal.remaining) \(goal.remaining == 1 ? "book" : "books") to go").font(.system(size: 12)).foregroundStyle(soft)
         if expanded {
@@ -421,6 +450,17 @@ struct ReadingWidgetView: View {
       }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).accessibilityElement(children: .combine)
       }
     } else { empty("Read at your own pace", detail: "If you’d like a yearly goal, choose one in Settings.", symbol: "book.circle") }
+  }
+  private func goalCovers(_ data: ReadingData, limit: Int) -> some View {
+    HStack(spacing: -20) {
+      ForEach(Array((data.recent_finished_year == Calendar.current.component(.year, from: entry.date) ? data.goal_covers ?? [] : []).prefix(limit).enumerated()), id: \.element.document) { index, cover in
+        if let image = cover.picture {
+          Image(uiImage: image).resizable().fullColorInTint().scaledToFill().frame(width: 40, height: 60).clipped()
+            .clipShape(RoundedRectangle(cornerRadius: 3)).shadow(color: .black.opacity(0.2), radius: 2, x: 1, y: 1)
+            .zIndex(Double(limit - index))
+        }
+      }
+    }.accessibilityHidden(true)
   }
   private func recentFinished(_ data: ReadingData, goal: ReadingGoal) -> some View {
     VStack(alignment: .leading, spacing: 16) {

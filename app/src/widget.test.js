@@ -110,6 +110,35 @@ describe('widget account data', () => {
 })
 
 describe('widget covers', () => {
+  it('publishes the latest three goal covers in order and clears them with the goal', async () => {
+    const year = new Date().getFullYear()
+    const books = ['a', 'b', 'c', 'd'].map(document => ({ document, title: document, status: 'finished', cover_url: `https://covers.test/${document}.jpg` }))
+    const blobs = new Map(books.map(b => [b.cover_url, new Blob([b.document])]))
+    vi.stubGlobal('caches', { open: async () => ({ match: async url => blobs.has(url) ? { blob: async () => blobs.get(url) } : undefined }) })
+    vi.stubGlobal('createImageBitmap', vi.fn(async blob => ({ width: 56, height: 84, close() {}, bytes: await blob.text() })))
+    let drawn
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: image => { drawn = image.bytes } })
+    const toDataURL = vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation(() => `data:image/png;base64,${drawn}`)
+    await updateWidget({ books, goals: { year, goals: [{ year, target: 12, completed: 4 }], recent_finished: ['d', 'c', 'b', 'a'].map(document => ({ document, title: document })) } })
+    expect(data().goal_covers.map(c => [c.document, c.image])).toEqual([['d', 'd'], ['c', 'c'], ['b', 'b']])
+    await updateWidget({ books, goals: { year: year - 1, goals: [{ year, target: 12, completed: 4 }], recent_finished: [{ document: 'a' }] } })
+    expect(data().goal_covers).toEqual([])
+    await clearWidget()
+    expect(data()).not.toHaveProperty('goal_covers')
+    getContext.mockRestore()
+    toDataURL.mockRestore()
+  })
+
+  it('keeps goal cover identity when an image is unavailable and retries it', async () => {
+    const year = new Date().getFullYear()
+    const books = [{ document: 'finished', status: 'finished', cover_url: 'https://covers.test/finished.jpg' }]
+    const goals = { year, goals: [{ year, target: 12, completed: 1 }], recent_finished: [{ document: 'finished', title: 'Finished' }] }
+    http.mockRejectedValue(new Error('offline'))
+    await updateWidget({ books, goals })
+    expect(data().goal_covers).toEqual([{ document: 'finished', cover_url: books[0].cover_url, image: '' }])
+    await updateWidget({ books, goals })
+    expect(http).toHaveBeenCalledTimes(2)
+  })
   it('uses the app lookup cache for the exact account and document when the library has no cover URL', async () => {
     const session = { server: 'https://sync.test', username: 'reader', key: 'k' }
     cached.cover.mockReturnValue('https://covers.test/looked-up.jpg')
