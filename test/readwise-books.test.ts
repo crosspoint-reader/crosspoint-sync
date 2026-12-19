@@ -106,12 +106,93 @@ async function fixture(books: any[] = [{ id: 7, title: 'Dawn', author: 'Octavia 
     setNow(LINKED + minute * MIN);
     await drainQueue(db, http, 50, LINKED + minute * MIN);
   };
+  const koreader = async (...timers: [number, number, number][]) => {
+    const pages = timers.map(([minute, duration, page]) => ({
+      start_time: LINKED + minute * MIN, duration, page, total_pages: 100,
+    }));
+    const res = await app.request('/api/v1/stats/koreader', {
+      method: 'POST', headers: user.headers,
+      body: JSON.stringify({ version: 1, timezone: 'UTC', book: { md5: DOC, title: 'Dawn', authors: 'Octavia E. Butler' }, pages }),
+    });
+    expect(res.status).toBe(200);
+  };
   const queue = () => db.prepare("SELECT status, last_error FROM connector_queue WHERE connector_id = 'readwise-books'").get() as
     { status: string; last_error: string | null } | undefined;
-  return { app, db, id, headers: user.headers, books, sessions, calls, state, http, at, place, upload, drain, queue };
+  return { app, db, id, headers: user.headers, books, sessions, calls, state, http, at, place, upload, koreader, drain, queue };
 }
 
 describe('Readwise Books sessions', () => {
+  it('sends KOReader through the same queue and counts overlapping page timers once', async () => {
+    const f = await fixture();
+    setNow(LINKED + 40 * MIN);
+    await f.koreader([10, 120, 10], [11, 120, 11], [15, 60, 12]);
+    expect(f.queue()?.status).toBe('pending');
+    expect(f.calls).toEqual([]);
+    await f.drain(50);
+    expect(f.sessions).toEqual([]);
+    f.state.loseReply = true;
+    await f.drain(56);
+    expect(f.sessions).toEqual([expect.objectContaining({
+      book_id: 7, started_at: iso(LINKED + 10 * MIN), ended_at: iso(LINKED + 16 * MIN),
+      paused_seconds: 120, percent_at_start: 0.1, percent_at_end: 0.12, publish_to_feed: false,
+    })]);
+    await f.drain(90);
+    await f.koreader([10, 120, 10], [11, 120, 11], [15, 60, 12]);
+    await f.drain(110);
+    expect(backfillConnector(f.db, f.id, 'readwise-books')).toBe(1);
+    await f.drain(120);
+    expect(f.calls.filter(c => c === 'POST /sessions')).toHaveLength(1);
+  });
+
+  it('excludes KOReader groups starting before or at opt-in, including a group spanning it', async () => {
+    const f = await fixture([]);
+    setNow(LINKED + 60 * MIN);
+    await f.koreader([-30, 180, 1], [-1, 120, 2], [2, 60, 3], [30, 30, 4]);
+    await f.drain(90);
+    expect(f.calls).toEqual([]);
+    expect(backfillConnector(f.db, f.id, 'readwise-books')).toBe(0);
+    const g = await fixture();
+    setNow(LINKED + 30 * MIN);
+    await g.koreader([0, 120, 1]);
+    expect(g.queue()).toBeUndefined();
+  });
+
+  it('shares one book and one delivery for overlapping firmware and KOReader reading', async () => {
+    const f = await fixture([]);
+    setNow(LINKED + 60 * MIN);
+    setConnectorOptions(f.db, f.id, 'readwise-books', { feed: true });
+    await f.upload([10, 15]);
+    await f.koreader([10, 300, 10], [18, 60, 11], [40, 120, 15]);
+    await f.drain(80);
+    expect(f.calls.filter(c => c === 'POST /books')).toHaveLength(1);
+    expect(f.sessions.map(s => s.publish_to_feed)).toEqual([true, true]);
+    expect(f.sessions.map(s => [s.book_id, s.total_time_seconds, s.paused_seconds])).toEqual([
+      [100, 360, 180], [100, 120, 0],
+    ]);
+  });
+
+  it('keeps KOReader reading on both sides of a session already in Books', async () => {
+    const f = await fixture();
+    f.sessions.push({ book_id: 7, started_at: iso(LINKED + 14 * MIN), ended_at: iso(LINKED + 16 * MIN), total_time_seconds: 120 });
+    setNow(LINKED + 30 * MIN);
+    await f.koreader([10, 120, 1], [18, 120, 2]);
+    await f.drain(50);
+    expect(f.sessions.slice(1)).toMatchObject([{ started_at: iso(LINKED + 10 * MIN), total_time_seconds: 240 }]);
+  });
+
+  it('respects the Books switch and manual match on KOReader uploads', async () => {
+    const f = await fixture();
+    setNow(LINKED + 20 * MIN);
+    f.db.exec("UPDATE connector_accounts SET enabled=0");
+    await f.koreader([1, 120, 1]);
+    expect(f.queue()).toBeUndefined();
+    f.db.exec("UPDATE connector_accounts SET enabled=1");
+    saveMatch(f.db, f.id, 'readwise-books', DOC, { externalId: '9', confidence: 1 }, 'manual');
+    await f.koreader([1, 120, 1], [16, 120, 2]);
+    await f.drain(40);
+    expect(f.sessions.map(s => s.book_id)).toEqual([9, 9]);
+  });
+
   it('records a session with its places in the book, off the feed', async () => {
     const f = await fixture();
     f.at(0.2, LINKED);

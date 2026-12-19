@@ -27,6 +27,7 @@ const PAGE = 1000;
 const MATCH_THRESHOLD = 0.85;
 // The reader's position can arrive after its sessions, and reading may go on after a short break.
 const SETTLE = 15 * 60;
+const SESSION_GAP = 10 * 60;
 
 interface Position { percentage: number; at: number }
 type Session = Pick<ReadingSession, 'started_at' | 'ended_at' | 'seconds'>;
@@ -109,9 +110,12 @@ function grouped(sessions: Session[]): Session[] {
   const groups: Session[] = [];
   for (const s of sessions) {
     const last = groups.at(-1);
-    if (last && s.started_at - last.ended_at < 600) {
+    if (last && s.started_at - last.ended_at < SESSION_GAP) {
+      // A page timer can overlap another timer or a firmware session. Count
+      // shared time once, without filling a break elsewhere in the group.
+      const overlap = Math.max(0, Math.min(last.ended_at, s.ended_at) - s.started_at);
+      last.seconds = Math.max(last.seconds, s.seconds, last.seconds + s.seconds - overlap);
       last.ended_at = Math.max(last.ended_at, s.ended_at);
-      last.seconds = Math.min(last.seconds + s.seconds, last.ended_at - last.started_at);
     } else groups.push({ ...s });
   }
   return groups.filter((g) => g.seconds >= 60);
@@ -134,11 +138,23 @@ function placeAt(log: Position[], sessions: Session[], time: number): number {
 /** The book's sessions since the account was linked, oldest first, or none if they are too short to send. */
 export function booksSessions(db: DB, userId: number, document: string): Session[] {
   const account = getAccount(db, userId, ID);
-  if (!account) return [];
+  if (!account?.enabled) return [];
   const documents = statsDocuments(db, userId, document);
   const sessions = db.prepare(`SELECT started_at, ended_at, seconds FROM reading_sessions WHERE user_id = ?
     AND document IN (${documents.map(() => '?').join(',')}) AND started_at >= ? ORDER BY started_at`)
     .all(userId, ...documents, account.created_at) as unknown as Session[];
+  // Skip the entire KOReader group already underway at opt-in. Keep later
+  // timers separate until missing() has checked both sides of each break.
+  const pages = db.prepare(`SELECT start_time AS started_at, start_time + duration AS ended_at, duration AS seconds
+    FROM reader_history_pages WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})
+    AND duration > 0 ORDER BY start_time`).all(userId, ...documents) as unknown as Session[];
+  let skippedEnd = 0;
+  for (const page of pages) {
+    if (page.started_at <= account.created_at || page.started_at - skippedEnd < SESSION_GAP) {
+      skippedEnd = Math.max(skippedEnd, page.ended_at);
+    } else sessions.push(page);
+  }
+  if (pages.length) sessions.sort((a, b) => a.started_at - b.started_at);
   return grouped(sessions).length ? sessions : [];
 }
 

@@ -372,7 +372,8 @@ export function backfillConnector(db: DB, userId: number, connectorId: string, d
   }
 
   if (carriesFor(db, userId, conn, 'session')) {
-    const read = db.prepare('SELECT DISTINCT document FROM reading_sessions WHERE user_id = ?').all(userId) as { document: string }[];
+    const read = db.prepare(`SELECT document FROM reading_sessions WHERE user_id = ?
+      UNION SELECT document FROM reader_history_pages WHERE user_id = ?`).all(userId, userId) as { document: string }[];
     for (const d of new Set(read.map((r) => resolveDocument(db, userId, r.document)))) {
       const last = booksSessions(db, userId, d).at(-1);
       if ((document && d !== document) || !last || !isAttemptable(db, userId, conn, d)) continue;

@@ -5,7 +5,7 @@ import type { AppEnv } from '../../auth/middleware.js';
 import { AccountImportError } from '../../models/account-data.js';
 import { HISTORY_DEVICE, importHistory, prepareHistory, type History } from '../../models/koinsight-import.js';
 import { resolveDocument, statsDocuments } from '../../models/merge.js';
-import { bookStatsFor, fanOutBookStats, statsSince, type StatsBaseline } from '../../connectors/fanout.js';
+import { bookStatsFor, fanOutBookStats, fanOutSessions, statsSince, type StatsBaseline } from '../../connectors/fanout.js';
 import { FINISHED_AT } from '../../models/activity.js';
 
 const MAX_PAGES = 20_000;
@@ -183,6 +183,7 @@ export function koreaderRoutes(db: DB): Hono<AppEnv> {
         baseline = { seconds: 0, pages: 0, at: recentSince };
       }
       fanOutBookStats(db, userId, synced, HISTORY_DEVICE, HISTORY_LABEL, now, baseline, prior);
+      fanOutSessions(db, userId, synced);
       return c.json({ version: 1, document: book.md5, accepted: pages.length, records });
     } catch (error) {
       if (error instanceof AccountImportError) return c.json({ message: error.message }, error.status);
