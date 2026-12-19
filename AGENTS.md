@@ -25,3 +25,5 @@
   it to only read and not to start other agents.
 - Check that a finding is real before you fix it. Don't start another review
   after the fixes, just run the tests again.
+- Bot review comments: check each one in the code and ask if it's really needed.
+  It can be true and still not worth a fix. Then tell the human why in a sentence.
