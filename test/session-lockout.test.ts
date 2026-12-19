@@ -96,7 +96,7 @@ describe('a credential change signs out other sessions', () => {
     expect((await app.request('/auth/me', { headers: { cookie: other.cookie } })).status).toBe(401);
   });
 
-  it('accepts cookies signed before sessions carried a token fingerprint', async () => {
+  it('rejects cookies signed before sessions carried a token fingerprint', async () => {
     const { app, db } = makeTestApp();
     const { headers } = await registerUser(app);
     await attackerSession(app, headers);
@@ -104,7 +104,8 @@ describe('a credential change signs out other sessions', () => {
     // No fingerprint in the payload, as in cookies from before this change.
     const old = signSession(id);
     expect(JSON.parse(Buffer.from(old.split('.')[0], 'base64url').toString())).not.toHaveProperty('tk');
-    expect((await app.request('/auth/me', { headers: { cookie: `${SESSION_COOKIE}=${old}` } })).status).toBe(200);
+    expect((await app.request('/auth/me', { headers: { cookie: `${SESSION_COOKIE}=${old}` } })).status).toBe(401);
+    expect((await app.request('/api/v1/account/recovery-token', { headers: { cookie: `${SESSION_COOKIE}=${old}` } })).status).toBe(401);
   });
 
   it('ends other sessions when the app issues a new recovery token', async () => {

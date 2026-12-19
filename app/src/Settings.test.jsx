@@ -8,7 +8,7 @@ vi.mock('./api.js', () => ({
   showUntitled: vi.fn(() => false),
   setShowUntitled: vi.fn(),
   cached: { readingGoals: () => null },
-  api: { setOpds: vi.fn(), opdsSources: vi.fn(), addOpdsSource: vi.fn(), removeOpdsSource: vi.fn(), candidates: vi.fn(), searchConnector: vi.fn(), exportAccount: vi.fn(), importAccount: vi.fn(), oauthBegin: vi.fn(), oauthComplete: vi.fn(), connectors: vi.fn(), linkConnector: vi.fn(), setClientId: vi.fn(), removeClientId: vi.fn(), syncConnector: vi.fn(), unlinkConnector: vi.fn(), clearData: vi.fn(), deleteAccount: vi.fn(), autoPause: vi.fn(), setAutoPause: vi.fn(), crossPaperCounts: vi.fn(), setCrossPaperCounts: vi.fn(async () => ({ include_finished: true })), profile: vi.fn(), setProfile: vi.fn(), setDisplayName: vi.fn(), recoveryToken: vi.fn(() => Promise.resolve({ token: null })), newRecoveryToken: vi.fn(), changePassword: vi.fn() },
+  api: { setConnectorOptions: vi.fn(), setOpds: vi.fn(), opdsSources: vi.fn(), addOpdsSource: vi.fn(), removeOpdsSource: vi.fn(), candidates: vi.fn(), searchConnector: vi.fn(), exportAccount: vi.fn(), importAccount: vi.fn(), oauthBegin: vi.fn(), oauthComplete: vi.fn(), connectors: vi.fn(), linkConnector: vi.fn(), setClientId: vi.fn(), removeClientId: vi.fn(), syncConnector: vi.fn(), unlinkConnector: vi.fn(), clearData: vi.fn(), deleteAccount: vi.fn(), autoPause: vi.fn(), setAutoPause: vi.fn(), crossPaperCounts: vi.fn(), setCrossPaperCounts: vi.fn(async () => ({ include_finished: true })), profile: vi.fn(), setProfile: vi.fn(), setDisplayName: vi.fn(), recoveryToken: vi.fn(() => Promise.resolve({ token: null })), newRecoveryToken: vi.fn(), changePassword: vi.fn() },
 }))
 vi.mock('./shareCard.js', async (actual) => ({ ...(await actual()), saveFile: vi.fn() }))
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }))
@@ -258,6 +258,19 @@ describe('service delivery status', () => {
   const connector = (extra = {}) => ({ id: 'bookorbit', name: 'BookOrbit', linked: true,
     status: 'ok', queue: { pending: 0, dead: 0 }, ...extra })
   const renderSettings = () => render(<Settings session={reader} theme={['system', vi.fn()]} onSession={vi.fn()} onLogout={vi.fn()} />)
+
+  it('keeps the saved Books instant and reflects a successful PUT even if refresh fails', async () => {
+    const cutoff = '2026-11-01T06:30:00.123Z'
+    const options = { books_sessions_enabled: false, books_sessions_cutover: cutoff }
+    api.connectors.mockResolvedValueOnce({ connectors: [connector({ id: 'readwise-reader',
+      name: 'Readwise Reader', options: [], option_values: options })] }).mockRejectedValue(new Error('offline'))
+    api.setConnectorOptions.mockResolvedValue({ option_values: { ...options, books_sessions_enabled: true } })
+    renderSettings()
+    const toggle = await screen.findByRole('switch', { name: /Upload reading sessions/ })
+    fireEvent.click(toggle)
+    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'))
+    expect(api.setConnectorOptions).toHaveBeenCalledWith(reader, 'readwise-reader', { ...options, books_sessions_enabled: true })
+  })
 
   it('shows queued items and saved clipping failures in Settings', async () => {
     api.connectors.mockResolvedValue({ connectors: [connector({ queue: { pending: 2, dead: 1 },

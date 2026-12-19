@@ -401,6 +401,10 @@ export const readwiseReaderConnector: Connector = {
   capabilities: { read: true, write: true },
   carries: ['progress', 'finished', 'highlight'],
   credentialKind: 'token',
+  options: [
+    { key: 'books_sessions_enabled', label: 'Upload reading sessions to Readwise Books', default: false },
+    { key: 'books_sessions_cutover', label: 'Upload sessions starting after', default: '' },
+  ],
   beta: false,
   matchBy: 'metadata',
   validate,

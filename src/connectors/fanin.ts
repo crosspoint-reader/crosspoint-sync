@@ -1,3 +1,4 @@
+import { exportReadwiseBooksSessions } from './readwise-books-session-export.js';
 import { createHash } from 'node:crypto';
 import { withTransaction, type DB } from '../db/db.js';
 import { nowSeconds } from '../models/sync.js';
@@ -241,6 +242,17 @@ function importHighlights(db: DB, userId: number, document: string, items: Inbou
         error: err instanceof Error ? err.message : String(err) }));
     }
   }
+}
+
+// A slow Books listing must not delay progress pulls for other services.
+export async function pollReadwiseBooks(db: DB, http: HttpTransport = fetchTransport): Promise<number> {
+  let accounts = 0;
+  for (const { user_id, connector_id } of listAllEnabledAccounts(db)) {
+    if (connector_id !== 'readwise-reader') continue;
+    await exportReadwiseBooksSessions(db, user_id, http);
+    accounts++;
+  }
+  return accounts;
 }
 
 /** Poll library-wide providers; per-book providers refresh on progress requests. */

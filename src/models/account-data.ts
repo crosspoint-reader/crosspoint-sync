@@ -117,7 +117,13 @@ export function importAccountData(db: DB, userId: number, input: unknown, replac
     const existing = ACCOUNT_TABLES.some(table => db.prepare(`SELECT 1 FROM ${table} WHERE user_id = ? LIMIT 1`).get(userId));
     if (existing && !replace) throw new AccountImportError('This account already has reading data. Export a backup, then choose Replace existing data to continue.', 409);
     // Clear work tied to the old library; credentials stay on the destination.
-    for (const table of ['connector_queue', 'connector_matches', 'epub_maps', 'crosspaper_deliveries', ...ACCOUNT_TABLES.slice().reverse()]) {
+    // Give the options trigger a revision to invalidate even before first opt-in.
+    db.prepare(`INSERT OR IGNORE INTO readwise_books_state(user_id)
+      SELECT user_id FROM connector_accounts WHERE user_id=? AND connector_id='readwise-reader'`).run(userId);
+    db.prepare(`UPDATE connector_accounts SET options=json_set(CASE WHEN json_valid(options) THEN options ELSE '{}' END,
+      '$.books_sessions_enabled',json('false')) WHERE user_id=? AND connector_id='readwise-reader'`).run(userId);
+    db.prepare("DELETE FROM readwise_books_session_exports WHERE user_id=? AND state='pending'").run(userId);
+    for (const table of ['readwise_books_matches', 'connector_queue', 'connector_matches', 'epub_maps', 'crosspaper_deliveries', ...ACCOUNT_TABLES.slice().reverse()]) {
       db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(userId);
     }
     // Archive versions describe order, not a value to install in the server-wide

@@ -1,3 +1,4 @@
+import { SESSION_GAP } from './koinsight-sessions.js';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -208,7 +209,7 @@ export function prepareHistory(db: DB, userId: number, history: History, timezon
     for (const p of pages) {
       const { date, hour } = local(p.start_time);
       // shortcut: page records separated by over five minutes start a session; use explicit sessions if KOInsight exports them.
-      if (!end || p.start_time > end + 300) snapshot.sessions++;
+      if (!end || p.start_time > end + SESSION_GAP) snapshot.sessions++;
       end = Math.max(end, p.start_time + p.duration);
       snapshot.seconds += p.duration;
       snapshot.pages++;
