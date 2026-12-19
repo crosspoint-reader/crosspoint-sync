@@ -162,12 +162,10 @@ const SIZES = 'sizes'; // the entry of a redacted map with the original bytes of
  * (astral characters stay astral, so UTF-16 and codepoint counts both survive),
  * comments and PIs are emptied, and only id attributes remain. Every position
  * lookup here depends only on tags, ids, and text lengths, so it resolves the same.
- * Each chapter also keeps its number of words, which Readwise Reader counts by, and
- * its size, which readers weigh chapters by.
+ * Each chapter also keeps its number of words, which Readwise Reader counts by.
  */
 export function redactEpub(book: TextEpub): TextEpub {
   const out: TextEpub = new Map();
-  out.set(SIZES, Buffer.from(JSON.stringify(Object.fromEntries([...book].map(([path, data]) => [path, data?.length ?? MAX_XML])))));
   for (const [path, data] of book) {
     if (!data || PACKAGE_ENTRY.test(path)) { out.set(path, data); continue; }
     if (!/\.(?:x?html?|xml)$/i.test(path)) continue; // e.g. the NCX: never read
@@ -233,10 +231,13 @@ export async function withEpubMap<T>(
   download: () => Promise<TextEpub>, use: (epub: Epub) => Promise<T>
 ): Promise<T> {
   const stored = ctx && loadEpubMap(ctx, connectorId, externalId);
-  if (stored?.has(SIZES)) {
+  const sized = connectorId === 'readwise-reader'; // only Reader needs percentages from the map
+  if (stored && (!sized || stored.has(SIZES))) {
     try { return await use(stored); } catch { /* rebuild from a fresh download below */ }
   }
-  const map = redactEpub(await download());
+  const book = await download();
+  const map = redactEpub(book);
+  if (sized) map.set(SIZES, Buffer.from(JSON.stringify(Object.fromEntries([...book].map(([path, data]) => [path, data?.length ?? MAX_XML])))));
   if (ctx) saveEpubMap(ctx, connectorId, externalId, map);
   return use(map);
 }
