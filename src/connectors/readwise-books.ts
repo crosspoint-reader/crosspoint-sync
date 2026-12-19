@@ -126,7 +126,7 @@ function placeAt(log: Position[], sessions: Session[], time: number): number {
   const after = log.find((p) => p.at >= time);
   if (!before || !after) return (before ?? after)!.percentage;
   const read = (from: number, to: number) => sessions.reduce((sum, s) =>
-    sum + Math.max(0, Math.min(s.ended_at, to) - Math.max(s.started_at, from)), 0);
+    sum + Math.max(0, Math.min(s.ended_at, to) - Math.max(s.started_at, from)) * s.seconds / (s.ended_at - s.started_at || 1), 0);
   const total = read(before.at, after.at);
   return total ? before.percentage + (after.percentage - before.percentage) * read(before.at, time) / total : before.percentage;
 }

@@ -149,6 +149,16 @@ describe('Readwise Books sessions', () => {
     expect(f.sessions.map((s) => [s.percent_at_start, s.percent_at_end].map((p) => Math.round(p * 100)))).toEqual([[10, 40], [40, 50]]);
   });
 
+  it('shares out progress by the time read, without pauses', async () => {
+    const f = await fixture();
+    f.at(0.1, LINKED);
+    f.at(0.5, LINKED + 100 * MIN);
+    setNow(LINKED + 100 * MIN);
+    await f.upload([0, 40, 10], [60, 90, 30]);
+    await f.drain(116);
+    expect(f.sessions.map((s) => s.percent_at_end)).toEqual([expect.closeTo(0.2, 5), expect.closeTo(0.5, 5)]);
+  });
+
   it('never records a session twice, also after a lost reply', async () => {
     const f = await fixture();
     f.at(0.2, LINKED);
