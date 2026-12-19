@@ -321,7 +321,17 @@ export function LinkForm({ session, conn, onLinked }) {
         </button>
       )}
       {conn.id === 'elevenreader' && (
-        <p className="text-sm text-stone-600">This unofficial link keeps the furthest position. In the ElevenReader web app, find your Firebase refresh token in browser storage. It grants account access. Only link to a server you trust.</p>
+        <div className="space-y-2 rounded-xl bg-stone-100 p-3 text-sm text-stone-600">
+          <p className="font-semibold text-stone-900">How to find your Firebase refresh token</p>
+          <ol aria-label="ElevenReader setup steps" className="list-decimal space-y-1.5 pl-5 [overflow-wrap:anywhere]">
+            <li>On a computer, sign in to ElevenReader in Chrome.</li>
+            <li>On the ElevenReader tab, open the Chrome menu <strong>⋮ → More tools → Developer tools</strong>.</li>
+            <li>Go to <strong>Application → Local storage → https://elevenreader.io</strong>.</li>
+            <li>Select the row starting with <code>firebase:authUser:</code> and expand <code>stsTokenManager</code> in the preview below.</li>
+            <li>Copy only the <code>refreshToken</code> value without quotes. Paste it below and select <strong>Link ElevenReader</strong>.</li>
+          </ol>
+          <p>This token grants account access. Only paste it on a server you trust. Never share it in messages or screenshots.</p>
+        </div>
       )}
       <input className={`${field} font-mono`} type="password" aria-label={conn.id === 'elevenreader' ? 'Firebase refresh token' : 'Token'} placeholder={conn.id === 'elevenreader' ? 'Firebase refresh token' : 'Paste token'} value={v.token ?? ''} onChange={set('token')} autoComplete="off" />
       {submit(`Link ${conn.name}`, () => ({
