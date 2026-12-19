@@ -22,7 +22,7 @@ async function fixture() {
     books: [local, linked, { ...local, id: 3, status: 'deleted' }],
     remote: [] as Record<string, unknown>[], posts: [] as Record<string, unknown>[],
     probe: async () => {}, verifyBook: () => {}, malformed: false,
-    postStatus: 200, lost: false, denied: false, next: null as string | null, before: () => {},
+    probeStatus: 200, postStatus: 200, lost: false, denied: false, next: null as string | null, before: () => {},
     auth: new Set<string | undefined>(), calls: [] as string[],
   };
   const http: HttpTransport = async (url, init) => {
@@ -31,7 +31,10 @@ async function fixture() {
     const path = new URL(url).pathname;
     if (path.endsWith('/list/')) return Response.json({ results: [{ ...linked, id: 'reader-id' }] });
     if (mock.denied) return Response.json({}, { status: 403 });
-    if (url.endsWith('/books?limit=1')) await mock.probe();
+    if (url.endsWith('/books?limit=1')) {
+      await mock.probe();
+      if (mock.probeStatus !== 200) return Response.json({}, { status: mock.probeStatus });
+    }
     if (path.endsWith('/books')) {
       if (new URL(url).searchParams.has('ids')) mock.verifyBook();
       if (new URL(url).searchParams.has('cursor')) return Response.json({ results: [local, linked], next: null });
@@ -146,6 +149,28 @@ it('isolates Books denial from Reader and pauses on revocation', async () => {
   expect(f.options().books_sessions_enabled).toBe(false);
   expect(getAccount(f.db, f.user, reader)?.status).toBe('ok');
   expect((await f.card()).queue_errors[0].message).toContain('Books access denied');
+});
+
+it('disables previously enabled uploads on confirmed probe denial', async () => {
+  const f = await fixture();
+  expect((await f.enable()).status).toBe(200);
+  f.mock.denied = true;
+  expect((await f.enable()).status).toBe(400);
+  expect(f.options().books_sessions_enabled).toBe(false);
+});
+
+it.each([429, 500, 'timeout'] as const)('preserves enabled uploads after a temporary probe failure (%s)', async failure => {
+  const f = await fixture();
+  expect((await f.enable()).status).toBe(200);
+  if (failure === 'timeout') f.mock.probe = async () => { throw new Error('timeout'); };
+  else f.mock.probeStatus = failure;
+  expect((await f.enable()).status).toBe(400);
+  expect(f.options()).toMatchObject({ books_sessions_enabled: true, books_sessions_cutover: iso(0) });
+  f.mock.probe = async () => {};
+  f.mock.probeStatus = 200;
+  f.page(500);
+  await f.run();
+  expect(f.mock.posts).toHaveLength(1);
 });
 
 it('rechecks credentials before POST and preserves frozen destination and cutover', async () => {

@@ -15,7 +15,7 @@ type Remote = Payload & { id: number };
 type State = 'pending' | 'uncertain' | 'sent' | 'held' | 'blocked' | 'rejected';
 type Row = { document: string; started_at: number; ended_at: number; state: State; payload: string };
 const validId = (id: number) => Number.isSafeInteger(id) && id > 0;
-class AccessDenied extends Error {}
+export class AccessDenied extends Error {}
 class RateLimited extends Error {}
 
 export function utcCutover(value: unknown): string | null {

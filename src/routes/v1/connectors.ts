@@ -1,4 +1,4 @@
-import { booksClient, utcCutover } from '../../connectors/readwise-books-session-export.js';
+import { AccessDenied, booksClient, utcCutover } from '../../connectors/readwise-books-session-export.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { withTransaction, type DB } from '../../db/db.js';
@@ -621,9 +621,12 @@ export function connectorRoutes(
         }
         try {
           await booksClient(cred, transport).probe();
-        } catch {
-          if (unchanged()) setConnectorOptions(db, user.id, conn.id, { ...next, books_sessions_enabled: false });
-          return c.json({ code: 2003, message: 'Cannot verify Readwise Books access. Relink the same account with access to both APIs.' }, 400);
+        } catch (error) {
+          if (error instanceof AccessDenied) {
+            if (unchanged()) setConnectorOptions(db, user.id, conn.id, { ...next, books_sessions_enabled: false });
+            return c.json({ code: 2003, message: 'Cannot verify Readwise Books access. Relink the same account with access to both APIs.' }, 400);
+          }
+          return c.json({ code: 2003, message: 'Cannot verify Readwise Books access. Please retry.' }, 400);
         }
       }
       if (!unchanged()) return c.json({ code: 2003, message: 'Reader settings changed. Reload and retry.' }, 409);

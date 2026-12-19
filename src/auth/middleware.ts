@@ -111,7 +111,7 @@ export function tokenFingerprint(tokenHash: string): string {
 
 /**
  * The master account a session cookie signs in. A session ends when the master
- * token it was signed with is replaced; cookies from before fingerprints still pass.
+ * token it was signed with is replaced. Older cookies require a fresh sign-in.
  */
 export function sessionAccount(db: DB, cookie: string | undefined): { id: number; handle: string } | null {
   const session = verifySession(cookie);
@@ -119,7 +119,7 @@ export function sessionAccount(db: DB, cookie: string | undefined): { id: number
   const row = db.prepare('SELECT id, handle, token_hash FROM accounts WHERE id = ?').get(session.uid) as
     | { id: number; handle: string; token_hash: string }
     | undefined;
-  if (!row || (session.tk && session.tk !== tokenFingerprint(row.token_hash))) return null;
+  if (!row || session.tk !== tokenFingerprint(row.token_hash)) return null;
   return { id: row.id, handle: row.handle };
 }
 
