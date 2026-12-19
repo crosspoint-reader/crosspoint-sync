@@ -161,6 +161,52 @@ it('stops trying downloads after the reader connection fails', async () => {
   expect(crossPaperEpub).not.toHaveBeenCalled()
 })
 
+it('tries a download that broke the reader connection last on the next sync', async () => {
+  const status = { deviceId: 'retry-order-test' }
+  const key = 'crosspoint-book-sync-retry:retry-order-test'
+  localStorage.removeItem(key)
+  sendBook.mockImplementation(async source => {
+    if (source === 'First.epub') throw new Error("Couldn't reach your reader: disconnected")
+    return { name: source }
+  })
+  try {
+    await run({ status })
+    expect(sendBook).toHaveBeenCalledTimes(1)
+    sendBook.mockClear()
+    const result = await run({ status })
+    expect(sendBook.mock.calls.map(([source]) => source)).toEqual(['Second.epub', 'First.epub'])
+    expect(result.sent).toEqual(['Second.epub'])
+    expect(result.failed).toEqual([{ name: 'First.epub', error: "Couldn't reach your reader: disconnected" }])
+  } finally {
+    localStorage.removeItem(key)
+  }
+})
+
+it('keeps a disconnected download last when a later sync is canceled before retrying it', async () => {
+  const status = { deviceId: 'retry-cancel-test' }
+  const key = 'crosspoint-book-sync-retry:retry-cancel-test'
+  localStorage.removeItem(key)
+  sendBook.mockRejectedValueOnce(new Error("Couldn't reach your reader: disconnected"))
+  try {
+    await run({ status })
+    let active = true
+    await run({ status, shouldContinue: () => active, destinationName: async name => {
+      if (name === 'First.epub') active = false
+      return name
+    } })
+    downloads.mockResolvedValue([{ name: 'First.epub', size: 10, added_ms: 1 }, { name: 'Third.epub', size: 30, added_ms: 3 }])
+    sendBook.mockClear()
+    sendBook.mockImplementation(async source => {
+      if (source === 'First.epub') throw new Error("Couldn't reach your reader: disconnected")
+      return { name: source }
+    })
+    await run({ status })
+    expect(sendBook.mock.calls.map(([source]) => source)).toEqual(['Third.epub', 'First.epub'])
+  } finally {
+    localStorage.removeItem(key)
+  }
+})
+
 it('does not scan the reader internal .crosspoint folder', async () => {
   files['/'].push({ name: '.crosspoint', isDirectory: true })
   const listFiles = vi.fn(async (_, path) => files[path] ?? [])

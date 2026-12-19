@@ -114,12 +114,26 @@ export async function syncBooks({ base, status, prefs, session, now = () => new 
     }
   }
 
+  const retryKey = `crosspoint-book-sync-retry:${bookSyncReaderId(prefs, status)}`
+  let retryBook = null
+  try { retryBook = localStorage.getItem(retryKey) } catch { /* use download order */ }
+  const available = await downloads()
+  const ordered = retryBook
+    ? [...available.filter(book => book.name !== retryBook), ...available.filter(book => book.name === retryBook)]
+    : available
   let disconnected = false
-  for (const book of await downloads()) {
+  for (const book of ordered) {
     if (!shouldContinue()) break
-    if (/\.(epub|md|txt)$/i.test(book.name) && await send(book.name, book.name, `${book.size}:${book.added_ms}`) === 'disconnected') {
-      disconnected = true
-      break
+    if (/\.(epub|md|txt)$/i.test(book.name)) {
+      const outcome = await send(book.name, book.name, `${book.size}:${book.added_ms}`)
+      if (outcome === 'disconnected') {
+        try { localStorage.setItem(retryKey, book.name) } catch { /* retry in download order */ }
+        disconnected = true
+        break
+      }
+      if (book.name === retryBook && outcome === 'delivered') {
+        try { localStorage.removeItem(retryKey) } catch { /* retry last next time */ }
+      }
     }
   }
 
