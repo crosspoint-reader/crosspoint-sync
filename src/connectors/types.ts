@@ -18,7 +18,7 @@ export interface ConnectorContext {
 }
 
 /** What data types a connector carries (progress/shelves vs highlights vs reading stats). */
-export type DataKind = 'progress' | 'finished' | 'highlight' | 'stats' | 'status' | 'bookmark';
+export type DataKind = 'progress' | 'finished' | 'highlight' | 'stats' | 'status' | 'bookmark' | 'session';
 
 /** A per-account setting on a connector, stored in connector_accounts.options. */
 export interface ConnectorOption {

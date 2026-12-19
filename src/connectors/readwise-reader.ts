@@ -318,6 +318,21 @@ async function inReaderEpub<T>(
   }
 }
 
+/** The percentages Reader has for places (XPaths) in a book, or null when it has no copy to find them in. */
+export async function readerPercentages(
+  cred: Credential, doc: DocumentMeta, places: string[], http: HttpTransport, ctx: ConnectorContext
+): Promise<number[] | null> {
+  const found = await match(cred, doc, http);
+  if (!found) return null;
+  const token = tokenOf(cred);
+  const res = await http(`${BASE}/list/?id=${encodeURIComponent(found.externalId)}&withHtmlContent=false&withRawSourceUrl=true`,
+    { method: 'GET', headers: authHeaders(token) });
+  noteRateLimit(token, res.status);
+  if (res.status !== 200) throw new ConnectorOperationError(`Readwise Reader request failed (${res.status})`, res.status === 429 || res.status >= 500);
+  const copy = ((await res.json()) as ReaderList).results?.[0];
+  return copy ? inReaderEpub(token, copy, http, ctx, (epub) => Promise.all(places.map((place) => epubWordPercentage(epub, place)))) : null;
+}
+
 /** Include archived documents so rereads can still be matched. */
 async function listCurrentlyReading(cred: Credential, http: HttpTransport): Promise<ExternalBook[]> {
   const pool = await candidatePool(tokenOf(cred), http);

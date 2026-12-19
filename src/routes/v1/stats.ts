@@ -25,7 +25,7 @@ import { SEED_UTC_OFFSET, sessionDays, storeReadingSessions, type MeasuredSessio
 import { combineReadingStreak } from '../../models/reading-streak.js';
 import { importBookorbitStats } from '../../connectors/bookorbit-stats.js';
 import { seedStatsCounters, storeStatsDays, storeStatsSnapshot } from '../../models/stats-counters.js';
-import { bookStatsFor, fanOutBookStats, statsSince } from '../../connectors/fanout.js';
+import { bookStatsFor, fanOutBookStats, fanOutSessions, statsSince } from '../../connectors/fanout.js';
 import { excludedCrossPaperDocuments } from '../../models/crosspaper-counts.js';
 
 const MAX_BOOK_BATCH = 20;
@@ -168,6 +168,7 @@ export function statsRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
     }
     for (const document of new Set<string>(result.documents.map((d) => resolveDocument(db, userId, d)))) {
       void importBookorbitStats(db, userId, http, { document }).catch(() => {});
+      fanOutSessions(db, userId, document);
     }
     return c.json({ until: now, accepted_session_ids: result.acknowledged, refused: result.refused });
   });

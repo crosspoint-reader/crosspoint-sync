@@ -28,13 +28,13 @@ interface ReadwiseCred extends Credential {
   token: string;
 }
 
-function tokenOf(cred: Credential): string {
+export function tokenOf(cred: Credential): string {
   const t = (cred as ReadwiseCred).token;
   if (typeof t !== 'string' || t.length === 0) throw new Error('missing readwise token');
   return t;
 }
 
-function authHeaders(token: string): Record<string, string> {
+export function authHeaders(token: string): Record<string, string> {
   return { authorization: `Token ${token}`, 'content-type': 'application/json' };
 }
 
@@ -112,7 +112,7 @@ export async function postHighlight(
   return { status: res.status, result: highlightResult(res.status) };
 }
 
-function highlightResult(status: number): PushResult {
+export function highlightResult(status: number): PushResult {
   if (status === 401) return { ok: false, retryable: false, needsReauth: true, error: 'unauthorized' };
   if (status === 429) return { ok: false, retryable: true, error: 'rate limited' };
   if (status >= 500) return { ok: false, retryable: true, error: `server ${status}` };

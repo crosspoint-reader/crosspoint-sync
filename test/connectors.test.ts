@@ -78,7 +78,7 @@ describe('connector management API', () => {
     const ids = body.connectors.map((c: { id: string }) => c.id).sort();
     // The classic (highlights-only) readwise connector is hidden; still
     // registered but not listed. Kindle is stealth: hidden until revealed.
-    expect(ids).toEqual(['audiobookshelf', 'bookfusion', 'bookorbit', 'hardcover', 'jellyfin', 'kosync', 'microblog', 'readest', 'readwise-reader', 'screvi', 'seekquel', 'spotify']);
+    expect(ids).toEqual(['audiobookshelf', 'bookfusion', 'bookorbit', 'hardcover', 'jellyfin', 'kosync', 'microblog', 'readest', 'readwise-books', 'readwise-reader', 'screvi', 'seekquel', 'spotify']);
     expect(body.connectors.every((c: { linked: boolean }) => !c.linked)).toBe(true);
   });
 
