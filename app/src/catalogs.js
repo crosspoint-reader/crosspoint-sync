@@ -228,20 +228,39 @@ export async function reader(prefs) {
 
 const shouldOptimize = (name, prefs) => prefs.optimize && /\.epub$/i.test(name)
 
-export async function sendDownload(name, prefs, progress = () => {}) {
-  const connection = await readerConnection(prefs)
-  if (shouldOptimize(name, prefs)) {
-    const bytes = await invoke('read_download', { name })
-    const file = new File([new Uint8Array(bytes)], name, { type: 'application/epub+zip' })
-    return sendConnectedFile(file, prefs, connection, progress)
+const sendingDownloads = new Map()
+export function sendDownload(name, prefs, progress = () => {}) {
+  const key = JSON.stringify([prefs.host, prefs.folder, name, prefs.optimize, prefs.quality, prefs.fixMetadata, prefs.renameFromMetadata])
+  const active = sendingDownloads.get(key)
+  if (active) {
+    active.listeners.add(progress)
+    return active.promise
   }
-  const sent = await invoke('send_download', { name, base: connection.base, folder: prefs.folder, rename: prefs.renameFromMetadata, onProgress: onProgress(progress) })
-  rememberSentBook(prefs, name, sent)
-  return sent
+  const listeners = new Set([progress])
+  const report = event => { for (const listener of listeners) listener(event) }
+  let entry
+  const promise = (async () => {
+    try {
+      const connection = await readerConnection(prefs)
+      if (shouldOptimize(name, prefs)) {
+        const bytes = await invoke('read_download', { name })
+        const file = new File([new Uint8Array(bytes)], name, { type: 'application/epub+zip' })
+        return await sendConnectedFile(file, prefs, connection, report, true)
+      }
+      const sent = await invoke('send_download', { name, base: connection.base, folder: prefs.folder, rename: prefs.renameFromMetadata, onProgress: onProgress(report) })
+      rememberSentBook(prefs, name, sent)
+      return sent
+    } finally {
+      if (sendingDownloads.get(key) === entry) sendingDownloads.delete(key)
+    }
+  })()
+  entry = { promise, listeners }
+  sendingDownloads.set(key, entry)
+  return promise
 }
 
 // Both send paths optimize in the WebView, then pass bytes to Rust for renaming/upload.
-async function sendConnectedFile(file, prefs, { base, status }, progress) {
+async function sendConnectedFile(file, prefs, { base, status }, progress, fromDownloads = false) {
   const sourceName = file.name
   let repaired = false
   if (shouldOptimize(file.name, prefs)) {
@@ -258,7 +277,7 @@ async function sendConnectedFile(file, prefs, { base, status }, progress) {
   if (prefs.renameFromMetadata || repaired) headers['x-rename'] = '1'
   progress({ stage: 'uploading' })
   const sent = await invoke('send_bytes', await ipcBytes(file), { headers })
-  rememberSentBook(prefs, sourceName, sent)
+  if (fromDownloads) rememberSentBook(prefs, sourceName, sent)
   return sent
 }
 

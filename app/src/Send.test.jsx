@@ -81,6 +81,20 @@ it('restarts sync with current transfer preferences after they change', async ()
   expect(syncBooks.mock.calls[1][0].prefs.renameFromMetadata).toBe(true)
 })
 
+it('does not scan an old reader with a newly entered reader address', async () => {
+  loadDevicePrefs.mockReturnValue({ host: 'reader.local', folder: '/', optimize: false, quality: 85, syncBooks: true, syncCrossPaper: false })
+  render(<Send />)
+  await waitFor(() => expect(syncBooks).toHaveBeenCalledTimes(1))
+  syncBooks.mockClear()
+  connect.mockImplementation(() => new Promise(() => {}))
+  fireEvent.click(screen.getByRole('button', { name: 'reader.local' }))
+  fireEvent.change(screen.getByRole('textbox', { name: 'Reader address' }), { target: { value: 'other.local' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }))
+  await waitFor(() => expect(saveDevicePrefs).toHaveBeenLastCalledWith(expect.objectContaining({ host: 'other.local' })))
+  await new Promise(resolve => setTimeout(resolve, 0))
+  expect(syncBooks).not.toHaveBeenCalled()
+})
+
 it('includes hidden SD folders in the book sync listing', async () => {
   loadDevicePrefs.mockReturnValue({ host: 'reader.local', folder: '/.Books', optimize: false, quality: 85, syncBooks: true, syncCrossPaper: false })
   render(<Send />)
