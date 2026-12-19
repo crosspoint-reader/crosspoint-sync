@@ -500,8 +500,12 @@ async function syncBookmarks(cred: Credential, m: Match, http: HttpTransport, ct
       if (!ours) { delete links[id]; continue; }
       if (!theirs || ours.deleted) {
         if (theirs) {
-          await send('DELETE', `${path}/${link.id}`);
-          remote.delete(link.id);
+          // Two of ours at one place share a single BookOrbit bookmark.
+          const shared = Object.entries(links).some(([other, l]) => l.id === link.id && local.get(other)?.deleted === 0);
+          if (!shared) {
+            await send('DELETE', `${path}/${link.id}`);
+            remote.delete(link.id);
+          }
         } else if (!ours.deleted) {
           change('deleted = 1', id);
           Object.assign(ours, { deleted: 1, updated_at: nowSeconds() });

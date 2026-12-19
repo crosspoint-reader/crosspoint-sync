@@ -236,6 +236,16 @@ it('keeps two reader bookmarks at one place', async () => {
   await f.drain();
   await f.pull();
   expect((await f.list()).map((b) => b.deleted)).toEqual([0, 0]);
+  // BookOrbit has one for both: it stays until the second one is deleted too.
+  const deleted = async () => Object.fromEntries((await f.list()).map((b) => [b.id, b.deleted]));
+  await f.put({ id: idOf(SECOND), deleted: 1 });
+  await f.drain();
+  await f.pull();
+  expect(await deleted()).toEqual({ [idOf(SECOND)]: 1, 'ko-1234': 0 });
+  expect(f.live()).toHaveLength(1);
+  await f.put({ id: 'ko-1234', deleted: 1 });
+  await f.drain();
+  expect(f.live()).toEqual([]);
 });
 
 it('still pulls the position when the bookmarks fail', async () => {
