@@ -3,7 +3,7 @@ import { ConnectorOperationError } from './types.js';
 import { noteWithCrossPaperCredit } from '../models/crosspaper-attribution.js';
 import { decideMatch, extractTitleAuthor, normalizeText, type Candidate } from './matching.js';
 import { postHighlight } from './readwise.js';
-import { getMatchSnapshot, latestProgress, setMatchSnapshot } from './store.js';
+import { documentMeta, getMatch, getMatchSnapshot, latestProgress, setMatchSnapshot } from './store.js';
 import type {
   Connector,
   ConnectorContext,
@@ -320,12 +320,12 @@ async function inReaderEpub<T>(
 
 /** The percentages Reader has for places (XPaths) in a book, or null when it has no copy to find them in. */
 export async function readerPercentages(
-  cred: Credential, doc: DocumentMeta, places: string[], http: HttpTransport, ctx: ConnectorContext
+  cred: Credential, document: string, places: string[], http: HttpTransport, ctx: ConnectorContext
 ): Promise<number[] | null> {
-  const found = await match(cred, doc, http);
-  if (!found) return null;
+  const id = getMatch(ctx.db, ctx.userId, 'readwise-reader', document)?.external_id ?? (await match(cred, documentMeta(ctx.db, ctx.userId, document), http))?.externalId;
+  if (!id) return null;
   const token = tokenOf(cred);
-  const res = await http(`${BASE}/list/?id=${encodeURIComponent(found.externalId)}&withHtmlContent=false&withRawSourceUrl=true`,
+  const res = await http(`${BASE}/list/?id=${encodeURIComponent(id)}&withHtmlContent=false&withRawSourceUrl=true`,
     { method: 'GET', headers: authHeaders(token) });
   noteRateLimit(token, res.status);
   if (res.status !== 200) throw new ConnectorOperationError(`Readwise Reader request failed (${res.status})`, res.status === 429 || res.status >= 500);

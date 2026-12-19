@@ -648,7 +648,7 @@ export function Toggle({ checked, onChange, label, disabled }) {
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`relative h-7 w-12 shrink-0 rounded-full transition disabled:opacity-50 ${checked ? 'bg-brand-500' : 'bg-stone-300'}`}
+      className={`relative h-7 w-12 shrink-0 rounded-full transition before:absolute before:inset-x-0 before:-inset-y-2 before:content-[''] disabled:opacity-50 ${checked ? 'bg-brand-500' : 'bg-stone-300'}`}
     >
       <span className={`absolute top-0.5 size-6 rounded-full bg-surface shadow transition-all ${checked ? 'left-[1.4rem]' : 'left-0.5'}`} />
     </button>

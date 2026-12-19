@@ -6,7 +6,7 @@ import { decideMatch, extractTitleAuthor, normalizeText } from './matching.js';
 import { authHeaders, highlightResult, tokenOf } from './readwise.js';
 import { readerPercentages } from './readwise-reader.js';
 import { nearestProgressSample } from '../routes/kosync.js';
-import { documentMeta, getAccount } from './store.js';
+import { getAccount } from './store.js';
 import { ConnectorOperationError } from './types.js';
 import type {
   Connector, ConnectorContext, Credential, DocumentMeta, ExternalBook, HttpTransport, Match, OutboundEvent,
@@ -147,7 +147,7 @@ async function inReadwise(cred: Credential, log: Position[], http: HttpTransport
   const places = log.map((p) => nearestProgressSample(ctx.db, ctx.userId, document, p.percentage)?.progress ?? '');
   if (!places.every((place) => place.startsWith('/body'))) return log;
   try {
-    const found = await readerPercentages(cred, documentMeta(ctx.db, ctx.userId, document), places, http, ctx);
+    const found = await readerPercentages(cred, document, places, http, ctx);
     return found ? log.map((p, i) => ({ ...p, percentage: found[i] })) : log;
   } catch (err) {
     if (err instanceof ConnectorOperationError && !err.retryable) return log;

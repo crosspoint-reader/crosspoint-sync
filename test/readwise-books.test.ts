@@ -40,7 +40,7 @@ let tokens = 0;
 async function fixture(books: any[] = [{ id: 7, title: 'Dawn', author: 'Octavia E. Butler', status: 'currently_reading' }]) {
   const sessions: any[] = [];
   const calls: string[] = [];
-  const state = { status: 200, loseReply: false, reader: 0 };
+  const state = { status: 200, loseReply: false, reader: 0, picked: false };
   const http: HttpTransport = async (url, init) => {
     const u = new URL(url);
     const path = u.pathname.replace('/books/api/v1', '');
@@ -51,7 +51,9 @@ async function fixture(books: any[] = [{ id: 7, title: 'Dawn', author: 'Octavia 
     }
     if (path.startsWith('/api/v3/')) { // Readwise Reader; 0: it doesn't have the book
       const doc = { id: 'r1', title: 'Dawn', author: 'Octavia E. Butler', category: 'epub', raw_source_url: 'https://b.s3.amazonaws.com/d.epub' };
-      return reply({ results: state.reader ? [doc] : [] }, state.reader || 200);
+      // 'r2': an edition the user picked, with another title
+      const id = u.searchParams.get('id');
+      return reply({ results: !state.reader ? [] : id === 'r2' ? [{ ...doc, id }] : state.picked ? [{ ...doc, title: 'Lilith' }] : [doc] }, state.reader || 200);
     }
     if (state.status !== 200) return reply({}, state.status);
     const items = init.body ? JSON.parse(init.body).items : [];
@@ -233,6 +235,16 @@ describe('Readwise Books sessions', () => {
     expect(f.sessions).toEqual([]);
     f.state.reader = 200;
     await f.drain(90);
+    expect(f.sessions[0].percent_at_end).toBeCloseTo(0.25, 2);
+  });
+
+  it('uses the book the user picked in Reader', async () => {
+    const f = await fixture();
+    Object.assign(f.state, { reader: 200, picked: true });
+    saveMatch(f.db, f.id, 'readwise-reader', DOC, { externalId: 'r2', confidence: 1, queryUsed: 'manual' }, 'manual');
+    await f.place('/body/DocFragment[2]/body/p[1]/text().0', 0.8, 5);
+    await f.upload([1, 4]);
+    await f.drain(21);
     expect(f.sessions[0].percent_at_end).toBeCloseTo(0.25, 2);
   });
 
