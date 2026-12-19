@@ -210,6 +210,9 @@ export async function removeDownload(name) {
 
 // Reader connection, cached briefly so a burst of sends doesn't re-resolve crosspoint.local each time.
 let cached = null
+export function rememberReaderConnection(prefs, { base, status }) {
+  cached = { host: prefs.host, base, status, at: Date.now() }
+}
 async function readerConnection(prefs) {
   if (cached && cached.host === prefs.host && Date.now() - cached.at < 60_000) return cached
   const { base, status } = await connect(prefs.host)

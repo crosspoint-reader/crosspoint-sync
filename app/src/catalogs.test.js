@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest'
-import { image, moveCatalog, needsAuthedImage, readable, sendBook, sendDownload, sendFile, storedCover } from './catalogs.js'
+import { image, moveCatalog, needsAuthedImage, readable, rememberReaderConnection, sendBook, sendDownload, sendFile, storedCover } from './catalogs.js'
 import { invoke } from '@tauri-apps/api/core'
 import { connect, readBytes as residentBytes } from './device.js'
 import { forgetImport, fulfillAcsm, previousJob } from './protectedContent.js'
@@ -75,6 +75,13 @@ it('keeps disabled optimization and non-EPUB downloads on the native send path',
   expect(optimizeEpub).not.toHaveBeenCalled()
   expect(invoke.mock.calls.map(([command]) => command)).toEqual(['send_download', 'send_download'])
   expect(invoke.mock.calls[0][1]).not.toHaveProperty('quality')
+})
+
+it('sends through the connection just verified by the Send screen', async () => {
+  rememberReaderConnection(prefs, { base: 'http://192.0.2.9', status: { device: 'X4' } })
+  await sendDownload('book.epub', { ...prefs, optimize: false })
+  expect(connect).not.toHaveBeenCalled()
+  expect(invoke).toHaveBeenCalledWith('send_download', expect.objectContaining({ base: 'http://192.0.2.9' }))
 })
 
 it('sends picked non-EPUBs and disabled EPUBs unchanged', async () => {
