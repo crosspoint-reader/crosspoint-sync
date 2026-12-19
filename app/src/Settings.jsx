@@ -501,7 +501,7 @@ function MatchAndSync({ name, href, busy, onSync }) {
 // Readwise's services share one token: they are one entry here, with a switch for each.
 const READWISE = {
   'readwise-reader': 'Your place in the book, both ways, and your clippings as highlights. Finished books are archived.',
-  'readwise-books': 'Your reading sessions, from when you turn it on. They are also posted to your Readwise Books feed.',
+  'readwise-books': 'Your reading sessions, from when you turn it on.',
 }
 
 function Readwise({ session, conns, onChange }) {

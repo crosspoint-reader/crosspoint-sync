@@ -6,7 +6,7 @@ import { decideMatch, extractTitleAuthor, normalizeText } from './matching.js';
 import { authHeaders, highlightResult, tokenOf } from './readwise.js';
 import { readerPercentages } from './readwise-reader.js';
 import { nearestProgressSample } from '../routes/kosync.js';
-import { getAccount } from './store.js';
+import { connectorOptions, getAccount } from './store.js';
 import { ConnectorOperationError } from './types.js';
 import type {
   Connector, ConnectorContext, Credential, DocumentMeta, ExternalBook, HttpTransport, Match, OutboundEvent,
@@ -175,6 +175,7 @@ async function push(cred: Credential, m: Match, ev: OutboundEvent, http: HttpTra
   const first = log.filter((p) => p.at <= unsent[0].started_at).length - 1;
   const last = log.findIndex((p) => p.at >= unsent.at(-1)!.ended_at);
   const places = await inReadwise(cred, log.slice(Math.max(0, first), last < 0 ? undefined : last + 1), http, ctx, document);
+  const publish = connectorOptions(db, userId, readwiseBooksConnector).feed === true;
   const items = unsent.map((s) => {
     const end = placeAt(places, sessions, s.ended_at);
     return {
@@ -186,7 +187,7 @@ async function push(cred: Credential, m: Match, ev: OutboundEvent, http: HttpTra
       percent_at_start: Math.min(placeAt(places, sessions, s.started_at), end),
       percent_at_end: end,
       device: { type: 'E-Reader' },
-      publish_to_feed: true,
+      publish_to_feed: publish,
     };
   });
   for (let i = 0; i < items.length; i += MAX_ITEMS) {
@@ -205,6 +206,7 @@ export const readwiseBooksConnector: Connector = {
   carries: ['session'],
   credentialKind: 'token',
   beta: true,
+  options: [{ key: 'feed', label: 'Post reading sessions to your Readwise Books feed', default: false }],
   validate,
   match,
   createBook,

@@ -3,7 +3,7 @@ import { DOC, makeTestApp, registerUser } from './helpers.js';
 import { resetEncryptionKeyCache } from '../src/crypto/secrets.js';
 import { backfillConnector } from '../src/connectors/fanout.js';
 import { drainQueue } from '../src/connectors/runner.js';
-import { decryptCredential, getAccount, getMatch, saveMatch, setAccountStatus, upsertAccount } from '../src/connectors/store.js';
+import { decryptCredential, getAccount, getMatch, saveMatch, setAccountStatus, setConnectorOptions, upsertAccount } from '../src/connectors/store.js';
 import { buildZip } from '../src/kindle-zip.js';
 import { READWISE_IDS } from '../src/connectors/registry.js';
 import { readwiseBooksConnector } from '../src/connectors/readwise-books.js';
@@ -112,7 +112,7 @@ async function fixture(books: any[] = [{ id: 7, title: 'Dawn', author: 'Octavia 
 }
 
 describe('Readwise Books sessions', () => {
-  it('records a session with its places in the book, and posts it to the feed', async () => {
+  it('records a session with its places in the book, off the feed', async () => {
     const f = await fixture();
     f.at(0.2, LINKED);
     f.at(0.3, LINKED + 41 * MIN);
@@ -123,7 +123,7 @@ describe('Readwise Books sessions', () => {
     await f.drain(57);
     expect(f.sessions).toEqual([expect.objectContaining({
       book_id: 7, format: 'ebook', started_at: iso(LINKED + 10 * MIN), ended_at: iso(LINKED + 40 * MIN),
-      paused_seconds: 5 * MIN, percent_at_start: 0.2, percent_at_end: 0.3, publish_to_feed: true })]);
+      paused_seconds: 5 * MIN, percent_at_start: 0.2, percent_at_end: 0.3, publish_to_feed: false })]);
     expect(f.queue()).toMatchObject({ status: 'done', last_error: null });
   });
 
@@ -249,6 +249,16 @@ describe('Readwise Books sessions', () => {
     await f.upload([1, 4]);
     await f.drain(21);
     expect(f.sessions[0].percent_at_end).toBeCloseTo(0.25, 2);
+  });
+
+  it('posts to the feed when the setting is on', async () => {
+    const f = await fixture();
+    setConnectorOptions(f.db, f.id, 'readwise-books', { feed: true });
+    f.at(0.1, LINKED);
+    setNow(LINKED + 5 * MIN);
+    await f.upload([1, 4]);
+    await f.drain(21);
+    expect(f.sessions[0].publish_to_feed).toBe(true);
   });
 
   it('waits for the first reading position', async () => {
