@@ -14,6 +14,9 @@ import { seekquelConnector } from './seekquel.js';
 import { screviConnector } from './screvi.js';
 import { readestConnector } from './readest.js';
 
+/** Up to three KOSync servers: the same connector under its own id, so each has its own account, queue and matches. */
+export const KOSYNC_IDS = ['kosync', 'kosync-2', 'kosync-3'];
+
 let byId: Map<string, Connector> | undefined;
 
 /** Storage and connectors can import each other; resolve exports on first use. */
@@ -21,6 +24,7 @@ function connectorRegistry(): Map<string, Connector> {
   if (!byId) {
     const connectors: Connector[] = [
       kosyncConnector,
+      ...KOSYNC_IDS.slice(1).map((id, i) => ({ ...kosyncConnector, id, displayName: `KOSync server ${i + 2}` })),
       hardcoverConnector,
       readwiseConnector,
       readwiseReaderConnector,

@@ -3,12 +3,13 @@ import { Hono, type Context } from 'hono';
 import { withTransaction, type DB } from '../../db/db.js';
 import { kosyncError, type AppEnv } from '../../auth/middleware.js';
 import { secretsEnabled } from '../../crypto/secrets.js';
-import { fetchTransport, getConnector, listConnectors } from '../../connectors/registry.js';
+import { KOSYNC_IDS, fetchTransport, getConnector, listConnectors } from '../../connectors/registry.js';
 import { purgeConnector, queueDepth, queueErrors } from '../../connectors/queue.js';
 import { backfillConnector } from '../../connectors/fanout.js';
 import { pollConnector, jellyfinFirstSync, spotifyFirstSync } from '../../connectors/fanin.js';
 import { resolveMatch } from '../../connectors/runner.js';
 import { absTracks } from '../../connectors/audiobookshelf.js';
+import { kosyncAccountKey } from '../../connectors/kosync.js';
 import { CLIENT_ID_RE, CLIENT_ID_REJECTED, playWhenDeviceAppears, spotifyPlan, spotifyResume, spotifyTracks } from '../../connectors/spotify.js';
 import {
   backfillDocumentMeta,
@@ -184,7 +185,10 @@ export function connectorRoutes(
     const user = c.get('user');
     const enabled = secretsEnabled();
     const revealed = new Set(listReveals(db, user.id));
+    // KOSync servers: the linked ones and one free slot.
+    const freeKosync = KOSYNC_IDS.find((id) => !getAccount(db, user.id, id));
     const visible = listConnectors().filter((conn) => {
+      if (KOSYNC_IDS.includes(conn.id)) return conn.id === freeKosync || !!getAccount(db, user.id, conn.id);
       if (!conn.revealable) return true;
       if (revealed.has(conn.id)) return true;
       return !!getAccount(db, user.id, conn.id);
@@ -260,6 +264,12 @@ export function connectorRoutes(
     const cred = (body as Record<string, unknown> | null)?.credential;
     if (typeof cred !== 'object' || cred === null) {
       return kosyncError(c, 403, 2003, 'Invalid request');
+    }
+    if (KOSYNC_IDS.includes(conn.id) && KOSYNC_IDS.some((id) => {
+      const other = id !== conn.id && getAccount(db, userId, id);
+      try { return !!other && kosyncAccountKey(decryptCredential(other)) === kosyncAccountKey(cred as Record<string, unknown>); } catch { return false; }
+    })) {
+      return c.json({ code: 2003, message: 'This KOSync server is already linked.' }, 400);
     }
     const result = await conn.validate(cred as Record<string, unknown>, transport);
     if (!result.ok) {
