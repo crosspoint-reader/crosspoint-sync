@@ -227,14 +227,14 @@ it('keeps a further place in Reader when a book is first synced', async () => {
   expect(got.progress).toMatch('/body/DocFragment[4]/');
 });
 
-it('keeps a place the device sent while a download failed', async () => {
+it.each([true, false])('keeps a place the device sent while a download failed (synced before: %s)', async (before) => {
   const now = Math.floor(Date.now() / 1000);
   const r = reader(0.36, new Date((now - 600) * 1000).toISOString());
   r.doc.raw_source_url = EPUB_URL;
   const f = await app(r.http, r.cred.token);
   const device = (percentage: number, updatedAt: number) => upsertProgress(f.db, { userId: f.id, document: DOC, deviceId: 'd1', device: 'X4',
     percentage, progress: '/body/DocFragment[5]/body/h1', position: null, metadata: null, updatedAt });
-  device(0.05, now - 3600);
+  if (before) device(0.05, now - 3600);
   await pollConnector(f.db, f.id, 'readwise-reader', async (url, init) => {
     if (url !== EPUB_URL) return r.http(url, init);
     device(0.95, now - 5);
