@@ -12,6 +12,7 @@ const DOCUMENT_TABLES = [
   'microblog_clipping_posts',
   'connector_queue',
   'connector_matches',
+  'readwise_books_matches',
   'stats_device_book',
   'stats_device_book_day',
   'stats_counter_snapshots',

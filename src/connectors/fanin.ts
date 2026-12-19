@@ -1,3 +1,4 @@
+import { exportReadwiseBooksSessions } from './readwise-books-session-export.js';
 import { createHash } from 'node:crypto';
 import { withTransaction, type DB } from '../db/db.js';
 import { nowSeconds } from '../models/sync.js';
@@ -248,6 +249,7 @@ export async function pollAll(db: DB, http: HttpTransport = fetchTransport): Pro
   let total = 0;
   for (const { user_id, connector_id } of listAllEnabledAccounts(db)) {
     const conn = getConnector(connector_id);
+    if (connector_id === 'readwise-reader') await exportReadwiseBooksSessions(db, user_id, http);
     if (!conn?.capabilities.read || !conn.pullChanges) continue;
     total += await pollConnector(db, user_id, connector_id, http);
   }

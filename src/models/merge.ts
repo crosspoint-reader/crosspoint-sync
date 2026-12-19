@@ -368,8 +368,13 @@ export function mergeDocuments(
         [...destinationDocuments, ...clippingDocuments(db, userId, from)]);
       deleteClipping.run(Math.max(now, latest + 1), userId, into, clipping.id);
     }
+    // Prefer a manual Books match over an automatic one, and any match over an unresolved row.
+    db.prepare(`DELETE FROM readwise_books_matches WHERE user_id=? AND document=? AND manual=0
+      AND EXISTS (SELECT 1 FROM readwise_books_matches src WHERE src.user_id=? AND src.document=?
+        AND src.book_id IS NOT NULL AND (src.manual=1 OR readwise_books_matches.book_id IS NULL))`)
+      .run(userId, into, userId, from);
     // Uniquely-keyed side tables: move what fits, drop the (rare) conflicts.
-    for (const table of ['bookmarks', 'clippings', 'connector_matches', 'connector_queue']) {
+    for (const table of ['bookmarks', 'clippings', 'connector_matches', 'readwise_books_matches', 'connector_queue']) {
       db.prepare(`UPDATE OR IGNORE ${table} SET document = ? WHERE user_id = ? AND document = ?`).run(
         into,
         userId,

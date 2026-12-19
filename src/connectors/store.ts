@@ -96,6 +96,12 @@ export function upsertAccount(
          last_error = NULL,
          updated_at = excluded.updated_at`
     ).run(userId, connectorId, enc, accountLabel, now, now);
+    if (connectorId === 'readwise-reader') {
+      const state = db.prepare('SELECT cutover FROM readwise_books_state WHERE user_id=?').get(userId);
+      db.prepare(`UPDATE connector_accounts SET options=json_set(CASE WHEN json_valid(options) THEN options ELSE '{}' END,
+        '$.books_sessions_enabled', json('false'), '$.books_sessions_cutover', ?) WHERE user_id=? AND connector_id=?`)
+        .run(String(state?.cutover ?? ''), userId, connectorId);
+    }
     if (connectorId === 'bookorbit') {
       db.prepare(`INSERT INTO bookorbit_session_destination VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET destination=excluded.destination`)
         .run(userId, bookorbitDestination(cred));
@@ -180,7 +186,7 @@ export function connectorOptions(db: DB, userId: number, conn: Connector): Optio
   } catch {
     saved = {};
   }
-  return Object.fromEntries((conn.options ?? []).map((o) => [o.key, saved[o.key] ?? o.default]));
+  return Object.fromEntries((conn.options ?? []).map((o) => [o.key, saved?.[o.key] ?? o.default]));
 }
 
 export function setConnectorOptions(db: DB, userId: number, connectorId: string, options: OptionValues, now = nowSeconds()): void {
@@ -215,6 +221,8 @@ export interface MatchRow {
   confidence: number;
   source: string;
   query_used: string | null;
+  matched_title: string | null;
+  matched_author: string | null;
   push_note: string | null;
   first_pull_pending: number;
   updated_at: number;
@@ -252,14 +260,16 @@ export function saveMatch(
   const before = getMatch(db, userId, connectorId, document)?.external_id;
   db.prepare(
     `INSERT INTO connector_matches
-       (user_id, connector_id, document, external_id, external_edition, confidence, source, query_used, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       (user_id, connector_id, document, external_id, external_edition, confidence, source, query_used, matched_title, matched_author, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(user_id, connector_id, document) DO UPDATE SET
        external_id = excluded.external_id,
        external_edition = excluded.external_edition,
        confidence = excluded.confidence,
        source = excluded.source,
        query_used = excluded.query_used,
+       matched_title = excluded.matched_title,
+       matched_author = excluded.matched_author,
        -- a book that stays unmatched keeps the note on where its clippings went
        push_note = CASE WHEN excluded.external_id IS NULL AND connector_matches.external_id IS NULL
                          AND excluded.source = connector_matches.source THEN connector_matches.push_note ELSE NULL END,
@@ -276,6 +286,8 @@ export function saveMatch(
     match?.confidence ?? 0,
     source,
     match?.queryUsed ?? null,
+    connectorId === 'readwise-reader' ? match?.title ?? null : null,
+    connectorId === 'readwise-reader' ? match?.author ?? null : null,
     now
   );
   // Clippings delivered to the old book never reached the new one.

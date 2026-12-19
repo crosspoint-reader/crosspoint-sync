@@ -1,3 +1,4 @@
+import { booksClient, utcCutover } from '../../connectors/readwise-books-session-export.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { withTransaction, type DB } from '../../db/db.js';
@@ -158,6 +159,10 @@ export function credentialRequestIsSecure(c: Context<AppEnv>, trustProxy: boolea
     && c.req.header('x-forwarded-proto')?.split(',')[0].trim().toLowerCase() === 'https';
 }
 
+function booksCutoverLocked(db: DB, user: number) {
+  return !!db.prepare('SELECT 1 FROM readwise_books_session_exports WHERE user_id=?').get(user);
+}
+
 /**
  * Master-sync-hub connector management. Same x-auth headers as the rest of v1.
  * Credential entry realistically happens from a browser (token paste / OAuth),
@@ -221,12 +226,23 @@ export function connectorRoutes(
           account: account?.account_label ?? null,
           ...(conn.id === 'bookorbit' && account ? { legacy_login: legacyOrbitLogin(account) } : {}),
           queue: account ? queueDepth(db, user.id, conn.id) : undefined,
-          queue_errors: account ? [...queueErrors(db, user.id, conn.id), ...(conn.id === 'bookorbit' ?
+          queue_errors: account ? [...queueErrors(db, user.id, conn.id),
+            ...(conn.id === 'readwise-reader' ? db.prepare(`SELECT 'Books issue' kind,message,count(*) count FROM (
+              SELECT last_error message FROM readwise_books_state WHERE user_id=?
+              UNION ALL SELECT last_error || ' (' || document || ', ' || strftime('%Y-%m-%dT%H:%M:%fZ',started_at,'unixepoch') || ')'
+                FROM readwise_books_session_exports WHERE user_id=?
+              UNION ALL SELECT changed_span FROM readwise_books_session_exports WHERE user_id=?
+              UNION ALL SELECT 'Manual match needed for ' || coalesce(d.title,m.document) || ' (' || m.document || ')'
+                FROM readwise_books_matches m LEFT JOIN documents d USING(user_id,document)
+                WHERE m.user_id=? AND m.book_id IS NULL
+            ) WHERE message IS NOT NULL GROUP BY message LIMIT 10`).all(user.id,user.id,user.id,user.id) : []), ...(conn.id === 'bookorbit' ?
             db.prepare(`SELECT 'reading session' AS kind, e.last_error AS message, COUNT(*) AS count
               FROM bookorbit_session_exports e JOIN reading_sessions local USING(user_id, device_id, session_id)
               JOIN bookorbit_session_destination d ON d.user_id=e.user_id AND d.destination=e.destination
               WHERE e.user_id=? AND e.exported_seconds < local.seconds AND e.last_error IS NOT NULL GROUP BY e.last_error LIMIT 3`)
               .all(user.id) : [])] : undefined,
+          ...(conn.id === 'readwise-reader' && account ? { books_cutover_locked:
+            booksCutoverLocked(db, user.id) } : {}),
           ...(conn.options ? { options: conn.options, option_values: account ? connectorOptions(db, user.id, conn) : null } : {}),
         };
       }),
@@ -550,6 +566,31 @@ export function connectorRoutes(
     return c.json({ queued, waiting_for_match: !getMatch(db, user.id, 'microblog', canonical)?.external_id });
   });
 
+  app.put('/connectors/readwise-reader/books-matches/:document', async (c) => {
+    const user = c.get('user').id;
+    const raw = c.req.param('document');
+    const account = getAccount(db, user, 'readwise-reader');
+    const id = (await c.req.json().catch(() => null))?.book_id;
+    if (!account || !isValidDocument(raw) || (id !== null && (!Number.isSafeInteger(id) || id <= 0))) {
+      return c.json({ code: 2003, message: 'Expected linked Reader, document and numeric book_id or null' }, 400);
+    }
+    const document = resolveDocument(db, user, raw);
+    if (id === null) {
+      db.prepare('DELETE FROM readwise_books_matches WHERE user_id=? AND document=?').run(user, document);
+    } else {
+      const books = await booksClient(decryptCredential(account, db), transport).books(id).catch(() => []);
+      if (!stillLinkedAs(db, account) || !books.some(b => b.id === id)) {
+        return c.json({ code: 2003, message: 'Cannot verify access to this Readwise Books entry' }, 400);
+      }
+      if (resolveDocument(db, user, raw) !== document) {
+        return c.json({ code: 2003, message: 'Document merged. Please retry the Books match.' }, 409);
+      }
+      db.prepare('INSERT OR REPLACE INTO readwise_books_matches(user_id,document,book_id,manual) VALUES(?,?,?,1)')
+        .run(user, document, id);
+    }
+    return c.json({ document, book_id: id });
+  });
+
   // Change a linked connector's options. Unknown keys and bad values are ignored.
   app.put('/connectors/:id/options', async (c) => {
     const conn = getConnector(c.req.param('id'));
@@ -560,6 +601,45 @@ export function connectorRoutes(
     }
     const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
     const next: OptionValues = connectorOptions(db, user.id, conn);
+    if (conn.id === 'readwise-reader') {
+      const account = getAccount(db, user.id, conn.id);
+      if (!account) return c.json({ code: 2003, message: 'Reader connection changed.' }, 409);
+      const revision = () => db.prepare('SELECT revision FROM readwise_books_state WHERE user_id=?').get(user.id)?.revision;
+      const before = revision();
+      const unchanged = () => stillLinkedAs(db, account) && before === revision();
+      const enabled = body?.books_sessions_enabled;
+      const raw = enabled || body?.books_sessions_cutover !== undefined
+        ? body?.books_sessions_cutover : next.books_sessions_cutover;
+      const cutoff = utcCutover(raw);
+      if (typeof enabled !== 'boolean' || (!cutoff && (enabled || raw !== ''))) {
+        return c.json({ code: 2003, message: 'Choose a Readwise Books cutover with an explicit time zone.' }, 400);
+      }
+      if (enabled) {
+        const cred = decryptCredential(account, db);
+        if (!(await conn.validate(cred, transport)).ok) {
+          return c.json({ code: 2003, message: 'Verify Reader access before enabling Books uploads.' }, 400);
+        }
+        try {
+          await booksClient(cred, transport).probe();
+        } catch {
+          if (unchanged()) setConnectorOptions(db, user.id, conn.id, { ...next, books_sessions_enabled: false });
+          return c.json({ code: 2003, message: 'Cannot verify Readwise Books access. Relink the same account with access to both APIs.' }, 400);
+        }
+      }
+      if (!unchanged()) return c.json({ code: 2003, message: 'Reader settings changed. Reload and retry.' }, 409);
+      if (booksCutoverLocked(db, user.id) &&
+          cutoff !== db.prepare('SELECT cutover FROM readwise_books_state WHERE user_id=?').get(user.id)?.cutover) {
+        return c.json({ code: 2003, message: 'Books cutover is fixed after the first export.' }, 409);
+      }
+      next.books_sessions_enabled = enabled;
+      next.books_sessions_cutover = cutoff ?? '';
+      withTransaction(db, () => {
+        setConnectorOptions(db, user.id, conn.id, next);
+        db.prepare(`INSERT INTO readwise_books_state(user_id,cutover) VALUES(?,?)
+          ON CONFLICT(user_id) DO UPDATE SET cutover=excluded.cutover,last_error=NULL,cursor=''`).run(user.id, cutoff ?? '');
+      });
+      return c.json({ id: conn.id, option_values: next });
+    }
     if (conn.id === 'microblog') {
       const destination = selectedMicroblogDestination(db, user.id);
       if (destination) next.highlight_blog = destination;
