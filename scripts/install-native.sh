@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Fresh Ubuntu 26.04 installation behind an HTTPS reverse proxy.
 # Run in the target guest as root: bash install-native.sh GUEST_IPV4 PROXY_IPV4
+# Refresh only the web UI of this installation: bash install-native.sh --update-web
 # Forward the entire HTTPS host to http://GUEST_IPV4:8080, preserving Host
 # and setting X-Forwarded-Proto. Back up the database and env file together.
 set -euo pipefail
@@ -13,11 +14,15 @@ ipv4() {
   [[ $1 != 0.* && $1 != 127.* ]]
 }
 
-if [[ $# != 2 ]] || ! ipv4 "$1" || ! ipv4 "$2" || [[ $1 == "$2" ]]; then
-  fail 'Usage: bash install-native.sh GUEST_IPV4 PROXY_IPV4 (distinct LAN addresses)'
+mode=install
+if [[ $# == 1 && $1 == --update-web ]]; then
+  mode=web
+elif [[ $# == 2 ]] && ipv4 "$1" && ipv4 "$2" && [[ $1 != "$2" ]]; then
+  guest=$1
+  proxy=$2
+else
+  fail 'Usage: bash install-native.sh GUEST_IPV4 PROXY_IPV4 | --update-web'
 fi
-guest=$1
-proxy=$2
 [[ $EUID == 0 && -d /run/systemd/system ]] || fail 'Run as root inside a systemd guest.'
 # shellcheck source=/dev/null
 . /etc/os-release
@@ -29,29 +34,34 @@ dest=/opt/$service
 state=/var/lib/$service
 config=/etc/$service.env
 units=/etc/systemd/system
-for path in "$dest" "$state" "$config" "$units/$service.service" "$units/$service-proxy.service"; do
-  [[ ! -e $path && ! -L $path ]] || fail "Refusing to overwrite $path"
-done
-for account in "$service" "$service-proxy"; do
-  if id "$account" >/dev/null 2>&1 || getent group "$account" >/dev/null; then
-    fail "Account or group $account already exists."
-  fi
-done
 
-revision=5526ee73b75002b3a707dfed43fb1cd4b68061ae
-source_sha=b3cd36392dcf83d4b598233928bfc651376e3188722d5dc96ee0305ec911192a
+revision=2b2e6897881bb7befb93e538ad80749497d1701c
+source_sha=ec08df7f81b9f76207c2e6cf3df1def665073e5ab3c87f51792807c1b0c104a4
 version=v24.24.0
 case $(dpkg --print-architecture) in
   amd64) arch=x64; node_sha=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17 ;;
   arm64) arch=arm64; node_sha=1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31 ;;
   *) fail 'Supported architectures: amd64, arm64' ;;
 esac
-export DEBIAN_FRONTEND=noninteractive
-apt-get update
-apt-get install -y --no-install-recommends ca-certificates curl diffutils git iproute2 openssl socat xz-utils
-ip -4 -o address show | awk '{print $4}' | cut -d/ -f1 | grep -Fxq "$guest" ||
-  fail "This guest does not own $guest"
-[[ -z $(ss -H -ltn 'sport = :8080 or sport = :8081') ]] || fail 'Ports 8080 and 8081 must be free.'
+if [[ $mode == web ]]; then
+  [[ -f $config && -x $dest/node && -s $dest/web/index.html && ! -L $dest/web ]] ||
+    fail 'Expected an existing native CrossPoint Sync installation.'
+else
+  for path in "$dest" "$state" "$config" "$units/$service.service" "$units/$service-proxy.service"; do
+    [[ ! -e $path && ! -L $path ]] || fail "Refusing to overwrite $path"
+  done
+  for account in "$service" "$service-proxy"; do
+    if id "$account" >/dev/null 2>&1 || getent group "$account" >/dev/null; then
+      fail "Account or group $account already exists."
+    fi
+  done
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update
+  apt-get install -y --no-install-recommends ca-certificates curl diffutils git iproute2 openssl socat xz-utils
+  ip -4 -o address show | awk '{print $4}' | cut -d/ -f1 | grep -Fxq "$guest" ||
+    fail "This guest does not own $guest"
+  [[ -z $(ss -H -ltn 'sport = :8080 or sport = :8081') ]] || fail 'Ports 8080 and 8081 must be free.'
+fi
 
 mkdir -p /opt
 stage=$(mktemp -d /opt/.crosspoint.XXXXXXXX)
@@ -70,19 +80,33 @@ chmod 644 source.tgz
 runuser -u nobody -- env -i HOME="$stage/build" PATH="$stage/node/bin:/usr/bin:/bin" \
   HTTPS_PROXY="${HTTPS_PROXY:-}" HTTP_PROXY="${HTTP_PROXY:-}" NO_PROXY="${NO_PROXY:-}" \
   GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.https://github.com/.insteadOf \
-  GIT_CONFIG_VALUE_0=ssh://git@github.com/ GIT_TERMINAL_PROMPT=0 bash -eu <<'BUILD'
+  GIT_CONFIG_VALUE_0=ssh://git@github.com/ GIT_TERMINAL_PROMPT=0 MODE="$mode" bash -eu <<'BUILD'
 cd "$HOME"
 mkdir source
 tar -xzf ../source.tgz --strip-components=1 -C source
 cd source
-npm ci --ignore-scripts --no-audit --no-fund
-npm run build
-npm prune --omit=dev --ignore-scripts --no-audit --no-fund
+if [[ $MODE == install ]]; then
+  npm ci --ignore-scripts --no-audit --no-fund
+  npm run build
+  npm prune --omit=dev --ignore-scripts --no-audit --no-fund
+fi
 npm ci --prefix app --no-audit --no-fund
 npm run build --prefix app
 test -s app/dist/index.html
 test -s assets/icons/elevenreader.png
 BUILD
+
+if [[ $mode == web ]]; then
+  # Publish the entire Vite bundle at once, keeping the previous UI for rollback.
+  mv build/source/app/dist web
+  chown -Rh root:root web
+  chmod -R u=rwX,go=rX web
+  previous=$(mktemp -d "$dest/web-backup.XXXXXXXX")
+  mv web "$previous/web"
+  mv --exchange -T "$previous/web" "$dest/web"
+  echo "Web UI updated. Reload the page. Previous UI: $previous/web"
+  exit 0
+fi
 
 mkdir runtime
 mv node/bin/node runtime/
