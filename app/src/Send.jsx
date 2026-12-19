@@ -512,6 +512,7 @@ export default function Send({ tab = '', session = null }) {
           base: device.base, prefs: current, session,
           listFiles, downloads: listDownloads, sendBook, crossPaperEpub: api.crossPaperEpub,
           onProgress: ({ name, state }) => { if (live && state === 'sending') setSyncState(`Sending ${name}…`) },
+          shouldContinue: () => live,
         })
         if (!live) return
         setSyncState(failed.length ? `${failed.length} book${failed.length === 1 ? '' : 's'} could not sync` : sent.length ? `Synced ${sent.length} book${sent.length === 1 ? '' : 's'}` : 'Books are up to date')

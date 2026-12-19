@@ -57,6 +57,12 @@ it('optimizes a picked EPUB using the detected screen, then uploads only the res
     headers: { 'x-name': 'Book.EPUB', 'x-base': 'http%3A%2F%2F192.0.2.1', 'x-folder': '%2FBooks', 'x-rename': '1' },
   })
   expect(progress.mock.calls.map(([p]) => p.stage)).toEqual(['optimizing', 'uploading'])
+  expect(JSON.parse(localStorage.getItem(`crosspoint-book-sync:${prefs.host}`))['manual:Book.EPUB']).toEqual({ name: 'Title - Author.epub' })
+})
+
+it('records the reader filename for a manually sent download', async () => {
+  await sendDownload('book.epub', { ...prefs, optimize: false })
+  expect(JSON.parse(localStorage.getItem(`crosspoint-book-sync:${prefs.host}`))['manual:book.epub']).toEqual({ name: 'Title - Author.epub' })
 })
 
 it.each([{ bytes: new Uint8Array([1, 2, 3]).buffer }, { bytes: [1, 2, 3] }])('reads downloads through IPC and uses the same optimizer without changing the saved original (%j)', async ({ bytes }) => {
@@ -124,11 +130,12 @@ it('keeps a public cover URL as is with a download, and drops a login-only one i
 })
 
 it('repairs before optimizing when asked, and names a repaired book from its metadata', async () => {
-  const fixed = new File(['fixed'], 'book.epub')
+  const fixed = new File(['fixed'], 'repaired.epub')
   repairEpub.mockResolvedValue(fixed)
   await sendFile(new File(['original'], 'book.epub'), { ...prefs, fixMetadata: true, renameFromMetadata: false })
   expect(optimizeEpub.mock.calls[0][0]).toBe(fixed)
   expect(invoke.mock.calls[0][2].headers['x-rename']).toBe('1')
+  expect(JSON.parse(localStorage.getItem(`crosspoint-book-sync:${prefs.host}`))['manual:book.epub']).toEqual({ name: 'Title - Author.epub' })
 })
 
 it('sends the original, under its own name, when the repair gives up or optimizing is off', async () => {

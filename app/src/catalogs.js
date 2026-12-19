@@ -5,6 +5,7 @@ import { api, ipcBytes } from './api.js'
 import { destinationKey, forgetImport, fulfillAcsm, previousJob, readerKey } from './protectedContent.js'
 import { optimizeEpub } from './epub/optimize.js'
 import { repairEpub } from './epub/repair.js'
+import { rememberSentBook } from './bookSync.js'
 
 // OPDS catalogs the user added. Stored per device.
 // ponytail: credentials sit in localStorage like the sync login; move both to the OS keychain together.
@@ -233,11 +234,14 @@ export async function sendDownload(name, prefs, progress = () => {}) {
     const file = new File([new Uint8Array(bytes)], name, { type: 'application/epub+zip' })
     return sendConnectedFile(file, prefs, connection, progress)
   }
-  return invoke('send_download', { name, base: connection.base, folder: prefs.folder, rename: prefs.renameFromMetadata, onProgress: onProgress(progress) })
+  const sent = await invoke('send_download', { name, base: connection.base, folder: prefs.folder, rename: prefs.renameFromMetadata, onProgress: onProgress(progress) })
+  rememberSentBook(prefs, name, sent)
+  return sent
 }
 
 // Both send paths optimize in the WebView, then pass bytes to Rust for renaming/upload.
 async function sendConnectedFile(file, prefs, { base, status }, progress) {
+  const sourceName = file.name
   let repaired = false
   if (shouldOptimize(file.name, prefs)) {
     // Repair first, so the optimizer fits the new cover to the reader's screen.
@@ -252,7 +256,9 @@ async function sendConnectedFile(file, prefs, { base, status }, progress) {
   // A repaired book has a trustworthy title and author, so it is named after them.
   if (prefs.renameFromMetadata || repaired) headers['x-rename'] = '1'
   progress({ stage: 'uploading' })
-  return invoke('send_bytes', await ipcBytes(file), { headers })
+  const sent = await invoke('send_bytes', await ipcBytes(file), { headers })
+  rememberSentBook(prefs, sourceName, sent)
+  return sent
 }
 
 export async function sendFile(file, prefs, progress = () => {}) {

@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import { syncBooks } from './bookSync.js'
+import { rememberSentBook, syncBooks } from './bookSync.js'
 
 const prefs = { host: 'reader.local', folder: '/Books', syncBooks: true, syncCrossPaper: false }
 const session = { username: 'reader', server: 'https://example.test' }
@@ -63,6 +63,27 @@ it('remembers the reader filename when transfer settings rename a book', async (
   sendBook.mockClear()
   await run()
   expect(sendBook).not.toHaveBeenCalled()
+})
+
+it('recognizes a manually sent book under its metadata filename', async () => {
+  rememberSentBook(prefs, 'First.epub', 'Title - Author.epub', {
+    readHistory: () => memory.get('reader.local') ?? {},
+    writeHistory: (history) => memory.set('reader.local', history),
+  })
+  files['/Books'] = [{ name: 'Title - Author.epub', isDirectory: false }]
+  await run()
+  expect(sendBook).toHaveBeenCalledExactlyOnceWith('Second.epub', prefs, expect.any(Function))
+})
+
+it('does not start the next transfer after sync is canceled', async () => {
+  let active = true
+  sendBook.mockImplementation(async (source) => {
+    active = false
+    return { name: source }
+  })
+  const result = await run({ shouldContinue: () => active })
+  expect(sendBook).toHaveBeenCalledTimes(1)
+  expect(result.sent).toEqual(['First.epub'])
 })
 
 it('continues after a failed transfer and retries it on the next connection', async () => {
