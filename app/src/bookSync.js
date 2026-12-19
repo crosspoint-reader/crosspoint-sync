@@ -33,7 +33,7 @@ export function forgetSentBookEverywhere(sourceName) {
   } catch { /* storage unavailable */ }
 }
 
-export async function syncBooks({ base, prefs, session, now = new Date(), listFiles, downloads, sendBook, crossPaperEpub, readHistory = () => storedHistory(prefs.host), writeHistory = (history) => storeHistory(prefs.host, history), onProgress = () => {}, shouldContinue = () => true }) {
+export async function syncBooks({ base, prefs, session, now = () => new Date(), listFiles, downloads, sendBook, crossPaperEpub, destinationName = async name => name, downloadGeneration = () => 0, readHistory = () => storedHistory(prefs.host), writeHistory = (history) => storeHistory(prefs.host, history), onProgress = () => {}, shouldContinue = () => true }) {
   if (!prefs.syncBooks) return { sent: [], failed: [] }
 
   // Finish the whole scan before sending: a failed directory listing must not
@@ -63,18 +63,39 @@ export async function syncBooks({ base, prefs, session, now = new Date(), listFi
     if (!shouldContinue()) return
     const name = typeof source === 'string' ? source : source.name
     if (alreadyPresent(name, key, fingerprint)) return
+    const generation = typeof source === 'string' ? downloadGeneration(name) : null
+    const remember = actualName => {
+      if (generation === null || downloadGeneration(name) === generation) {
+        writeHistory({ ...readHistory(), [key]: { fingerprint, name: actualName } })
+      }
+    }
     try {
+      if (typeof source === 'string') {
+        const destination = (await destinationName(name, prefs)).normalize('NFC')
+        if (!shouldContinue()) return
+        if (present.has(destination)) {
+          remember(destination)
+          return
+        }
+      }
       onProgress({ name, state: 'sending' })
       const result = await sendBook(source, prefs, (progress) => onProgress({ name, state: 'sending', progress }))
       if (result.skipped) throw new Error(result.skipped)
       const actualName = (result.name ?? name).normalize('NFC')
       present.add(actualName)
-      writeHistory({ ...readHistory(), [key]: { fingerprint, name: actualName } })
+      remember(actualName)
       sent.push(name)
       onProgress({ name, state: 'done' })
     } catch (error) {
-      failed.push({ name, error: error.message ?? String(error) })
-      onProgress({ name, state: 'error', error: error.message ?? String(error) })
+      const message = error.message ?? String(error)
+      const existing = message.startsWith('Already on your reader: ') ? message.slice('Already on your reader: '.length).normalize('NFC') : null
+      if (existing && present.has(existing)) {
+        remember(existing)
+        onProgress({ name, state: 'done' })
+        return
+      }
+      failed.push({ name, error: message })
+      onProgress({ name, state: 'error', error: message })
     }
   }
 
@@ -84,12 +105,13 @@ export async function syncBooks({ base, prefs, session, now = new Date(), listFi
   }
 
   if (shouldContinue() && prefs.syncCrossPaper && session) {
-    const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-    const name = `CrossPaper ${month[now.getMonth()]} ${now.getDate()} ${now.getFullYear()}.epub`
+    const issueNow = typeof now === 'function' ? now() : now
+    const date = `${issueNow.getFullYear()}-${String(issueNow.getMonth() + 1).padStart(2, '0')}-${String(issueNow.getDate()).padStart(2, '0')}`
+    const name = `CrossPaper ${month[issueNow.getMonth()]} ${issueNow.getDate()} ${issueNow.getFullYear()}.epub`
     const key = `crosspaper:${date}`
     if (!alreadyPresent(name, key, date)) {
       try {
-        const edition = await crossPaperEpub(session, 'today')
+        const edition = await crossPaperEpub(session, date)
         if (shouldContinue()) await send(edition, key, date)
       } catch (error) {
         if (error.message === 'Nothing new to read yet.') return { sent, failed }

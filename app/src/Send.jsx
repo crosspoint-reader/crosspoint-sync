@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import { api, isApp } from './api.js'
 import { DEFAULT_HOST, connect, deleteFiles, folders, isBook, joinPath, listFiles, loadDevicePrefs, makeFolder, renameFile, saveDevicePrefs } from './device.js'
-import { downloads as listDownloads, rememberReaderConnection, removeDownload, sendBook } from './catalogs.js'
+import { downloads as listDownloads, getDownloadGeneration, plannedDownloadName, rememberReaderConnection, removeDownload, sendBook } from './catalogs.js'
 import { syncBooks } from './bookSync.js'
 import { ActionSheet, EmptyState, filesOnly, folderLabel, notify, Tabs, Toggle } from './ui.jsx'
 import ConversionLog from './ConversionLog.jsx'
@@ -510,7 +510,7 @@ export default function Send({ tab = '', session = null }) {
       try {
         const { sent, failed } = await syncBooks({
           base: device.base, prefs: current, session,
-          listFiles: (base, path) => listFiles(base, path, true), downloads: listDownloads, sendBook, crossPaperEpub: api.crossPaperEpub,
+          listFiles: (base, path) => listFiles(base, path, true), downloads: listDownloads, sendBook, crossPaperEpub: api.crossPaperEpub, destinationName: plannedDownloadName, downloadGeneration: getDownloadGeneration,
           onProgress: ({ name, state }) => { if (live && state === 'sending') setSyncState(`Sending ${name}…`) },
           shouldContinue: () => live,
         })

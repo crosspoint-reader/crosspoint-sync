@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest'
-import { image, moveCatalog, needsAuthedImage, readable, rememberReaderConnection, removeDownload, sendBook, sendDownload, sendFile, storedCover } from './catalogs.js'
+import { image, moveCatalog, needsAuthedImage, plannedDownloadName, readable, rememberReaderConnection, removeDownload, sendBook, sendDownload, sendFile, storedCover } from './catalogs.js'
 import { invoke } from '@tauri-apps/api/core'
 import { connect, readBytes as residentBytes } from './device.js'
 import { forgetImport, fulfillAcsm, previousJob } from './protectedContent.js'
@@ -63,6 +63,14 @@ it('optimizes a picked EPUB using the detected screen, then uploads only the res
 it('records the reader filename for a manually sent download', async () => {
   await sendDownload('book.epub', { ...prefs, optimize: false })
   expect(JSON.parse(localStorage.getItem(`crosspoint-book-sync:${prefs.host}`))['manual:book.epub']).toEqual(expect.objectContaining({ name: 'Title - Author.epub' }))
+})
+
+it('asks the native EPUB metadata parser for the name that a renamed download will use', async () => {
+  expect(await plannedDownloadName('book.epub', prefs)).toBe('Title - Author.epub')
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('planned_download_name', { name: 'book.epub', rename: true })
+  invoke.mockClear()
+  expect(await plannedDownloadName('notes.md', prefs)).toBe('notes.md')
+  expect(invoke).not.toHaveBeenCalled()
 })
 
 it('does not use an unrelated picked file as an alias for a downloaded book', async () => {

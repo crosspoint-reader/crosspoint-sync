@@ -204,6 +204,7 @@ export const download = async (cat, entry, acq, progress = () => {}) =>
 export const downloads = () => invoke('list_downloads')
 const downloadOwner = name => `download:${name}`
 const downloadGeneration = new Map()
+export const getDownloadGeneration = name => downloadGeneration.get(name) ?? 0
 export async function removeDownload(name) {
   await invoke('delete_download', { name })
   downloadGeneration.set(name, (downloadGeneration.get(name) ?? 0) + 1)
@@ -230,10 +231,15 @@ export async function reader(prefs) {
 
 const shouldOptimize = (name, prefs) => prefs.optimize && /\.epub$/i.test(name)
 
+export async function plannedDownloadName(name, prefs) {
+  if (!/\.epub$/i.test(name) || !(prefs.renameFromMetadata || (shouldOptimize(name, prefs) && prefs.fixMetadata))) return name.normalize('NFC')
+  return invoke('planned_download_name', { name, rename: true })
+}
+
 const sendingDownloads = new Map()
 export function sendDownload(name, prefs, progress = () => {}) {
-  const generation = downloadGeneration.get(name) ?? 0
-  const currentDownload = () => (downloadGeneration.get(name) ?? 0) === generation
+  const generation = getDownloadGeneration(name)
+  const currentDownload = () => getDownloadGeneration(name) === generation
   const key = JSON.stringify([prefs.host, prefs.folder, name, generation, prefs.optimize, prefs.quality, prefs.fixMetadata, prefs.renameFromMetadata])
   const active = sendingDownloads.get(key)
   if (active) {

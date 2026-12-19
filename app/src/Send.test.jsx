@@ -7,7 +7,7 @@ vi.hoisted(() => {
 })
 vi.mock('./api.js', () => ({ isApp: true, api: { crossPaperEpub: vi.fn() } }))
 vi.mock('./tabbar.js', () => ({ useSheet() {} }))
-vi.mock('./catalogs.js', () => ({ downloads: vi.fn(async () => []), rememberReaderConnection: vi.fn(), removeDownload: vi.fn(), sendBook: vi.fn() }))
+vi.mock('./catalogs.js', () => ({ downloads: vi.fn(async () => []), getDownloadGeneration: vi.fn(() => 0), plannedDownloadName: vi.fn(async name => name), rememberReaderConnection: vi.fn(), removeDownload: vi.fn(), sendBook: vi.fn() }))
 vi.mock('./bookSync.js', () => ({ syncBooks: vi.fn(async () => ({ sent: [], failed: [] })) }))
 vi.mock('./device.js', async (original) => ({
   ...await original(),

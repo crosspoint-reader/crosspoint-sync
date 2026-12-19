@@ -158,6 +158,15 @@ pub async fn read_download(app: AppHandle, name: String) -> Res<tauri::ipc::Resp
   Ok(tauri::ipc::Response::new(bytes))
 }
 
+/// Resolve the same metadata filename that a downloaded EPUB would use on the reader.
+#[tauri::command]
+pub fn planned_download_name(app: AppHandle, name: String, rename: bool) -> Res<String> {
+  let name = safe_name(&name)?;
+  if !rename { return Ok(name.nfc().collect()); }
+  let bytes = fs::read(books_dir(&app)?.join(&name)).map_err(err)?;
+  Ok(upload_filename(&name, &bytes, true))
+}
+
 /// Send a downloaded book without optimization.
 #[tauri::command]
 pub async fn send_download(
@@ -304,7 +313,7 @@ async fn send(
   if !resp.status().is_success() {
     let text = resp.text().await.unwrap_or_default();
     return Err(if text.to_ascii_lowercase().contains("already exists") {
-      "Already on your reader".into()
+      format!("Already on your reader: {name}")
     } else if text.trim().is_empty() {
       "Upload failed".into()
     } else {

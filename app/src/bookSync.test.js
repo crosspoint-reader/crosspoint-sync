@@ -41,7 +41,7 @@ it('does not send when any SD card folder cannot be listed', async () => {
 it('treats today’s CrossPaper as a missing book only when enabled and signed in', async () => {
   const options = { prefs: { ...prefs, syncCrossPaper: true } }
   const result = await run(options)
-  expect(crossPaperEpub).toHaveBeenCalledExactlyOnceWith(session, 'today')
+  expect(crossPaperEpub).toHaveBeenCalledExactlyOnceWith(session, '2026-12-18')
   expect(sendBook).toHaveBeenCalledWith(expect.objectContaining({ name: 'CrossPaper Dec 18 2026.epub' }), options.prefs, expect.any(Function))
   expect(result.sent).toContain('CrossPaper Dec 18 2026.epub')
 
@@ -63,6 +63,32 @@ it('remembers the reader filename when transfer settings rename a book', async (
   sendBook.mockClear()
   await run()
   expect(sendBook).not.toHaveBeenCalled()
+})
+
+it('recovers a previously renamed reader filename from an already-present upload rejection', async () => {
+  files['/Books'] = [{ name: 'Old title.epub', isDirectory: false }]
+  sendBook.mockRejectedValueOnce('Already on your reader: Old title.epub')
+  const first = await run()
+  expect(first.failed).toEqual([])
+  expect(memory.get('reader.local')['First.epub']).toEqual({ fingerprint: '10:1', name: 'Old title.epub' })
+  sendBook.mockClear()
+  await run()
+  expect(sendBook).not.toHaveBeenCalledWith('First.epub', prefs, expect.any(Function))
+})
+
+it('matches a metadata-renamed download during the SD card scan without uploading it', async () => {
+  files['/Books'] = [{ name: 'Old title.epub', isDirectory: false }]
+  const destinationName = vi.fn(async name => name === 'First.epub' ? 'Old title.epub' : name)
+  await run({ destinationName })
+  expect(destinationName).toHaveBeenCalledWith('First.epub', prefs)
+  expect(sendBook).toHaveBeenCalledExactlyOnceWith('Second.epub', prefs, expect.any(Function))
+  expect(memory.get('reader.local')['First.epub']).toEqual({ fingerprint: '10:1', name: 'Old title.epub' })
+})
+
+it('does not accept an already-present rejection for a filename absent from the scan', async () => {
+  sendBook.mockRejectedValueOnce('Already on your reader: Unlisted.epub')
+  const result = await run()
+  expect(result.failed).toEqual([{ name: 'First.epub', error: 'Already on your reader: Unlisted.epub' }])
 })
 
 it('recognizes a manually sent book under its metadata filename', async () => {
@@ -125,6 +151,34 @@ it('does not resend a book manually transferred while the scan is running', asyn
   } })
   expect(result.sent).toEqual(['First.epub'])
   expect(sendBook).toHaveBeenCalledTimes(1)
+})
+
+it('does not restore automatic history when its download was deleted during transfer', async () => {
+  let generation = 0
+  downloads.mockResolvedValue([{ name: 'First.epub', size: 10, added_ms: 1 }])
+  sendBook.mockImplementation(async () => {
+    generation++
+    return { name: 'Old title.epub' }
+  })
+  await run({ downloadGeneration: () => generation })
+  expect(memory.get('reader.local')?.['First.epub']).toBeUndefined()
+})
+
+it('uses the current day for CrossPaper after a scan crosses midnight', async () => {
+  let day = new Date(2026, 11, 18, 23, 59)
+  downloads.mockResolvedValue([])
+  files['/Books'] = [{ name: 'CrossPaper Dec 18 2026.epub', isDirectory: false }]
+  crossPaperEpub.mockResolvedValue(new File(['paper'], 'CrossPaper Dec 19 2026.epub'))
+  await run({
+    prefs: { ...prefs, syncCrossPaper: true },
+    now: () => day,
+    listFiles: async (_, path) => {
+      if (path === '/') day = new Date(2026, 11, 19, 0, 1)
+      return files[path]
+    },
+  })
+  expect(crossPaperEpub).toHaveBeenCalledExactlyOnceWith(session, '2026-12-19')
+  expect(sendBook).toHaveBeenCalledWith(expect.objectContaining({ name: 'CrossPaper Dec 19 2026.epub' }), expect.any(Object), expect.any(Function))
 })
 
 it('does not start the next transfer after sync is canceled', async () => {
