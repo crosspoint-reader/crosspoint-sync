@@ -1,5 +1,6 @@
+// @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest'
-import { forgetSentBook, rememberSentBook, syncBooks } from './bookSync.js'
+import { bookSyncReaderId, forgetSentBook, rememberSentBook, syncBooks } from './bookSync.js'
 
 const prefs = { host: 'reader.local', folder: '/Books', syncBooks: true, syncCrossPaper: false }
 const session = { username: 'reader', server: 'https://example.test' }
@@ -65,6 +66,62 @@ it('remembers the reader filename when transfer settings rename a book', async (
   expect(sendBook).not.toHaveBeenCalled()
 })
 
+it('keeps a sent download skipped after it is removed or renamed on the reader', async () => {
+  await run()
+  sendBook.mockClear()
+  await run()
+  expect(sendBook).not.toHaveBeenCalled()
+})
+
+it('keeps separate history for readers with different device IDs', async () => {
+  expect(bookSyncReaderId(prefs, { deviceId: 'reader-a' })).toBe('reader-a')
+  expect(bookSyncReaderId(prefs, { deviceId: 'reader-b' })).toBe('reader-b')
+  expect(bookSyncReaderId(prefs, {})).toBe('reader.local')
+  const options = { base: 'http://reader', prefs, session, listFiles: async (_, path) => files[path] ?? [], downloads, sendBook, crossPaperEpub }
+  localStorage.removeItem('crosspoint-book-sync:reader-a')
+  localStorage.removeItem('crosspoint-book-sync:reader-b')
+  try {
+    await syncBooks({ ...options, status: { deviceId: 'reader-a' } })
+    sendBook.mockClear()
+    await syncBooks({ ...options, status: { deviceId: 'reader-a' } })
+    expect(sendBook).not.toHaveBeenCalled()
+    await syncBooks({ ...options, status: { deviceId: 'reader-b' } })
+    expect(sendBook).toHaveBeenCalledTimes(2)
+  } finally {
+    localStorage.removeItem('crosspoint-book-sync:reader-a')
+    localStorage.removeItem('crosspoint-book-sync:reader-b')
+  }
+})
+
+it('stops trying downloads after the reader connection fails', async () => {
+  sendBook.mockRejectedValueOnce(new Error("Couldn't reach your reader: disconnected"))
+  const result = await run({ prefs: { ...prefs, syncCrossPaper: true } })
+  expect(result.failed).toHaveLength(1)
+  expect(sendBook).toHaveBeenCalledTimes(1)
+  expect(crossPaperEpub).not.toHaveBeenCalled()
+})
+
+it('does not scan the reader internal .crosspoint folder', async () => {
+  files['/'].push({ name: '.crosspoint', isDirectory: true })
+  const listFiles = vi.fn(async (_, path) => files[path] ?? [])
+  await run({ listFiles })
+  expect(listFiles).not.toHaveBeenCalledWith('http://reader', '/.crosspoint')
+})
+
+it('rechecks history after asynchronous filename planning', async () => {
+  let finishPlanning
+  const pending = run({ destinationName: name => name === 'First.epub'
+    ? new Promise(resolve => { finishPlanning = resolve }) : Promise.resolve(name) })
+  await vi.waitFor(() => expect(finishPlanning).toBeTypeOf('function'))
+  rememberSentBook(prefs, 'First.epub', 'Other name.epub', {
+    readHistory: () => memory.get('reader.local') ?? {},
+    writeHistory: history => memory.set('reader.local', history),
+  })
+  finishPlanning('First.epub')
+  await pending
+  expect(sendBook).not.toHaveBeenCalledWith('First.epub', prefs, expect.any(Function))
+})
+
 it('recovers a previously renamed reader filename from an already-present upload rejection', async () => {
   files['/Books'] = [{ name: 'Old title.epub', isDirectory: false }]
   sendBook.mockRejectedValueOnce('Already on your reader: Old title.epub')
@@ -99,6 +156,17 @@ it('recognizes a manually sent book under its metadata filename', async () => {
   files['/Books'] = [{ name: 'Title - Author.epub', isDirectory: false }]
   await run()
   expect(sendBook).toHaveBeenCalledExactlyOnceWith('Second.epub', prefs, expect.any(Function))
+  files['/Books'] = []
+  sendBook.mockClear()
+  await run()
+  expect(sendBook).not.toHaveBeenCalled()
+})
+
+it('uploads a download when repair makes its planned filename unknown', async () => {
+  files['/Books'] = [{ name: 'Unrepaired title.epub', isDirectory: false }]
+  const destinationName = vi.fn(async name => name === 'First.epub' ? null : name)
+  await run({ destinationName })
+  expect(sendBook).toHaveBeenCalledWith('First.epub', prefs, expect.any(Function))
 })
 
 it('sends a new download when the old download reused its name', async () => {

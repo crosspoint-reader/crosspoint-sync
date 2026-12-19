@@ -5,7 +5,7 @@ import { api, ipcBytes } from './api.js'
 import { destinationKey, forgetImport, fulfillAcsm, previousJob, readerKey } from './protectedContent.js'
 import { optimizeEpub } from './epub/optimize.js'
 import { repairEpub } from './epub/repair.js'
-import { forgetSentBookEverywhere, rememberSentBook } from './bookSync.js'
+import { bookSyncReaderId, forgetSentBookEverywhere, rememberSentBook } from './bookSync.js'
 
 // OPDS catalogs the user added. Stored per device.
 // ponytail: credentials sit in localStorage like the sync login; move both to the OS keychain together.
@@ -229,15 +229,21 @@ export async function reader(prefs) {
   return (await readerConnection(prefs)).base
 }
 
+export async function readerIdentity(prefs) {
+  return bookSyncReaderId(prefs, (await readerConnection(prefs)).status)
+}
+
 const shouldOptimize = (name, prefs) => prefs.optimize && /\.epub$/i.test(name)
 
 export async function plannedDownloadName(name, prefs) {
-  if (!/\.epub$/i.test(name) || !(prefs.renameFromMetadata || (shouldOptimize(name, prefs) && prefs.fixMetadata))) return name.normalize('NFC')
+  // Repair can change title/author, so the original EPUB cannot predict its upload name.
+  if (shouldOptimize(name, prefs) && prefs.fixMetadata) return null
+  if (!/\.epub$/i.test(name) || !prefs.renameFromMetadata) return name.normalize('NFC')
   return invoke('planned_download_name', { name, rename: true })
 }
 
 const sendingDownloads = new Map()
-export function sendDownload(name, prefs, progress = () => {}) {
+export function sendDownload(name, prefs, progress = () => {}, recordHistory = true) {
   const generation = getDownloadGeneration(name)
   const currentDownload = () => getDownloadGeneration(name) === generation
   const key = JSON.stringify([prefs.host, prefs.folder, name, generation, prefs.optimize, prefs.quality, prefs.fixMetadata, prefs.renameFromMetadata])
@@ -256,11 +262,11 @@ export function sendDownload(name, prefs, progress = () => {}) {
         const bytes = await invoke('read_download', { name })
         const file = new File([new Uint8Array(bytes)], name, { type: 'application/epub+zip' })
         const sent = await sendConnectedFile(file, prefs, connection, report)
-        if (currentDownload()) rememberSentBook(prefs, name, sent)
+        if (recordHistory && currentDownload()) rememberSentBook({ ...prefs, deviceId: bookSyncReaderId(prefs, connection.status) }, name, sent)
         return sent
       }
       const sent = await invoke('send_download', { name, base: connection.base, folder: prefs.folder, rename: prefs.renameFromMetadata, onProgress: onProgress(report) })
-      if (currentDownload()) rememberSentBook(prefs, name, sent)
+      if (recordHistory && currentDownload()) rememberSentBook({ ...prefs, deviceId: bookSyncReaderId(prefs, connection.status) }, name, sent)
       return sent
     } finally {
       if (sendingDownloads.get(key) === entry) sendingDownloads.delete(key)
@@ -326,11 +332,11 @@ async function uploadAcsm(file, prefs, connection, progress, previous) {
 }
 
 const sendingAcsm = new Map()
-export async function sendBook(source, prefs, progress = () => {}, importId) {
+export async function sendBook(source, prefs, progress = () => {}, importId, recordHistory = true) {
   const shelf = typeof source === 'string'
   const name = shelf ? source : source.name
   if (!/\.acsm$/i.test(name)) {
-    const sent = shelf ? await sendDownload(name, prefs, progress) : await sendFile(source, prefs, progress)
+    const sent = shelf ? await sendDownload(name, prefs, progress, recordHistory) : await sendFile(source, prefs, progress)
     if (shelf) rememberBrowseCopy(name, null)
     return { name: sent }
   }

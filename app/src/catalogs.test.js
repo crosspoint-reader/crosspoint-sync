@@ -65,11 +65,19 @@ it('records the reader filename for a manually sent download', async () => {
   expect(JSON.parse(localStorage.getItem(`crosspoint-book-sync:${prefs.host}`))['manual:book.epub']).toEqual(expect.objectContaining({ name: 'Title - Author.epub' }))
 })
 
+it('records a manual send for the connected device ID', async () => {
+  connect.mockResolvedValue({ base: 'http://192.0.2.1', status: { device: 'X3', deviceId: 'reader-a' } })
+  await sendDownload('book.epub', { ...prefs, optimize: false })
+  expect(JSON.parse(localStorage.getItem('crosspoint-book-sync:reader-a'))['manual:book.epub'].name).toBe('Title - Author.epub')
+})
+
 it('asks the native EPUB metadata parser for the name that a renamed download will use', async () => {
   expect(await plannedDownloadName('book.epub', prefs)).toBe('Title - Author.epub')
   expect(invoke).toHaveBeenCalledExactlyOnceWith('planned_download_name', { name: 'book.epub', rename: true })
   invoke.mockClear()
   expect(await plannedDownloadName('notes.md', prefs)).toBe('notes.md')
+  expect(invoke).not.toHaveBeenCalled()
+  expect(await plannedDownloadName('book.epub', { ...prefs, fixMetadata: true })).toBeNull()
   expect(invoke).not.toHaveBeenCalled()
 })
 

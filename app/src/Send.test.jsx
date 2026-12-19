@@ -18,7 +18,7 @@ vi.mock('./device.js', async (original) => ({
 import Send from './Send.jsx'
 import { connect, folders, listFiles, deleteFiles, renameFile, makeFolder, loadDevicePrefs, saveDevicePrefs } from './device.js'
 import { syncBooks } from './bookSync.js'
-import { rememberReaderConnection } from './catalogs.js'
+import { rememberReaderConnection, sendBook } from './catalogs.js'
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -38,6 +38,7 @@ it('keeps CrossPaper sync dependent on book sync and a signed-in account', async
   expect(screen.queryByRole('switch', { name: 'Sync CrossPaper' })).toBeNull()
   fireEvent.click(books)
   const paper = screen.getByRole('switch', { name: 'Sync CrossPaper' })
+  expect(screen.getByText(/articles added later won.t update it/)).toBeTruthy()
   fireEvent.click(paper)
   expect(saveDevicePrefs).toHaveBeenLastCalledWith(expect.objectContaining({ syncBooks: true, syncCrossPaper: true }))
   fireEvent.click(books)
@@ -56,6 +57,15 @@ it('syncs after enabling book sync on an already connected reader', async () => 
   fireEvent.click(screen.getByRole('switch', { name: 'Sync CrossPaper' }))
   await waitFor(() => expect(syncBooks).toHaveBeenCalledTimes(2))
   unmount()
+})
+
+it('records an automatically sent download only once', async () => {
+  loadDevicePrefs.mockReturnValue({ host: 'reader.local', folder: '/', optimize: false, quality: 85, syncBooks: true, syncCrossPaper: false })
+  render(<Send />)
+  await waitFor(() => expect(syncBooks).toHaveBeenCalledTimes(1))
+  const progress = vi.fn()
+  await syncBooks.mock.calls[0][0].sendBook('book.epub', { host: 'reader.local' }, progress)
+  expect(sendBook).toHaveBeenCalledWith('book.epub', { host: 'reader.local' }, progress, undefined, false)
 })
 
 it('waits for an accepted sync transfer before starting a scan after remount', async () => {

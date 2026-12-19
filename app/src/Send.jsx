@@ -188,14 +188,14 @@ function Device({ prefs, setPrefs, device, onRetry, books, session, syncState })
         <div className={settingRow}>
           <div className="min-w-0 flex-1">
             <p>Sync books</p>
-            <p className="text-xs/5 text-stone-500">Send downloaded books missing from your reader when connected.</p>
+            <p className="text-xs/5 text-stone-500">Send downloaded books once to each reader when connected.</p>
           </div>
           <Toggle label="Sync books" checked={!!prefs.syncBooks} onChange={(syncBooks) => setPrefs({ ...prefs, syncBooks, syncCrossPaper: syncBooks && !!prefs.syncCrossPaper })} />
         </div>
         {prefs.syncBooks && session && <div className={`${settingRow} pl-5`}>
           <div className="min-w-0 flex-1">
             <p>Sync CrossPaper</p>
-            <p className="text-xs/5 text-stone-500">Send today&apos;s edition when it is missing.</p>
+            <p className="text-xs/5 text-stone-500">Send today&apos;s edition once; articles added later won&apos;t update it.</p>
           </div>
           <Toggle label="Sync CrossPaper" checked={!!prefs.syncCrossPaper} onChange={(syncCrossPaper) => setPrefs({ ...prefs, syncCrossPaper })} />
         </div>}
@@ -509,8 +509,10 @@ export default function Send({ tab = '', session = null }) {
       setSyncState('Checking books on your reader…')
       try {
         const { sent, failed } = await syncBooks({
-          base: device.base, prefs: current, session,
-          listFiles: (base, path) => listFiles(base, path, true), downloads: listDownloads, sendBook, crossPaperEpub: api.crossPaperEpub, destinationName: plannedDownloadName, downloadGeneration: getDownloadGeneration,
+          base: device.base, status: device.status, prefs: current, session,
+          listFiles: (base, path) => listFiles(base, path, true), downloads: listDownloads,
+          sendBook: (source, prefs, progress) => sendBook(source, prefs, progress, undefined, false),
+          crossPaperEpub: api.crossPaperEpub, destinationName: plannedDownloadName, downloadGeneration: getDownloadGeneration,
           onProgress: ({ name, state }) => { if (live && state === 'sending') setSyncState(`Sending ${name}…`) },
           shouldContinue: () => live,
         })
@@ -525,7 +527,7 @@ export default function Send({ tab = '', session = null }) {
       }
     })
     return () => { live = false }
-  }, [device.base, device.state, prefs.host, prefs.folder, prefs.optimize, prefs.quality, prefs.fixMetadata, prefs.renameFromMetadata, prefs.syncBooks, prefs.syncCrossPaper, session])
+  }, [device.base, device.state, device.status?.deviceId, prefs.host, prefs.folder, prefs.optimize, prefs.quality, prefs.fixMetadata, prefs.renameFromMetadata, prefs.syncBooks, prefs.syncCrossPaper, session])
 
   useEffect(() => {
     if (!isApp) return
