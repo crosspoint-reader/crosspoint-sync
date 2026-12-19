@@ -762,7 +762,7 @@ describe('app links and icons', () => {
     }]);
   });
 
-  it.each(['spotify', 'kindle'])('serves the %s icon as a 128px PNG', async (id) => {
+  it.each(['spotify', 'kindle', 'elevenreader'])('serves the %s icon as a 128px PNG', async (id) => {
     const { app } = makeTestApp();
     const res = await app.request(`/icons/${id}.png`);
     expect(res.status).toBe(200);

@@ -43,6 +43,7 @@ const PER_BOOK_PULLERS: { id: string; sidecarOnly: boolean; matchOnDemand?: bool
   ...KOSYNC_IDS.map((id) => ({ id, sidecarOnly: false, matchOnDemand: true })),
   // Matching lists the whole Reader library, too slow for a progress request; pull matched books only.
   { id: 'readwise-reader', sidecarOnly: false },
+  { id: 'elevenreader', sidecarOnly: false },
 ];
 
 /** Shared by both progress endpoints; only overlapping requests share a refresh. */

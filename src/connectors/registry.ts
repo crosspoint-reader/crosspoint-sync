@@ -12,6 +12,7 @@ import { bookorbitConnector } from './bookorbit.js';
 import { spotifyConnector } from './spotify.js';
 import { seekquelConnector } from './seekquel.js';
 import { screviConnector } from './screvi.js';
+import { elevenReaderConnector } from './elevenreader.js';
 import { readestConnector } from './readest.js';
 
 /** Up to three KOSync servers: the same connector under its own id, so each has its own account, queue and matches. */
@@ -36,6 +37,7 @@ function connectorRegistry(): Map<string, Connector> {
       seekquelConnector,
       screviConnector,
       readestConnector,
+      elevenReaderConnector,
       microblogConnector,
       kindleConnector,
     ];

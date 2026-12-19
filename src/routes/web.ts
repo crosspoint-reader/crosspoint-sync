@@ -28,7 +28,7 @@ const OG_IMAGE = fs.readFileSync(path.join(ASSETS_DIR, 'og.jpg'));
 // Service app icons, served at /icons/:id.png. Loaded once at boot; a missing
 // file just means no icon for that service (the UI falls back gracefully).
 const SERVICE_ICONS = new Map<string, Buffer>();
-for (const id of ['kosync', 'hardcover', 'audiobookshelf', 'jellyfin', 'bookfusion', 'readwise', 'microblog', 'bookorbit', 'seekquel', 'screvi', 'readest', 'spotify', 'kindle']) {
+for (const id of ['kosync', 'hardcover', 'audiobookshelf', 'jellyfin', 'bookfusion', 'readwise', 'microblog', 'bookorbit', 'seekquel', 'screvi', 'readest', 'elevenreader', 'spotify', 'kindle']) {
   try {
     SERVICE_ICONS.set(id, fs.readFileSync(path.join(ASSETS_DIR, 'icons', `${id}.png`)));
   } catch {
@@ -632,6 +632,7 @@ async function linkCredential(body) {
 const HINTS = {
   hardcover: 'Syncs your reading progress and shelf status to Hardcover.',
   microblog: 'Connect an app token to keep your Currently reading and Finished reading bookshelves in sync. Optional clipping sync publishes one post per book and updates its generated content on later syncs, replacing edits made on Micro.blog.',
+  elevenreader: 'Unofficial. Syncs the furthest position both ways. Use your ElevenReader Firebase refresh token only on a trusted server. It grants account access.',
   readwise: 'Paste your Readwise access token from readwise.io/access_token. Syncs your highlights.',
   'readwise-reader': 'Paste your Readwise access token from readwise.io/access_token. Syncs reading progress both ways for matched books, adds your clippings as highlights on the matched document, and archives finished books. Clippings on a book that is not in Reader go to their own Readwise book. Sync a book from your device, then check Matches. Does not import your Reader library or highlights.',
   kosync: 'Mirror your reading progress to another KOReader-compatible (KOSync) server, so your other devices see it too.',
@@ -691,7 +692,7 @@ function done() { location.href = '${basePath}/account'; }
 function render(conn) {
   const f = $('form');
   if (conn.credential_kind === 'token') {
-    const tokLabel = ID === 'kindle' ? 'Device credential JSON' : 'API token';
+    const tokLabel = ID === 'kindle' ? 'Device credential JSON' : ID === 'elevenreader' ? 'Firebase refresh token' : 'API token';
     const tokPlaceholder = ID === 'kindle' ? '{"adp_token": "\u2026"}' : 'paste token';
     f.innerHTML = (TOKEN_HELP[ID] || '') + '<label>' + tokLabel + '</label><input id="tok" class="mono" type="password" placeholder="' + tokPlaceholder + '">'
       + '<button class="primary full mt" id="go">Link ' + esc(conn.name) + '</button><div class="err" id="e"></div>';

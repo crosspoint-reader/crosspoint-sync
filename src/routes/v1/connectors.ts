@@ -584,7 +584,7 @@ export function connectorRoutes(
   });
 
   // "Sync now": backfill this connector with everything already synced.
-  // Audiobookshelf and Reader first pull matched positions, so newer reading
+  // Audiobookshelf, Readwise Reader and ElevenReader first pull matched positions, so newer reading
   // there isn't overwritten by the backfill.
   app.post('/connectors/:id/sync', async (c) => {
     const conn = getConnector(c.req.param('id'));
@@ -593,7 +593,7 @@ export function connectorRoutes(
     if (!getAccount(db, user.id, conn.id)) {
       return c.json({ code: 2003, message: 'Connector not linked' }, 400);
     }
-    if (conn.id === 'audiobookshelf' || conn.id === 'readwise-reader') {
+    if (conn.id === 'audiobookshelf' || conn.id === 'readwise-reader' || conn.id === 'elevenreader') {
       // Per-book failures are logged and skipped; a revoked key marks the account needs_reauth.
       const signal = AbortSignal.timeout(60_000);
       const bounded: HttpTransport = (url, init) => transport(url, { ...init,

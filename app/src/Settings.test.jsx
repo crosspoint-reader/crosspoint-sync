@@ -543,3 +543,16 @@ describe('CrossPoint OPDS', () => {
     await waitFor(() => expect(api.removeOpdsSource).toHaveBeenCalledWith(expect.anything(), 1))
   })
 })
+
+it('links ElevenReader with a masked refresh token and warns about account access', async () => {
+  const onLinked = vi.fn()
+  api.linkConnector.mockResolvedValueOnce({ linked: true })
+  render(<LinkForm session={session} conn={{ id: 'elevenreader', name: 'ElevenReader', credential_kind: 'token' }} onLinked={onLinked} />)
+  const input = screen.getByLabelText('Firebase refresh token')
+  expect(input.type).toBe('password')
+  expect(screen.getByText(/grants account access/)).toBeTruthy()
+  fireEvent.change(input, { target: { value: '  test-refresh  ' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Link ElevenReader' }))
+  await waitFor(() => expect(onLinked).toHaveBeenCalledOnce())
+  expect(api.linkConnector).toHaveBeenCalledWith(session, 'elevenreader', { token: 'test-refresh' })
+})

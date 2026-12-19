@@ -973,6 +973,43 @@ connector-specific (`{"token": "..."}` for Hardcover and Readwise). The server v
 service before storing; returns `400` if rejected. `{"id": "hardcover", "linked": true,
 "account": "julia"}` on success.
 
+#### ElevenReader (beta)
+
+Only link a trusted server over HTTPS. This unofficial connector uses the
+ElevenReader web session, which can grant full account access. In a desktop
+browser signed in to [ElevenReader](https://elevenreader.io/), inspect your own
+site storage under Application → Local Storage. In the Firebase auth record
+(`firebase:authUser:…`), use only `stsTokenManager.refreshToken`. Never share it
+or put it in logs. The standard token form sends
+`PUT /api/v1/connectors/elevenreader` with `{"credential":{"token":"<refresh token>"}}`.
+The server exchanges it with Firebase, validates the library, and stores the
+credential encrypted. Relink if the session expires. Unlink before changing
+accounts to clear previous matches.
+
+Sync a copy of the book from a reader. Open **Connected services** on that book,
+search by title, author or read ID, and select the correct upload. A device can
+also send `metadata.elevenreader_id` (e.g. `u:abc123`). **Sync now** on the
+service checks matched books and queues eligible local books for matching and
+delivery. Automatic matching requires a unique normalized title with compatible
+author information. No book files, audio, highlights or listening history are
+transferred.
+
+Reader progress requests and hourly checks pull matched positions. A per-book
+**Sync now** pulls before queueing outbound progress. The server compares
+`last_listened_char_offset / char_count` with local progress. It uses the
+greater value because the examples provide no reliable position timestamp.
+Rewinds do not propagate. A positive `completed_at_unix` counts as complete.
+The connector reads the current offset before writing a higher one, but the
+remote read and write are separate requests. Avoid simultaneous playback and
+sync. Different editions and formatting can shift the result. Stock KOReader
+may need a previously sampled XPath to open a percentage-only position.
+
+Protocol references for this independent implementation are
+[MIt9/mcp-elevenreader](https://github.com/MIt9/mcp-elevenreader/blob/38a5c5e074e4b6da6f3e852c6c45d572b6ea6c40/src/mcp_elevenreader/server.py)
+(Firebase, collection paging, read details and completion) and
+[gastonmorixe/elevenlabs-reader-cli](https://github.com/gastonmorixe/elevenlabs-reader-cli/blob/3f830fde90d3d108c4cb653edfe091c05b10a4e0/elevenlabs_tts_client.py)
+(position PATCH with `marked_as_unread`). These private endpoints may change.
+
 #### PUT /api/v1/connectors/{id}/options
 
 Change a linked connector's per-account options. Connectors with options list them in

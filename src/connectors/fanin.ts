@@ -66,11 +66,15 @@ export async function pollConnector(
     const exact = ch.progress !== undefined;
     const current = latestProgress(db, userId, document);
     const dated = exact || connectorId === 'bookorbit';
-    const pct = exact ? ch.percentage : ch.finished || ch.percentage >= 0.999 ? 1 : ch.percentage;
+    // ElevenReader gives character offsets without a reliable position timestamp.
+    // The greater fraction wins even on first contact. Keep the final 0.1% intact.
+    const byOffset = connectorId === 'elevenreader';
+    const pct = exact || byOffset ? ch.percentage : ch.finished || ch.percentage >= 0.999 ? 1 : ch.percentage;
     let updatedAt = dated ? Math.floor(ch.updatedAtMs / 1000) : nowSeconds();
-    if (!dated && options.positionOnly) return 0; // can't be ordered against the queued push
+    if (byOffset && current) updatedAt = Math.max(updatedAt, current.updated_at + 1);
+    if (!dated && !byOffset && options.positionOnly) return 0; // can't be ordered against the queued push
     // First contact reads from the start, so keep the usual "newer than ours" rule for undated changes.
-    if (!dated && options.firstContact && current && ch.updatedAtMs <= current.updated_at * 1000) return 0;
+    if (!dated && !byOffset && options.firstContact && current && ch.updatedAtMs <= current.updated_at * 1000) return 0;
     if (dated && current && updatedAt <= current.updated_at) {
       // A book the service has already read further: its place wins, stamped newest for devices
       // to pick up, instead of a fresh device's page 1 overwriting it.
@@ -83,7 +87,7 @@ export async function pollConnector(
     // undated annotations, which can't be ordered by timestamp at all.
     if (ch.furthestReadOnly && current && pct <= current.percentage) return 0;
     const echoWindow = exact ? 0.000001 : ch.precise ? PRECISE_ECHO_EPSILON : ECHO_EPSILON;
-    const samePosition = current && Math.abs(current.percentage - pct) < echoWindow &&
+    const samePosition = !byOffset && current && Math.abs(current.percentage - pct) < echoWindow &&
       (!exact || current.progress.replace(/\[1\]/g, '') === ch.progress!.replace(/\[1\]/g, ''));
     if (samePosition && !exact) return 0;
     // Percentage-only providers use recorded samples; exact providers never borrow a stale page.

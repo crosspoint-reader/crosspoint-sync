@@ -51,6 +51,7 @@ function Appearance({ theme: [pref, setPref] }) {
 const HINTS = {
   hardcover: 'Syncs your reading progress and shelf status to Hardcover, and your highlights if you turn them on.',
   microblog: 'Keeps your Currently reading and Finished reading bookshelves in sync. Optional clipping sync publishes one post per book and updates its generated content on later syncs, replacing edits made on Micro.blog.',
+  elevenreader: 'Syncs the furthest reading or listening position both ways for matched books. Unofficial integration.',
   readwise: 'Syncs your highlights to Readwise.',
   'readwise-reader': 'Syncs reading progress both ways for matched books, adds your clippings as highlights, and archives finished books. Clippings on a book that is not in Reader go to their own Readwise book. Does not import your Reader library or highlights.',
   kosync: 'Syncs your reading progress both ways with another KOReader-compatible (KOSync) server. For Calibre-Web, use your library URL ending in /kosync.',
@@ -68,6 +69,7 @@ const HINTS = {
 const TOKEN_HELP = {
   hardcover: ['Or use an API key', 'https://hardcover.app/account/api/keys/new?scope=read:me+read:library+read:catalog+write:library'],
   microblog: ['Get an app token', 'https://micro.blog/account/apps'],
+  elevenreader: ['Open ElevenReader', 'https://elevenreader.io/'],
   readwise: ['Get your access token', 'https://readwise.io/access_token'],
   'readwise-reader': ['Get your access token', 'https://readwise.io/access_token'],
 }
@@ -318,7 +320,10 @@ export function LinkForm({ session, conn, onLinked }) {
           {help[0]}
         </button>
       )}
-      <input className={`${field} font-mono`} type="password" placeholder="Paste token" value={v.token ?? ''} onChange={set('token')} autoComplete="off" />
+      {conn.id === 'elevenreader' && (
+        <p className="text-sm text-stone-600">This unofficial link keeps the furthest position. In the ElevenReader web app, find your Firebase refresh token in browser storage. It grants account access. Only link to a server you trust.</p>
+      )}
+      <input className={`${field} font-mono`} type="password" aria-label={conn.id === 'elevenreader' ? 'Firebase refresh token' : 'Token'} placeholder={conn.id === 'elevenreader' ? 'Firebase refresh token' : 'Paste token'} value={v.token ?? ''} onChange={set('token')} autoComplete="off" />
       {submit(`Link ${conn.name}`, () => ({
         token: (v.token ?? '').trim().replace(/^Bearer\s+/i, ''),
       }))}
@@ -480,7 +485,7 @@ export function LinkForm({ session, conn, onLinked }) {
   return (
     <div className="mt-3 space-y-2">
       {body}
-      {error && <p className="text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
     </div>
   )
 }
@@ -1495,6 +1500,7 @@ export function Picker({ session, id, name, book, onDone }) {
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm text-stone-900">{c.title}</span>
           {c.author && <span className="block truncate text-xs text-stone-500">{c.author}</span>}
+          {id === 'elevenreader' && <span className="block break-all font-mono text-xs text-stone-600">{c.externalId}</span>}
         </span>
         <span className="text-xs font-semibold text-brand-600">Use</span>
       </button>

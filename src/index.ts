@@ -46,9 +46,10 @@ if (connectorsEnabled) {
   // Fan-in: pull position changes back from bidirectional connectors (e.g.
   // Audiobookshelf audiobook -> ebook).
   startFanInWorker(db, Number(process.env.FANIN_INTERVAL_MS ?? 5 * 60_000));
-  // Jellyfin and Spotify per-match pulls (hourly); Audiobookshelf every 15 minutes.
+  // Hourly pulls for Jellyfin, Spotify and ElevenReader. Audiobookshelf runs every 15 minutes.
   startFanInWorker(db, 60 * 60_000, (d) => pollMatched(d, 'jellyfin'));
   startFanInWorker(db, 15 * 60_000, (d) => pollMatched(d, 'audiobookshelf'));
+  startFanInWorker(db, 60 * 60_000, (d) => pollMatched(d, 'elevenreader'));
   startFanInWorker(db, 60 * 60_000, pollSpotify);
 }
 // Daily: pause books with no progress for each user's auto-pause days (reads also check lazily).
