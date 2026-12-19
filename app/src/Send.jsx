@@ -13,13 +13,14 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { isApp } from './api.js'
+import { api, isApp } from './api.js'
 import { DEFAULT_HOST, connect, deleteFiles, folders, isBook, joinPath, listFiles, loadDevicePrefs, makeFolder, renameFile, saveDevicePrefs } from './device.js'
-import { downloads as listDownloads, removeDownload, sendBook } from './catalogs.js'
+import { downloads as listDownloads, getDownloadGeneration, plannedDownloadName, rememberReaderConnection, removeDownload, sendBook } from './catalogs.js'
+import { syncBooks } from './bookSync.js'
 import { ActionSheet, EmptyState, filesOnly, folderLabel, notify, Tabs, Toggle } from './ui.jsx'
 import ConversionLog from './ConversionLog.jsx'
 import { importKind } from './importTypes.js'
-import { listImports, addImport, readImport, removeImport } from './importQueue.js'
+import { listImports, addImport, readImport, removeImport, clearQueuedCrossPaper } from './importQueue.js'
 import Plugins from './Plugins.jsx'
 import ReaderFonts from './ReaderFonts.jsx'
 import ReaderSettings from './ReaderSettings.jsx'
@@ -60,7 +61,7 @@ const settingRow = 'flex min-h-12 items-center gap-3 py-2'
 
 // One line under the tabs: is the reader there, and where files will land. Opens to the transfer settings.
 // `books` adds what only applies to sending books: the destination folder and the EPUB options.
-function Device({ prefs, setPrefs, device, onRetry, books }) {
+function Device({ prefs, setPrefs, device, onRetry, books, session, syncState }) {
   const [editing, setEditing] = useState(false)
   const [host, setHost] = useState(prefs.host)
   const { state, status, error, dirs } = device
@@ -79,6 +80,7 @@ function Device({ prefs, setPrefs, device, onRetry, books }) {
             </span>
             {state === 'ok' && books && ` · ${folderLabel(prefs.folder)}`}
           </span>
+          {state === 'ok' && syncState && <span className="block truncate text-xs/5 text-stone-500" role="status">{syncState}</span>}
           {state === 'error' && <span className="block text-xs/5 text-stone-500">Open File Transfer on your reader, on the same Wi-Fi.</span>}
         </span>
         {state === 'error' && (
@@ -182,7 +184,22 @@ function Device({ prefs, setPrefs, device, onRetry, books }) {
             checked={prefs.renameFromMetadata}
             onChange={(renameFromMetadata) => setPrefs({ ...prefs, renameFromMetadata })}
           />
-        </div></>}
+        </div>
+        <div className={settingRow}>
+          <div className="min-w-0 flex-1">
+            <p>Sync books</p>
+            <p className="text-xs/5 text-stone-500">Send downloaded books once to each reader when connected.</p>
+          </div>
+          <Toggle label="Sync books" checked={!!prefs.syncBooks} onChange={(syncBooks) => setPrefs({ ...prefs, syncBooks, syncCrossPaper: syncBooks && !!prefs.syncCrossPaper })} />
+        </div>
+        {prefs.syncBooks && session && <div className={`${settingRow} pl-5`}>
+          <div className="min-w-0 flex-1">
+            <p>Sync CrossPaper</p>
+            <p className="text-xs/5 text-stone-500">Send today&apos;s edition once; articles added later won&apos;t update it.</p>
+          </div>
+          <Toggle label="Sync CrossPaper" checked={!!prefs.syncCrossPaper} onChange={(syncCrossPaper) => setPrefs({ ...prefs, syncCrossPaper })} />
+        </div>}
+        </>}
         {state === 'ok' && <p className="py-3 font-mono text-xs text-stone-400">{status.ip ?? prefs.host} · firmware {status.version}</p>}
         {state === 'error' && error && <p className="py-3 font-mono text-xs break-all text-stone-400">{error}</p>}
       </div>
@@ -437,6 +454,7 @@ function ReaderFiles({ base, onFoldersChanged }) {
 }
 
 const activeImports = new Set()
+let bookSyncQueue = Promise.resolve()
 
 const TABS = [
   ['', 'Books'],
@@ -446,7 +464,7 @@ const TABS = [
   ['plugins', 'Plugins'],
 ]
 
-export default function Send({ tab = '' }) {
+export default function Send({ tab = '', session = null }) {
   const [prefs, setPrefsState] = useState(loadDevicePrefs)
   const [device, setDevice] = useState({ state: 'searching', dirs: [] })
   const [attempt, setAttempt] = useState(0)
@@ -455,6 +473,7 @@ export default function Send({ tab = '' }) {
   const [skipped, setSkipped] = useState(0)
   const [sending, setSending] = useState(false)
   const [dragging, setDragging] = useState(false)
+  const [syncState, setSyncState] = useState(null)
   const input = useRef(null)
   const queueRevision = useRef(0)
   const setPrefs = (p) => {
@@ -468,6 +487,7 @@ export default function Send({ tab = '' }) {
     setDevice({ state: 'searching', dirs: [] })
     connect(prefs.host)
       .then(async ({ base, status }) => {
+        if (live) rememberReaderConnection(prefs, { base, status })
         const dirs = await folders(base).catch(() => [])
         if (live) setDevice({ state: 'ok', base, status, dirs })
       })
@@ -476,6 +496,43 @@ export default function Send({ tab = '' }) {
       live = false
     }
   }, [prefs.host, attempt])
+
+  useEffect(() => {
+    if (!isApp || device.state !== 'ok' || !prefs.syncBooks) {
+      setSyncState(null)
+      return
+    }
+    let live = true
+    const current = { ...prefs }
+    bookSyncQueue = bookSyncQueue.catch(() => {}).then(async () => {
+      if (!live) return
+      setSyncState('Checking books on your reader…')
+      try {
+        const { sent, failed, crossPaperSatisfied } = await syncBooks({
+          base: device.base, status: device.status, prefs: current, session,
+          listFiles: (base, path) => listFiles(base, path, true), downloads: listDownloads,
+          sendBook: (source, prefs, progress) => sendBook(source, prefs, progress, undefined, false, { base: device.base, status: device.status }),
+          crossPaperEpub: api.crossPaperEpub, destinationName: plannedDownloadName, downloadGeneration: getDownloadGeneration,
+          onProgress: ({ name, state }) => { if (live && state === 'sending') setSyncState(`Sending ${name}…`) },
+          shouldContinue: () => live,
+        })
+        if (crossPaperSatisfied) {
+          try { await clearQueuedCrossPaper(session, crossPaperSatisfied) } catch (error) {
+            if (live) notify({ error: true, title: "Couldn't clear queued CrossPaper", detail: error.message ?? String(error) })
+          }
+        }
+        if (!live) return
+        setSyncState(failed.length ? `${failed.length} book${failed.length === 1 ? '' : 's'} could not sync` : sent.length ? `Synced ${sent.length} book${sent.length === 1 ? '' : 's'}` : 'Books are up to date')
+        if (failed.length) notify({ error: true, title: "Couldn't sync all books", detail: failed[0].error })
+      } catch (error) {
+        if (live) {
+          setSyncState('Could not check books on your reader')
+          notify({ error: true, title: "Couldn't sync books", detail: error.message ?? String(error) })
+        }
+      }
+    })
+    return () => { live = false }
+  }, [device.base, device.state, device.status?.deviceId, prefs.host, prefs.folder, prefs.optimize, prefs.quality, prefs.fixMetadata, prefs.renameFromMetadata, prefs.syncBooks, prefs.syncCrossPaper, session])
 
   useEffect(() => {
     if (!isApp) return
@@ -612,7 +669,7 @@ export default function Send({ tab = '' }) {
             <Wallpaper />
           ) : (
             <div className="max-w-3xl">
-              <Device prefs={prefs} setPrefs={setPrefs} device={device} onRetry={() => setAttempt((a) => a + 1)} books={!tab} />
+              <Device prefs={prefs} setPrefs={setPrefs} device={device} onRetry={() => setAttempt((a) => a + 1)} books={!tab} session={session} syncState={syncState} />
               {tab === 'settings' ? (
                 <ReaderSettings key={device.base ?? device.state} device={device} />
               ) : tab === 'fonts' ? (

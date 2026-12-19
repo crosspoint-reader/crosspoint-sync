@@ -5,6 +5,7 @@ import { api, ipcBytes } from './api.js'
 import { destinationKey, forgetImport, fulfillAcsm, previousJob, readerKey } from './protectedContent.js'
 import { optimizeEpub } from './epub/optimize.js'
 import { repairEpub } from './epub/repair.js'
+import { bookSyncReaderId, forgetSentBookEverywhere, rememberSentBook } from './bookSync.js'
 
 // OPDS catalogs the user added. Stored per device.
 // ponytail: credentials sit in localStorage like the sync login; move both to the OS keychain together.
@@ -202,17 +203,34 @@ export const download = async (cat, entry, acq, progress = () => {}) =>
 
 export const downloads = () => invoke('list_downloads')
 const downloadOwner = name => `download:${name}`
+const downloadGeneration = new Map()
+export const getDownloadGeneration = name => downloadGeneration.get(name) ?? 0
 export async function removeDownload(name) {
-  await invoke('delete_download', { name })
-  forgetImport(downloadOwner(name))
-  rememberBrowseCopy(name, null)
+  let failed = false, failure
+  try { await invoke('delete_download', { name }) } catch (error) { failed = true; failure = error }
+  // The native command removes the file before writing its metadata index.
+  // On an error, clear sync aliases only if the file really is gone.
+  const removed = !failed || await downloads().then(list => !list.some(book => book.name === name)).catch(() => false)
+  if (removed) {
+    downloadGeneration.set(name, (downloadGeneration.get(name) ?? 0) + 1)
+    forgetSentBookEverywhere(name)
+    forgetImport(downloadOwner(name))
+    rememberBrowseCopy(name, null)
+  }
+  if (failed) throw failure
 }
 
 // Reader connection, cached briefly so a burst of sends doesn't re-resolve crosspoint.local each time.
 let cached = null
-async function readerConnection(prefs) {
+export function rememberReaderConnection(prefs, { base, status }) {
+  cached = { host: prefs.host, base, status, at: Date.now() }
+}
+export async function readerConnection(prefs) {
   if (cached && cached.host === prefs.host && Date.now() - cached.at < 60_000) return cached
-  const { base, status } = await connect(prefs.host)
+  let base, status
+  try { ({ base, status } = await connect(prefs.host)) } catch (error) {
+    throw new Error(`Couldn't reach your reader: ${error.message ?? error}`, { cause: error })
+  }
   cached = { host: prefs.host, base, status, at: Date.now() }
   return cached
 }
@@ -223,14 +241,47 @@ export async function reader(prefs) {
 
 const shouldOptimize = (name, prefs) => prefs.optimize && /\.epub$/i.test(name)
 
-export async function sendDownload(name, prefs, progress = () => {}) {
-  const connection = await readerConnection(prefs)
-  if (shouldOptimize(name, prefs)) {
-    const bytes = await invoke('read_download', { name })
-    const file = new File([new Uint8Array(bytes)], name, { type: 'application/epub+zip' })
-    return sendConnectedFile(file, prefs, connection, progress)
+export async function plannedDownloadName(name, prefs) {
+  // Repair can change title/author, so the original EPUB cannot predict its upload name.
+  if (shouldOptimize(name, prefs) && prefs.fixMetadata) return null
+  if (!/\.epub$/i.test(name) || !prefs.renameFromMetadata) return name.normalize('NFC')
+  return invoke('planned_download_name', { name, rename: true })
+}
+
+const sendingDownloads = new Map()
+export async function sendDownload(name, prefs, progress = () => {}, recordHistory = true, connection = null) {
+  const generation = getDownloadGeneration(name)
+  const currentDownload = () => getDownloadGeneration(name) === generation
+  connection ??= await readerConnection(prefs)
+  const key = JSON.stringify([connection.base, bookSyncReaderId(prefs, connection.status), prefs.folder, name, generation, prefs.optimize, prefs.quality, prefs.fixMetadata, prefs.renameFromMetadata])
+  const active = sendingDownloads.get(key)
+  if (active) {
+    active.listeners.add(progress)
+    active.recordHistory ||= recordHistory
+    return active.promise
   }
-  return invoke('send_download', { name, base: connection.base, folder: prefs.folder, rename: prefs.renameFromMetadata, onProgress: onProgress(progress) })
+  const listeners = new Set([progress])
+  const report = event => { for (const listener of listeners) listener(event) }
+  const entry = { listeners, recordHistory, promise: null }
+  const promise = (async () => {
+    try {
+      if (shouldOptimize(name, prefs)) {
+        const bytes = await invoke('read_download', { name })
+        const file = new File([new Uint8Array(bytes)], name, { type: 'application/epub+zip' })
+        const sent = await sendConnectedFile(file, prefs, connection, report)
+        if (entry.recordHistory && currentDownload()) rememberSentBook({ ...prefs, deviceId: bookSyncReaderId(prefs, connection.status) }, name, sent)
+        return sent
+      }
+      const sent = await invoke('send_download', { name, base: connection.base, folder: prefs.folder, rename: prefs.renameFromMetadata, onProgress: onProgress(report) })
+      if (entry.recordHistory && currentDownload()) rememberSentBook({ ...prefs, deviceId: bookSyncReaderId(prefs, connection.status) }, name, sent)
+      return sent
+    } finally {
+      if (sendingDownloads.get(key) === entry) sendingDownloads.delete(key)
+    }
+  })()
+  entry.promise = promise
+  sendingDownloads.set(key, entry)
+  return promise
 }
 
 // Both send paths optimize in the WebView, then pass bytes to Rust for renaming/upload.
@@ -249,11 +300,12 @@ async function sendConnectedFile(file, prefs, { base, status }, progress) {
   // A repaired book has a trustworthy title and author, so it is named after them.
   if (prefs.renameFromMetadata || repaired) headers['x-rename'] = '1'
   progress({ stage: 'uploading' })
-  return invoke('send_bytes', await ipcBytes(file), { headers })
+  const sent = await invoke('send_bytes', await ipcBytes(file), { headers })
+  return sent
 }
 
-export async function sendFile(file, prefs, progress = () => {}) {
-  return sendConnectedFile(file, prefs, await readerConnection(prefs), progress)
+export async function sendFile(file, prefs, progress = () => {}, connection = null) {
+  return sendConnectedFile(file, prefs, connection ?? await readerConnection(prefs), progress)
 }
 
 async function uploadAcsm(file, prefs, connection, progress, previous) {
@@ -287,17 +339,17 @@ async function uploadAcsm(file, prefs, connection, progress, previous) {
 }
 
 const sendingAcsm = new Map()
-export async function sendBook(source, prefs, progress = () => {}, importId) {
+export async function sendBook(source, prefs, progress = () => {}, importId, recordHistory = true, connection = null) {
   const shelf = typeof source === 'string'
   const name = shelf ? source : source.name
   if (!/\.acsm$/i.test(name)) {
-    const sent = shelf ? await sendDownload(name, prefs, progress) : await sendFile(source, prefs, progress)
+    const sent = shelf ? await sendDownload(name, prefs, progress, recordHistory, connection) : await sendFile(source, prefs, progress, connection)
     if (shelf) rememberBrowseCopy(name, null)
     return { name: sent }
   }
 
-  const connection = await readerConnection(prefs)
-  const reader = readerKey(connection.host)
+  connection ??= await readerConnection(prefs)
+  const reader = readerKey(connection.host ?? prefs.host)
   const owner = shelf ? downloadOwner(name) : importId
   const bytes = shelf ? new Uint8Array(await invoke('read_download', { name })) : null
   const fingerprint = shelf ? SparkMD5.ArrayBuffer.hash(bytes.buffer) : undefined

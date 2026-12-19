@@ -5,16 +5,21 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 vi.hoisted(() => {
   window.matchMedia = vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
 })
-vi.mock('./api.js', () => ({ isApp: true, api: {} }))
+vi.mock('./api.js', () => ({ isApp: true, api: { crossPaperEpub: vi.fn() } }))
 vi.mock('./tabbar.js', () => ({ useSheet() {} }))
-vi.mock('./catalogs.js', () => ({ downloads: vi.fn(async () => []), removeDownload: vi.fn(), sendBook: vi.fn() }))
+vi.mock('./catalogs.js', () => ({ downloads: vi.fn(async () => []), getDownloadGeneration: vi.fn(() => 0), plannedDownloadName: vi.fn(async name => name), rememberReaderConnection: vi.fn(), removeDownload: vi.fn(), sendBook: vi.fn() }))
+vi.mock('./bookSync.js', () => ({ syncBooks: vi.fn(async () => ({ sent: [], failed: [] })) }))
 vi.mock('./device.js', async (original) => ({
   ...await original(),
   connect: vi.fn(), folders: vi.fn(), listFiles: vi.fn(), deleteFiles: vi.fn(), renameFile: vi.fn(), makeFolder: vi.fn(),
-  loadDevicePrefs: () => ({ host: 'reader.local', folder: '/', optimize: false, quality: 85 }),
+  loadDevicePrefs: vi.fn(() => ({ host: 'reader.local', folder: '/', optimize: false, quality: 85, syncBooks: false, syncCrossPaper: false })),
+  saveDevicePrefs: vi.fn(),
 }))
 import Send from './Send.jsx'
-import { connect, folders, listFiles, deleteFiles, renameFile, makeFolder } from './device.js'
+import { connect, folders, listFiles, deleteFiles, renameFile, makeFolder, loadDevicePrefs, saveDevicePrefs } from './device.js'
+import { syncBooks } from './bookSync.js'
+import { rememberReaderConnection, sendBook } from './catalogs.js'
+import * as importQueue from './importQueue.js'
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -26,6 +31,113 @@ beforeEach(() => {
   makeFolder.mockResolvedValue(undefined)
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
+
+it('keeps CrossPaper sync dependent on book sync and a signed-in account', async () => {
+  render(<Send session={{ username: 'reader', server: 'https://example.test' }} />)
+  const books = screen.getByRole('switch', { name: 'Sync books' })
+  expect(books.getAttribute('aria-checked')).toBe('false')
+  expect(screen.queryByRole('switch', { name: 'Sync CrossPaper' })).toBeNull()
+  fireEvent.click(books)
+  const paper = screen.getByRole('switch', { name: 'Sync CrossPaper' })
+  expect(screen.getByText(/articles added later won.t update it/)).toBeTruthy()
+  fireEvent.click(paper)
+  expect(saveDevicePrefs).toHaveBeenLastCalledWith(expect.objectContaining({ syncBooks: true, syncCrossPaper: true }))
+  fireEvent.click(books)
+  expect(screen.queryByRole('switch', { name: 'Sync CrossPaper' })).toBeNull()
+  expect(saveDevicePrefs).toHaveBeenLastCalledWith(expect.objectContaining({ syncBooks: false, syncCrossPaper: false }))
+})
+
+it('syncs after enabling book sync on an already connected reader', async () => {
+  const session = { username: 'reader', server: 'https://example.test' }
+  const { unmount } = render(<Send session={session} />)
+  expect(syncBooks).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('switch', { name: 'Sync books' }))
+  await waitFor(() => expect(syncBooks).toHaveBeenCalledTimes(1))
+  expect(rememberReaderConnection).toHaveBeenCalledWith(expect.objectContaining({ host: 'reader.local' }), { base: 'http://192.0.2.1', status: expect.any(Object) })
+  expect(syncBooks).toHaveBeenCalledWith(expect.objectContaining({ base: 'http://192.0.2.1', session }))
+  fireEvent.click(screen.getByRole('switch', { name: 'Sync CrossPaper' }))
+  await waitFor(() => expect(syncBooks).toHaveBeenCalledTimes(2))
+  unmount()
+})
+
+it('records an automatically sent download only once', async () => {
+  loadDevicePrefs.mockReturnValue({ host: 'reader.local', folder: '/', optimize: false, quality: 85, syncBooks: true, syncCrossPaper: false })
+  render(<Send />)
+  await waitFor(() => expect(syncBooks).toHaveBeenCalledTimes(1))
+  const progress = vi.fn()
+  await syncBooks.mock.calls[0][0].sendBook('book.epub', { host: 'reader.local' }, progress)
+  expect(sendBook).toHaveBeenCalledWith('book.epub', { host: 'reader.local' }, progress, undefined, false, { base: 'http://192.0.2.1', status: expect.objectContaining({ device: 'X3' }) })
+})
+
+it('clears an app-queued CrossPaper edition after automatic delivery', async () => {
+  const session = { username: 'reader', server: 'https://example.test' }
+  const name = 'CrossPaper Dec 18 2026.epub'
+  loadDevicePrefs.mockReturnValue({ host: 'reader.local', folder: '/', optimize: false, quality: 85, syncBooks: true, syncCrossPaper: true })
+  syncBooks.mockResolvedValueOnce({ sent: [name], failed: [], crossPaperSatisfied: name })
+  const clear = vi.spyOn(importQueue, 'clearQueuedCrossPaper').mockResolvedValue(1)
+  render(<Send session={session} />)
+  await waitFor(() => expect(clear).toHaveBeenCalledExactlyOnceWith(session, name))
+})
+
+it('waits for an accepted sync transfer before starting a scan after remount', async () => {
+  loadDevicePrefs.mockReturnValue({ host: 'reader.local', folder: '/', optimize: false, quality: 85, syncBooks: true, syncCrossPaper: false })
+  let finish
+  syncBooks.mockImplementationOnce(() => new Promise(resolve => { finish = resolve })).mockResolvedValue({ sent: [], failed: [] })
+  const view = render(<Send />)
+  await waitFor(() => expect(syncBooks).toHaveBeenCalledTimes(1))
+  view.unmount()
+  render(<Send />)
+  await screen.findByText(/CrossPoint X3/)
+  expect(syncBooks).toHaveBeenCalledTimes(1)
+  finish({ sent: ['First.epub'], failed: [] })
+  await waitFor(() => expect(syncBooks).toHaveBeenCalledTimes(2))
+})
+
+it('restarts sync with current transfer preferences after they change', async () => {
+  loadDevicePrefs.mockReturnValue({ host: 'reader.local', folder: '/', optimize: false, quality: 85, syncBooks: true, syncCrossPaper: false })
+  render(<Send />)
+  await waitFor(() => expect(syncBooks).toHaveBeenCalledTimes(1))
+  fireEvent.click(screen.getByRole('switch', { name: 'Rename from book metadata' }))
+  await waitFor(() => expect(syncBooks).toHaveBeenCalledTimes(2))
+  expect(syncBooks.mock.calls[1][0].prefs.renameFromMetadata).toBe(true)
+})
+
+it('does not scan an old reader with a newly entered reader address', async () => {
+  loadDevicePrefs.mockReturnValue({ host: 'reader.local', folder: '/', optimize: false, quality: 85, syncBooks: true, syncCrossPaper: false })
+  render(<Send />)
+  await waitFor(() => expect(syncBooks).toHaveBeenCalledTimes(1))
+  syncBooks.mockClear()
+  connect.mockImplementation(() => new Promise(() => {}))
+  fireEvent.click(screen.getByRole('button', { name: 'reader.local' }))
+  fireEvent.change(screen.getByRole('textbox', { name: 'Reader address' }), { target: { value: 'other.local' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }))
+  await waitFor(() => expect(saveDevicePrefs).toHaveBeenLastCalledWith(expect.objectContaining({ host: 'other.local' })))
+  await new Promise(resolve => setTimeout(resolve, 0))
+  expect(syncBooks).not.toHaveBeenCalled()
+})
+
+it('includes hidden SD folders in the book sync listing', async () => {
+  loadDevicePrefs.mockReturnValue({ host: 'reader.local', folder: '/.Books', optimize: false, quality: 85, syncBooks: true, syncCrossPaper: false })
+  render(<Send />)
+  await waitFor(() => expect(syncBooks).toHaveBeenCalledTimes(1))
+  await syncBooks.mock.calls[0][0].listFiles('http://192.0.2.1', '/')
+  expect(listFiles).toHaveBeenCalledWith('http://192.0.2.1', '/', true)
+})
+
+it('syncs saved book preferences after a failed connection is retried', async () => {
+  loadDevicePrefs.mockReturnValue({ host: 'reader.local', folder: '/Books', optimize: false, quality: 85, syncBooks: true, syncCrossPaper: false })
+  connect.mockRejectedValueOnce(new Error('offline'))
+  render(<Send />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+  await waitFor(() => expect(syncBooks).toHaveBeenCalledTimes(1))
+  expect(syncBooks).toHaveBeenCalledWith(expect.objectContaining({ prefs: expect.objectContaining({ folder: '/Books', syncBooks: true }) }))
+})
+
+it('does not offer CrossPaper sync to a guest', () => {
+  render(<Send />)
+  fireEvent.click(screen.getByRole('switch', { name: 'Sync books' }))
+  expect(screen.queryByRole('switch', { name: 'Sync CrossPaper' })).toBeNull()
+})
 
 it('confirms deletion in the app even when WebView confirm returns false, then refreshes the list', async () => {
   const nativeConfirm = vi.spyOn(window, 'confirm').mockReturnValue(false)

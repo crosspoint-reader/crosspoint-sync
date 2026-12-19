@@ -22,7 +22,7 @@ async function baseUrl(host) {
 
 export async function connect(host) {
   const base = await baseUrl(host)
-  const res = await http(`${base}/api/status`, { signal: AbortSignal.timeout(6000) })
+  const res = await http(`${base}/api/status?plugin=crosspoint-sync`, { signal: AbortSignal.timeout(6000) })
   if (!res.ok) throw new Error(`${host} answered, but it doesn't look like a CrossPoint reader.`)
   return { base, status: await res.json() }
 }
@@ -35,7 +35,7 @@ export async function folders(base, path = '/') {
 
 // Reader settings shared by Send and Browse.
 const PREFS = 'crosspoint-device'
-const DEFAULTS = { host: DEFAULT_HOST, folder: '/', optimize: false, quality: DEFAULT_QUALITY, fixMetadata: false, renameFromMetadata: false }
+const DEFAULTS = { host: DEFAULT_HOST, folder: '/', optimize: false, quality: DEFAULT_QUALITY, fixMetadata: false, renameFromMetadata: false, syncBooks: false, syncCrossPaper: false }
 export function loadDevicePrefs() {
   try {
     return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(PREFS)) }
@@ -52,11 +52,11 @@ export function saveDevicePrefs(p) {
 }
 
 // File manager: the same endpoints CrossPoint's own web page uses.
-export async function listFiles(base, path = '/') {
+export async function listFiles(base, path = '/', includeHidden = false) {
   const res = await http(`${base}/api/files?path=${encodeURIComponent(path)}`, { signal: AbortSignal.timeout(10000) })
   if (!res.ok) throw new Error(`Couldn't open ${path}`)
   return (await res.json())
-    .filter((f) => !f.name.startsWith('.'))
+    .filter((f) => includeHidden || !f.name.startsWith('.'))
     .sort((a, b) => Number(b.isDirectory) - Number(a.isDirectory) || a.name.localeCompare(b.name, undefined, { numeric: true }))
 }
 
