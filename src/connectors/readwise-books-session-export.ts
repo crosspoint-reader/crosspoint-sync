@@ -13,7 +13,7 @@ type Book = Metadata & { id: number; status: string };
 type Payload = ReturnType<typeof closedSessions>[number] & { book_id: number };
 type Remote = Payload & { id: number };
 type State = 'pending' | 'uncertain' | 'sent' | 'held' | 'blocked' | 'rejected';
-type Row = { document: string; started_at: number; ended_at: number; state: State; payload: string };
+type Row = { document: string; started_at: number; ended_at: number; state: State; payload: string; source_documents: string };
 const validId = (id: number) => Number.isSafeInteger(id) && id > 0;
 export class AccessDenied extends Error {}
 class RateLimited extends Error {}
@@ -134,11 +134,12 @@ async function deliver(db: DB, user: number, row: Row, client: Client, current: 
       const document = resolveDocument(db, user, row.document);
       // Late pages can change a pending group during the lookup. Neither
       // adopt a remote ID nor send until the original group is still valid.
-      const unchanged = groupsFor(db, user, document).some(group => exact(p, { ...group, book_id: p.book_id }));
+      const unchanged = groupsFor(db, user, document).find(({ group }) => exact(p, { ...group, book_id: p.book_id }));
       if (!unchanged || Date.parse(p.started_at) !== row.started_at * 1000) {
         mark('blocked', 'Source session changed before delivery. Review required.', 'pending');
         return;
       }
+      retainSources(db, user, row, unchanged.sources);
       const conflict = db.prepare(`SELECT 1 FROM readwise_books_session_exports e
         LEFT JOIN document_aliases a ON a.user_id=e.user_id AND a.alias=e.document
         WHERE e.user_id=? AND e.state IN ('sent','uncertain','held')
@@ -182,10 +183,34 @@ async function deliver(db: DB, user: number, row: Row, client: Client, current: 
 
 function groupsFor(db: DB, user: number, document: string) {
   const ids = statsDocuments(db, user, document);
-  const pages = db.prepare(`SELECT page,total_pages,start_time,max(duration) duration FROM reader_history_pages
-    WHERE user_id=? AND document IN (${ids.map(() => '?')}) GROUP BY page,total_pages,start_time`)
-    .all(user, ...ids) as unknown as PageTimer[];
-  return closedSessions(pages, nowSeconds());
+  const pages = db.prepare(`SELECT page,total_pages,start_time,max(duration) duration,
+      json_group_array(DISTINCT document) sources FROM reader_history_pages
+    WHERE user_id=? AND document IN (${ids.map(() => '?')}) AND duration>0
+    GROUP BY page,total_pages,start_time ORDER BY start_time`)
+    .all(user, ...ids) as unknown as (PageTimer & { sources: string })[];
+  // Keep all contributing hashes, including duplicate timers collapsed by max().
+  let i = 0;
+  return closedSessions(pages, nowSeconds()).map(group => {
+    const sources = new Set<string>();
+    const end = Date.parse(group.ended_at) / 1000;
+    while (i < pages.length && pages[i].start_time < end) {
+      for (const hash of JSON.parse(pages[i++].sources)) sources.add(hash);
+    }
+    return { group, sources };
+  });
+}
+
+// A later merge can add contributors without changing the frozen payload.
+// Never forget a previous contributor when its document is unmerged.
+function retainSources(db: DB, user: number, row: Row, sources: Set<string>) {
+  const known: string[] = JSON.parse(row.source_documents);
+  const added = [...sources].filter(hash => hash !== row.document && !known.includes(hash));
+  if (!added.length) return;
+  db.prepare(`UPDATE readwise_books_session_exports SET source_documents=(
+    SELECT json_group_array(value) FROM (
+      SELECT value FROM json_each(source_documents) UNION SELECT value FROM json_each(?)
+    )) WHERE user_id=? AND document=? AND started_at=?`)
+    .run(JSON.stringify(added), user, row.document, row.started_at);
 }
 
 async function discover(db: DB, user: number, client: Client, cutoff: number, current: () => boolean) {
@@ -206,7 +231,7 @@ async function discover(db: DB, user: number, client: Client, cutoff: number, cu
     // been unmerged. Re-read after the asynchronous match lookup.
     const history = () => {
       const ids = JSON.stringify(statsDocuments(db, user, document));
-      return db.prepare(`SELECT document,started_at,ended_at,payload FROM readwise_books_session_exports
+      return db.prepare(`SELECT document,started_at,ended_at,payload,source_documents FROM readwise_books_session_exports
         WHERE user_id=? AND (document IN (SELECT value FROM json_each(?))
           OR EXISTS (SELECT 1 FROM json_each(source_documents) WHERE value IN (SELECT value FROM json_each(?))))
         ORDER BY started_at`).all(user, ids, ids) as unknown as Row[];
@@ -215,7 +240,7 @@ async function discover(db: DB, user: number, client: Client, cutoff: number, cu
     let first = 0;
     let groups = groupsFor(db, user, document);
     for (let i = 0; i < groups.length; i++) {
-      const group = groups[i];
+      const { group, sources } = groups[i];
       const start = Date.parse(group.started_at) / 1000;
       const end = Date.parse(group.ended_at) / 1000;
       while (first < frozen.length && frozen[first].ended_at <= start) first++;
@@ -223,6 +248,7 @@ async function discover(db: DB, user: number, client: Client, cutoff: number, cu
         for (let j = first; j < frozen.length && frozen[j].started_at < end; j++) {
           const old = frozen[j];
           if (old.ended_at <= start) continue;
+          retainSources(db, user, old, sources);
           const original: Payload = JSON.parse(String(old.payload));
           if (!exact(original, { ...group, book_id: original.book_id })) {
             db.prepare(`UPDATE readwise_books_session_exports SET changed_span=? WHERE user_id=? AND document=? AND started_at=?`)
@@ -257,11 +283,8 @@ async function discover(db: DB, user: number, client: Client, cutoff: number, cu
       }
       db.prepare(`INSERT OR IGNORE INTO readwise_books_session_exports
         (user_id,document,started_at,ended_at,payload,source_documents)
-        SELECT ?,?,?,?,?,json_group_array(DISTINCT p.document) FROM reader_history_pages p
-        JOIN document_aliases a ON a.user_id=p.user_id AND a.alias=p.document
-        WHERE p.user_id=? AND a.document=? AND a.merge_stats=1
-          AND p.start_time>=? AND p.start_time<? AND p.duration>0`)
-        .run(user, document, start, end, JSON.stringify({ ...group, book_id: id }), user, document, start, end);
+        VALUES(?,?,?,?,?,?)`)
+        .run(user, document, start, end, JSON.stringify({ ...group, book_id: id }), JSON.stringify([...sources]));
       if (--budget === 0) return;
     }
   }

@@ -29,4 +29,6 @@ Uploads use ebook progress and the Readwise profile time zone. They do not publi
 
 Importing an account archive turns off Books uploads and clears destination matches and unsent work. The server keeps evidence of possible remote writes to prevent duplicates. Verify your cutover before opting back in.
 
-Before rolling back to a server without Books support, disable uploads. If you need to erase local account data, use **Clear reading data** on a Books-aware version before downgrading. Older servers leave Books session times, progress, mappings and settings behind when clearing data while keeping the account. If you already cleared data on an older server, upgrade and repeat the clear before restoring any data. Clearing local data cannot remove sessions already sent to Readwise.
+Before rolling back to a server without Books support, disable uploads. Defer **Replace existing data** until you upgrade again. If you already replaced the library on an older server, export the current library and repeat Replace on a Books-aware server before re-enabling uploads. This clears stale mappings and pending deliveries.
+
+If you need to erase local account data, use **Clear reading data** on a Books-aware version before downgrading. Older servers leave Books session times, progress, mappings and settings behind when clearing data while keeping the account. If you already cleared data on an older server, upgrade and repeat the clear before restoring any data. Clearing local data cannot remove sessions already sent to Readwise.

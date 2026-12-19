@@ -446,3 +446,15 @@ it('surfaces connector search errors instead of returning an empty library', asy
   fetchMock.mockResolvedValueOnce(response({ books: [], error: 'Readwise Reader is rate limited; try again later' }))
   await expect(api.searchConnector(session('reader'), 'readwise-reader', 'Dawn')).rejects.toThrow('rate limited')
 })
+
+it('refreshes saved Books options even if the connector list falls back offline', async () => {
+  const s = session('reader')
+  const id = 'readwise-reader'
+  const options = { books_sessions_enabled: true, books_sessions_cutover: '2026-11-01T06:30:00.000Z' }
+  fetchMock.mockResolvedValueOnce(response({ connectors: [{ id, option_values: { books_sessions_enabled: false } }] }))
+    .mockResolvedValueOnce(response({ id, option_values: options }))
+    .mockRejectedValueOnce(new Error('offline'))
+  await api.connectors(s)
+  await api.setConnectorOptions(s, id, options)
+  expect((await api.connectors(s)).connectors[0].option_values).toEqual(options)
+})

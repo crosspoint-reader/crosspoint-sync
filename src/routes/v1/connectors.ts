@@ -159,6 +159,10 @@ export function credentialRequestIsSecure(c: Context<AppEnv>, trustProxy: boolea
     && c.req.header('x-forwarded-proto')?.split(',')[0].trim().toLowerCase() === 'https';
 }
 
+function booksRevision(db: DB, user: number) {
+  return db.prepare('SELECT revision FROM readwise_books_state WHERE user_id=?').get(user)?.revision;
+}
+
 function booksCutoverLocked(db: DB, user: number) {
   return !!db.prepare('SELECT 1 FROM readwise_books_session_exports WHERE user_id=?').get(user);
 }
@@ -578,12 +582,13 @@ export function connectorRoutes(
     if (id === null) {
       db.prepare('DELETE FROM readwise_books_matches WHERE user_id=? AND document=?').run(user, document);
     } else {
+      const before = booksRevision(db, user);
       const books = await booksClient(decryptCredential(account, db), transport).books(id).catch(() => []);
       if (!stillLinkedAs(db, account) || !books.some(b => b.id === id)) {
         return c.json({ code: 2003, message: 'Cannot verify access to this Readwise Books entry' }, 400);
       }
-      if (resolveDocument(db, user, raw) !== document) {
-        return c.json({ code: 2003, message: 'Document merged. Please retry the Books match.' }, 409);
+      if (booksRevision(db, user) !== before || resolveDocument(db, user, raw) !== document) {
+        return c.json({ code: 2003, message: 'Library or settings changed. Please retry the Books match.' }, 409);
       }
       db.prepare('INSERT OR REPLACE INTO readwise_books_matches(user_id,document,book_id,manual) VALUES(?,?,?,1)')
         .run(user, document, id);
@@ -604,7 +609,7 @@ export function connectorRoutes(
     if (conn.id === 'readwise-reader') {
       const account = getAccount(db, user.id, conn.id);
       if (!account) return c.json({ code: 2003, message: 'Reader connection changed.' }, 409);
-      const revision = () => db.prepare('SELECT revision FROM readwise_books_state WHERE user_id=?').get(user.id)?.revision;
+      const revision = () => booksRevision(db, user.id);
       const before = revision();
       const unchanged = () => stillLinkedAs(db, account) && before === revision();
       const enabled = body?.books_sessions_enabled;

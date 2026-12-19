@@ -451,3 +451,32 @@ it('keeps library-wide polling independent of Books requests', async () => {
   await f.poll();
   expect(f.mock.calls).toEqual([]);
 });
+
+it.each(['during preflight', 'after delivery'])('retains a source merged %s after it splits again', async when => {
+  const f = await fixture();
+  await f.enable(); f.page(1);
+  const join = () => {
+    f.page(1, 10, 1, otherDoc);
+    mergeDocuments(f.db, f.user, otherDoc, DOC, t);
+    f.mock.before = () => {};
+  };
+  if (when === 'during preflight') f.mock.before = join;
+  await f.run();
+  if (when === 'after delivery') { join(); await f.run(); }
+  expect(f.mock.posts).toHaveLength(1);
+  unmergeDocument(f.db, f.user, otherDoc);
+  f.db.prepare('INSERT INTO readwise_books_matches VALUES(?,?,2,1)').run(f.user, otherDoc);
+  f.mock.remote = [];
+  f.page(500, 10, 2, otherDoc);
+  await f.run();
+  expect(f.mock.posts.map(p => p.started_at)).toEqual([iso(1), iso(500)]);
+});
+
+it.each([true, false])('rejects a manual match verified across Replace (enabled %s)', async enabled => {
+  const f = await fixture();
+  if (enabled) await f.enable();
+  const archive = exportAccountData(f.db, f.user);
+  f.mock.verifyBook = () => importAccountData(f.db, f.user, archive, true);
+  expect((await f.manual(2)).status).toBe(409);
+  expect(f.db.prepare('SELECT * FROM readwise_books_matches').all()).toHaveLength(0);
+});

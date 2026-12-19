@@ -698,7 +698,18 @@ export const api = {
   microblogClippingPosts: (s) => call(s, '/api/v1/connectors/microblog/clipping-posts'),
   recreateMicroblogPost: (s, doc, target = 'original') => call(s, `/api/v1/connectors/microblog/clipping-posts/${encodeURIComponent(doc)}/recreate`, { method: 'POST', body: JSON.stringify({ target }) }),
   syncBook: (s, id, doc) => call(s, `/api/v1/connectors/${id}/sync/${doc}`, { method: 'POST' }),
-  setConnectorOptions: (s, id, options) => call(s, `/api/v1/connectors/${id}/options`, { method: 'PUT', body: JSON.stringify(options) }),
+  setConnectorOptions: async (s, id, options) => {
+    const version = sessionVersion
+    const result = await call(s, `/api/v1/connectors/${id}/options`, { method: 'PUT', body: JSON.stringify(options) })
+    // The following refresh may return the offline copy instead of throwing.
+    const list = version === sessionVersion && saved(s, '/api/v1/connectors')
+    const connector = list?.connectors?.find(c => c.id === id)
+    if (connector && result.option_values) {
+      connector.option_values = result.option_values
+      keep(`${OFFLINE}${s.username}@${s.server}/api/v1/connectors`, list)
+    }
+    return result
+  },
   beginLink: (s, id) => call(s, `/api/v1/connectors/${id}/link/begin`, { method: 'POST' }),
   // Browser sign-in (OAuth): the server holds PKCE; the app finishes it only when its app link catches the redirect.
   oauthBegin: (s, id, client) => call(s, `/api/v1/connectors/${id}/oauth/begin`, { method: 'POST', body: JSON.stringify({ client }) }),
