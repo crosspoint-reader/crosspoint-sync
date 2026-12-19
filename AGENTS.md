@@ -17,4 +17,6 @@
 - Push, open PRs or comment only when the human asks. Say what you didn't test.
 - Never run `npm version`: it pushes and publishes a release.
 - Keep PR descriptions short.
-- For reviews, and before a PR, follow `.agents/skills/review/SKILL.md`.
+- Before your own PR that changes code, have one fresh agent review it, once.
+  Give it the goal and the diff, not a checklist or your conclusions. It only
+  reads and starts no other agents. Reproduce a finding before you fix it.
