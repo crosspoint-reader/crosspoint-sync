@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { readwiseReaderConnector } from '../src/connectors/readwise-reader.js';
-import { epubPercentage, epubWordPercentage, epubXPathAtWords, redactEpub } from '../src/connectors/bookfusion-epub.js';
+import { epubPercentage, epubWordPercentage, epubXPathAtWords, redactEpub, saveEpubMap } from '../src/connectors/bookfusion-epub.js';
 import { buildZip } from '../src/kindle-zip.js';
 import { pollConnector } from '../src/connectors/fanin.js';
 import { drainQueue } from '../src/connectors/runner.js';
@@ -17,7 +17,7 @@ const EPUB_URL = 'https://bucket.s3.amazonaws.com/book.epub?signature=s';
 // The book measured in Reader: paragraphs of 61 words, except chapter 3's, which have two.
 const CHAPTERS = [40, 40, 200, 120, 20].map((count, c) => '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body>'
   + `<h1>Chapter ${c + 1}</h1>\n` + Array.from({ length: count }, (_, p) =>
-    `<p>C${c + 1}P${p}${(c === 1 ? ' <b><i>heron</i></b>' : ' heron').repeat(c === 2 ? 1 : 60)}</p>`).join('\n') + '</body></html>');
+    `<p>C${c + 1}P${p}${(c === 1 ? ' <b class="bold"><i>heron</i></b>' : ' heron').repeat(c === 2 ? 1 : 60)}</p>`).join('\n') + '</body></html>');
 const FILES: [string, string][] = [
   ['META-INF/container.xml', '<container><rootfiles><rootfile full-path="c.opf"/></rootfiles></container>'],
   ['c.opf', `<package><manifest>${CHAPTERS.map((_, i) => `<item id="c${i}" href="c${i}.xhtml"/>`).join('')}</manifest>`
@@ -243,10 +243,16 @@ it.each([true, false])('keeps a place the device sent while a download failed (s
   expect(f.db.prepare('SELECT device_id FROM progress WHERE user_id = ? ORDER BY updated_at DESC').get(f.id)).toEqual({ device_id: 'd1' });
 });
 
-it("stores Reader's place with the percentage readers use for it", async () => {
+it.each([false, true])("stores Reader's place with the percentage readers use for it (a map without sizes: %s)", async (old) => {
   const r = reader(0, '2026-11-01T00:00:00Z');
   r.doc.raw_source_url = EPUB_URL;
   const f = await app(r.http, r.cred.token);
+  const book = new Map(FILES.map(([name, data]) => [name, Buffer.from(data)]));
+  if (old) {
+    const map = redactEpub(book);
+    map.delete('sizes');
+    saveEpubMap({ db: f.db, userId: f.id }, 'readwise-reader', MATCH.externalId, map);
+  }
   const place = '/body/DocFragment[2]/body/p[30]/text()[1].0';
   const now = Math.floor(Date.now() / 1000);
   await f.app.request('/syncs/progress', { method: 'PUT', headers: f.headers, body: JSON.stringify({ document: DOC, progress: place, percentage: 0.6, device_id: 'd1' }) });
@@ -254,7 +260,7 @@ it("stores Reader's place with the percentage readers use for it", async () => {
   Object.assign(r.doc, { reading_progress: 0.6, updated_at: new Date().toISOString() });
   await pollConnector(f.db, f.id, 'readwise-reader', r.http, { document: DOC });
   const got = f.db.prepare("SELECT percentage, progress FROM progress WHERE device_id = 'readwise-reader'").get() as { percentage: number; progress: string };
-  expect(got.percentage).toBe(await epubPercentage(redactEpub(new Map(FILES.map(([name, data]) => [name, Buffer.from(data)]))), got.progress));
+  expect(got.percentage).toBe(await epubPercentage(book, got.progress));
   expect(nearestProgressSample(f.db, f.id, DOC, 0.6)?.progress).toBe(place);
   // Reader still holding that place is not news.
   f.db.prepare('UPDATE progress SET updated_at = ?').run(now - 3600);

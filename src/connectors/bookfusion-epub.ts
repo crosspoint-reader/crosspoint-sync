@@ -155,16 +155,19 @@ function xml(bytes: Buffer, xhtml = false): Element {
 
 const PACKAGE_ENTRY = /^META-INF\/|\.opf$/i;
 const MAP_UNUSED_DAYS = 30;
+const SIZES = 'sizes'; // the entry of a redacted map with the original bytes of each file
 
 /**
  * The book's structure without its content: chapter text becomes same-length filler
  * (astral characters stay astral, so UTF-16 and codepoint counts both survive),
  * comments and PIs are emptied, and only id attributes remain. Every position
  * lookup here depends only on tags, ids, and text lengths, so it resolves the same.
- * Each chapter also keeps its number of words, which Readwise Reader counts by.
+ * Each chapter also keeps its number of words, which Readwise Reader counts by, and
+ * its size, which readers weigh chapters by.
  */
 export function redactEpub(book: TextEpub): TextEpub {
   const out: TextEpub = new Map();
+  out.set(SIZES, Buffer.from(JSON.stringify(Object.fromEntries([...book].map(([path, data]) => [path, data?.length ?? MAX_XML])))));
   for (const [path, data] of book) {
     if (!data || PACKAGE_ENTRY.test(path)) { out.set(path, data); continue; }
     if (!/\.(?:x?html?|xml)$/i.test(path)) continue; // e.g. the NCX: never read
@@ -230,7 +233,7 @@ export async function withEpubMap<T>(
   download: () => Promise<TextEpub>, use: (epub: Epub) => Promise<T>
 ): Promise<T> {
   const stored = ctx && loadEpubMap(ctx, connectorId, externalId);
-  if (stored) {
+  if (stored?.has(SIZES)) {
     try { return await use(stored); } catch { /* rebuild from a fresh download below */ }
   }
   const map = redactEpub(await download());
@@ -286,7 +289,8 @@ async function withChapter<T>(
   });
   const html = xml(read(paths[index] || invalid('spine item missing from manifest')), true);
   const body = child(html, 'body');
-  const sizes = paths.map(path => (path && book.has(path) ? book.get(path)?.length ?? MAX_XML : 0));
+  const original = JSON.parse(book.get(SIZES)?.toString() ?? '{}') as Record<string, number>;
+  const sizes = paths.map(path => (path && book.has(path) ? original[path] ?? book.get(path)?.length ?? MAX_XML : 0));
   return resolve({ opf, spine, spineItems, index, html, body, sizes });
 }
 
