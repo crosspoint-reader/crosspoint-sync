@@ -3,7 +3,7 @@ import { Hono, type Context } from 'hono';
 import { withTransaction, type DB } from '../../db/db.js';
 import { kosyncError, type AppEnv } from '../../auth/middleware.js';
 import { secretsEnabled } from '../../crypto/secrets.js';
-import { KOSYNC_IDS, fetchTransport, getConnector, listConnectors } from '../../connectors/registry.js';
+import { KOSYNC_IDS, READWISE_IDS, fetchTransport, getConnector, listConnectors } from '../../connectors/registry.js';
 import { purgeConnector, queueDepth, queueErrors } from '../../connectors/queue.js';
 import { backfillConnector } from '../../connectors/fanout.js';
 import { pollConnector, jellyfinFirstSync, spotifyFirstSync } from '../../connectors/fanin.js';
@@ -261,7 +261,12 @@ export function connectorRoutes(
     } catch {
       return kosyncError(c, 403, 2003, 'Invalid request');
     }
-    const cred = (body as Record<string, unknown> | null)?.credential;
+    let cred = (body as Record<string, unknown> | null)?.credential;
+    // Readwise's services share one token, so a second one can be linked without entering it again.
+    if (cred === undefined && READWISE_IDS.includes(conn.id)) {
+      const linked = READWISE_IDS.map((id) => getAccount(db, userId, id)).find((a) => a?.status === 'ok');
+      if (linked) cred = decryptCredential(linked);
+    }
     if (typeof cred !== 'object' || cred === null) {
       return kosyncError(c, 403, 2003, 'Invalid request');
     }
@@ -281,6 +286,9 @@ export function connectorRoutes(
     const user = c.get('user');
     const first = !getAccount(db, user.id, conn.id);
     upsertAccount(db, user.id, conn.id, cred as Record<string, unknown>, result.accountLabel ?? null);
+    for (const id of READWISE_IDS.includes(conn.id) ? READWISE_IDS : []) {
+      if (id !== conn.id && getAccount(db, user.id, id)) upsertAccount(db, user.id, id, cred as Record<string, unknown>, result.accountLabel ?? null);
+    }
     if (conn.id === 'bookorbit') void importBookorbitStats(db, user.id, transport);
     if (first && conn.id === 'jellyfin') {
       jellyfinFirstSync(db, user.id, transport).catch((err) =>
@@ -619,6 +627,8 @@ export function connectorRoutes(
     withTransaction(db, () => {
       deleteAccount(db, user.id, conn.id);
       purgeConnector(db, user.id, conn.id);
+      // Switched off next to a service with the same account: the matches still fit when it's back on.
+      if (c.req.query('keep_matches')) return;
       db.prepare('DELETE FROM connector_matches WHERE user_id = ? AND connector_id = ?').run(
         user.id,
         conn.id

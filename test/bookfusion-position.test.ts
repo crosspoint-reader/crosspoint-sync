@@ -819,7 +819,7 @@ describe('BookFusion stored position maps', () => {
       expect(await bookfusionConnector.push({ access_token: 't' }, match, ev, first.http, { db, userId: 1 })).toEqual({ ok: true });
       expect(first.calls.filter(c => c.url.endsWith('/download'))).toHaveLength(1);
       expect(gunzipSync(Buffer.from((db.prepare('SELECT map FROM epub_maps').get() as { map: Uint8Array }).map)).toString())
-        .not.toContain(Buffer.from('bold').toString('base64'));
+        .not.toMatch(new RegExp(`${Buffer.from('bold').toString('base64')}|"sizes"`));
       clearBookFusionEpubCache();
       const second = transport();
       expect(await bookfusionConnector.push({ access_token: 't' }, match, ev, second.http, { db, userId: 1 })).toEqual({ ok: true });

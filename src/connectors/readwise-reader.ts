@@ -3,7 +3,7 @@ import { ConnectorOperationError } from './types.js';
 import { noteWithCrossPaperCredit } from '../models/crosspaper-attribution.js';
 import { decideMatch, extractTitleAuthor, normalizeText, type Candidate } from './matching.js';
 import { postHighlight } from './readwise.js';
-import { getMatchSnapshot, latestProgress, setMatchSnapshot } from './store.js';
+import { documentMeta, getMatch, getMatchSnapshot, latestProgress, setMatchSnapshot } from './store.js';
 import type {
   Connector,
   ConnectorContext,
@@ -316,6 +316,22 @@ async function inReaderEpub<T>(
       user_id: ctx?.userId, external_id: doc.id, error: err instanceof Error ? err.message : 'unknown' }));
     return null;
   }
+}
+
+/** The percentages Reader has for places (XPaths) in a book, or null when it has no copy to find them in. */
+export async function readerPercentages(
+  cred: Credential, document: string, places: string[], http: HttpTransport, ctx: ConnectorContext
+): Promise<number[] | null> {
+  const id = getMatch(ctx.db, ctx.userId, 'readwise-reader', document)?.external_id ?? (await match(cred, documentMeta(ctx.db, ctx.userId, document), http))?.externalId;
+  if (!id) return null;
+  const token = tokenOf(cred);
+  if (rateLimited(token)) throw new ConnectorOperationError('Readwise Reader is rate limited; try again later', true);
+  const res = await http(`${BASE}/list/?id=${encodeURIComponent(id)}&withHtmlContent=false&withRawSourceUrl=true`,
+    { method: 'GET', headers: authHeaders(token) });
+  noteRateLimit(token, res.status);
+  if (res.status !== 200) throw new ConnectorOperationError(`Readwise Reader request failed (${res.status})`, res.status === 429 || res.status >= 500);
+  const copy = ((await res.json()) as ReaderList).results?.[0];
+  return copy ? inReaderEpub(token, copy, http, ctx, (epub) => Promise.all(places.map((place) => epubWordPercentage(epub, place)))) : null;
 }
 
 /** Include archived documents so rereads can still be matched. */

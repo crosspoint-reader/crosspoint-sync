@@ -155,6 +155,7 @@ function xml(bytes: Buffer, xhtml = false): Element {
 
 const PACKAGE_ENTRY = /^META-INF\/|\.opf$/i;
 const MAP_UNUSED_DAYS = 30;
+const SIZES = 'sizes'; // the entry of a redacted map with the original bytes of each file
 
 /**
  * The book's structure without its content: chapter text becomes same-length filler
@@ -230,10 +231,13 @@ export async function withEpubMap<T>(
   download: () => Promise<TextEpub>, use: (epub: Epub) => Promise<T>
 ): Promise<T> {
   const stored = ctx && loadEpubMap(ctx, connectorId, externalId);
-  if (stored) {
+  const sized = connectorId === 'readwise-reader'; // only Reader needs percentages from the map
+  if (stored && (!sized || stored.has(SIZES))) {
     try { return await use(stored); } catch { /* rebuild from a fresh download below */ }
   }
-  const map = redactEpub(await download());
+  const book = await download();
+  const map = redactEpub(book);
+  if (sized) map.set(SIZES, Buffer.from(JSON.stringify(Object.fromEntries([...book].map(([path, data]) => [path, data?.length ?? MAX_XML])))));
   if (ctx) saveEpubMap(ctx, connectorId, externalId, map);
   return use(map);
 }
@@ -286,7 +290,8 @@ async function withChapter<T>(
   });
   const html = xml(read(paths[index] || invalid('spine item missing from manifest')), true);
   const body = child(html, 'body');
-  const sizes = paths.map(path => (path && book.has(path) ? book.get(path)?.length ?? MAX_XML : 0));
+  const original = JSON.parse(book.get(SIZES)?.toString() ?? '{}') as Record<string, number>;
+  const sizes = paths.map(path => (path && book.has(path) ? original[path] ?? book.get(path)?.length ?? MAX_XML : 0));
   return resolve({ opf, spine, spineItems, index, html, body, sizes });
 }
 
