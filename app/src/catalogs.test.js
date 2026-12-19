@@ -101,6 +101,25 @@ it('keeps an optimized download shared until the upload finishes', async () => {
   expect(await Promise.all([first, second])).toEqual(['book.epub', 'book.epub'])
 })
 
+it('does not restore a deleted download alias or share its old transfer with a replacement', async () => {
+  const transferPrefs = { ...prefs, optimize: false }
+  const finishes = []
+  invoke.mockImplementation(async command => command === 'send_download'
+    ? new Promise(resolve => { finishes.push(resolve) })
+    : undefined)
+  const old = sendDownload('book.epub', transferPrefs)
+  await vi.waitFor(() => expect(finishes).toHaveLength(1))
+  await removeDownload('book.epub')
+  const replacement = sendDownload('book.epub', transferPrefs)
+  await vi.waitFor(() => expect(finishes).toHaveLength(2))
+  finishes[0]('Old title.epub')
+  await old
+  expect(JSON.parse(localStorage.getItem(`crosspoint-book-sync:${prefs.host}`))?.['manual:book.epub']).toBeUndefined()
+  finishes[1]('New title.epub')
+  await replacement
+  expect(JSON.parse(localStorage.getItem(`crosspoint-book-sync:${prefs.host}`))['manual:book.epub']).toEqual(expect.objectContaining({ name: 'New title.epub' }))
+})
+
 it('clears a manual filename alias when its download is removed', async () => {
   await sendDownload('book.epub', { ...prefs, optimize: false })
   const other = { ...prefs, host: 'another-reader.local', optimize: false }
