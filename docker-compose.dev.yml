@@ -14,6 +14,11 @@ services:
       REGISTRATION_DISABLED: "false"
       # Set Listen Address so the service is accessible from outside the container
       LISTEN_ADDRESS: "::"
+      # Speech-to-text for word-level Audiobookshelf sync: any self-hosted
+      # OpenAI-compatible Whisper endpoint.
+      ASR_URL: "${ASR_URL:-}"
+      ASR_API_KEY: "${ASR_API_KEY:-}"
+      ASR_MODEL: "${ASR_MODEL:-}"
       # Behind an HTTPS reverse proxy: block direct access to port 8080,
       # then uncomment this. See README.md for Caddy setup.
       # TRUST_PROXY: "true"

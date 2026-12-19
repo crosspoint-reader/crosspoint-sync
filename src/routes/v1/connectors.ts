@@ -8,6 +8,7 @@ import { purgeConnector, queueDepth, queueErrors } from '../../connectors/queue.
 import { backfillConnector } from '../../connectors/fanout.js';
 import { pollConnector, jellyfinFirstSync, spotifyFirstSync } from '../../connectors/fanin.js';
 import { resolveMatch } from '../../connectors/runner.js';
+import { enqueueAlignment } from '../../connectors/abs-align.js';
 import { absTracks } from '../../connectors/audiobookshelf.js';
 import { kosyncAccountKey } from '../../connectors/kosync.js';
 import { CLIENT_ID_RE, CLIENT_ID_REJECTED, playWhenDeviceAppears, spotifyPlan, spotifyResume, spotifyTracks } from '../../connectors/spotify.js';
@@ -668,7 +669,7 @@ export function connectorRoutes(
     return {
       user, document, account, cred: decryptCredential(account, db), externalId,
       readerPct: latestPercentage(db, user.id, document),
-      anchor: externalId ? getMatchAnchor(db, user.id, 'spotify', externalId) : null,
+      anchor: externalId ? getMatchAnchor(db, user.id, 'spotify', document) : null,
     };
   }
 
@@ -834,7 +835,7 @@ export function connectorRoutes(
     return {
       user, document, account, cred: decryptCredential(account, db), externalId,
       readerPct: latestPercentage(db, user.id, document),
-      anchor: externalId ? getMatchAnchor(db, user.id, 'audiobookshelf', externalId) : null,
+      anchor: externalId ? getMatchAnchor(db, user.id, 'audiobookshelf', document) : null,
     };
   }
 
@@ -1058,6 +1059,7 @@ export function connectorRoutes(
       },
       'manual'
     );
+    enqueueAlignment(db, user.id, conn.id, externalId, document);
     // A manual pick also teaches us the book's title/author (if we lacked it),
     // so metadata-less syncs and other connectors benefit.
     backfillDocumentMeta(db, user.id, document, title, author);
