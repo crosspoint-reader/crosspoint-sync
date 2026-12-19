@@ -277,3 +277,20 @@ it('waits for the book instead of keeping a plain percentage when its download f
   await readwiseReaderConnector.push(r.cred, MATCH, ev, http, ctx);
   expect(r.doc.reading_progress).toBeCloseTo(0.35824, 4);
 });
+
+it.each(['reader', 'device'])('uses the newest place when the %s moved on during the download of a pull', async (who) => {
+  const now = Math.floor(Date.now() / 1000);
+  const r = reader(0.5, '2026-11-01T00:00:00Z'); // in chapter 4
+  r.doc.raw_source_url = EPUB_URL;
+  const f = await app(r.http, r.cred.token);
+  const device = (chapter: number, percentage: number, updatedAt: number) => upsertProgress(f.db, { userId: f.id, document: DOC, deviceId: 'd1',
+    device: 'X4', percentage, progress: `/body/DocFragment[${chapter}]/body/p[9]`, position: null, metadata: null, updatedAt });
+  device(3, 0.37, now - 3600);
+  await pollConnector(f.db, f.id, 'readwise-reader', async (url, init) => {
+    if (url === EPUB_URL && who === 'device') device(5, 0.95, now - 5);
+    else if (url === EPUB_URL) Object.assign(r.doc, { reading_progress: 0.95, updated_at: new Date().toISOString() });
+    return r.http(url, init);
+  }, { document: DOC, firstContact: true });
+  const latest = f.db.prepare('SELECT progress FROM progress WHERE user_id = ? ORDER BY updated_at DESC').get(f.id) as { progress: string };
+  expect(latest.progress).toMatch('/body/DocFragment[5]/');
+});

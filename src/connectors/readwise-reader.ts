@@ -357,11 +357,15 @@ async function pullProgress(
   if (sinceMs && updatedAtMs <= sinceMs) return null;
   const finished = pct >= 0.98;
   const ours = ctx?.document ? latestProgress(ctx.db, ctx.userId, ctx.document) : null;
-  const found = finished ? null : await inReaderEpub(token, doc, http, ctx, async epub => {
+  let downloaded = false;
+  const download: HttpTransport = (url, init) => { downloaded = true; return http(url, init); };
+  const found = finished ? null : await inReaderEpub(token, doc, download, ctx, async epub => {
     const progress = await epubXPathAtWords(epub, pct);
     return { progress, percentage: await epubPercentage(epub, progress),
       ours: ours && await epubWordPercentage(epub, ours.progress).catch(() => null) };
   });
+  // Either side may have moved on during the download, so start again now that the book is here.
+  if (downloaded && found) return pullProgress(cred, match, http, sinceMs, ctx);
   if (ours && found?.ours != null && (Math.abs(pct - found.ours) < SAME_PAGE ||
       (pct < found.ours && updatedAtMs <= ours.updated_at * 1000))) return null;
   // The device may have synced during the download; a plain percentage has no time to compare later.
