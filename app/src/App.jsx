@@ -561,7 +561,7 @@ function Home({ session, onSession, onLogout, theme }) {
   }, [pulling])
 
   let page
-  if (route === 'settings') page = id && id !== 'goals' ? <Matches session={session} id={id} /> : <Settings session={session} theme={theme} onSession={onSession} onLogout={onLogout} focusGoals={id === 'goals'} />
+  if (route === 'settings') page = id && id !== 'goals' ? <Matches key={id} session={session} id={id} /> : <Settings session={session} theme={theme} onSession={onSession} onLogout={onLogout} focusGoals={id === 'goals'} />
   else if (route === 'send' && isApp) page = <Send tab={id ?? ''} />
   else if (route === 'crosspaper' && !isApp) page = (
     <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
