@@ -506,11 +506,15 @@ async function wordStarts(map: Epub): Promise<number[]> {
   return starts;
 }
 
+/** The visible codepoints in a chapter, which offsets from epubPlace count. */
+const visibleLength = (map: Epub, index: number) =>
+  withChapter(map, () => index, ({ body }) => Array.from(visibleText(body).join('')).length);
+
 /** How far into the book an XPath is for Readwise Reader, where chapters count by their number of words. */
 export async function epubWordPercentage(map: Epub, xpath: string): Promise<number> {
-  const { chapter_index: index, page_position_in_book: position } = await epubPosition(map, xpath);
+  const { spine: index, offset } = await epubPlace(map, xpath);
   const starts = await wordStarts(map);
-  const inChapter = position * (starts.length - 1) - index;
+  const inChapter = offset / (await visibleLength(map, index) || 1);
   const percentage = (starts[index] + inChapter * (starts[index + 1] - starts[index])) / starts.at(-1)!;
   return Number.isFinite(percentage) ? percentage : invalid('EPUB has no text');
 }
@@ -521,8 +525,7 @@ export async function epubXPathAtWords(map: Epub, percentage: number): Promise<s
   const at = percentage * starts.at(-1)!;
   // The margin keeps a rounded chapter start out of the chapter before it.
   const index = starts.slice(0, -1).filter(start => start <= at + 0.01).length - 1;
-  const length = await withChapter(map, () => index, ({ body }) => Array.from(visibleText(body).join('')).length);
-  const start = Math.floor(Math.max(0, at - starts[index]) / (starts[index + 1] - starts[index]) * length);
+  const start = Math.floor(Math.max(0, at - starts[index]) / (starts[index + 1] - starts[index]) * await visibleLength(map, index));
   return epubXPath(map, (await epubRangeCfi(map, index, start, start + 1)).cfi);
 }
 

@@ -369,7 +369,8 @@ async function push(
   m: Match,
   ev: OutboundEvent,
   http: HttpTransport,
-  ctx?: ConnectorContext
+  ctx?: ConnectorContext,
+  placed?: number
 ): Promise<PushResult> {
   if (!shouldPush(ev)) return { ok: true };
   if (ev.kind === 'highlight') return pushHighlight(tokenOf(cred), m, ev, http);
@@ -402,8 +403,12 @@ async function push(
     return { ok: true, note: 'Readwise Reader does not support updating PDF reading progress.' };
   }
   const { progress } = ev;
-  const percentage = (ev.kind === 'progress' && progress?.startsWith('/body')
-    ? await inReaderEpub(token, doc, http, ctx, epub => epubWordPercentage(epub, progress)) : null) ?? ev.percentage;
+  let downloaded = false;
+  const download: HttpTransport = (url, init) => { downloaded = true; return http(url, init); };
+  const percentage = placed ?? (ev.kind === 'progress' && progress?.startsWith('/body')
+    ? await inReaderEpub(token, doc, download, ctx, epub => epubWordPercentage(epub, progress)) : null) ?? ev.percentage;
+  // Someone may have read on in Reader during the download, so check again before writing.
+  if (downloaded) return push(cred, m, ev, http, ctx, percentage);
   const update = { id: m.externalId,
     ...(doc.category !== 'pdf' ? { reading_progress: percentage } : {}),
     ...(ev.kind === 'finished' ? { location: 'archive', seen: true } : {}),

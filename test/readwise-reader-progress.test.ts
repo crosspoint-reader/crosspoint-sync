@@ -141,6 +141,16 @@ it('counts a position as Reader does, by the words of each chapter', async () =>
   expect(await epubXPathAtWords(map, await epubWordPercentage(map, place))).toBe(place);
 });
 
+it('ignores text a chapter does not show', async () => {
+  const hidden = `<body><style>${'x'.repeat(5000)}</style><p>A picture.</p>`;
+  const map = (body: string) => redactEpub(new Map(FILES.map(([name, data]) =>
+    [name, Buffer.from(name === 'c3.xhtml' ? data.replace('<body>', body) : data)])));
+  const place = '/body/DocFragment[4]/body/p[60]/text()[1].100';
+  const at = await epubWordPercentage(map(hidden), place);
+  expect(at).toBeCloseTo(await epubWordPercentage(map('<body><p>A picture.</p>'), place), 10);
+  expect(await epubXPathAtWords(map(hidden), at)).toBe(place);
+});
+
 it('opens Reader and the device at the same place in the book', async () => {
   const r = reader(0, '2026-11-01T00:00:00Z');
   r.doc.raw_source_url = EPUB_URL;
@@ -188,4 +198,17 @@ it('leaves the device where it is when Reader only opened the book, or was read 
   expect(await readwiseReaderConnector.pullProgress!(r.cred, MATCH, r.http, 0, ctx)).toMatchObject({ percentage: 0.2 });
   at(now + 60); // the device read on after that
   expect(await readwiseReaderConnector.pullProgress!(r.cred, MATCH, r.http, 0, ctx)).toBeNull();
+});
+
+it('keeps a place read in Reader while its book was downloading', async () => {
+  const r = reader(0.1, '2026-11-01T00:00:00Z');
+  r.doc.raw_source_url = EPUB_URL;
+  const f = await app(r.http, r.cred.token);
+  const http: HttpTransport = async (url, init) => {
+    if (url === EPUB_URL) Object.assign(r.doc, { reading_progress: 0.9, updated_at: new Date().toISOString() });
+    return r.http(url, init);
+  };
+  const ev = { kind: 'progress' as const, document: DOC, percentage: 0.5, progress: '/body/DocFragment[3]/body/h1', timestamp: Math.floor(Date.now() / 1000) - 60 };
+  expect(await readwiseReaderConnector.push(r.cred, MATCH, ev, http, { db: f.db, userId: f.id, document: DOC })).toMatchObject({ note: expect.stringMatching(/Newer Reader/) });
+  expect(r.doc.reading_progress).toBe(0.9);
 });
