@@ -227,7 +227,15 @@ export async function processRow(db: DB, row: QueueRow, http: HttpTransport): Pr
   const cred = decryptCredential(account, db);
   try {
     const result = match
-      ? await connector.push(cred, match, ev, http, { db, userId: row.user_id, document: row.document })
+      ? await connector.push(cred, match, ev, http, {
+          db, userId: row.user_id, document: row.document,
+          canPush: () => {
+            const current = getAccount(db, row.user_id, row.connector_id);
+            return !!current?.enabled && current.status !== 'needs_reauth' && current.cred_enc === account.cred_enc &&
+              readyRow(db, row.id)?.payload === row.payload &&
+              getMatch(db, row.user_id, row.connector_id, row.document)?.external_id === match.externalId;
+          },
+        })
       : unmatchedNow(db, row, account.cred_enc)
         ? await connector.pushUnmatched?.(cred, documentMeta(db, row.user_id, row.document), ev, http)
         : null;

@@ -105,18 +105,41 @@ function missing(session: Session, sent: BooksSession[]): Session {
   return { started_at, ended_at: session.ended_at, seconds: Math.min(seconds, session.ended_at - started_at) };
 }
 
+// A paused session gives only a total. Fully timed spans inside it prove
+// a minimum amount of reading, even if they are separated by a break.
+function coalesce(sessions: Session[]): Session[] {
+  const spans: Session[] = [];
+  let measured = 0;
+  let through = 0;
+  for (const s of sessions) {
+    const last = spans.at(-1);
+    const full = s.seconds === s.ended_at - s.started_at;
+    if (!last || s.started_at >= last.ended_at) {
+      spans.push({ ...s });
+      measured = full ? s.seconds : 0;
+      through = full ? s.ended_at : s.started_at;
+      continue;
+    }
+    if (full) {
+      measured += Math.max(0, s.ended_at - Math.max(through, s.started_at));
+      through = Math.max(through, s.ended_at);
+    }
+    const overlap = Math.min(last.ended_at, s.ended_at) - s.started_at;
+    last.seconds = Math.max(measured, last.seconds, s.seconds, last.seconds + s.seconds - overlap);
+    last.ended_at = Math.max(last.ended_at, s.ended_at);
+  }
+  return spans;
+}
+
 /** Closes breaks under 10 minutes, and leaves out what stays under a minute. */
 function grouped(sessions: Session[]): Session[] {
   const groups: Session[] = [];
-  for (const s of sessions) {
+  for (const s of coalesce(sessions)) {
     const last = groups.at(-1);
     if (last && s.started_at - last.ended_at < SESSION_GAP) {
-      // A page timer can overlap another timer or a firmware session. Count
-      // shared time once, without filling a break elsewhere in the group.
-      const overlap = Math.max(0, Math.min(last.ended_at, s.ended_at) - s.started_at);
-      last.seconds = Math.max(last.seconds, s.seconds, last.seconds + s.seconds - overlap);
-      last.ended_at = Math.max(last.ended_at, s.ended_at);
-    } else groups.push({ ...s });
+      last.seconds += s.seconds;
+      last.ended_at = s.ended_at;
+    } else groups.push(s);
   }
   return groups.filter((g) => g.seconds >= 60);
 }
@@ -185,29 +208,33 @@ async function push(cred: Credential, m: Match, ev: OutboundEvent, http: HttpTra
 
   const sent: BooksSession[] = await list(cred, http,
     `/sessions?book_ids=${encodeURIComponent(m.externalId)}&include_deleted=true&limit=${PAGE}`);
-  const unsent = grouped(sessions.map((s) => missing(s, sent)).filter((s) => s.seconds > 0));
+  // Trimming can move a session past the start of the next one.
+  const unsent = grouped(sessions.map((s) => missing(s, sent)).filter((s) => s.seconds > 0)
+    .sort((a, b) => a.started_at - b.started_at));
   if (!unsent.length) return { ok: true };
   // Only the positions around these sessions matter.
   const first = log.filter((p) => p.at <= unsent[0].started_at).length - 1;
   const last = log.findIndex((p) => p.at >= unsent.at(-1)!.ended_at);
   const places = await inReadwise(cred, log.slice(Math.max(0, first), last < 0 ? undefined : last + 1), http, ctx, document);
-  const publish = connectorOptions(db, userId, readwiseBooksConnector).feed === true;
+  const weights = coalesce(sessions);
   const items = unsent.map((s) => {
-    const end = placeAt(places, sessions, s.ended_at);
+    const end = placeAt(places, weights, s.ended_at);
     return {
       book_id: Number(m.externalId),
       started_at: new Date(s.started_at * 1000).toISOString(),
       ended_at: new Date(s.ended_at * 1000).toISOString(),
       paused_seconds: s.ended_at - s.started_at - s.seconds,
       format: 'ebook',
-      percent_at_start: Math.min(placeAt(places, sessions, s.started_at), end),
+      percent_at_start: Math.min(placeAt(places, weights, s.started_at), end),
       percent_at_end: end,
       device: { type: 'E-Reader' },
-      publish_to_feed: publish,
     };
   });
   for (let i = 0; i < items.length; i += MAX_ITEMS) {
-    const { results } = await request(cred, http, '/sessions', items.slice(i, i + MAX_ITEMS));
+    if (ctx.canPush && !ctx.canPush()) return { ok: true };
+    const publish = connectorOptions(db, userId, readwiseBooksConnector).feed === true;
+    const batch = items.slice(i, i + MAX_ITEMS).map(item => ({ ...item, publish_to_feed: publish }));
+    const { results } = await request(cred, http, '/sessions', batch);
     const failed = results.find((r: any) => r.status === 'error');
     if (failed) return { ok: false, retryable: false, error: failed.error?.message ?? 'session refused' };
   }
