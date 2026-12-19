@@ -10,6 +10,7 @@ import type { Connector, OutboundEvent } from './types.js';
 import { combineBookStats, HISTORY_DEVICE, type BookStatsSnapshot } from '../models/stats.js';
 import { resolveDocument, statsDocuments } from '../models/merge.js';
 import { scheduleMicroblogClippings } from './microblog-clippings.js';
+import { booksSessions } from './readwise-books.js';
 import { sourceFromClipping } from '../models/crosspaper-attribution.js';
 
 /**
@@ -76,6 +77,11 @@ function fanOut(
 /** Status events carry no snapshot: a delayed delivery reconciles the current local state. */
 export function fanOutStatus(db: DB, userId: number, document: string, timestamp: number): void {
   fanOut(db, userId, { kind: 'status', document, timestamp });
+}
+
+/** A book has new measured sessions. The event carries none: a push compares them all with the service's. */
+export function fanOutSessions(db: DB, userId: number, document: string): void {
+  if (booksSessions(db, userId, document).length) fanOut(db, userId, { kind: 'session', document, timestamp: nowSeconds() });
 }
 
 export function fanOutProgress(
@@ -356,6 +362,16 @@ export function backfillConnector(db: DB, userId: number, connectorId: string, d
         position,
         timestamp: r.updated_at,
       });
+      queued++;
+    }
+  }
+
+  if (carriesFor(db, userId, conn, 'session')) {
+    const read = db.prepare('SELECT DISTINCT document FROM reading_sessions WHERE user_id = ?').all(userId) as { document: string }[];
+    for (const d of new Set(read.map((r) => resolveDocument(db, userId, r.document)))) {
+      const last = booksSessions(db, userId, d).at(-1);
+      if ((document && d !== document) || !last || !isAttemptable(db, userId, conn, d)) continue;
+      enqueue(db, userId, connectorId, { kind: 'session', document: d, timestamp: last.ended_at });
       queued++;
     }
   }

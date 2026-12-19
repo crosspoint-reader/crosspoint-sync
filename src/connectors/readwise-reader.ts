@@ -1,8 +1,9 @@
+import { cachedEpub, epubWordPercentage, epubXPathAtWords, withEpubMap, type Epub } from './bookfusion-epub.js';
 import { ConnectorOperationError } from './types.js';
 import { noteWithCrossPaperCredit } from '../models/crosspaper-attribution.js';
 import { decideMatch, extractTitleAuthor, normalizeText, type Candidate } from './matching.js';
 import { postHighlight } from './readwise.js';
-import { getMatchSnapshot, setMatchSnapshot } from './store.js';
+import { getMatchSnapshot, latestProgress, setMatchSnapshot } from './store.js';
 import type {
   Connector,
   ConnectorContext,
@@ -64,6 +65,7 @@ interface ReaderDoc {
   category?: string;
   reading_progress?: number;
   updated_at?: string;
+  raw_source_url?: string | null;
 }
 interface ReaderList {
   results?: ReaderDoc[];
@@ -77,6 +79,8 @@ interface ReaderList {
 // `at`: when the position was read (ms), so an older queued event can't write over it.
 interface ProgressSnapshot { progress: number; at?: number }
 const SAME_PROGRESS = 0.0005;
+// Opening a book at our place saves one this close to it, which isn't reading on.
+const SAME_PAGE = 0.005;
 function knownProgress(ctx: ConnectorContext | undefined, m: Match): ProgressSnapshot | null {
   const snap = ctx ? getMatchSnapshot<ProgressSnapshot>(ctx.db, ctx.userId, 'readwise-reader', m.externalId) : null;
   return typeof snap?.progress === 'number' ? snap : null;
@@ -288,6 +292,45 @@ async function match(cred: Credential, doc: DocumentMeta, http: HttpTransport): 
   };
 }
 
+/**
+ * Look up a position in Reader's copy of the book, since the same percentage is another place there.
+ * Null when Reader can't share the book or the position isn't in it: the plain percentage is used.
+ */
+async function inReaderEpub<T>(
+  token: string, doc: ReaderDoc, http: HttpTransport, ctx: ConnectorContext | undefined, use: (epub: Epub) => Promise<T>
+): Promise<T | null> {
+  if (doc.category !== BOOK_CATEGORY || !doc.raw_source_url) return null;
+  try {
+    const url = new URL(doc.raw_source_url);
+    // The link comes from Readwise and is signed; it never gets the account's token.
+    if (url.protocol !== 'https:' || !url.hostname.endsWith('.amazonaws.com')) throw new Error('unsupported EPUB download host');
+    return await withEpubMap(ctx, 'readwise-reader', doc.id, () => cachedEpub(['readwise-reader', token, doc.id], async (signal) => {
+      const res = await http(url.href, { method: 'GET', signal, redirect: 'error' });
+      if (res.status !== 200) throw new Error(`EPUB download failed (${res.status})`);
+      return res;
+    }), use);
+  } catch (err) {
+    console.error(JSON.stringify({ msg: 'readwise reader position not placed', connector: 'readwise-reader',
+      user_id: ctx?.userId, external_id: doc.id, error: err instanceof Error ? err.message : 'unknown' }));
+    return null;
+  }
+}
+
+/** The percentages Reader has for places (XPaths) in a book, or null when it has no copy to find them in. */
+export async function readerPercentages(
+  cred: Credential, doc: DocumentMeta, places: string[], http: HttpTransport, ctx: ConnectorContext
+): Promise<number[] | null> {
+  const found = await match(cred, doc, http);
+  if (!found) return null;
+  const token = tokenOf(cred);
+  const res = await http(`${BASE}/list/?id=${encodeURIComponent(found.externalId)}&withHtmlContent=false&withRawSourceUrl=true`,
+    { method: 'GET', headers: authHeaders(token) });
+  noteRateLimit(token, res.status);
+  if (res.status !== 200) throw new ConnectorOperationError(`Readwise Reader request failed (${res.status})`, res.status === 429 || res.status >= 500);
+  const copy = ((await res.json()) as ReaderList).results?.[0];
+  return copy ? inReaderEpub(token, copy, http, ctx, (epub) => Promise.all(places.map((place) => epubWordPercentage(epub, place)))) : null;
+}
+
 /** Include archived documents so rereads can still be matched. */
 async function listCurrentlyReading(cred: Credential, http: HttpTransport): Promise<ExternalBook[]> {
   const pool = await candidatePool(tokenOf(cred), http);
@@ -297,9 +340,8 @@ async function listCurrentlyReading(cred: Credential, http: HttpTransport): Prom
 /**
  * Fan-in: pull the current Readwise reading position for a matched document, so
  * a half-read-in-Readwise article resumes on the device. Readwise exposes only a
- * 0–1 `reading_progress` (no KOReader xpath), so we return the percentage; the
- * exact-line seek is best-effort (crosspoint-sync fills a position from a prior
- * device sample when it has one).
+ * 0–1 `reading_progress` (no KOReader xpath), so we look the place up in its EPUB,
+ * or return just the percentage when that isn't possible.
  */
 async function pullProgress(
   cred: Credential,
@@ -311,14 +353,12 @@ async function pullProgress(
   const token = tokenOf(cred);
   if (rateLimited(token)) throw new ConnectorOperationError('Readwise Reader is rate limited; try again later', true);
   const res = await http(
-    `${BASE}/list/?id=${encodeURIComponent(match.externalId)}&withHtmlContent=false`,
+    `${BASE}/list/?id=${encodeURIComponent(match.externalId)}&withHtmlContent=false&withRawSourceUrl=true`,
     { method: 'GET', headers: authHeaders(token) }
   );
   noteRateLimit(token, res.status);
   if (res.status !== 200) throw new ConnectorOperationError(`Readwise Reader request failed (${res.status})`, res.status === 429 || res.status >= 500, res.status === 401 || res.status === 403);
-  const body = (await res.json()) as {
-    results?: { reading_progress?: number; updated_at?: string }[];
-  };
+  const body = (await res.json()) as ReaderList;
   const doc = body.results?.[0];
   if (!doc || typeof doc.reading_progress !== 'number' || !Number.isFinite(doc.reading_progress)) return null;
   const pct = Math.max(0, Math.min(1, doc.reading_progress));
@@ -328,7 +368,15 @@ async function pullProgress(
   const parsed = doc.updated_at ? Date.parse(doc.updated_at) : NaN;
   const updatedAtMs = Number.isFinite(parsed) ? parsed : Date.now();
   if (sinceMs && updatedAtMs <= sinceMs) return null;
-  return { externalId: match.externalId, percentage: pct, finished: pct >= 0.98, updatedAtMs };
+  const finished = pct >= 0.98;
+  const ours = ctx?.document ? latestProgress(ctx.db, ctx.userId, ctx.document) : null;
+  const found = finished ? null : await inReaderEpub(token, doc, http, ctx, async epub => ({
+    progress: await epubXPathAtWords(epub, pct),
+    ours: ours && await epubWordPercentage(epub, ours.progress).catch(() => null),
+  }));
+  if (ours && found?.ours != null && (Math.abs(pct - found.ours) < SAME_PAGE ||
+      (pct < found.ours && updatedAtMs <= ours.updated_at * 1000))) return null;
+  return { externalId: match.externalId, percentage: pct, finished, updatedAtMs, progress: found?.progress };
 }
 
 async function push(
@@ -346,7 +394,7 @@ async function push(
   const token = tokenOf(cred);
   if (rateLimited(token)) return { ok: false, retryable: true, error: 'rate limited' };
   // Check again at delivery time: matching and queued retries can outlive a newer Reader sync.
-  const current = await http(`${BASE}/list/?id=${encodeURIComponent(m.externalId)}&withHtmlContent=false`, {
+  const current = await http(`${BASE}/list/?id=${encodeURIComponent(m.externalId)}&withHtmlContent=false&withRawSourceUrl=true`, {
     method: 'GET', headers: authHeaders(token),
   });
   noteRateLimit(token, current.status);
@@ -368,8 +416,11 @@ async function push(
   if (doc.category === 'pdf' && ev.kind === 'progress') {
     return { ok: true, note: 'Readwise Reader does not support updating PDF reading progress.' };
   }
+  const { progress } = ev;
+  const percentage = (ev.kind === 'progress' && progress?.startsWith('/body')
+    ? await inReaderEpub(token, doc, http, ctx, epub => epubWordPercentage(epub, progress)) : null) ?? ev.percentage;
   const update = { id: m.externalId,
-    ...(doc.category !== 'pdf' ? { reading_progress: ev.percentage } : {}),
+    ...(doc.category !== 'pdf' ? { reading_progress: percentage } : {}),
     ...(ev.kind === 'finished' ? { location: 'archive', seen: true } : {}),
   };
   const res = await http(`${BASE}/bulk_update/`, {
@@ -388,7 +439,7 @@ async function push(
     return { ok: false, retryable: true, error: 'bulk_update partial failure' };
   }
   if (res.status >= 200 && res.status < 300) {
-    rememberProgress(ctx, m, doc.category !== 'pdf' ? ev.percentage : readerProgress, ev.timestamp * 1000);
+    rememberProgress(ctx, m, doc.category !== 'pdf' ? percentage : readerProgress, ev.timestamp * 1000);
     return { ok: true };
   }
   return { ok: false, retryable: false, error: `unexpected status ${res.status}` };

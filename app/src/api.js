@@ -690,7 +690,7 @@ export const api = {
   // Connected services (same endpoints as the web dashboard).
   connectors: (s) => call(s, '/api/v1/connectors'),
   linkConnector: (s, id, credential) => call(s, `/api/v1/connectors/${id}`, { method: 'PUT', body: JSON.stringify({ credential }) }),
-  unlinkConnector: (s, id) => call(s, `/api/v1/connectors/${id}`, { method: 'DELETE' }),
+  unlinkConnector: (s, id, keepMatches) => call(s, `/api/v1/connectors/${id}${keepMatches ? '?keep_matches=1' : ''}`, { method: 'DELETE' }),
   syncConnector: (s, id) => call(s, `/api/v1/connectors/${id}/sync`, { method: 'POST' }),
   addMicroblogClipping: (s, doc, clippingId) => call(s, `/api/v1/connectors/microblog/clippings/${encodeURIComponent(doc)}/${encodeURIComponent(clippingId)}`, { method: 'POST' }),
   microblogDestinations: (s) => call(s, '/api/v1/connectors/microblog/destinations'),

@@ -8,7 +8,7 @@ vi.mock('./api.js', () => ({
   showUntitled: vi.fn(() => false),
   setShowUntitled: vi.fn(),
   cached: { readingGoals: () => null },
-  api: { setOpds: vi.fn(), opdsSources: vi.fn(), addOpdsSource: vi.fn(), removeOpdsSource: vi.fn(), candidates: vi.fn(), searchConnector: vi.fn(), exportAccount: vi.fn(), importAccount: vi.fn(), oauthBegin: vi.fn(), oauthComplete: vi.fn(), connectors: vi.fn(), linkConnector: vi.fn(), setClientId: vi.fn(), removeClientId: vi.fn(), syncConnector: vi.fn(), unlinkConnector: vi.fn(), clearData: vi.fn(), deleteAccount: vi.fn(), autoPause: vi.fn(), setAutoPause: vi.fn(), crossPaperCounts: vi.fn(), setCrossPaperCounts: vi.fn(async () => ({ include_finished: true })), profile: vi.fn(), setProfile: vi.fn(), setDisplayName: vi.fn(), recoveryToken: vi.fn(() => Promise.resolve({ token: null })), newRecoveryToken: vi.fn(), changePassword: vi.fn() },
+  api: { review: vi.fn(), setOpds: vi.fn(), opdsSources: vi.fn(), addOpdsSource: vi.fn(), removeOpdsSource: vi.fn(), candidates: vi.fn(), searchConnector: vi.fn(), exportAccount: vi.fn(), importAccount: vi.fn(), oauthBegin: vi.fn(), oauthComplete: vi.fn(), connectors: vi.fn(), linkConnector: vi.fn(), setClientId: vi.fn(), removeClientId: vi.fn(), syncConnector: vi.fn(), unlinkConnector: vi.fn(), clearData: vi.fn(), deleteAccount: vi.fn(), autoPause: vi.fn(), setAutoPause: vi.fn(), crossPaperCounts: vi.fn(), setCrossPaperCounts: vi.fn(async () => ({ include_finished: true })), profile: vi.fn(), setProfile: vi.fn(), setDisplayName: vi.fn(), recoveryToken: vi.fn(() => Promise.resolve({ token: null })), newRecoveryToken: vi.fn(), changePassword: vi.fn() },
 }))
 vi.mock('./shareCard.js', async (actual) => ({ ...(await actual()), saveFile: vi.fn() }))
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }))
@@ -17,10 +17,11 @@ vi.mock('@tauri-apps/plugin-deep-link', () => ({ onOpenUrl: vi.fn(async (fn) => 
 
 const { api, setShowUntitled } = await import('./api.js')
 const { openUrl } = await import('@tauri-apps/plugin-opener')
-const { default: Settings, LinkForm, AccountTransfer, Picker } = await import('./Settings.jsx')
+const { default: Settings, LinkForm, AccountTransfer, Matches, Picker } = await import('./Settings.jsx')
 vi.mock('./tabbar.js', async (orig) => ({ ...(await orig()), useNativeBack: vi.fn() }))
 const { useNativeBack } = await import('./tabbar.js')
 vi.mock('./ui.jsx', async (orig) => ({ ...(await orig()), notify: vi.fn() }))
+const { notify } = await import('./ui.jsx')
 
 const session = { server: 'https://sync.test' }
 const OWN = 'abcdef0123456789abcdef0123456789'
@@ -541,5 +542,62 @@ describe('CrossPoint OPDS', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Remove Home Library' }))
     await waitFor(() => expect(api.removeOpdsSource).toHaveBeenCalledWith(expect.anything(), 1))
+  })
+})
+
+describe('Readwise', () => {
+  const user = { ...session, username: 'reader' }
+  const conns = (...linked) => ({ connectors: [['readwise-reader', 'Readwise Reader'], ['readwise-books', 'Readwise Books']]
+    .map(([id, name]) => ({ id, name, credential_kind: 'token', linked: linked.includes(id), status: linked.includes(id) ? 'ok' : null })) })
+  const show = (...linked) => {
+    api.connectors.mockResolvedValue(conns(...linked))
+    api.linkConnector.mockResolvedValue({})
+    api.unlinkConnector.mockResolvedValue({})
+    render(<Settings session={user} theme={['system', vi.fn()]} onSession={vi.fn()} onLogout={vi.fn()} />)
+  }
+  const toggle = (name) => screen.findByRole('switch', { name })
+
+  it('links once, then switches its services with the saved token', async () => {
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Link' })) // one entry, not three
+    expect(screen.queryByRole('switch', { name: 'Readwise Books' })).toBeNull()
+    cleanup()
+    show('readwise-reader')
+    fireEvent.click(await toggle('Readwise Books'))
+    await waitFor(() => expect(api.linkConnector).toHaveBeenCalledWith(user, 'readwise-books'))
+    expect(api.unlinkConnector).not.toHaveBeenCalled()
+  })
+
+  it('keeps matches when one is switched off, and asks before the last one', async () => {
+    show('readwise-reader', 'readwise-books')
+    fireEvent.click(await toggle('Readwise Books'))
+    await waitFor(() => expect(api.unlinkConnector).toHaveBeenCalledWith(user, 'readwise-books', true))
+    cleanup()
+    api.unlinkConnector.mockClear()
+    show('readwise-books')
+    fireEvent.click(await toggle('Readwise Books'))
+    await screen.findByText('Unlink Readwise?')
+    expect(api.unlinkConnector).not.toHaveBeenCalled()
+  })
+
+  it('syncs everything that is on with one button, and has one way to the matches', async () => {
+    show('readwise-reader', 'readwise-books')
+    api.syncConnector.mockImplementation(async (_s, id) => ({ queued: id === 'readwise-books' ? 2 : 1 }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Sync Readwise now' }))
+    await waitFor(() => expect(notify).toHaveBeenCalledWith({ title: 'Syncing to Readwise', detail: '3 items queued' }))
+    expect(screen.queryByRole('button', { name: 'Sync Readwise Books now' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Readwise matches' }).getAttribute('href')).toBe('#/settings/readwise-reader')
+    cleanup()
+    api.review.mockResolvedValue([])
+    render(<Matches session={user} id="readwise-reader" />)
+    expect((await screen.findByRole('link', { name: 'Readwise Books' })).getAttribute('href')).toBe('#/settings/readwise-books')
+    expect(screen.getByRole('heading', { name: 'Readwise matches' })).toBeTruthy()
+  })
+
+  it('keeps separate entries with a server that has no Readwise Books', async () => {
+    api.connectors.mockResolvedValue({ connectors: conns('readwise-reader').connectors.slice(0, 1) })
+    render(<Settings session={user} theme={['system', vi.fn()]} onSession={vi.fn()} onLogout={vi.fn()} />)
+    await screen.findByText('Readwise Reader')
+    expect(screen.queryByRole('switch', { name: 'Readwise Reader' })).toBeNull()
   })
 })
