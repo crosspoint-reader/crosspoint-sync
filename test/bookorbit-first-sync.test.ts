@@ -62,7 +62,7 @@ it('keeps a further BookOrbit position on the first sync and moves the device to
   expect(f.highlights).not.toHaveBeenCalled();
   const got = await (await f.app.request(`/syncs/progress/${DOC}`, { headers: f.headers })).json();
   expect(got).toMatchObject({ percentage: 0.6, progress: XPATH, device_id: 'bookorbit' });
-  expect(f.db.prepare("SELECT status FROM connector_queue WHERE connector_id='bookorbit'").all())
+  expect(f.db.prepare("SELECT status FROM connector_queue WHERE connector_id='bookorbit' AND kind <> 'bookmark'").all())
     .toEqual([{ status: 'done' }]);
 });
 
@@ -145,7 +145,7 @@ it('still pulls before the first position push when a highlight made the match',
   await drainQueue(f.db, f.http, 10);
   expect(vi.mocked(bookorbitConnector.push).mock.calls.map(([, , ev]) => ev.kind)).toEqual(['highlight']);
   await firstSync(f, 0);
-  expect(vi.mocked(bookorbitConnector.push).mock.calls.map(([, , ev]) => ev.kind)).toEqual(['highlight']);
+  expect(vi.mocked(bookorbitConnector.push).mock.calls.map(([, , ev]) => ev.kind)).not.toContain('progress');
   const got = await (await f.app.request(`/syncs/progress/${DOC}`, { headers: f.headers })).json();
   expect(got).toMatchObject({ percentage: 0.6, device_id: 'bookorbit' });
 });
@@ -186,4 +186,17 @@ it('sends another service the position a first pull brought in, not the one queu
   expect(sent).toEqual([0.6]);
   expect(f.db.prepare("SELECT status FROM connector_queue WHERE connector_id='hardcover'").all())
     .toEqual([{ status: 'done' }]);
+});
+
+it('syncs bookmarks sent before the book was matched once the match exists', async () => {
+  const f = await fixture(10);
+  const push = vi.spyOn(bookorbitConnector, 'push').mockResolvedValue({ ok: true } as never);
+  const put = await f.app.request(`/api/v1/bookmarks/${DOC}`, {
+    method: 'PUT', headers: f.headers,
+    body: JSON.stringify({ items: [{ id: 'c0ffee0011223344', xpath: XPATH, percentage: 0.5, summary: 'Page text' }] }),
+  });
+  expect(put.status).toBe(200);
+  await firstSync(f, 0.5);
+  await drainQueue(f.db, f.http, 10);
+  expect(push.mock.calls.map(([, , ev]) => ev.kind)).toContain('bookmark');
 });

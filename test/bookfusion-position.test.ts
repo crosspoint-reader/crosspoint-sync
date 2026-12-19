@@ -1,4 +1,4 @@
-import { crc32, gunzipSync } from 'node:zlib';
+import { gunzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   bookFusionEpub, clearBookFusionEpubCache, epubPosition, epubQuoteRangeCfi, epubRangeCfi, epubRangeOffsets, epubXPath, loadEpubMap, redactEpub,
@@ -10,31 +10,7 @@ import { saveMatch, upsertAccount } from '../src/connectors/store.js';
 import { pollAll, pollConnector } from '../src/connectors/fanin.js';
 import { drainQueue } from '../src/connectors/runner.js';
 import type { HttpTransport } from '../src/connectors/types.js';
-import { DOC, makeTestApp, registerUser } from './helpers.js';
-
-// Small stored ZIP fixtures keep the EPUB source visible in the tests.
-function archive(files: Record<string, string>): Buffer {
-  const local: Buffer[] = [], directory: Buffer[] = [];
-  let offset = 0;
-  for (const [path, source] of Object.entries(files)) {
-    const name = Buffer.from(path), data = Buffer.from(source);
-    const header = Buffer.alloc(30), central = Buffer.alloc(46);
-    header.writeUInt32LE(0x04034b50); header.writeUInt16LE(20, 4);
-    header.writeUInt32LE(crc32(data), 14);
-    header.writeUInt32LE(data.length, 18); header.writeUInt32LE(data.length, 22);
-    header.writeUInt16LE(name.length, 26);
-    central.writeUInt32LE(0x02014b50); central.writeUInt16LE(20, 6);
-    central.writeUInt32LE(crc32(data), 16);
-    central.writeUInt32LE(data.length, 20); central.writeUInt32LE(data.length, 24);
-    central.writeUInt16LE(name.length, 28); central.writeUInt32LE(offset, 42);
-    local.push(header, name, data); directory.push(central, name);
-    offset += header.length + name.length + data.length;
-  }
-  const end = Buffer.alloc(22), entries = Object.keys(files).length;
-  end.writeUInt32LE(0x06054b50); end.writeUInt16LE(entries, 8); end.writeUInt16LE(entries, 10);
-  end.writeUInt32LE(Buffer.concat(directory).length, 12); end.writeUInt32LE(offset, 16);
-  return Buffer.concat([...local, ...directory, end]);
-}
+import { archive, DOC, makeTestApp, registerUser } from './helpers.js';
 
 function epub(body = '<h1>Title</h1><p>Pre😀<em>bold</em> tail&amp;end</p>', padding = 0): Buffer {
   return archive({
@@ -791,7 +767,7 @@ describe('bookorbit highlights', () => {
     expect(got.items[0]).toMatchObject({
       spine: 1, start_offset: 9, end_offset: 18, text: 'bold tail', note: 'web note', chapter: 'Two', created_at: 1788220800, deleted: 0,
     });
-    const queued = db.prepare("SELECT 1 FROM connector_queue WHERE connector_id = 'bookorbit'").all();
+    const queued = db.prepare("SELECT 1 FROM connector_queue WHERE connector_id = 'bookorbit' AND kind <> 'bookmark'").all();
     expect(queued).toHaveLength(0);
     // Deleting it on a device sticks even though BookOrbit still has it.
     await app.request(`/api/v1/clippings/${DOC}`, { method: 'PUT', headers, body: JSON.stringify({ items: [{ id: got.items[0].id, deleted: 1 }] }) });

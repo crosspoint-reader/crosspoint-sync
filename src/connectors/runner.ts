@@ -4,6 +4,7 @@ import { isCrossPaperEdition } from '../models/crosspaper-counts.js';
 import { getConnector, fetchTransport } from './registry.js';
 import {
   claimReady,
+  enqueue,
   readyRow,
   markDeferred,
   markDone,
@@ -120,6 +121,8 @@ export async function resolveMatch(
   if (match) {
     backfillDocumentMeta(db, userId, document, match.title, match.author);
     queueUnsentHighlights(db, userId, connectorId, document);
+    // A reader sends a new book's bookmarks before the progress that names it.
+    if (connector.carries.includes('bookmark')) enqueue(db, userId, connectorId, { kind: 'bookmark', document, timestamp: nowSeconds() });
   }
   return match;
 }

@@ -247,6 +247,8 @@ interface Chapter {
   index: number;
   html: Element;
   body: Element;
+  /** Unpacked bytes of each spine item, which readers weigh chapters by. */
+  sizes: number[];
 }
 
 async function withChapter<T>(
@@ -270,20 +272,39 @@ async function withChapter<T>(
   const spineItems = elements(spine).filter(e => e.localName === 'itemref');
   const index = select(opf, spine, spineItems);
   if (!Number.isSafeInteger(index) || index < 0 || index >= spineItems.length) invalid('chapter out of range');
-  const item = elements(child(opf, 'manifest')).find(
-    e => e.localName === 'item' && e.getAttribute('id') === spineItems[index].getAttribute('idref')
-  ) ?? invalid('spine item missing from manifest');
-  const href = item.getAttribute('href') ?? invalid('chapter path missing');
-  const chapterPath = posix.join(posix.dirname(opfPath), decodeURIComponent(href.split('#')[0]));
-  const html = xml(read(chapterPath), true);
+  const manifest = new Map(elements(child(opf, 'manifest')).filter(e => e.localName === 'item')
+    .map(e => [e.getAttribute('id'), e.getAttribute('href')]));
+  const paths = spineItems.map(e => {
+    const href = manifest.get(e.getAttribute('idref'));
+    try {
+      return href && posix.join(posix.dirname(opfPath), decodeURIComponent(href.split('#')[0]));
+    } catch { return null; } // a malformed path only matters for its own chapter
+  });
+  const html = xml(read(paths[index] || invalid('spine item missing from manifest')), true);
   const body = child(html, 'body');
-  return resolve({ opf, spine, spineItems, index, html, body });
+  const sizes = paths.map(path => (path && book.has(path) ? book.get(path)?.length ?? MAX_XML : 0));
+  return resolve({ opf, spine, spineItems, index, html, body, sizes });
 }
 
 /** Resolve the device's XPath in the actual EPUB, including absolute sibling indices. */
 export async function epubPosition(bytes: Epub, xpath: string): Promise<BookFusionPosition> {
-  const { before: _before, ...position } = await locateXPath(bytes, xpath);
+  const { before: _before, percentage: _percentage, ...position } = await locateXPath(bytes, xpath);
   return position;
+}
+
+/** How far into the book an XPath is, with chapters weighed by size as CrossPoint readers do. */
+export async function epubPercentage(bytes: Epub, xpath: string): Promise<number> {
+  return (await locateXPath(bytes, xpath)).percentage;
+}
+
+/** A point given as an XPath or a CFI, in every form bookmarks need. `offset` counts visible codepoints. */
+export async function epubPlace(
+  bytes: Epub, point: string
+): Promise<{ xpath: string; cfi: string; spine: number; offset: number }> {
+  const xpath = point.startsWith('epubcfi(') ? await epubXPath(bytes, point) : point;
+  const { cfi } = await locateXPath(bytes, xpath);
+  const { spine, start } = await epubOffsets(bytes, `${cfi.slice(0, -1)},,)`); // a range of no length
+  return { xpath, cfi, spine, offset: start };
 }
 
 /**
@@ -295,11 +316,13 @@ export async function epubTextOffset(bytes: Epub, xpath: string): Promise<{ chap
   return { chapter: at.chapter_index, offset: at.before };
 }
 
-async function locateXPath(bytes: Epub, xpath: string): Promise<BookFusionPosition & { before: number }> {
+async function locateXPath(
+  bytes: Epub, xpath: string
+): Promise<BookFusionPosition & { before: number; percentage: number }> {
   // Newer KOReader writes the first sibling as body[1], so accept both spellings.
   const match = /^\/body(?:\[1\])?\/DocFragment(?:\[(\d+)\])?\/body(?:\[1\])?(?:\/(.*))?$/.exec(xpath);
   if (!match || xpath.length > 4096) invalid('expected a KOReader XPath');
-  return withChapter(bytes, () => Number(match[1] ?? 1) - 1, ({ opf, spine, spineItems, index, html, body }) => {
+  return withChapter(bytes, () => Number(match[1] ?? 1) - 1, ({ opf, spine, spineItems, index, html, body, sizes }) => {
     const steps = [2 * (elements(html).indexOf(body) + 1)];
     let target: Node = body;
     let offset = 0;
@@ -352,7 +375,9 @@ async function locateXPath(bytes: Epub, xpath: string): Promise<BookFusionPositi
     const packageStep = 2 * (elements(opf).indexOf(spine) + 1);
     const itemStep = 2 * (elements(spine).indexOf(spineItems[index]) + 1);
     const suffix = textStep === undefined ? '' : `/${textStep}:${cfiOffset}`;
+    const bytesIn = (items: number[]) => items.reduce((sum, size) => sum + size, 0);
     return {
+      percentage: (bytesIn(sizes.slice(0, index)) + (total ? before / total : 0) * sizes[index]) / bytesIn(sizes),
       chapter_index: index,
       page_position_in_book: (index + (total ? before / total : 0)) / spineItems.length,
       cfi: `epubcfi(/${packageStep}/${itemStep}!/${steps.join('/')}${suffix})`,
@@ -607,12 +632,18 @@ async function findQuoteRange(
 export async function epubRangeOffsets(
   bytes: Epub, cfi: string
 ): Promise<{ spine: number; start: number; end: number; cfi: string; text: string }> {
+  const found = await epubOffsets(bytes, cfi);
+  return { ...found, ...await epubRangeCfi(bytes, found.spine, found.start, found.end) };
+}
+
+/** Where a CFI starts and ends in its chapter, in visible codepoints. */
+async function epubOffsets(bytes: Epub, cfi: string): Promise<{ spine: number; start: number; end: number }> {
   if (cfi.length > 4096 || !cfi.startsWith('epubcfi(') || !cfi.endsWith(')')) invalid('expected an EPUB CFI');
   // Commas inside [assertions] are not range separators.
   const parts = cfi.slice(8, -1).split(/,(?![^[]*\])/);
   if (parts.length !== 3) invalid('expected a range CFI');
   const [startPaths, endPaths] = [parts[1], parts[2]].map(tail => cfiPaths(`epubcfi(${parts[0]}${tail})`));
-  const found = await withChapter(bytes, (opf, spine, items) => {
+  return withChapter(bytes, (opf, spine, items) => {
     if (cfiElement(opf, startPaths[0][0]) !== spine) invalid('CFI does not reference the spine');
     return items.indexOf(cfiElement(spine, startPaths[0][1]));
   }, ({ index, html, body }) => {
@@ -654,6 +685,4 @@ export async function epubRangeOffsets(
     };
     return { spine: index, start: offset(startPaths[1]), end: offset(endPaths[1]) };
   });
-  const range = await epubRangeCfi(bytes, found.spine, found.start, found.end);
-  return { ...found, ...range };
 }
