@@ -511,7 +511,7 @@ export default function Send({ tab = '', session = null }) {
         const { sent, failed } = await syncBooks({
           base: device.base, status: device.status, prefs: current, session,
           listFiles: (base, path) => listFiles(base, path, true), downloads: listDownloads,
-          sendBook: (source, prefs, progress) => sendBook(source, prefs, progress, undefined, false),
+          sendBook: (source, prefs, progress) => sendBook(source, prefs, progress, undefined, false, { base: device.base, status: device.status }),
           crossPaperEpub: api.crossPaperEpub, destinationName: plannedDownloadName, downloadGeneration: getDownloadGeneration,
           onProgress: ({ name, state }) => { if (live && state === 'sending') setSyncState(`Sending ${name}…`) },
           shouldContinue: () => live,

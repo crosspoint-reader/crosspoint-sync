@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest'
-import { image, moveCatalog, needsAuthedImage, plannedDownloadName, readable, rememberReaderConnection, removeDownload, sendBook, sendDownload, sendFile, storedCover } from './catalogs.js'
+import { getDownloadGeneration, image, moveCatalog, needsAuthedImage, plannedDownloadName, readable, rememberReaderConnection, removeDownload, sendBook, sendDownload, sendFile, storedCover } from './catalogs.js'
 import { invoke } from '@tauri-apps/api/core'
 import { connect, readBytes as residentBytes } from './device.js'
 import { forgetImport, fulfillAcsm, previousJob } from './protectedContent.js'
@@ -100,6 +100,38 @@ it('shares a downloaded book transfer when manual and automatic sends overlap', 
   expect(await Promise.all([automatic, manual])).toEqual(['book.epub', 'book.epub'])
 })
 
+it('records a manual send that joins an automatic transfer', async () => {
+  const transferPrefs = { ...prefs, optimize: false }
+  let finish
+  invoke.mockImplementation(async command => command === 'send_download'
+    ? new Promise(resolve => { finish = resolve }) : undefined)
+  const automatic = sendDownload('book.epub', transferPrefs, vi.fn(), false)
+  await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+  const manual = sendDownload('book.epub', transferPrefs)
+  finish('Renamed.epub')
+  await Promise.all([automatic, manual])
+  expect(invoke.mock.calls.filter(([command]) => command === 'send_download')).toHaveLength(1)
+  expect(JSON.parse(localStorage.getItem(`crosspoint-book-sync:${prefs.host}`))['manual:book.epub'].name).toBe('Renamed.epub')
+})
+
+it('does not share an in-flight transfer with a different reader at the same host', async () => {
+  const transferPrefs = { ...prefs, optimize: false }
+  const finishes = []
+  invoke.mockImplementation(async command => command === 'send_download'
+    ? new Promise(resolve => { finishes.push(resolve) }) : undefined)
+  rememberReaderConnection(transferPrefs, { base: 'http://192.0.2.1', status: { deviceId: 'reader-a' } })
+  const first = sendDownload('book.epub', transferPrefs, vi.fn(), false)
+  await vi.waitFor(() => expect(finishes).toHaveLength(1))
+  rememberReaderConnection(transferPrefs, { base: 'http://192.0.2.2', status: { deviceId: 'reader-b' } })
+  const second = sendDownload('book.epub', transferPrefs)
+  await vi.waitFor(() => expect(finishes).toHaveLength(2))
+  expect(invoke.mock.calls.filter(([command]) => command === 'send_download').map(([, args]) => args.base)).toEqual(['http://192.0.2.1', 'http://192.0.2.2'])
+  finishes[0]('A.epub')
+  finishes[1]('B.epub')
+  await Promise.all([first, second])
+  expect(JSON.parse(localStorage.getItem('crosspoint-book-sync:reader-b'))['manual:book.epub'].name).toBe('B.epub')
+})
+
 it('keeps an optimized download shared until the upload finishes', async () => {
   const finishes = []
   invoke.mockImplementation(async command => {
@@ -145,6 +177,32 @@ it('clears a manual filename alias when its download is removed', async () => {
   expect(JSON.parse(localStorage.getItem(`crosspoint-book-sync:${other.host}`))['manual:book.epub']).toBeUndefined()
 })
 
+it('clears a deleted book alias when index writing fails after file removal', async () => {
+  const transferPrefs = { ...prefs, optimize: false }
+  await sendDownload('book.epub', transferPrefs)
+  const generation = getDownloadGeneration('book.epub')
+  invoke.mockImplementation(async command => {
+    if (command === 'delete_download') throw new Error('index write failed')
+    if (command === 'list_downloads') return []
+  })
+  await expect(removeDownload('book.epub')).rejects.toThrow('index write failed')
+  expect(JSON.parse(localStorage.getItem(`crosspoint-book-sync:${prefs.host}`))['manual:book.epub']).toBeUndefined()
+  expect(getDownloadGeneration('book.epub')).toBe(generation + 1)
+})
+
+it('keeps the book alias when deletion fails and the download remains', async () => {
+  const transferPrefs = { ...prefs, optimize: false }
+  await sendDownload('book.epub', transferPrefs)
+  const generation = getDownloadGeneration('book.epub')
+  invoke.mockImplementation(async command => {
+    if (command === 'delete_download') throw new Error('file busy')
+    if (command === 'list_downloads') return [{ name: 'book.epub' }]
+  })
+  await expect(removeDownload('book.epub')).rejects.toThrow('file busy')
+  expect(JSON.parse(localStorage.getItem(`crosspoint-book-sync:${prefs.host}`))['manual:book.epub']).toBeDefined()
+  expect(getDownloadGeneration('book.epub')).toBe(generation)
+})
+
 it.each([{ bytes: new Uint8Array([1, 2, 3]).buffer }, { bytes: [1, 2, 3] }])('reads downloads through IPC and uses the same optimizer without changing the saved original (%j)', async ({ bytes }) => {
   invoke.mockImplementation(async (command) => command === 'read_download' ? bytes : 'book.epub')
   await sendDownload('book.epub', prefs)
@@ -169,6 +227,27 @@ it('sends through the connection just verified by the Send screen', async () => 
   await sendDownload('book.epub', { ...prefs, optimize: false })
   expect(connect).not.toHaveBeenCalled()
   expect(invoke).toHaveBeenCalledWith('send_download', expect.objectContaining({ base: 'http://192.0.2.9' }))
+})
+
+it('keeps an automatic download bound to the reader scanned before a connection change', async () => {
+  const scanned = { base: 'http://192.0.2.1', status: { device: 'X3', deviceId: 'reader-a' } }
+  rememberReaderConnection(prefs, { base: 'http://192.0.2.2', status: { device: 'X4', deviceId: 'reader-b' } })
+  await sendBook('book.epub', { ...prefs, optimize: false }, vi.fn(), undefined, false, scanned)
+  expect(invoke).toHaveBeenCalledWith('send_download', expect.objectContaining({ base: scanned.base }))
+  expect(JSON.parse(localStorage.getItem('crosspoint-book-sync:reader-a') ?? '{}')['manual:book.epub']).toBeUndefined()
+})
+
+it('keeps a picked CrossPaper upload bound to its identity lookup', async () => {
+  const checked = { base: 'http://192.0.2.1', status: { device: 'X3', deviceId: 'reader-a' } }
+  rememberReaderConnection(prefs, { base: 'http://192.0.2.2', status: { device: 'X4', deviceId: 'reader-b' } })
+  await sendFile(new File(['paper'], 'CrossPaper.epub'), { ...prefs, optimize: false }, vi.fn(), checked)
+  expect(invoke.mock.calls[0][2].headers['x-base']).toBe(encodeURIComponent(checked.base))
+})
+
+it('reports a reader connection failure as a disconnection', async () => {
+  connect.mockRejectedValueOnce(new Error('status timed out'))
+  await expect(sendDownload('book.epub', { ...prefs, optimize: false })).rejects.toThrow("Couldn't reach your reader: status timed out")
+  expect(invoke).not.toHaveBeenCalled()
 })
 
 it('sends picked non-EPUBs and disabled EPUBs unchanged', async () => {

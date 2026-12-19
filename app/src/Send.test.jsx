@@ -65,7 +65,7 @@ it('records an automatically sent download only once', async () => {
   await waitFor(() => expect(syncBooks).toHaveBeenCalledTimes(1))
   const progress = vi.fn()
   await syncBooks.mock.calls[0][0].sendBook('book.epub', { host: 'reader.local' }, progress)
-  expect(sendBook).toHaveBeenCalledWith('book.epub', { host: 'reader.local' }, progress, undefined, false)
+  expect(sendBook).toHaveBeenCalledWith('book.epub', { host: 'reader.local' }, progress, undefined, false, { base: 'http://192.0.2.1', status: expect.objectContaining({ device: 'X3' }) })
 })
 
 it('waits for an accepted sync transfer before starting a scan after remount', async () => {

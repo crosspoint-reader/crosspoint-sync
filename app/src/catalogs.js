@@ -206,11 +206,18 @@ const downloadOwner = name => `download:${name}`
 const downloadGeneration = new Map()
 export const getDownloadGeneration = name => downloadGeneration.get(name) ?? 0
 export async function removeDownload(name) {
-  await invoke('delete_download', { name })
-  downloadGeneration.set(name, (downloadGeneration.get(name) ?? 0) + 1)
-  forgetSentBookEverywhere(name)
-  forgetImport(downloadOwner(name))
-  rememberBrowseCopy(name, null)
+  let failed = false, failure
+  try { await invoke('delete_download', { name }) } catch (error) { failed = true; failure = error }
+  // The native command removes the file before writing its metadata index.
+  // On an error, clear sync aliases only if the file really is gone.
+  const removed = !failed || await downloads().then(list => !list.some(book => book.name === name)).catch(() => false)
+  if (removed) {
+    downloadGeneration.set(name, (downloadGeneration.get(name) ?? 0) + 1)
+    forgetSentBookEverywhere(name)
+    forgetImport(downloadOwner(name))
+    rememberBrowseCopy(name, null)
+  }
+  if (failed) throw failure
 }
 
 // Reader connection, cached briefly so a burst of sends doesn't re-resolve crosspoint.local each time.
@@ -218,19 +225,18 @@ let cached = null
 export function rememberReaderConnection(prefs, { base, status }) {
   cached = { host: prefs.host, base, status, at: Date.now() }
 }
-async function readerConnection(prefs) {
+export async function readerConnection(prefs) {
   if (cached && cached.host === prefs.host && Date.now() - cached.at < 60_000) return cached
-  const { base, status } = await connect(prefs.host)
+  let base, status
+  try { ({ base, status } = await connect(prefs.host)) } catch (error) {
+    throw new Error(`Couldn't reach your reader: ${error.message ?? error}`, { cause: error })
+  }
   cached = { host: prefs.host, base, status, at: Date.now() }
   return cached
 }
 
 export async function reader(prefs) {
   return (await readerConnection(prefs)).base
-}
-
-export async function readerIdentity(prefs) {
-  return bookSyncReaderId(prefs, (await readerConnection(prefs)).status)
 }
 
 const shouldOptimize = (name, prefs) => prefs.optimize && /\.epub$/i.test(name)
@@ -243,36 +249,37 @@ export async function plannedDownloadName(name, prefs) {
 }
 
 const sendingDownloads = new Map()
-export function sendDownload(name, prefs, progress = () => {}, recordHistory = true) {
+export async function sendDownload(name, prefs, progress = () => {}, recordHistory = true, connection = null) {
   const generation = getDownloadGeneration(name)
   const currentDownload = () => getDownloadGeneration(name) === generation
-  const key = JSON.stringify([prefs.host, prefs.folder, name, generation, prefs.optimize, prefs.quality, prefs.fixMetadata, prefs.renameFromMetadata])
+  connection ??= await readerConnection(prefs)
+  const key = JSON.stringify([connection.base, bookSyncReaderId(prefs, connection.status), prefs.folder, name, generation, prefs.optimize, prefs.quality, prefs.fixMetadata, prefs.renameFromMetadata])
   const active = sendingDownloads.get(key)
   if (active) {
     active.listeners.add(progress)
+    active.recordHistory ||= recordHistory
     return active.promise
   }
   const listeners = new Set([progress])
   const report = event => { for (const listener of listeners) listener(event) }
-  let entry
+  const entry = { listeners, recordHistory, promise: null }
   const promise = (async () => {
     try {
-      const connection = await readerConnection(prefs)
       if (shouldOptimize(name, prefs)) {
         const bytes = await invoke('read_download', { name })
         const file = new File([new Uint8Array(bytes)], name, { type: 'application/epub+zip' })
         const sent = await sendConnectedFile(file, prefs, connection, report)
-        if (recordHistory && currentDownload()) rememberSentBook({ ...prefs, deviceId: bookSyncReaderId(prefs, connection.status) }, name, sent)
+        if (entry.recordHistory && currentDownload()) rememberSentBook({ ...prefs, deviceId: bookSyncReaderId(prefs, connection.status) }, name, sent)
         return sent
       }
       const sent = await invoke('send_download', { name, base: connection.base, folder: prefs.folder, rename: prefs.renameFromMetadata, onProgress: onProgress(report) })
-      if (recordHistory && currentDownload()) rememberSentBook({ ...prefs, deviceId: bookSyncReaderId(prefs, connection.status) }, name, sent)
+      if (entry.recordHistory && currentDownload()) rememberSentBook({ ...prefs, deviceId: bookSyncReaderId(prefs, connection.status) }, name, sent)
       return sent
     } finally {
       if (sendingDownloads.get(key) === entry) sendingDownloads.delete(key)
     }
   })()
-  entry = { promise, listeners }
+  entry.promise = promise
   sendingDownloads.set(key, entry)
   return promise
 }
@@ -297,8 +304,8 @@ async function sendConnectedFile(file, prefs, { base, status }, progress) {
   return sent
 }
 
-export async function sendFile(file, prefs, progress = () => {}) {
-  return sendConnectedFile(file, prefs, await readerConnection(prefs), progress)
+export async function sendFile(file, prefs, progress = () => {}, connection = null) {
+  return sendConnectedFile(file, prefs, connection ?? await readerConnection(prefs), progress)
 }
 
 async function uploadAcsm(file, prefs, connection, progress, previous) {
@@ -332,17 +339,17 @@ async function uploadAcsm(file, prefs, connection, progress, previous) {
 }
 
 const sendingAcsm = new Map()
-export async function sendBook(source, prefs, progress = () => {}, importId, recordHistory = true) {
+export async function sendBook(source, prefs, progress = () => {}, importId, recordHistory = true, connection = null) {
   const shelf = typeof source === 'string'
   const name = shelf ? source : source.name
   if (!/\.acsm$/i.test(name)) {
-    const sent = shelf ? await sendDownload(name, prefs, progress, recordHistory) : await sendFile(source, prefs, progress)
+    const sent = shelf ? await sendDownload(name, prefs, progress, recordHistory, connection) : await sendFile(source, prefs, progress, connection)
     if (shelf) rememberBrowseCopy(name, null)
     return { name: sent }
   }
 
-  const connection = await readerConnection(prefs)
-  const reader = readerKey(connection.host)
+  connection ??= await readerConnection(prefs)
+  const reader = readerKey(connection.host ?? prefs.host)
   const owner = shelf ? downloadOwner(name) : importId
   const bytes = shelf ? new Uint8Array(await invoke('read_download', { name })) : null
   const fingerprint = shelf ? SparkMD5.ArrayBuffer.hash(bytes.buffer) : undefined

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { CircleQuestionMark, Download, Loader2, Newspaper, Send as SendIcon, X } from 'lucide-react'
 import { api, isApp } from './api.js'
-import { readerIdentity, sendFile } from './catalogs.js'
-import { rememberSentBook } from './bookSync.js'
+import { readerConnection, sendFile } from './catalogs.js'
+import { bookSyncReaderId, rememberSentBook } from './bookSync.js'
 import { loadDevicePrefs } from './device.js'
 import { addImport, listImports, readImport, removeImport } from './importQueue.js'
 import { importKind } from './importTypes.js'
@@ -250,8 +250,9 @@ export default function CrossPaper({ session, aside }) {
         // Straight to the reader when it is reachable; otherwise the edition waits in Send.
         try {
           const prefs = loadDevicePrefs()
-          const deviceId = await readerIdentity(prefs)
-          const sent = await sendFile(file, prefs)
+          const connection = await readerConnection(prefs)
+          const sent = await sendFile(file, prefs, undefined, connection)
+          const deviceId = bookSyncReaderId(prefs, connection.status)
           rememberSentBook({ ...prefs, deviceId }, file.name, sent)
           notify({ title: 'Sent to your CrossPoint', detail: file.name })
         } catch {

@@ -1,10 +1,12 @@
 const month = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const HISTORY_PREFIX = 'crosspoint-book-sync:'
 const historyKey = (host) => `${HISTORY_PREFIX}${host}`
+const readerName = name => name.normalize('NFC').toLowerCase()
 export const bookSyncReaderId = (prefs, status) => {
   if (typeof status?.deviceId === 'string' && status.deviceId.trim()) return status.deviceId.trim()
   const serial = typeof status?.serial === 'string' ? status.serial.trim() : ''
   if (serial && !/^(not found|unknown|n\/a)$/i.test(serial)) return `serial:${serial}`
+  // crosspoint.local can resolve to different readers; IP keeps their histories separate.
   if (typeof status?.ip === 'string' && status.ip.trim()) return `ip:${status.ip.trim()}`
   return prefs.host
 }
@@ -45,14 +47,14 @@ export async function syncBooks({ base, status, prefs, session, now = () => new 
 
   // Finish the whole scan before sending: a failed directory listing must not
   // make a book already on the reader look missing.
-  const present = new Set()
+  const present = new Map()
   const visit = async (path) => {
     if (!shouldContinue()) return
     for (const file of await listFiles(base, path)) {
       if (!shouldContinue()) return
       if (file.isDirectory) {
         if (file.name !== '.crosspoint') await visit(path === '/' ? `/${file.name}` : `${path}/${file.name}`)
-      } else present.add(file.name.normalize('NFC'))
+      } else present.set(readerName(file.name), file.name.normalize('NFC'))
     }
   }
   await visit('/')
@@ -61,9 +63,11 @@ export async function syncBooks({ base, status, prefs, session, now = () => new 
   const failed = []
   const alreadyPresent = (name, key, fingerprint) => {
     const history = readHistory()
-    return present.has(name.normalize('NFC')) ||
-      !!history[`manual:${name}`] ||
-      (history[key]?.fingerprint === fingerprint)
+    if (present.has(readerName(name))) {
+      writeHistory({ ...history, [key]: { fingerprint, name: present.get(readerName(name)) } })
+      return true
+    }
+    return !!history[`manual:${name}`] || history[key]?.fingerprint === fingerprint
   }
   const send = async (source, key, fingerprint) => {
     if (!shouldContinue()) return
@@ -81,8 +85,8 @@ export async function syncBooks({ base, status, prefs, session, now = () => new 
         if (!shouldContinue()) return
         if (alreadyPresent(name, key, fingerprint)) return
         const destination = planned?.normalize('NFC')
-        if (destination && present.has(destination)) {
-          remember(destination)
+        if (destination && present.has(readerName(destination))) {
+          remember(present.get(readerName(destination)))
           return
         }
       }
@@ -90,15 +94,15 @@ export async function syncBooks({ base, status, prefs, session, now = () => new 
       const result = await sendBook(source, prefs, (progress) => onProgress({ name, state: 'sending', progress }))
       if (result.skipped) throw new Error(result.skipped)
       const actualName = (result.name ?? name).normalize('NFC')
-      present.add(actualName)
+      present.set(readerName(actualName), actualName)
       remember(actualName)
       sent.push(name)
       onProgress({ name, state: 'done' })
     } catch (error) {
       const message = error.message ?? String(error)
       const existing = message.startsWith('Already on your reader: ') ? message.slice('Already on your reader: '.length).normalize('NFC') : null
-      if (existing && present.has(existing)) {
-        remember(existing)
+      if (existing && present.has(readerName(existing))) {
+        remember(present.get(readerName(existing)))
         onProgress({ name, state: 'done' })
         return
       }

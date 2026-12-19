@@ -73,6 +73,27 @@ it('keeps a sent download skipped after it is removed or renamed on the reader',
   expect(sendBook).not.toHaveBeenCalled()
 })
 
+it('remembers a download already on the reader under its original name', async () => {
+  files['/Books'] = [{ name: 'First.epub', isDirectory: false }]
+  await run()
+  expect(memory.get('reader.local')['First.epub']).toEqual({ fingerprint: '10:1', name: 'First.epub' })
+  files['/Books'] = []
+  sendBook.mockClear()
+  await run()
+  expect(sendBook).not.toHaveBeenCalledWith('First.epub', prefs, expect.any(Function))
+})
+
+it('recognizes case-only differences on the reader and remembers its actual filename', async () => {
+  files['/Books'] = [{ name: 'FIRST.EPUB', isDirectory: false }]
+  await run()
+  expect(sendBook).not.toHaveBeenCalledWith('First.epub', prefs, expect.any(Function))
+  expect(memory.get('reader.local')['First.epub']).toEqual({ fingerprint: '10:1', name: 'FIRST.EPUB' })
+  files['/Books'] = []
+  sendBook.mockClear()
+  await run()
+  expect(sendBook).not.toHaveBeenCalledWith('First.epub', prefs, expect.any(Function))
+})
+
 it('keeps separate history for readers with different device IDs', async () => {
   expect(bookSyncReaderId(prefs, { deviceId: 'reader-a' })).toBe('reader-a')
   expect(bookSyncReaderId(prefs, { deviceId: 'reader-b' })).toBe('reader-b')
@@ -144,23 +165,23 @@ it('rechecks history after asynchronous filename planning', async () => {
 })
 
 it('recovers a previously renamed reader filename from an already-present upload rejection', async () => {
-  files['/Books'] = [{ name: 'Old title.epub', isDirectory: false }]
+  files['/Books'] = [{ name: 'OLD TITLE.EPUB', isDirectory: false }]
   sendBook.mockRejectedValueOnce('Already on your reader: Old title.epub')
   const first = await run()
   expect(first.failed).toEqual([])
-  expect(memory.get('reader.local')['First.epub']).toEqual({ fingerprint: '10:1', name: 'Old title.epub' })
+  expect(memory.get('reader.local')['First.epub']).toEqual({ fingerprint: '10:1', name: 'OLD TITLE.EPUB' })
   sendBook.mockClear()
   await run()
   expect(sendBook).not.toHaveBeenCalledWith('First.epub', prefs, expect.any(Function))
 })
 
 it('matches a metadata-renamed download during the SD card scan without uploading it', async () => {
-  files['/Books'] = [{ name: 'Old title.epub', isDirectory: false }]
+  files['/Books'] = [{ name: 'OLD TITLE.EPUB', isDirectory: false }]
   const destinationName = vi.fn(async name => name === 'First.epub' ? 'Old title.epub' : name)
   await run({ destinationName })
   expect(destinationName).toHaveBeenCalledWith('First.epub', prefs)
   expect(sendBook).toHaveBeenCalledExactlyOnceWith('Second.epub', prefs, expect.any(Function))
-  expect(memory.get('reader.local')['First.epub']).toEqual({ fingerprint: '10:1', name: 'Old title.epub' })
+  expect(memory.get('reader.local')['First.epub']).toEqual({ fingerprint: '10:1', name: 'OLD TITLE.EPUB' })
 })
 
 it('does not accept an already-present rejection for a filename absent from the scan', async () => {
