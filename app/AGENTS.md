@@ -12,6 +12,18 @@
 - Check phone and desktop, light and dark, long titles, and the empty, loading
   and error states. Add a screenshot, or say you couldn't.
 
+## Native components
+- iPhone with iOS 26+: the tab bar and top buttons are real iOS components with
+  Liquid Glass. Android, older iPhones and the web show the HTML versions.
+- Add top buttons with `useNativeBack` or `useNativeButton` (`src/tabbar.js`) and
+  keep the HTML button with `native-hide`. Every action must work in both.
+- Don't imitate glass in CSS, and don't copy iOS looks to Android.
+- Dialogs use `Sheet`, or call `useSheet`: it hides the native bar and turns off
+  pull to refresh.
+- Android bridges (share, files, widget, theme, refresh) are in `MainActivity.kt`.
+  Check that a bridge exists before calling it.
+- Check iOS 26 and Android, or say which one you didn't test.
+
 ## Accessibility
 - Use `button`, `a` and `input`, never a clickable `div`.
 - Icon buttons and inputs need a name: a visible label or `aria-label`.
