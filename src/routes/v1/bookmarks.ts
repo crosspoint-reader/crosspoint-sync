@@ -4,6 +4,7 @@ import { kosyncError, type AppEnv } from '../../auth/middleware.js';
 import { isValidDocument } from '../kosync.js';
 import { isItemId, nowSeconds, parseListParams } from '../../models/sync.js';
 import { resolveDocument } from '../../models/merge.js';
+import { fanOutBookmarks } from '../../connectors/fanout.js';
 
 const MAX_BATCH = 50;
 
@@ -28,7 +29,7 @@ function optionalUint(v: unknown): number | null | undefined {
   return undefined; // invalid
 }
 
-const MAX_NAME_BYTES = 128; // the firmware's bookmark label limit
+export const MAX_NAME_BYTES = 128; // the firmware's bookmark label limit
 const MAX_UINT32 = 4_294_967_295;
 
 export function bookmarkRoutes(db: DB): Hono<AppEnv> {
@@ -180,6 +181,7 @@ export function bookmarkRoutes(db: DB): Hono<AppEnv> {
         op();
       }
     });
+    fanOutBookmarks(db, user.id, canonical, now);
     return c.json({ until: now, accepted: ops.length });
   });
 

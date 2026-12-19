@@ -1029,6 +1029,12 @@ BookOrbit also pulls highlights on that refresh: each one is placed by its CFI i
 the EPUB and stored as a clipping (chapter codepoint offsets, firmware-style id), skipped when the same
 quote is already a clipping on the book, live or deleted.
 
+Bookmarks on a matched BookOrbit book sync both ways in the background after that refresh and after a bookmarks
+PUT, including deletions and label changes. A CrossPoint reader lists bookmarks before it asks for progress, so a
+change made in BookOrbit reaches it on the following sync. The same place on both sides counts as one bookmark. Imported bookmarks carry the
+BookOrbit title as `summary`, plus `si` and `vo`; a title changed there later becomes the `name`. Places that
+can't be resolved in BookOrbit's EPUB, bookmarks of another edition and PDF pages are skipped.
+
 For outgoing BookOrbit clippings, older records without text offsets are located by their full
 quote in BookOrbit's EPUB. Whitespace, soft hyphens, and straight/curly quotation-mark differences are ignored; the match must be
 unique across the whole book. Missing or ambiguous quotes fail explicitly rather than guessing
