@@ -65,10 +65,9 @@ export async function pollConnector(
   function apply(ch: InboundChange, document: string, onStored?: () => void): number {
     const exact = ch.progress !== undefined;
     const current = latestProgress(db, userId, document);
-    const dated = exact || connectorId === 'bookorbit';
-    // ElevenReader gives character offsets without a reliable position timestamp.
-    // The greater fraction wins even on first contact. Keep the final 0.1% intact.
+    // ElevenReader's word offsets have no timestamp, even with an EPUB map.
     const byOffset = connectorId === 'elevenreader';
+    const dated = (exact && !byOffset) || connectorId === 'bookorbit';
     const pct = exact || byOffset ? ch.percentage : ch.finished || ch.percentage >= 0.999 ? 1 : ch.percentage;
     let updatedAt = dated ? Math.floor(ch.updatedAtMs / 1000) : nowSeconds();
     if (byOffset && current) updatedAt = Math.max(updatedAt, current.updated_at + 1);

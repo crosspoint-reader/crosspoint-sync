@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
-import { decryptCredential, getAccount, getMatch } from './store.js';
+import { readCapped } from '../models/library.js';
+import { readingMap, wordOffset, wordPath } from './elevenreader-map.js';
+import { decryptCredential, getAccount, getMatch, latestProgress } from './store.js';
 import { extractTitleAuthor, normalizeAuthor, normalizeText } from './matching.js';
 import {
   ConnectorOperationError, SAVE_CREDENTIAL, type Connector, type ExternalBook,
@@ -138,6 +140,18 @@ async function position(cred: SavableCredential, http: HttpTransport, id: string
   return { path, offset, length };
 }
 
+/** Only the local, explicit import command needs access to the book text. */
+export async function mappingSource(cred: SavableCredential, http: HttpTransport, id: string) {
+  const { path, length, offset } = await position(cred, http, id);
+  const res = await send(http, READER + path + '/simple-html?make_pageable=false', {
+    method: 'GET', headers: { Authorization: 'Bearer ' + (await session(cred, http)).bearer },
+  });
+  if (res.status !== 200) throw new Error('ElevenReader text unavailable (HTTP ' + res.status + ').');
+  const bytes = await readCapped(res, 24 * 1024 * 1024);
+  if (!bytes) throw new Error('ElevenReader HTML exceeds 24 MiB.');
+  return { length, offset, html: bytes.toString('utf8') };
+}
+
 export const elevenReaderConnector: Connector = {
   id: 'elevenreader', displayName: 'ElevenReader', tier: 2, beta: true,
   capabilities: { read: true, write: true }, carries: ['progress', 'finished'], credentialKind: 'token',
@@ -178,11 +192,19 @@ export const elevenReaderConnector: Connector = {
     return { ...book, confidence: author && book.author ? 1 : 0.85, queryUsed: wanted.title };
   },
 
-  async pullProgress(cred, match, http) {
+  async pullProgress(cred, match, http, _since, ctx) {
     const { offset, length } = await position(cred, http, match.externalId);
     if (!offset) return null;
+    const map = offset < length && readingMap(ctx, match.externalId, length);
+    const progress = map ? wordPath(map, offset) : undefined;
+    // A page fraction can lead or trail its actual word. Compare like with
+    // like when both sides resolve, including echoes of a just-sent position.
+    const current = map && ctx?.document ? latestProgress(ctx.db, ctx.userId, ctx.document) : null;
+    const local = map && current ? wordOffset(map, current.progress) : undefined;
+    if (current?.percentage === 1 && offset < length) return null;
+    if (local !== undefined && (offset <= local || (map && wordOffset(map, progress) === local))) return null;
     return { externalId: match.externalId, percentage: offset / length, finished: offset === length,
-      updatedAtMs: 0, furthestReadOnly: true, precise: true };
+      progress, updatedAtMs: 0, furthestReadOnly: !progress || local === undefined, precise: true };
   },
 
   async push(cred, match, ev, http, ctx) {
@@ -194,7 +216,9 @@ export const elevenReaderConnector: Connector = {
     }
     const { path, offset, length } = await position(cred, http, match.externalId);
     // Round down so a character boundary never looks like fresh listening on the next pull.
-    const target = pct === 1 ? length : Math.min(length - 1, Math.floor(pct * length + 1e-8));
+    const estimate = pct === 1 ? length : Math.min(length - 1, Math.floor(pct * length + 1e-8));
+    const map = pct > 0 && pct < 1 && readingMap(ctx, match.externalId, length);
+    const target = map ? wordOffset(map, ev.progress) ?? estimate : estimate;
     if (target < offset) return { ok: true, note: 'ElevenReader is further ahead. Sync this book to bring that place back.' };
     if (target === offset) return { ok: true };
     // A user may unlink or select a different upload while the GET is in flight.

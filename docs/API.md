@@ -995,14 +995,51 @@ author information. No book files, audio, highlights or listening history are
 transferred.
 
 Reader progress requests and hourly checks pull matched positions. A per-book
-**Sync now** pulls before queueing outbound progress. The server compares
-`last_listened_char_offset / char_count` with local progress. It uses the
+**Sync now** pulls before queueing outbound progress. By default the server
+compares `last_listened_char_offset / char_count` with local progress. It uses the
 greater value because the examples provide no reliable position timestamp.
 Rewinds do not propagate. A positive `completed_at_unix` counts as complete.
 The connector reads the current offset before writing a higher one, but the
 remote read and write are separate requests. Avoid simultaneous playback and
 sync. Different editions and formatting can shift the result. Stock KOReader
 may need a previously sampled XPath to open a percentage-only position.
+
+**Optional local EPUB alignment for Readest and KOReader**
+
+Readest sends a page fraction and an EPUB XPointer. The fraction alone can
+skip several paragraphs when the book is resumed in ElevenReader. On the native
+Ubuntu server, match the book first, then copy the same EPUB to a private
+location outside the web root. Run the following in the guest as root, replacing
+the username and filename as needed.
+
+```bash
+cd /opt/crosspoint-sync
+./node --env-file=/etc/crosspoint-sync.env dist/elevenreader-map.js crosspoint /root/book.epub
+```
+
+If several books are matched, append the document ID shown next to the correct
+title. The command reads the local EPUB and requests the processed text from
+ElevenReader once via `/simple-html?make_pageable=false`. It never uploads the
+EPUB or changes either reading position. It compares unique sequences of letters
+and digits, then saves only the document ID, length, structural paths and numeric
+word offsets in the existing EPUB map cache. The local copy can be removed after
+import. Unlinking the service clears its maps.
+
+For numbered chapters, you can instead run
+`node dist/elevenreader-map.js --chapter-code book.epub` on a machine with
+the compiled app and the EPUB. Pass the resulting `chapters:…` string in place
+of the file on the server. It contains spine and paragraph indices and short
+fingerprints of opening text. Treat it as private, since it can identify a book.
+This smaller map only aligns recognized chapter openings and cannot replace a
+full word map. It skips missing or ambiguous openings. The command rejects
+a code if fewer than three or fewer than 75% of the openings match.
+
+The output compares the current listening offset, the percentage estimate and
+the mapped reader offset. If an earlier sync overshot, manually resume at the
+intended spot in ElevenReader. Sync never automatically rewinds playback.
+Where a map resolves both locations, the later word wins. Unmapped locations,
+changed document IDs and changed text lengths retain the percentage fallback.
+Rerun the import if you replace the edition.
 
 Protocol references for this independent implementation are
 [MIt9/mcp-elevenreader](https://github.com/MIt9/mcp-elevenreader/blob/38a5c5e074e4b6da6f3e852c6c45d572b6ea6c40/src/mcp_elevenreader/server.py)

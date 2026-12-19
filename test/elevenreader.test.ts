@@ -5,7 +5,9 @@ import { drainQueue } from '../src/connectors/runner.js';
 import { decryptCredential, getAccount, getMatch, latestPercentage, saveMatch } from '../src/connectors/store.js';
 import type { HttpTransport } from '../src/connectors/types.js';
 import { resetEncryptionKeyCache } from '../src/crypto/secrets.js';
-import { DOC, makeTestApp, registerUser } from './helpers.js';
+import { saveEpubMap } from '../src/connectors/bookfusion-epub.js';
+import { buildReadingMap, wordOffset, wordPath, buildChapterMap, chapterCode } from '../src/connectors/elevenreader-map.js';
+import { archive, DOC, makeTestApp, registerUser } from './helpers.js';
 
 beforeEach(() => { process.env.TOKEN_ENC_KEY = 'c'.repeat(64); resetEncryptionKeyCache(); });
 afterEach(() => { delete process.env.TOKEN_ENC_KEY; resetEncryptionKeyCache(); });
@@ -65,12 +67,124 @@ async function setup(offset: number, manual = true) {
   expect(linked.status).toBe(200);
   expect(await linked.text()).not.toContain(api.token);
   if (manual) saveMatch(db, id, 'elevenreader', DOC, match, 'manual');
-  const put = async (percentage: number) => {
+  const put = async (percentage: number, progress = 'page') => {
     expect((await req('/syncs/progress', 'PUT', { document: DOC, device_id: 'crosspoint-1',
-      progress: 'page', percentage, metadata: { title: 'Dune', authors: 'Frank Herbert' } })).status).toBe(200);
+      progress, percentage, metadata: { title: 'Dune', authors: 'Frank Herbert' } })).status).toBe(200);
   };
   return { ...api, db, id, req, put, drain: () => drainQueue(db, api.http, 10) };
 }
+
+const start = '/body/DocFragment[2]/body/p[1]';
+const story = 'Árvíztűrő tükörfúrógép mellett vártak az olvasók. A nyári kertben zöld levelek között énekelt egy madár, a messzi dombon pedig egy régi harang szólt. Mire beesteledett, mindenki hazaért a faluba, ahol már meleg vacsora és friss kenyér várta őket.';
+const makeBook = (front: string) => archive({
+  'META-INF/container.xml': '<container><rootfiles><rootfile full-path="package.opf"/></rootfiles></container>',
+  'package.opf': '<package><manifest><item id="a" href="first.xhtml"/><item id="b" href="last.xhtml"/></manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>',
+  'first.xhtml': '<html><body><p>' + front + '</p></body></html>',
+  'last.xhtml': '<html><body><p>😀 ' + story + '</p></body></html>',
+});
+const localBook = makeBook('Cover');
+const html = '<div><p>' + story.split(' ').map((w, i) => `<span c="${5000 + i * 18}">${w}</span>`).join('') + '</p></div>';
+
+async function mapped(offset: number) {
+  const f = await setup(offset);
+  const map = await buildReadingMap(localBook, html, 10000, DOC);
+  expect(JSON.stringify(map)).not.toContain('tükörfúrógép');
+  saveEpubMap({ db: f.db, userId: f.id }, 'elevenreader', book.read_id,
+    new Map([['words-v1', Buffer.from(JSON.stringify(map))]]));
+  return { ...f, map };
+}
+
+it('resolves the opening paragraph instead of the end-of-page percentage and avoids echoes', async () => {
+  const f = await mapped(4600);
+  expect(wordOffset(f.map, start)).toBe(5000);
+  expect(wordOffset(f.map, '/body/DocFragment[2]/body')).toBeUndefined();
+  expect(wordOffset(f.map, start + '/text()[1].12')).toBe(5018);
+  expect(wordPath(f.map, 5018)).toBe('/body/DocFragment[2]/body/p/text().12');
+  await f.put(0.502, start);
+  await f.drain();
+  expect(f.patches).toEqual([{ last_listened_char_offset: 5000, marked_as_unread: false }]);
+  expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(0);
+  await f.req(base + '/sync', 'POST');
+  await f.drain();
+  expect(f.patches).toHaveLength(1);
+});
+
+it('does not pull an alternate spelling of the same word over a page fraction', async () => {
+  const f = await mapped(5020);
+  await f.put(0.51, start + '/text()[1].12');
+  expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(0);
+});
+
+it('pulls the later word even when the reader page fraction looks ahead and never rewinds on a retry', async () => {
+  const f = await mapped(5020);
+  await f.put(0.51, start);
+  await f.drain();
+  expect(f.patches).toEqual([]);
+  expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(1);
+  expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(0);
+  expect(await (await f.req('/syncs/progress/' + DOC)).json()).toMatchObject({
+    progress: '/body/DocFragment[2]/body/p/text().12', percentage: 0.502,
+  });
+  f.state.read.last_listened_char_offset = 4900;
+  expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(0);
+});
+
+it('does not pull an earlier mapped word over a later one or lose completion', async () => {
+  const f = await mapped(5000);
+  await f.put(0.49, start + '/text().12');
+  expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(0);
+  await f.drain();
+  expect(f.patches).toEqual([{ last_listened_char_offset: 5018, marked_as_unread: false }]);
+  await f.put(1, start + '/text().130');
+  await f.drain();
+  expect(f.state.read.last_listened_char_offset).toBe(10000);
+});
+
+it('skips repeated local excerpts that occur only once in the service text', async () => {
+  const map = await buildReadingMap(makeBook(story.slice(0, 49)), html, 10000, DOC);
+  expect(wordOffset(map, '/body/DocFragment[1]/body/p')).toBeUndefined();
+  expect(wordOffset(map, start)).toBeUndefined();
+  expect(wordPath(map, 5180)).toContain('DocFragment[2]');
+});
+
+it('refuses unrelated text and ambiguous or broken offsets', async () => {
+  await expect(buildReadingMap(localBook, html.replaceAll(/>[^<>]+<\/span>/g, '>unrelated</span>'), 10000, DOC)).rejects.toThrow();
+  await expect(buildReadingMap(localBook, html.replace('c="5018"', 'c="10"'), 10000, DOC)).rejects.toThrow();
+  await expect(buildReadingMap(localBook, html + html.replaceAll('c="5', 'c="6'), 10000, DOC)).rejects.toThrow();
+});
+
+it('matches numbered chapter openings past images, empty paragraphs, inline tags and soft hyphens', async () => {
+  const chapters = ['Alpha', 'Delta', 'Gamma', 'Theta'];
+  const epub = archive({
+    'META-INF/container.xml': '<container><rootfiles><rootfile full-path="package.opf"/></rootfiles></container>',
+    'package.opf': '<package><manifest>' + chapters.map(id => `<item id="${id}" href="${id}.xhtml"/>`).join('')
+      + '</manifest><spine>' + chapters.map(id => `<itemref idref="${id}"/>`).join('') + '</spine></package>',
+    ...Object.fromEntries(chapters.map((id, i) => [id + '.xhtml',
+      `<html><body><p>${i+1}</p><p><img src="a.png"/></p><p/><p><i>${id}</i> ${story.replace(/(\p{L})(?=\p{L})/gu, '$1\u00ad')}</p></body></html>`])),
+  });
+  const source = chapters.map((id, i) => ('— ' + id + ' ' + story).split(' ')
+    .map((w, j) => `<span c="${i * 1000 + j * 20}">${w}</span>`).join('')).join('');
+  const code = await chapterCode(epub);
+  expect(code).not.toContain('Alpha');
+  const map = buildChapterMap(code, source, 5000, DOC);
+  expect(wordOffset(map, start)).toBe(1020);
+  expect(wordOffset(map, '/body/DocFragment[2]/body/p[4]')).toBe(1020);
+  expect(wordOffset(map, '/body/DocFragment[2]/body/p[5]')).toBeUndefined();
+  expect(wordPath(map, 1020)).toBe('/body/DocFragment[2]/body/p[4]');
+  expect(wordPath(map, 1021)).toBeUndefined();
+  expect(() => buildChapterMap(code, html, 10000, DOC)).toThrow();
+});
+
+it('falls back to percentages on missing paths or changed uploads', async () => {
+  const f = await mapped(300);
+  await f.put(0.4, '/body/DocFragment[1]/body/p');
+  await f.drain();
+  expect(f.state.read.last_listened_char_offset).toBe(4000);
+  f.state.read.char_count = 20000;
+  await f.put(0.5, start);
+  await f.drain();
+  expect(f.state.read.last_listened_char_offset).toBe(10000);
+});
 
 it('links encrypted, rotates the token after a 401 and never returns either secret', async () => {
   const f = await setup(4200);
