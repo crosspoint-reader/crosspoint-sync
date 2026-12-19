@@ -99,6 +99,8 @@ export interface InboundChange {
   finished: boolean;
   /** Exact KOSync XPath, when the provider position can be resolved in the same EPUB. */
   progress?: string;
+  /** Whether the place is past ours, when the service counts percentages differently. */
+  further?: boolean;
   /** Source last-update timestamp, ms epoch — used as the poll cursor. */
   updatedAtMs: number;
   /**

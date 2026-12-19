@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import { readwiseReaderConnector } from '../src/connectors/readwise-reader.js';
 import { epubWordPercentage, epubXPathAtWords, redactEpub } from '../src/connectors/bookfusion-epub.js';
 import { buildZip } from '../src/kindle-zip.js';
+import { pollConnector } from '../src/connectors/fanin.js';
 import { drainQueue } from '../src/connectors/runner.js';
 import { saveMatch, setMatchSnapshot, upsertAccount } from '../src/connectors/store.js';
 import { upsertProgress } from '../src/routes/kosync.js';
@@ -211,4 +212,33 @@ it('keeps a place read in Reader while its book was downloading', async () => {
   const ev = { kind: 'progress' as const, document: DOC, percentage: 0.5, progress: '/body/DocFragment[3]/body/h1', timestamp: Math.floor(Date.now() / 1000) - 60 };
   expect(await readwiseReaderConnector.push(r.cred, MATCH, ev, http, { db: f.db, userId: f.id, document: DOC })).toMatchObject({ note: expect.stringMatching(/Newer Reader/) });
   expect(r.doc.reading_progress).toBe(0.9);
+});
+
+it('keeps a further place in Reader when a book is first synced', async () => {
+  const r = reader(0.5, '2026-11-01T00:00:00Z'); // in chapter 4
+  r.doc.raw_source_url = EPUB_URL;
+  const f = await app(r.http, r.cred.token);
+  await f.app.request('/syncs/progress', { method: 'PUT', headers: f.headers,
+    body: JSON.stringify({ document: DOC, progress: '/body/DocFragment[3]/body/h1[1]/text()[1].0', percentage: 0.77, device_id: 'd1' }) });
+  await pollConnector(f.db, f.id, 'readwise-reader', r.http, { document: DOC, firstContact: true });
+  await drainQueue(f.db, r.http, 10);
+  expect(r.doc.reading_progress).toBe(0.5);
+  const got = await (await f.app.request(`/syncs/progress/${DOC}`, { headers: f.headers })).json() as { progress: string };
+  expect(got.progress).toMatch('/body/DocFragment[4]/');
+});
+
+it('keeps a place the device sent while a download failed', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const r = reader(0.36, new Date((now - 600) * 1000).toISOString());
+  r.doc.raw_source_url = EPUB_URL;
+  const f = await app(r.http, r.cred.token);
+  const device = (percentage: number, updatedAt: number) => upsertProgress(f.db, { userId: f.id, document: DOC, deviceId: 'd1', device: 'X4',
+    percentage, progress: '/body/DocFragment[5]/body/h1', position: null, metadata: null, updatedAt });
+  device(0.05, now - 3600);
+  await pollConnector(f.db, f.id, 'readwise-reader', async (url, init) => {
+    if (url !== EPUB_URL) return r.http(url, init);
+    device(0.95, now - 5);
+    throw new Error('offline');
+  }, { document: DOC });
+  expect(f.db.prepare('SELECT device_id FROM progress WHERE user_id = ? ORDER BY updated_at DESC').get(f.id)).toEqual({ device_id: 'd1' });
 });

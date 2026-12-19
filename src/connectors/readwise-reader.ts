@@ -361,7 +361,11 @@ async function pullProgress(
   }));
   if (ours && found?.ours != null && (Math.abs(pct - found.ours) < SAME_PAGE ||
       (pct < found.ours && updatedAtMs <= ours.updated_at * 1000))) return null;
-  return { externalId: match.externalId, percentage: pct, finished, updatedAtMs, progress: found?.progress };
+  // The device may have synced during the download; a plain percentage has no time to compare later.
+  const latest = !found && sinceMs && ctx?.document ? latestProgress(ctx.db, ctx.userId, ctx.document) : null;
+  if (latest && updatedAtMs <= latest.updated_at * 1000) return null;
+  return { externalId: match.externalId, percentage: pct, finished, updatedAtMs, progress: found?.progress,
+    further: found?.ours == null ? undefined : pct > found.ours };
 }
 
 async function push(
