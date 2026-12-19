@@ -7,7 +7,7 @@ import { secretsEnabled } from './crypto/secrets.js';
 import { loadSessionSecret } from './auth/session.js';
 import { backfillMasterAccounts } from './routes/auth.js';
 import { startQueueWorker } from './connectors/runner.js';
-import { pollMatched, pollSpotify, startFanInWorker } from './connectors/fanin.js';
+import { pollMatched, pollReadwiseBooks, pollSpotify, startFanInWorker } from './connectors/fanin.js';
 import { autoPause } from './models/pause.js';
 import { pruneCrossPaperDeliveries } from './models/crosspaper-attribution.js';
 import { backfillCrossPaperAttribution } from './routes/kosync.js';
@@ -45,7 +45,9 @@ if (connectorsEnabled) {
   startQueueWorker(db);
   // Fan-in: pull position changes back from bidirectional connectors (e.g.
   // Audiobookshelf audiobook -> ebook).
-  startFanInWorker(db, Number(process.env.FANIN_INTERVAL_MS ?? 5 * 60_000));
+  const interval = Number(process.env.FANIN_INTERVAL_MS ?? 5 * 60_000);
+  startFanInWorker(db, interval);
+  startFanInWorker(db, interval, pollReadwiseBooks);
   // Jellyfin and Spotify per-match pulls (hourly); Audiobookshelf every 15 minutes.
   startFanInWorker(db, 60 * 60_000, (d) => pollMatched(d, 'jellyfin'));
   startFanInWorker(db, 15 * 60_000, (d) => pollMatched(d, 'audiobookshelf'));

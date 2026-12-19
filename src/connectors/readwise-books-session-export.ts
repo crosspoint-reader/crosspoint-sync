@@ -25,9 +25,10 @@ export function utcCutover(value: unknown): string | null {
   return date.toISOString();
 }
 
-export function booksClient(cred: Credential, http: HttpTransport) {
+export function booksClient(cred: Credential, http: HttpTransport, current = () => true) {
   const headers = { authorization: `Token ${cred.token}`, 'content-type': 'application/json' };
   async function get(url: string) {
+    if (!current()) throw new Error('Books connection changed');
     const res = await http(url, { method: 'GET', headers, redirect: 'error', signal: AbortSignal.timeout(15000) });
     if (res.status === 401 || res.status === 403) throw new AccessDenied();
     if (res.status === 429) throw new RateLimited();
@@ -131,6 +132,13 @@ async function deliver(db: DB, user: number, row: Row, client: Client, current: 
       // A different source can map to the same book. A lost POST may not be
       // visible in Books yet, so consult local ownership before even adopting an ID.
       const document = resolveDocument(db, user, row.document);
+      // Late pages can change a pending group during the lookup. Neither
+      // adopt a remote ID nor send until the original group is still valid.
+      const unchanged = groupsFor(db, user, document).some(group => exact(p, { ...group, book_id: p.book_id }));
+      if (!unchanged || Date.parse(p.started_at) !== row.started_at * 1000) {
+        mark('blocked', 'Source session changed before delivery. Review required.', 'pending');
+        return;
+      }
       const conflict = db.prepare(`SELECT 1 FROM readwise_books_session_exports e
         LEFT JOIN document_aliases a ON a.user_id=e.user_id AND a.alias=e.document
         WHERE e.user_id=? AND e.state IN ('sent','uncertain','held')
@@ -145,14 +153,6 @@ async function deliver(db: DB, user: number, row: Row, client: Client, current: 
     if (matches.length === 1 && exact(matches[0], p)) return acknowledge(matches[0].id, row.state);
     if (matches.length || row.state !== 'pending') {
       mark('held', 'Books session needs review. No unique match.', row.state);
-      return;
-    }
-    // A late upload during preflight can move the group across the cutover,
-    // change the progress, or reopen it. Never send a stale frozen group.
-    const document = resolveDocument(db, user, row.document);
-    const unchanged = groupsFor(db, user, document).some(group => exact(p, { ...group, book_id: p.book_id }));
-    if (!unchanged || Date.parse(p.started_at) !== row.started_at * 1000) {
-      mark('held', 'Source session changed before delivery. Review required.', 'pending');
       return;
     }
     // Commit before sending. Even a process exit here permits only reconciliation.
@@ -202,17 +202,27 @@ async function discover(db: DB, user: number, client: Client, cutoff: number, cu
     db.prepare('UPDATE readwise_books_state SET cursor=? WHERE user_id=?').run(document, user);
     const mapping = db.prepare('SELECT book_id FROM readwise_books_matches WHERE user_id=? AND document=?');
     let id = Number(mapping.get(user, document)?.book_id);
-    const frozen = db.prepare(`SELECT e.* FROM readwise_books_session_exports e LEFT JOIN document_aliases a
-      ON a.user_id=e.user_id AND a.alias=e.document WHERE e.user_id=? AND coalesce(a.document,e.document)=?
-      AND e.started_at<? AND e.ended_at>?`);
+    // Walk sorted spans once per book, including hashes that have since
+    // been unmerged. Re-read after the asynchronous match lookup.
+    const history = () => {
+      const ids = JSON.stringify(statsDocuments(db, user, document));
+      return db.prepare(`SELECT document,started_at,ended_at,payload FROM readwise_books_session_exports
+        WHERE user_id=? AND (document IN (SELECT value FROM json_each(?))
+          OR EXISTS (SELECT 1 FROM json_each(source_documents) WHERE value IN (SELECT value FROM json_each(?))))
+        ORDER BY started_at`).all(user, ids, ids) as unknown as Row[];
+    };
+    let frozen = history();
+    let first = 0;
     let groups = groupsFor(db, user, document);
     for (let i = 0; i < groups.length; i++) {
       const group = groups[i];
       const start = Date.parse(group.started_at) / 1000;
       const end = Date.parse(group.ended_at) / 1000;
-      const prior = frozen.all(user, document, end, start);
-      if (prior.length) {
-        for (const old of prior) {
+      while (first < frozen.length && frozen[first].ended_at <= start) first++;
+      if (first < frozen.length && frozen[first].started_at < end) {
+        for (let j = first; j < frozen.length && frozen[j].started_at < end; j++) {
+          const old = frozen[j];
+          if (old.ended_at <= start) continue;
           const original: Payload = JSON.parse(String(old.payload));
           if (!exact(original, { ...group, book_id: original.book_id })) {
             db.prepare(`UPDATE readwise_books_session_exports SET changed_span=? WHERE user_id=? AND document=? AND started_at=?`)
@@ -227,23 +237,31 @@ async function discover(db: DB, user: number, client: Client, cutoff: number, cu
         books ??= await client.books();
         let meta: Metadata | undefined;
         if (match?.external_id) {
-          meta = match.matched_title || match.matched_author
+          meta = normalizeText(match.matched_title ?? '') && normalizeAuthor(match.matched_author ?? '')
             ? { title: match.matched_title, author: match.matched_author }
             : await client.metadata(match.external_id);
         }
         if (!current() || resolveDocument(db, user, document) !== document) return;
+        groups = groupsFor(db, user, document);
+        if (!groups.length) break;
         const found = unique(books, meta) ?? unique(books, documentMeta(db, user, document));
         db.prepare(`INSERT INTO readwise_books_matches(user_id,document,book_id) VALUES(?,?,?)
           ON CONFLICT(user_id,document) DO UPDATE SET book_id=excluded.book_id WHERE manual=0`).run(user, document, found ?? null);
         id = Number(mapping.get(user, document)?.book_id);
         if (!id) break;
         // A stats upload or merge may have changed the groups during lookup.
-        groups = groupsFor(db, user, document);
+        frozen = history();
+        first = 0;
         i = -1;
         continue;
       }
-      db.prepare(`INSERT OR IGNORE INTO readwise_books_session_exports(user_id,document,started_at,ended_at,payload)
-        VALUES(?,?,?,?,?)`).run(user, document, start, end, JSON.stringify({ ...group, book_id: id }));
+      db.prepare(`INSERT OR IGNORE INTO readwise_books_session_exports
+        (user_id,document,started_at,ended_at,payload,source_documents)
+        SELECT ?,?,?,?,?,json_group_array(DISTINCT p.document) FROM reader_history_pages p
+        JOIN document_aliases a ON a.user_id=p.user_id AND a.alias=p.document
+        WHERE p.user_id=? AND a.document=? AND a.merge_stats=1
+          AND p.start_time>=? AND p.start_time<? AND p.duration>0`)
+        .run(user, document, start, end, JSON.stringify({ ...group, book_id: id }), user, document, start, end);
       if (--budget === 0) return;
     }
   }
@@ -272,7 +290,7 @@ export async function exportReadwiseBooksSessions(db: DB, user: number, http: Ht
   active.add(user);
   try {
     db.prepare('INSERT OR IGNORE INTO readwise_books_state(user_id,cutover) VALUES(?,?)').run(user, cutover);
-    const client = booksClient(decryptCredential(account, db), http);
+    const client = booksClient(decryptCredential(account, db), http, current);
     const cutoff = Date.parse(cutover) / 1000;
     // A failed library walk must not block reconciliation of frozen deliveries.
     let lookupFailed = false;

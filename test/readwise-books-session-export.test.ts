@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { exportReadwiseBooksSessions } from '../src/connectors/readwise-books-session-export.js';
-import { pollAll } from '../src/connectors/fanin.js';
+import { pollAll, pollReadwiseBooks } from '../src/connectors/fanin.js';
 import { readwiseReaderConnector } from '../src/connectors/readwise-reader.js';
 import { connectorOptions, deleteAccount, getAccount, saveMatch, upsertAccount } from '../src/connectors/store.js';
 import type { HttpTransport } from '../src/connectors/types.js';
 import { resetEncryptionKeyCache } from '../src/crypto/secrets.js';
-import { mergeDocuments } from '../src/models/merge.js';
+import { deleteDocumentData } from '../src/models/document.js';
+import { exportAccountData, importAccountData } from '../src/models/account-data.js';
+import { mergeDocuments, unmergeDocument } from '../src/models/merge.js';
 import { DOC, makeTestApp, registerUser } from './helpers.js';
 
 beforeEach(() => { process.env.TOKEN_ENC_KEY = 'b'.repeat(64); resetEncryptionKeyCache(); });
@@ -21,7 +23,7 @@ async function fixture() {
   const mock = {
     books: [local, linked, { ...local, id: 3, status: 'deleted' }],
     remote: [] as Record<string, unknown>[], posts: [] as Record<string, unknown>[],
-    probe: async () => {}, verifyBook: () => {}, malformed: false,
+    bookPage: () => {}, probe: async () => {}, verifyBook: () => {}, malformed: false,
     probeStatus: 200, postStatus: 200, lost: false, denied: false, next: null as string | null, before: () => {},
     auth: new Set<string | undefined>(), calls: [] as string[],
   };
@@ -36,6 +38,7 @@ async function fixture() {
       if (mock.probeStatus !== 200) return Response.json({}, { status: mock.probeStatus });
     }
     if (path.endsWith('/books')) {
+      if (url.endsWith('books?limit=1000')) mock.bookPage();
       if (new URL(url).searchParams.has('ids')) mock.verifyBook();
       if (new URL(url).searchParams.has('cursor')) return Response.json({ results: [local, linked], next: null });
       return Response.json({ results: mock.books, next: mock.next });
@@ -72,7 +75,7 @@ async function fixture() {
     const res = await app.request('/api/v1/connectors', { headers });
     return (await res.json()).connectors.find((c: { id: string }) => c.id === reader);
   };
-  return { db, user, mock, card, page, enable, manual, run, ledger, options, link, poll: () => pollAll(db, http) };
+  return { db, user, mock, card, page, enable, manual, run, ledger, options, link, poll: () => pollAll(db, http), booksPoll: () => pollReadwiseBooks(db, http) };
 }
 
 it('groups before cutover, unions timers and exports closed sessions once', async () => {
@@ -85,7 +88,7 @@ it('groups before cutover, unions timers and exports closed sessions once', asyn
   f.page(-2000); f.page(0); f.page(100);
   f.page(500, 60, 2); f.page(510, 5, 3); f.page(580, 10, 4);
   f.page(Math.floor(Date.now() / 1000) - t - 10);
-  await Promise.all([f.poll(), f.run()]);
+  await Promise.all([f.booksPoll(), f.run()]);
   await f.run();
   expect(f.mock.auth).toEqual(new Set(['Token same-token']));
   expect(f.mock.posts).toEqual([{ book_id: 1, started_at: iso(500), ended_at: iso(590), paused_seconds: 20,
@@ -256,7 +259,7 @@ it('rechecks the whole group if history arrives during preflight', async () => {
   f.mock.before = () => f.page(-10);
   await f.run(); await f.run();
   expect(f.mock.posts).toHaveLength(0);
-  expect(f.ledger()[0].state).toBe('held');
+  expect(f.ledger()[0].state).toBe('blocked');
 });
 
 it('does not send a second document during a lost response visibility gap', async () => {
@@ -366,4 +369,85 @@ it('identifies held sessions on the connector card', async () => {
   const message = (await f.card()).queue_errors[0].message;
   expect(message).toContain(DOC);
   expect(message).toContain(iso(1));
+});
+
+const otherDoc = '1234567890abcdef1234567890abcdef';
+
+it('deleting a merged book cancels preflight and removes all source pages', async () => {
+  const f = await fixture();
+  await f.enable(); f.page(1); f.page(500, 10, 2, otherDoc);
+  mergeDocuments(f.db, f.user, otherDoc, DOC, t);
+  f.mock.before = () => deleteDocumentData(f.db, f.user, DOC);
+  await f.run(); await f.run();
+  expect(f.mock.posts).toHaveLength(0);
+  expect(f.db.prepare('SELECT * FROM reader_history_pages').all()).toHaveLength(0);
+  expect(f.ledger()).toHaveLength(0);
+});
+
+it('prevents replay after unmerge and a different manual destination', async () => {
+  const f = await fixture();
+  await f.enable(); f.page(1);
+  mergeDocuments(f.db, f.user, DOC, otherDoc, t);
+  f.db.prepare('INSERT INTO readwise_books_matches VALUES(?,?,1,1)').run(f.user, otherDoc);
+  await f.run();
+  expect(f.mock.posts).toHaveLength(1);
+  unmergeDocument(f.db, f.user, DOC);
+  await f.manual(2); f.page(500);
+  // Only return remote sessions for the requested book.
+  f.mock.remote = [];
+  await f.run();
+  expect(f.mock.posts.map(p => p.started_at)).toEqual([iso(1), iso(500)]);
+});
+
+it('never adopts a stale pending match after a late page crosses cutover', async () => {
+  const f = await fixture();
+  await f.enable(); f.page(1);
+  f.mock.before = () => f.page(-10);
+  f.mock.remote.push({ id: 8, book_id: 1, started_at: iso(1), ended_at: iso(11),
+    format: 'ebook', paused_seconds: 0, percent_at_start: 0.01, percent_at_end: 0.01 });
+  await f.run(); await f.run();
+  expect(f.ledger()[0].remote_id).toBeNull();
+});
+
+it('fetches complete Reader metadata for a partial cached match', async () => {
+  const f = await fixture();
+  await f.enable(); f.page(1);
+  saveMatch(f.db, f.user, reader, DOC, { externalId: 'reader-id', title: linked.title, confidence: 1 }, 'manual');
+  await f.run();
+  expect(f.mock.posts[0].book_id).toBe(2);
+});
+
+it('stops pagination as soon as the connection changes', async () => {
+  const f = await fixture();
+  await f.enable(); f.page(1);
+  f.mock.next = 'https://readwise.io/books/api/v1/books?cursor=more';
+  f.mock.bookPage = f.link;
+  await f.run();
+  expect(f.mock.calls.some(url => url.includes('cursor=more'))).toBe(false);
+});
+
+it('resets consent on a credential change by an older server', async () => {
+  const f = await fixture();
+  await f.enable();
+  f.db.prepare("UPDATE connector_accounts SET cred_enc='replacement' WHERE user_id=?").run(f.user);
+  expect(f.options().books_sessions_enabled).toBe(false);
+});
+
+it('retires pending work and mappings on account replacement but retains sent evidence', async () => {
+  const f = await fixture();
+  await f.enable(); f.page(1); await f.run();
+  f.page(500); f.mock.postStatus = 429; await f.run();
+  expect(f.ledger()).toHaveLength(2);
+  importAccountData(f.db, f.user, exportAccountData(f.db, f.user), true);
+  expect(f.options().books_sessions_enabled).toBe(false);
+  expect(f.ledger().map(r => r.state)).toEqual(['sent']);
+  expect(f.db.prepare('SELECT * FROM readwise_books_matches').all()).toHaveLength(0);
+});
+
+it('keeps library-wide polling independent of Books requests', async () => {
+  const f = await fixture();
+  await f.enable(); f.page(1);
+  f.mock.calls = [];
+  await f.poll();
+  expect(f.mock.calls).toEqual([]);
 });

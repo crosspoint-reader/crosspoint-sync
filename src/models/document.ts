@@ -13,6 +13,7 @@ const DOCUMENT_TABLES = [
   'connector_queue',
   'connector_matches',
   'readwise_books_matches',
+  'reader_history_pages',
   'stats_device_book',
   'stats_device_book_day',
   'stats_counter_snapshots',
@@ -38,7 +39,7 @@ export function hasDocumentData(db: DB, userId: number, document: string): boole
 
 /** The tables above that hold the user's own reading, not connector bookkeeping. */
 const READING_TABLES = DOCUMENT_TABLES.filter(
-  (t) => !t.startsWith('connector_') && !t.startsWith('microblog_')
+  (t) => t !== 'readwise_books_matches' && !t.startsWith('connector_') && !t.startsWith('microblog_')
 );
 
 /**
@@ -75,7 +76,7 @@ export function deleteDocumentData(db: DB, userId: number, document: string): nu
     }
     // Stats stay under the hash a device uploaded them with, so merged-in
     // copies still hold their own rows.
-    for (const table of ['stats_device_book', 'stats_device_book_day', 'stats_counter_snapshots', 'stats_counter_days']) {
+    for (const table of ['reader_history_pages', 'stats_device_book', 'stats_device_book_day', 'stats_counter_snapshots', 'stats_counter_days']) {
       const aliasStats = db
         .prepare(
           `DELETE FROM ${table} WHERE user_id = ? AND document IN
@@ -84,6 +85,11 @@ export function deleteDocumentData(db: DB, userId: number, document: string): nu
         .run(userId, userId, document);
       rows += Number(aliasStats.changes);
     }
+    // Only pending rows are safe to forget. Keep evidence of possible remote writes.
+    const cancelled = db.prepare(`DELETE FROM readwise_books_session_exports WHERE user_id=? AND state='pending'
+      AND (document=? OR document IN (SELECT alias FROM document_aliases WHERE user_id=? AND document=?))`)
+      .run(userId, document, userId, document);
+    rows += Number(cancelled.changes);
     // Merge mappings in either direction die with the book too.
     const aliasResult = db
       .prepare('DELETE FROM document_aliases WHERE user_id = ? AND (alias = ? OR document = ?)')

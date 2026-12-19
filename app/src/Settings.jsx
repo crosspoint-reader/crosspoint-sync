@@ -626,8 +626,9 @@ function Service({ session, conn, onChange }) {
         <BooksSessions key={conn.option_values.books_sessions_cutover} conn={conn} busy={!!busy} save={async v => {
           setBusy('options')
           try {
-            await api.setConnectorOptions(session, conn.id, v)
+            const saved = await api.setConnectorOptions(session, conn.id, v)
             onChange()
+            return saved.option_values
           } finally {
             setBusy(null)
           }
@@ -655,19 +656,22 @@ function Service({ session, conn, onChange }) {
 
 // A linked connector's settings (e.g. Hardcover highlights and their privacy).
 function BooksSessions({ conn, save, busy }) {
-  const { books_sessions_enabled: enabled, books_sessions_cutover: cutoff } = conn.option_values
-  const [local, setLocal] = useState(() => {
-    const date = new Date(cutoff)
-    return cutoff && Number.isFinite(+date) ? new Date(+date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19) : ''
-  })
+  const [saved, setSaved] = useState(conn.option_values)
+  useEffect(() => setSaved(conn.option_values), [conn.option_values])
+  const { books_sessions_enabled: enabled, books_sessions_cutover: cutoff } = saved
+  const [edited, setEdited] = useState(null)
+  const date = new Date(cutoff)
+  const local = edited ?? (cutoff && Number.isFinite(+date)
+    ? new Date(+date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19) : '')
   const [error, setError] = useState('')
   const change = async (checked) => {
     if (busy) return
     setError('')
     if (checked && !Number.isFinite(Date.parse(local))) return setError('Choose a cutover date and time first.')
     try {
-      await save({ books_sessions_enabled: checked, books_sessions_cutover:
-        !checked || conn.books_cutover_locked ? cutoff : new Date(local).toISOString() })
+      const instant = !checked || conn.books_cutover_locked || edited === null ? cutoff : new Date(local).toISOString()
+      setSaved(await save({ books_sessions_enabled: checked, books_sessions_cutover: instant }))
+      setEdited(null)
     } catch (e) {
       setError(e.message)
     }
@@ -677,7 +681,7 @@ function BooksSessions({ conn, save, busy }) {
       <label className="block">
         Upload sessions starting after (local time)
         <input type="datetime-local" step="1" value={local} disabled={enabled || busy || conn.books_cutover_locked}
-          onChange={e => setLocal(e.target.value)} className="mt-1 block max-w-full rounded-lg bg-stone-50 p-2" />
+          onChange={e => setEdited(e.target.value)} className="mt-1 block max-w-full rounded-lg bg-stone-50 p-2" />
       </label>
       <p className="text-xs">Stop the old uploader first. The cutover locks after the first session is queued. Relink only to the same account.</p>
       <label className="flex items-center justify-between gap-3">

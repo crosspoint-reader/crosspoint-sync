@@ -244,12 +244,22 @@ function importHighlights(db: DB, userId: number, document: string, items: Inbou
   }
 }
 
+// A slow Books listing must not delay progress pulls for other services.
+export async function pollReadwiseBooks(db: DB, http: HttpTransport = fetchTransport): Promise<number> {
+  let accounts = 0;
+  for (const { user_id, connector_id } of listAllEnabledAccounts(db)) {
+    if (connector_id !== 'readwise-reader') continue;
+    await exportReadwiseBooksSessions(db, user_id, http);
+    accounts++;
+  }
+  return accounts;
+}
+
 /** Poll library-wide providers; per-book providers refresh on progress requests. */
 export async function pollAll(db: DB, http: HttpTransport = fetchTransport): Promise<number> {
   let total = 0;
   for (const { user_id, connector_id } of listAllEnabledAccounts(db)) {
     const conn = getConnector(connector_id);
-    if (connector_id === 'readwise-reader') await exportReadwiseBooksSessions(db, user_id, http);
     if (!conn?.capabilities.read || !conn.pullChanges) continue;
     total += await pollConnector(db, user_id, connector_id, http);
   }
