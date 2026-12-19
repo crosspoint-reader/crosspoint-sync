@@ -76,6 +76,8 @@ it('keeps a sent download skipped after it is removed or renamed on the reader',
 it('keeps separate history for readers with different device IDs', async () => {
   expect(bookSyncReaderId(prefs, { deviceId: 'reader-a' })).toBe('reader-a')
   expect(bookSyncReaderId(prefs, { deviceId: 'reader-b' })).toBe('reader-b')
+  expect(bookSyncReaderId(prefs, { serial: 'Not found', ip: '192.0.2.1' })).toBe('ip:192.0.2.1')
+  expect(bookSyncReaderId(prefs, { serial: 'hardware-123', ip: '192.0.2.1' })).toBe('serial:hardware-123')
   expect(bookSyncReaderId(prefs, {})).toBe('reader.local')
   const options = { base: 'http://reader', prefs, session, listFiles: async (_, path) => files[path] ?? [], downloads, sendBook, crossPaperEpub }
   localStorage.removeItem('crosspoint-book-sync:reader-a')
@@ -90,6 +92,25 @@ it('keeps separate history for readers with different device IDs', async () => {
   } finally {
     localStorage.removeItem('crosspoint-book-sync:reader-a')
     localStorage.removeItem('crosspoint-book-sync:reader-b')
+  }
+})
+
+it('separates readers that share a host when firmware only reports an IP', async () => {
+  const options = { base: 'http://reader', prefs, session, listFiles: async (_, path) => files[path] ?? [], downloads, sendBook, crossPaperEpub }
+  const first = { ip: '192.0.2.1', serial: 'Not found' }
+  const second = { ip: '192.0.2.2', serial: 'Not found' }
+  localStorage.removeItem('crosspoint-book-sync:ip:192.0.2.1')
+  localStorage.removeItem('crosspoint-book-sync:ip:192.0.2.2')
+  try {
+    await syncBooks({ ...options, status: first })
+    sendBook.mockClear()
+    await syncBooks({ ...options, status: first })
+    expect(sendBook).not.toHaveBeenCalled()
+    await syncBooks({ ...options, status: second })
+    expect(sendBook).toHaveBeenCalledTimes(2)
+  } finally {
+    localStorage.removeItem('crosspoint-book-sync:ip:192.0.2.1')
+    localStorage.removeItem('crosspoint-book-sync:ip:192.0.2.2')
   }
 })
 

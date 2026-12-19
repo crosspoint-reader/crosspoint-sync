@@ -22,7 +22,7 @@ async function baseUrl(host) {
 
 export async function connect(host) {
   const base = await baseUrl(host)
-  const res = await http(`${base}/api/status`, { signal: AbortSignal.timeout(6000) })
+  const res = await http(`${base}/api/status?plugin=crosspoint-sync`, { signal: AbortSignal.timeout(6000) })
   if (!res.ok) throw new Error(`${host} answered, but it doesn't look like a CrossPoint reader.`)
   return { base, status: await res.json() }
 }

@@ -1,7 +1,13 @@
 const month = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const HISTORY_PREFIX = 'crosspoint-book-sync:'
 const historyKey = (host) => `${HISTORY_PREFIX}${host}`
-export const bookSyncReaderId = (prefs, status) => status?.deviceId || prefs.host
+export const bookSyncReaderId = (prefs, status) => {
+  if (typeof status?.deviceId === 'string' && status.deviceId.trim()) return status.deviceId.trim()
+  const serial = typeof status?.serial === 'string' ? status.serial.trim() : ''
+  if (serial && !/^(not found|unknown|n\/a)$/i.test(serial)) return `serial:${serial}`
+  if (typeof status?.ip === 'string' && status.ip.trim()) return `ip:${status.ip.trim()}`
+  return prefs.host
+}
 const storedHistory = (host) => {
   try { return JSON.parse(localStorage.getItem(historyKey(host))) ?? {} } catch { return {} }
 }
