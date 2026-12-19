@@ -74,7 +74,7 @@ export async function pollConnector(
     if (dated && current && updatedAt <= current.updated_at) {
       // A book the service has already read further: its place wins, stamped newest for devices
       // to pick up, instead of a fresh device's page 1 overwriting it.
-      if (!options.firstContact || pct <= current.percentage + ECHO_EPSILON) return 0;
+      if (!options.firstContact || !(ch.further ?? pct > current.percentage + ECHO_EPSILON)) return 0;
       updatedAt = Math.max(nowSeconds(), current.updated_at + 1);
     }
     // Furthest-read-only sources (Kindle FRL): apply only when ADVANCING the
