@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { readwiseReaderConnector } from '../src/connectors/readwise-reader.js';
-import { epubWordPercentage, epubXPathAtWords, redactEpub } from '../src/connectors/bookfusion-epub.js';
+import { epubPercentage, epubWordPercentage, epubXPathAtWords, redactEpub } from '../src/connectors/bookfusion-epub.js';
 import { buildZip } from '../src/kindle-zip.js';
 import { pollConnector } from '../src/connectors/fanin.js';
 import { drainQueue } from '../src/connectors/runner.js';
 import { saveMatch, setMatchSnapshot, upsertAccount } from '../src/connectors/store.js';
-import { upsertProgress } from '../src/routes/kosync.js';
+import { nearestProgressSample, upsertProgress } from '../src/routes/kosync.js';
 import { resetEncryptionKeyCache } from '../src/crypto/secrets.js';
 import type { HttpTransport } from '../src/connectors/types.js';
 import { DOC, makeTestApp, registerUser } from './helpers.js';
@@ -166,7 +166,7 @@ it('opens Reader and the device at the same place in the book', async () => {
   f.db.prepare('UPDATE progress SET updated_at = updated_at - 3600').run();
   Object.assign(r.doc, { reading_progress: 0.92, updated_at: new Date().toISOString() });
   const got = await (await f.app.request(`/syncs/progress/${DOC}`, { headers: f.headers })).json() as { progress: string };
-  expect(got).toMatchObject({ device_id: 'readwise-reader', percentage: 0.92 });
+  expect(got).toMatchObject({ device_id: 'readwise-reader' });
   expect(got.progress).toMatch(/^\/body\/DocFragment\[5\]\/body\/p\[\d\]/);
   // One download serves both directions, and the signed link never gets the token.
   expect(r.calls.filter((c) => c.url === EPUB_URL)).toHaveLength(1);
@@ -196,7 +196,7 @@ it('leaves the device where it is when Reader only opened the book, or was read 
   at(now - 3600);
   expect(await readwiseReaderConnector.pullProgress!(r.cred, MATCH, r.http, 0, ctx)).toBeNull();
   r.doc.reading_progress = 0.2; // someone went back in Reader since
-  expect(await readwiseReaderConnector.pullProgress!(r.cred, MATCH, r.http, 0, ctx)).toMatchObject({ percentage: 0.2 });
+  expect(await readwiseReaderConnector.pullProgress!(r.cred, MATCH, r.http, 0, ctx)).toMatchObject({ servicePercentage: 0.2 });
   at(now + 60); // the device read on after that
   expect(await readwiseReaderConnector.pullProgress!(r.cred, MATCH, r.http, 0, ctx)).toBeNull();
 });
@@ -238,7 +238,42 @@ it('keeps a place the device sent while a download failed', async () => {
   await pollConnector(f.db, f.id, 'readwise-reader', async (url, init) => {
     if (url !== EPUB_URL) return r.http(url, init);
     device(0.95, now - 5);
-    throw new Error('offline');
+    return { status: 404, json: async () => null, text: async () => '' };
   }, { document: DOC });
   expect(f.db.prepare('SELECT device_id FROM progress WHERE user_id = ? ORDER BY updated_at DESC').get(f.id)).toEqual({ device_id: 'd1' });
+});
+
+it("stores Reader's place with the percentage readers use for it", async () => {
+  const r = reader(0, '2026-11-01T00:00:00Z');
+  r.doc.raw_source_url = EPUB_URL;
+  const f = await app(r.http, r.cred.token);
+  const place = '/body/DocFragment[2]/body/p[30]/text()[1].0';
+  const now = Math.floor(Date.now() / 1000);
+  await f.app.request('/syncs/progress', { method: 'PUT', headers: f.headers, body: JSON.stringify({ document: DOC, progress: place, percentage: 0.6, device_id: 'd1' }) });
+  f.db.prepare('UPDATE progress SET updated_at = ?').run(now - 3600);
+  Object.assign(r.doc, { reading_progress: 0.6, updated_at: new Date().toISOString() });
+  await pollConnector(f.db, f.id, 'readwise-reader', r.http, { document: DOC });
+  const got = f.db.prepare("SELECT percentage, progress FROM progress WHERE device_id = 'readwise-reader'").get() as { percentage: number; progress: string };
+  expect(got.percentage).toBe(await epubPercentage(redactEpub(new Map(FILES.map(([name, data]) => [name, Buffer.from(data)]))), got.progress));
+  expect(nearestProgressSample(f.db, f.id, DOC, 0.6)?.progress).toBe(place);
+  // Reader still holding that place is not news.
+  f.db.prepare('UPDATE progress SET updated_at = ?').run(now - 3600);
+  r.doc.updated_at = new Date(Date.now() + 5000).toISOString();
+  expect(await pollConnector(f.db, f.id, 'readwise-reader', r.http, { document: DOC })).toBe(0);
+});
+
+it('waits for the book instead of keeping a plain percentage when its download fails for now', async () => {
+  const r = reader(0.1, '2026-11-01T00:00:00Z');
+  r.doc.raw_source_url = EPUB_URL;
+  const f = await app(r.http, r.cred.token);
+  const ctx = { db: f.db, userId: f.id, document: DOC };
+  let down = true;
+  const http: HttpTransport = async (url, init) => down && url === EPUB_URL ? { status: 503, json: async () => null, text: async () => '' } : r.http(url, init);
+  const ev = { kind: 'progress' as const, document: DOC, percentage: 0.77, progress: '/body/DocFragment[3]/body/h1', timestamp: Math.floor(Date.now() / 1000) };
+  await expect(readwiseReaderConnector.push(r.cred, MATCH, ev, http, ctx)).rejects.toMatchObject({ retryable: true });
+  await expect(readwiseReaderConnector.pullProgress!(r.cred, MATCH, http, 0, ctx)).rejects.toMatchObject({ retryable: true });
+  expect(r.doc.reading_progress).toBe(0.1);
+  down = false;
+  await readwiseReaderConnector.push(r.cred, MATCH, ev, http, ctx);
+  expect(r.doc.reading_progress).toBeCloseTo(0.35824, 4);
 });

@@ -1,4 +1,4 @@
-import { cachedEpub, epubWordPercentage, epubXPathAtWords, withEpubMap, type Epub } from './bookfusion-epub.js';
+import { cachedEpub, epubPercentage, epubWordPercentage, epubXPathAtWords, withEpubMap, type Epub } from './bookfusion-epub.js';
 import { ConnectorOperationError } from './types.js';
 import { noteWithCrossPaperCredit } from '../models/crosspaper-attribution.js';
 import { decideMatch, extractTitleAuthor, normalizeText, type Candidate } from './matching.js';
@@ -305,11 +305,13 @@ async function inReaderEpub<T>(
     // The link comes from Readwise and is signed; it never gets the account's token.
     if (url.protocol !== 'https:' || !url.hostname.endsWith('.amazonaws.com')) throw new Error('unsupported EPUB download host');
     return await withEpubMap(ctx, 'readwise-reader', doc.id, () => cachedEpub(['readwise-reader', token, doc.id], async (signal) => {
-      const res = await http(url.href, { method: 'GET', signal, redirect: 'error' });
+      const res = await http(url.href, { method: 'GET', signal, redirect: 'error' }).catch(() => null);
+      if (!res || res.status === 429 || res.status >= 500) throw new ConnectorOperationError('Readwise Reader EPUB is not available right now', true);
       if (res.status !== 200) throw new Error(`EPUB download failed (${res.status})`);
       return res;
     }), use);
   } catch (err) {
+    if (err instanceof ConnectorOperationError && err.retryable) throw err; // try again later: the plain percentage can be far off
     console.error(JSON.stringify({ msg: 'readwise reader position not placed', connector: 'readwise-reader',
       user_id: ctx?.userId, external_id: doc.id, error: err instanceof Error ? err.message : 'unknown' }));
     return null;
@@ -355,17 +357,18 @@ async function pullProgress(
   if (sinceMs && updatedAtMs <= sinceMs) return null;
   const finished = pct >= 0.98;
   const ours = ctx?.document ? latestProgress(ctx.db, ctx.userId, ctx.document) : null;
-  const found = finished ? null : await inReaderEpub(token, doc, http, ctx, async epub => ({
-    progress: await epubXPathAtWords(epub, pct),
-    ours: ours && await epubWordPercentage(epub, ours.progress).catch(() => null),
-  }));
+  const found = finished ? null : await inReaderEpub(token, doc, http, ctx, async epub => {
+    const progress = await epubXPathAtWords(epub, pct);
+    return { progress, percentage: await epubPercentage(epub, progress),
+      ours: ours && await epubWordPercentage(epub, ours.progress).catch(() => null) };
+  });
   if (ours && found?.ours != null && (Math.abs(pct - found.ours) < SAME_PAGE ||
       (pct < found.ours && updatedAtMs <= ours.updated_at * 1000))) return null;
   // The device may have synced during the download; a plain percentage has no time to compare later.
   const latest = !found && sinceMs && ctx?.document ? latestProgress(ctx.db, ctx.userId, ctx.document) : null;
   if (latest && updatedAtMs <= latest.updated_at * 1000) return null;
-  return { externalId: match.externalId, percentage: pct, finished, updatedAtMs, progress: found?.progress,
-    further: found?.ours == null ? undefined : pct > found.ours };
+  return { externalId: match.externalId, percentage: found?.percentage ?? pct, finished, updatedAtMs, progress: found?.progress,
+    servicePercentage: pct, further: found?.ours == null ? undefined : pct > found.ours };
 }
 
 async function push(
@@ -455,7 +458,7 @@ export const readwiseReaderConnector: Connector = {
   pushUnmatched,
   pullProgress,
   // A pulled position is Reader's reading we now hold; a later edit must not bring it back.
-  progressStored: (m, change, ctx) => rememberProgress(ctx, m, change.percentage, change.updatedAtMs),
+  progressStored: (m, change, ctx) => rememberProgress(ctx, m, change.servicePercentage ?? change.percentage, change.updatedAtMs),
   listCurrentlyReading,
   search,
 };
