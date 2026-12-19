@@ -40,7 +40,7 @@ let tokens = 0;
 async function fixture(books: any[] = [{ id: 7, title: 'Dawn', author: 'Octavia E. Butler', status: 'currently_reading' }]) {
   const sessions: any[] = [];
   const calls: string[] = [];
-  const state = { status: 200, loseReply: false, reader: 0, picked: false };
+  const state = { status: 200, loseReply: false, reader: 0, picked: false, page: 1000 };
   const http: HttpTransport = async (url, init) => {
     const u = new URL(url);
     const path = u.pathname.replace('/books/api/v1', '');
@@ -64,7 +64,10 @@ async function fixture(books: any[] = [{ id: 7, title: 'Dawn', author: 'Octavia 
     }
     if (init.method === 'GET') {
       const id = Number(u.searchParams.get('book_ids'));
-      return reply({ results: sessions.filter((s) => s.book_id === id), next: null });
+      const from = Number(u.searchParams.get('from'));
+      u.searchParams.set('from', String(from + state.page));
+      const all = sessions.filter((s) => s.book_id === id).reverse();
+      return reply({ results: all.slice(from, from + state.page), next: from + state.page < all.length ? u.href : null });
     }
     for (const s of items) {
       const span = (Date.parse(s.ended_at) - Date.parse(s.started_at)) / 1000;
@@ -246,6 +249,56 @@ describe('Readwise Books sessions', () => {
     await f.upload([1, 4]);
     await f.drain(21);
     expect(f.sessions[0].percent_at_end).toBeCloseTo(0.25, 2);
+  });
+
+  it('waits for the first reading position', async () => {
+    const f = await fixture();
+    setNow(LINKED + 5 * MIN);
+    await f.upload([1, 4]);
+    await f.drain(21);
+    expect(f.queue()?.status).toBe('pending');
+    await f.place('/body/DocFragment[2]/body/p[1]/text().0', 0.8, 22);
+    await f.drain(30);
+    expect(f.sessions).toHaveLength(1);
+  });
+
+  it('leaves Reader alone while it is rate limited', async () => {
+    const f = await fixture();
+    f.state.reader = 429;
+    saveMatch(f.db, f.id, 'readwise-reader', DOC, { externalId: 'r1', confidence: 1 }, 'auto');
+    await f.place('/body/DocFragment[2]/body/p[1]/text().0', 0.8, 5);
+    await f.upload([1, 4]);
+    await f.drain(21);
+    const asked = () => f.calls.filter((c) => c.includes('/api/v3/')).length;
+    expect(asked()).toBe(1);
+    await f.drain(21.6);
+    expect(asked()).toBe(1);
+  });
+
+  it('checks every page of sessions Readwise has', async () => {
+    const f = await fixture();
+    f.state.page = 1;
+    f.at(0.1, LINKED);
+    f.at(0.5, LINKED + 60 * MIN);
+    setNow(LINKED + 60 * MIN);
+    await f.upload([1, 5], [30, 35]);
+    await f.drain(80);
+    await f.upload([50, 55]);
+    await f.drain(110);
+    expect(f.sessions).toHaveLength(3);
+  });
+
+  it('gives a new token to every linked Readwise service', async () => {
+    const f = await fixture();
+    f.state.reader = 200;
+    const link = (body: unknown) => f.app.request('/api/v1/connectors/readwise-reader', { method: 'PUT', headers: f.headers, body: JSON.stringify(body) });
+    const books = () => getAccount(f.db, f.id, 'readwise-books')!;
+    setNow(LINKED + 60);
+    await link({});
+    setAccountStatus(f.db, f.id, 'readwise-books', 'needs_reauth', null);
+    expect((await link({ credential: { token: 'new' } })).status).toBe(200);
+    expect(decryptCredential(books())).toEqual({ token: 'new' });
+    expect(books()).toMatchObject({ status: 'ok', created_at: LINKED });
   });
 
   it('keeps reading from before a session Readwise already has', async () => {

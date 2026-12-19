@@ -56,17 +56,20 @@ async function validate(cred: Credential, http: HttpTransport): Promise<Validate
   }
 }
 
-async function listBooks(cred: Credential, http: HttpTransport): Promise<ExternalBook[]> {
-  const books: ExternalBook[] = [];
-  let path: string | null = `/books?limit=${PAGE}`;
+/** Every page of a list. */
+async function list(cred: Credential, http: HttpTransport, path: string | null): Promise<any[]> {
+  const results: any[] = [];
   while (path) {
     const body: any = await request(cred, http, path);
-    for (const b of body.results) {
-      if (b.title && b.status !== 'deleted') books.push({ externalId: String(b.id), title: b.title, author: b.author });
-    }
+    results.push(...body.results);
     path = body.next?.startsWith(`${BASE}/`) ? body.next.slice(BASE.length) : null;
   }
-  return books;
+  return results;
+}
+
+async function listBooks(cred: Credential, http: HttpTransport): Promise<ExternalBook[]> {
+  return (await list(cred, http, `/books?limit=${PAGE}`)).filter((b) => b.title && b.status !== 'deleted')
+    .map((b) => ({ externalId: String(b.id), title: b.title, author: b.author }));
 }
 
 async function match(cred: Credential, doc: DocumentMeta, http: HttpTransport): Promise<Match | null> {
@@ -162,11 +165,11 @@ async function push(cred: Credential, m: Match, ev: OutboundEvent, http: HttpTra
   if (!sessions.length) return { ok: true };
   const log = db.prepare('SELECT percentage, at FROM progress_log WHERE user_id = ? AND document = ? ORDER BY at')
     .all(userId, document) as unknown as Position[];
-  if (!log.length) return { ok: false, retryable: false, error: 'no reading position for this book yet' };
+  if (!log.length) return { ok: false, retryable: true, error: 'no reading position for this book yet' };
 
-  const sent = await request(cred, http,
+  const sent: BooksSession[] = await list(cred, http,
     `/sessions?book_ids=${encodeURIComponent(m.externalId)}&include_deleted=true&limit=${PAGE}`);
-  const unsent = grouped(sessions.map((s) => missing(s, sent.results)).filter((s) => s.seconds > 0));
+  const unsent = grouped(sessions.map((s) => missing(s, sent)).filter((s) => s.seconds > 0));
   if (!unsent.length) return { ok: true };
   // Only the positions around these sessions matter.
   const first = log.filter((p) => p.at <= unsent[0].started_at).length - 1;

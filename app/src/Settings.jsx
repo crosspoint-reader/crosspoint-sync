@@ -501,7 +501,7 @@ function MatchAndSync({ name, href, busy, onSync }) {
 // Readwise's services share one token: they are one entry here, with a switch for each.
 const READWISE = {
   'readwise-reader': 'Your place in the book, both ways, and your clippings as highlights. Finished books are archived.',
-  'readwise-books': 'Your reading sessions, from the day you turn it on. They are also posted to your Readwise Books feed.',
+  'readwise-books': 'Your reading sessions, from when you turn it on. They are also posted to your Readwise Books feed.',
 }
 
 function Readwise({ session, conns, onChange }) {
@@ -562,9 +562,8 @@ function Readwise({ session, conns, onChange }) {
           )}
         </div>
         {openForm && (
-          <LinkForm session={session} conn={stale[0] ?? conns[0]} onLinked={async () => {
+          <LinkForm session={session} conn={stale[0] ?? conns[0]} onLinked={() => {
             setOpenForm(false)
-            await Promise.allSettled(stale.slice(1).map((c) => api.linkConnector(session, c.id)))
             notify({ title: 'Readwise linked' })
             onChange()
           }} />

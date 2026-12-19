@@ -286,6 +286,9 @@ export function connectorRoutes(
     const user = c.get('user');
     const first = !getAccount(db, user.id, conn.id);
     upsertAccount(db, user.id, conn.id, cred as Record<string, unknown>, result.accountLabel ?? null);
+    for (const id of READWISE_IDS.includes(conn.id) ? READWISE_IDS : []) {
+      if (id !== conn.id && getAccount(db, user.id, id)) upsertAccount(db, user.id, id, cred as Record<string, unknown>, result.accountLabel ?? null);
+    }
     if (conn.id === 'bookorbit') void importBookorbitStats(db, user.id, transport);
     if (first && conn.id === 'jellyfin') {
       jellyfinFirstSync(db, user.id, transport).catch((err) =>

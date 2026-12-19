@@ -325,6 +325,7 @@ export async function readerPercentages(
   const id = getMatch(ctx.db, ctx.userId, 'readwise-reader', document)?.external_id ?? (await match(cred, documentMeta(ctx.db, ctx.userId, document), http))?.externalId;
   if (!id) return null;
   const token = tokenOf(cred);
+  if (rateLimited(token)) throw new ConnectorOperationError('Readwise Reader is rate limited; try again later', true);
   const res = await http(`${BASE}/list/?id=${encodeURIComponent(id)}&withHtmlContent=false&withRawSourceUrl=true`,
     { method: 'GET', headers: authHeaders(token) });
   noteRateLimit(token, res.status);
