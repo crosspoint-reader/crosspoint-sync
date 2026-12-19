@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest'
-import { image, moveCatalog, needsAuthedImage, readable, rememberReaderConnection, sendBook, sendDownload, sendFile, storedCover } from './catalogs.js'
+import { image, moveCatalog, needsAuthedImage, readable, rememberReaderConnection, removeDownload, sendBook, sendDownload, sendFile, storedCover } from './catalogs.js'
 import { invoke } from '@tauri-apps/api/core'
 import { connect, readBytes as residentBytes } from './device.js'
 import { forgetImport, fulfillAcsm, previousJob } from './protectedContent.js'
@@ -57,12 +57,21 @@ it('optimizes a picked EPUB using the detected screen, then uploads only the res
     headers: { 'x-name': 'Book.EPUB', 'x-base': 'http%3A%2F%2F192.0.2.1', 'x-folder': '%2FBooks', 'x-rename': '1' },
   })
   expect(progress.mock.calls.map(([p]) => p.stage)).toEqual(['optimizing', 'uploading'])
-  expect(JSON.parse(localStorage.getItem(`crosspoint-book-sync:${prefs.host}`))['manual:Book.EPUB']).toEqual({ name: 'Title - Author.epub' })
+  expect(JSON.parse(localStorage.getItem(`crosspoint-book-sync:${prefs.host}`))['manual:Book.EPUB']).toEqual(expect.objectContaining({ name: 'Title - Author.epub' }))
 })
 
 it('records the reader filename for a manually sent download', async () => {
   await sendDownload('book.epub', { ...prefs, optimize: false })
-  expect(JSON.parse(localStorage.getItem(`crosspoint-book-sync:${prefs.host}`))['manual:book.epub']).toEqual({ name: 'Title - Author.epub' })
+  expect(JSON.parse(localStorage.getItem(`crosspoint-book-sync:${prefs.host}`))['manual:book.epub']).toEqual(expect.objectContaining({ name: 'Title - Author.epub' }))
+})
+
+it('clears a manual filename alias when its download is removed', async () => {
+  await sendDownload('book.epub', { ...prefs, optimize: false })
+  const other = { ...prefs, host: 'another-reader.local', optimize: false }
+  await sendDownload('book.epub', other)
+  await removeDownload('book.epub')
+  expect(JSON.parse(localStorage.getItem(`crosspoint-book-sync:${prefs.host}`))['manual:book.epub']).toBeUndefined()
+  expect(JSON.parse(localStorage.getItem(`crosspoint-book-sync:${other.host}`))['manual:book.epub']).toBeUndefined()
 })
 
 it.each([{ bytes: new Uint8Array([1, 2, 3]).buffer }, { bytes: [1, 2, 3] }])('reads downloads through IPC and uses the same optimizer without changing the saved original (%j)', async ({ bytes }) => {
@@ -135,7 +144,7 @@ it('repairs before optimizing when asked, and names a repaired book from its met
   await sendFile(new File(['original'], 'book.epub'), { ...prefs, fixMetadata: true, renameFromMetadata: false })
   expect(optimizeEpub.mock.calls[0][0]).toBe(fixed)
   expect(invoke.mock.calls[0][2].headers['x-rename']).toBe('1')
-  expect(JSON.parse(localStorage.getItem(`crosspoint-book-sync:${prefs.host}`))['manual:book.epub']).toEqual({ name: 'Title - Author.epub' })
+  expect(JSON.parse(localStorage.getItem(`crosspoint-book-sync:${prefs.host}`))['manual:book.epub']).toEqual(expect.objectContaining({ name: 'Title - Author.epub' }))
 })
 
 it('sends the original, under its own name, when the repair gives up or optimizing is off', async () => {

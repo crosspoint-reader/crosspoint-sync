@@ -58,6 +58,37 @@ it('syncs after enabling book sync on an already connected reader', async () => 
   unmount()
 })
 
+it('waits for an accepted sync transfer before starting a scan after remount', async () => {
+  loadDevicePrefs.mockReturnValue({ host: 'reader.local', folder: '/', optimize: false, quality: 85, syncBooks: true, syncCrossPaper: false })
+  let finish
+  syncBooks.mockImplementationOnce(() => new Promise(resolve => { finish = resolve })).mockResolvedValue({ sent: [], failed: [] })
+  const view = render(<Send />)
+  await waitFor(() => expect(syncBooks).toHaveBeenCalledTimes(1))
+  view.unmount()
+  render(<Send />)
+  await screen.findByText(/CrossPoint X3/)
+  expect(syncBooks).toHaveBeenCalledTimes(1)
+  finish({ sent: ['First.epub'], failed: [] })
+  await waitFor(() => expect(syncBooks).toHaveBeenCalledTimes(2))
+})
+
+it('restarts sync with current transfer preferences after they change', async () => {
+  loadDevicePrefs.mockReturnValue({ host: 'reader.local', folder: '/', optimize: false, quality: 85, syncBooks: true, syncCrossPaper: false })
+  render(<Send />)
+  await waitFor(() => expect(syncBooks).toHaveBeenCalledTimes(1))
+  fireEvent.click(screen.getByRole('switch', { name: 'Rename from book metadata' }))
+  await waitFor(() => expect(syncBooks).toHaveBeenCalledTimes(2))
+  expect(syncBooks.mock.calls[1][0].prefs.renameFromMetadata).toBe(true)
+})
+
+it('includes hidden SD folders in the book sync listing', async () => {
+  loadDevicePrefs.mockReturnValue({ host: 'reader.local', folder: '/.Books', optimize: false, quality: 85, syncBooks: true, syncCrossPaper: false })
+  render(<Send />)
+  await waitFor(() => expect(syncBooks).toHaveBeenCalledTimes(1))
+  await syncBooks.mock.calls[0][0].listFiles('http://192.0.2.1', '/')
+  expect(listFiles).toHaveBeenCalledWith('http://192.0.2.1', '/', true)
+})
+
 it('syncs saved book preferences after a failed connection is retried', async () => {
   loadDevicePrefs.mockReturnValue({ host: 'reader.local', folder: '/Books', optimize: false, quality: 85, syncBooks: true, syncCrossPaper: false })
   connect.mockRejectedValueOnce(new Error('offline'))

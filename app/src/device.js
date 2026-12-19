@@ -52,11 +52,11 @@ export function saveDevicePrefs(p) {
 }
 
 // File manager: the same endpoints CrossPoint's own web page uses.
-export async function listFiles(base, path = '/') {
+export async function listFiles(base, path = '/', includeHidden = false) {
   const res = await http(`${base}/api/files?path=${encodeURIComponent(path)}`, { signal: AbortSignal.timeout(10000) })
   if (!res.ok) throw new Error(`Couldn't open ${path}`)
   return (await res.json())
-    .filter((f) => !f.name.startsWith('.'))
+    .filter((f) => includeHidden || !f.name.startsWith('.'))
     .sort((a, b) => Number(b.isDirectory) - Number(a.isDirectory) || a.name.localeCompare(b.name, undefined, { numeric: true }))
 }
 

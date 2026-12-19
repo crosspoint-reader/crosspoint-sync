@@ -5,7 +5,7 @@ import { api, ipcBytes } from './api.js'
 import { destinationKey, forgetImport, fulfillAcsm, previousJob, readerKey } from './protectedContent.js'
 import { optimizeEpub } from './epub/optimize.js'
 import { repairEpub } from './epub/repair.js'
-import { rememberSentBook } from './bookSync.js'
+import { forgetSentBookEverywhere, rememberSentBook } from './bookSync.js'
 
 // OPDS catalogs the user added. Stored per device.
 // ponytail: credentials sit in localStorage like the sync login; move both to the OS keychain together.
@@ -205,6 +205,7 @@ export const downloads = () => invoke('list_downloads')
 const downloadOwner = name => `download:${name}`
 export async function removeDownload(name) {
   await invoke('delete_download', { name })
+  forgetSentBookEverywhere(name)
   forgetImport(downloadOwner(name))
   rememberBrowseCopy(name, null)
 }

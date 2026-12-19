@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import { rememberSentBook, syncBooks } from './bookSync.js'
+import { forgetSentBook, rememberSentBook, syncBooks } from './bookSync.js'
 
 const prefs = { host: 'reader.local', folder: '/Books', syncBooks: true, syncCrossPaper: false }
 const session = { username: 'reader', server: 'https://example.test' }
@@ -73,6 +73,58 @@ it('recognizes a manually sent book under its metadata filename', async () => {
   files['/Books'] = [{ name: 'Title - Author.epub', isDirectory: false }]
   await run()
   expect(sendBook).toHaveBeenCalledExactlyOnceWith('Second.epub', prefs, expect.any(Function))
+})
+
+it('sends a new download when the old download reused its name', async () => {
+  const historyStore = {
+    readHistory: () => memory.get('reader.local') ?? {},
+    writeHistory: (history) => memory.set('reader.local', history),
+  }
+  rememberSentBook(prefs, 'First.epub', 'Old title.epub', historyStore)
+  forgetSentBook(prefs, 'First.epub', historyStore)
+  files['/Books'] = [{ name: 'Old title.epub', isDirectory: false }]
+  await run()
+  expect(sendBook).toHaveBeenCalledWith('First.epub', prefs, expect.any(Function))
+})
+
+it('preserves a manual transfer recorded while an automatic send is in flight', async () => {
+  const historyStore = {
+    readHistory: () => memory.get('reader.local') ?? {},
+    writeHistory: (history) => memory.set('reader.local', history),
+  }
+  sendBook.mockImplementation(async (source) => {
+    if (source === 'First.epub') rememberSentBook(prefs, 'Other.epub', 'Other title.epub', historyStore)
+    return { name: source }
+  })
+  await run()
+  expect(memory.get('reader.local')['manual:Other.epub']).toEqual(expect.objectContaining({ name: 'Other title.epub' }))
+})
+
+it('does not resend a book manually transferred after the scan', async () => {
+  const historyStore = {
+    readHistory: () => memory.get('reader.local') ?? {},
+    writeHistory: (history) => memory.set('reader.local', history),
+  }
+  sendBook.mockImplementation(async (source) => {
+    if (source === 'First.epub') rememberSentBook(prefs, 'Second.epub', 'Second title.epub', historyStore)
+    return { name: source }
+  })
+  const result = await run()
+  expect(result.sent).toEqual(['First.epub'])
+  expect(sendBook).toHaveBeenCalledTimes(1)
+})
+
+it('does not resend a book manually transferred while the scan is running', async () => {
+  const historyStore = {
+    readHistory: () => memory.get('reader.local') ?? {},
+    writeHistory: (history) => memory.set('reader.local', history),
+  }
+  const result = await run({ listFiles: async (_, path) => {
+    if (path === '/Books') rememberSentBook(prefs, 'Second.epub', 'Second title.epub', historyStore)
+    return files[path]
+  } })
+  expect(result.sent).toEqual(['First.epub'])
+  expect(sendBook).toHaveBeenCalledTimes(1)
 })
 
 it('does not start the next transfer after sync is canceled', async () => {

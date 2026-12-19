@@ -454,6 +454,7 @@ function ReaderFiles({ base, onFoldersChanged }) {
 }
 
 const activeImports = new Set()
+let bookSyncQueue = Promise.resolve()
 
 const TABS = [
   ['', 'Books'],
@@ -473,7 +474,6 @@ export default function Send({ tab = '', session = null }) {
   const [sending, setSending] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [syncState, setSyncState] = useState(null)
-  const syncQueue = useRef(Promise.resolve())
   const input = useRef(null)
   const queueRevision = useRef(0)
   const setPrefs = (p) => {
@@ -504,13 +504,13 @@ export default function Send({ tab = '', session = null }) {
     }
     let live = true
     const current = { ...prefs }
-    syncQueue.current = syncQueue.current.catch(() => {}).then(async () => {
+    bookSyncQueue = bookSyncQueue.catch(() => {}).then(async () => {
       if (!live) return
       setSyncState('Checking books on your reader…')
       try {
         const { sent, failed } = await syncBooks({
           base: device.base, prefs: current, session,
-          listFiles, downloads: listDownloads, sendBook, crossPaperEpub: api.crossPaperEpub,
+          listFiles: (base, path) => listFiles(base, path, true), downloads: listDownloads, sendBook, crossPaperEpub: api.crossPaperEpub,
           onProgress: ({ name, state }) => { if (live && state === 'sending') setSyncState(`Sending ${name}…`) },
           shouldContinue: () => live,
         })
@@ -525,7 +525,7 @@ export default function Send({ tab = '', session = null }) {
       }
     })
     return () => { live = false }
-  }, [device.base, device.state, prefs.syncBooks, prefs.syncCrossPaper, session])
+  }, [device.base, device.state, prefs.host, prefs.folder, prefs.optimize, prefs.quality, prefs.fixMetadata, prefs.renameFromMetadata, prefs.syncBooks, prefs.syncCrossPaper, session])
 
   useEffect(() => {
     if (!isApp) return
