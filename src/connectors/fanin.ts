@@ -24,6 +24,7 @@ import {
   inProgressDocuments,
   seedMatchSnapshots,
 } from './store.js';
+import { positionWaiting } from './queue.js';
 import { resolveMatch } from './runner.js';
 import { spotifyPaused } from './spotify.js';
 import { ConnectorOperationError, type InboundChange, type InboundHighlight, type HttpTransport } from './types.js';
@@ -111,6 +112,8 @@ export async function pollConnector(
       if (!match?.external_id) continue;
       try {
         const current = latestProgress(db, userId, match.document);
+        const waiting = () => connectorId.startsWith('kosync') && positionWaiting(db, userId, connectorId, match.document);
+        const waitedBefore = waiting();
         const pulled = {
           externalId: match.external_id, externalEdition: match.external_edition,
           confidence: match.confidence, fromSidecar: match.source === 'sidecar',
@@ -121,6 +124,8 @@ export async function pollConnector(
         const freshAccount = getAccount(db, userId, connectorId);
         if (!freshAccount?.enabled || freshAccount.cred_enc !== account.cred_enc || freshAccount.status !== 'ok') break;
         const freshMatch = getMatch(db, userId, connectorId, match.document);
+        // A KOSync position without a time must not undo one of ours that is still on its way there.
+        if (change?.furthestReadOnly && !options.firstContact && (waitedBefore || waiting())) continue;
         if (change && freshMatch?.external_id === match.external_id && freshMatch.source === match.source) {
           applied += apply(change, match.document,
             () => conn.progressStored?.(pulled, change, { db, userId, document: match.document }));
