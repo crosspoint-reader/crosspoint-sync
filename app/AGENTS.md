@@ -17,6 +17,7 @@
   Liquid Glass. Android, older iPhones and the web show the HTML versions.
 - Add top buttons with `useNativeBack` or `useNativeButton` (`src/tabbar.js`) and
   keep the HTML button with `native-hide`. Every action must work in both.
+  Without a `TabBar` (like `Login`), use only the HTML button, no `native-hide`.
 - Don't imitate glass in CSS, and don't copy iOS looks to Android.
 - Dialogs use `Sheet`, or call `useSheet`: it hides the native bar and turns off
   pull to refresh.
@@ -29,7 +30,8 @@
 - Icon buttons and inputs need a name: a visible label or `aria-label`.
 - Use `Sheet` or `ActionSheet` for dialogs. They handle keyboard focus.
 - With `outline-none`, add a visible focus style.
-- Text: `stone-500` or a higher number. `stone-400` is for icons and decoration.
+- Text: `stone-500` or a higher number, and `stone-600` on `stone-200`. Contrast
+  must be at least 4.5:1 in light and dark. `stone-400` is for icons only.
 - Never show a state by color alone. Announce changes with `role="status"`,
   errors with `role="alert"`.
 - Touch areas: 44 px if there is room, never under 24 px.

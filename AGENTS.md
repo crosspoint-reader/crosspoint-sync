@@ -9,8 +9,9 @@
   a waiting push, and a new reader on page 1. Never lose the reader's place.
 - Don't save a temporary failure as a final result.
 - Never edit or rename a migration that is on `main`.
-- A new table with reading data also needs `ACCOUNT_TABLES` (older exports must
-  still import) and `src/models/merge.ts` (merged books).
+- A new table with reading data also needs `src/models/merge.ts` (merged books)
+  and `ACCOUNT_TABLES` (older exports must still import). Leave history imported
+  from services, caches, queues and secrets out of `ACCOUNT_TABLES`.
 - A bug fix needs a test that fails without it.
 - Run `npx tsc --noEmit`, `npm test` and `npm test --prefix app`, and `cargo test`
   in `app/src-tauri` for Rust changes. CI runs only the first two.
