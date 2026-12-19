@@ -24,7 +24,7 @@ import {
   inProgressDocuments,
   seedMatchSnapshots,
 } from './store.js';
-import { positionWaiting } from './queue.js';
+import { enqueue, positionWaiting } from './queue.js';
 import { resolveMatch } from './runner.js';
 import { spotifyPaused } from './spotify.js';
 import { ConnectorOperationError, type InboundChange, type InboundHighlight, type HttpTransport } from './types.js';
@@ -144,6 +144,10 @@ export async function pollConnector(
           if (matchAfter?.external_id !== match.external_id || matchAfter.external_edition !== match.external_edition ||
               matchAfter.source !== match.source) continue;
           importHighlights(db, userId, match.document, highlights, connectorId);
+        }
+        // Queued, so a slow bookmark sync never holds up this pull or runs twice at once.
+        if (conn.carries.includes('bookmark') && !options.positionOnly && freshMatch?.external_id === match.external_id) {
+          enqueue(db, userId, connectorId, { kind: 'bookmark', document: match.document, timestamp: nowSeconds() });
         }
       } catch (err) {
         console.error(JSON.stringify({ msg: 'connector pull failed', connector: connectorId, user_id: userId,

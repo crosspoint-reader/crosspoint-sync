@@ -78,6 +78,11 @@ export function fanOutStatus(db: DB, userId: number, document: string, timestamp
   fanOut(db, userId, { kind: 'status', document, timestamp });
 }
 
+/** One event per book: it compares both sides' current bookmarks, so it carries none itself. */
+export function fanOutBookmarks(db: DB, userId: number, document: string, timestamp: number): void {
+  fanOut(db, userId, { kind: 'bookmark', document, timestamp });
+}
+
 export function fanOutProgress(
   db: DB,
   userId: number,
@@ -439,6 +444,15 @@ export function backfillConnector(db: DB, userId: number, connectorId: string, d
       };
       if (alreadyQueued(db, userId, conn, ev, `highlight:${r.id}`)) continue;
       enqueue(db, userId, connectorId, ev, `highlight:${r.id}`);
+      queued++;
+    }
+  }
+
+  if (carriesFor(db, userId, conn, 'bookmark')) {
+    const rows = db.prepare('SELECT DISTINCT document FROM bookmarks WHERE user_id = ?').all(userId) as { document: string }[];
+    for (const r of rows) {
+      if ((document && r.document !== document) || !isAttemptable(db, userId, conn, r.document)) continue;
+      enqueue(db, userId, connectorId, { kind: 'bookmark', document: r.document, timestamp: nowSeconds() });
       queued++;
     }
   }

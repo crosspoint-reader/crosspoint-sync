@@ -25,7 +25,7 @@ async function fixture() {
     else if (url.includes('/sessions?')) body = { items: [], total: 0, page: 1, pageSize: 100 };
     else if (url.endsWith('/books/files/71/progress')) body = { percentage: 8.42,
       koreaderProgress: '/body/DocFragment[17]/body/p[2]', updatedAt: new Date(REMOTE_TIME * 1000).toISOString() };
-    else if (url.endsWith('/annotations')) body = [];
+    else if (url.endsWith('/annotations') || url.endsWith('/bookmarks')) body = [];
     else throw new Error(`Unexpected request: ${url}`);
     return { status: 200, json: async () => body, text: async () => JSON.stringify(body) };
   };
@@ -48,7 +48,7 @@ it('imports progress and clippings on demand, exposing progress to bulk sync', a
   // Repeated polling must neither duplicate highlights nor echo back to BookOrbit.
   expect(await pollConnector(f.db, f.id, 'bookorbit', f.http, { document: DOC })).toBe(0);
   expect(f.db.prepare('SELECT COUNT(*) AS n FROM clippings').get()).toEqual({ n: 1 });
-  expect(f.db.prepare("SELECT COUNT(*) AS n FROM connector_queue WHERE connector_id='bookorbit'").get()).toEqual({ n: 0 });
+  expect(f.db.prepare("SELECT COUNT(*) AS n FROM connector_queue WHERE connector_id='bookorbit' AND kind <> 'bookmark'").get()).toEqual({ n: 0 });
   const next = await (await f.app.request(`/api/v1/progress/changes?since=${feed.cursor}`, { headers: f.headers })).json();
   expect(next.changes).toEqual([]);
 });
@@ -102,7 +102,7 @@ it.each([
   await pollConnector(f.db, f.id, 'bookorbit', f.http, { document: DOC });
   expect(jobs()).toHaveLength(automatic ? 1 : 0);
   expect(f.db.prepare('SELECT COUNT(*) AS n FROM clippings').get()).toEqual({ n: 1 });
-  expect(f.db.prepare("SELECT COUNT(*) AS n FROM connector_queue WHERE connector_id='bookorbit'").get()).toEqual({ n: 0 });
+  expect(f.db.prepare("SELECT COUNT(*) AS n FROM connector_queue WHERE connector_id='bookorbit' AND kind <> 'bookmark'").get()).toEqual({ n: 0 });
   f.db.close();
 });
 
@@ -136,7 +136,7 @@ it('manually syncs only the requested book and queues the pulled position, not t
   const response = await f.app.request(`/api/v1/connectors/bookorbit/sync/${DOC}`, { method: 'POST', headers: f.headers });
   expect(response.status).toBe(200);
   expect(await response.json()).toMatchObject({ applied: 1, queued: 1, history_pending: false });
-  const rows = f.db.prepare('SELECT document, payload FROM connector_queue').all();
+  const rows = f.db.prepare("SELECT document, payload FROM connector_queue WHERE kind <> 'bookmark'").all();
   expect(rows).toHaveLength(1);
   expect(rows[0].document).toBe(DOC);
   expect(JSON.parse(String(rows[0].payload))).toMatchObject({ percentage: 0.0842, timestamp: REMOTE_TIME });

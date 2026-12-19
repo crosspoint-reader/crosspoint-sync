@@ -1,8 +1,13 @@
+import { createHash } from 'node:crypto';
+import { setImmediate } from 'node:timers/promises';
+import { withTransaction } from '../db/db.js';
+import { nowSeconds } from '../models/sync.js';
+import { MAX_NAME_BYTES } from '../routes/v1/bookmarks.js';
 import { decideMatch, extractTitleAuthor, type Candidate } from './matching.js';
 import { limitedCrossPaperCredit } from '../models/crosspaper-attribution.js';
 import { baseUrl } from './audiobookshelf.js';
-import { replaceMatchEdition } from './store.js';
-import { cachedEpub, epubPosition, epubClippingCfi, epubRangeOffsets, epubXPath, normalizeEpubQuote, withEpubMap, type Epub } from './bookfusion-epub.js';
+import { getMatch, replaceMatchEdition } from './store.js';
+import { cachedEpub, epubPosition, epubClippingCfi, epubPercentage, epubPlace, epubRangeOffsets, epubXPath, normalizeEpubQuote, withEpubMap, type Epub } from './bookfusion-epub.js';
 import {
   ConnectorOperationError,
   type Connector,
@@ -434,12 +439,172 @@ async function pushHighlight(http: HttpTransport, c: OrbitCred, m: Match, file: 
   return result(await call(http, c, 'POST', `/books/${book}/annotations`, body));
 }
 
+/** A bookmark known on both sides, with each side's label when they were last in step. */
+interface BookmarkLink { id: number; title: string; name: string }
+interface LocalBookmark {
+  id: string; xpath: string; percentage: number; summary: string; name: string | null; deleted: number; updated_at: number;
+}
+interface OrbitBookmark {
+  id: number; cfi: string; title: string; bookFileId?: number | null; createdAt?: string; updatedAt?: string | null;
+}
+
+const bookmarkTitle = (b: LocalBookmark) =>
+  b.name?.trim() || b.summary.trim() || `${Math.round(b.percentage * 100)}%`;
+
+/**
+ * Links say what both sides had last time. A linked bookmark missing on one side was deleted there,
+ * so it is deleted on the other; an unlinked one is new and is added to the other side.
+ * Only the queue may run this: it handles one event of a user at a time.
+ */
+async function syncBookmarks(cred: Credential, m: Match, http: HttpTransport, ctx: ConnectorContext): Promise<void> {
+  const c = parseCred(cred);
+  const { db, userId, document } = ctx;
+  if (!c || !document) return;
+  const matchRow = () => {
+    const row = getMatch(db, userId, 'bookorbit', document);
+    return row?.external_id === m.externalId ? row : null;
+  };
+  const before = matchRow();
+  if (!before) return;
+  // By our bookmark id.
+  const links: Record<string, BookmarkLink> = JSON.parse(before.snapshot ?? '{}');
+  const path = `/books/${encodeURIComponent(m.externalId)}/bookmarks`;
+  const list = await bookorbitStatsJson(cred, http, path);
+  if (!Array.isArray(list)) throw new ConnectorOperationError('BookOrbit returned invalid bookmarks', true);
+  if (!matchRow()) return;
+  const remote = new Map((list as OrbitBookmark[]).map((b) => [b.id, b]));
+  const local = new Map((db.prepare(
+    'SELECT id, xpath, percentage, summary, name, deleted, updated_at FROM bookmarks WHERE user_id = ? AND document = ?'
+  ).all(userId, document) as unknown as LocalBookmark[]).map((b) => [b.id, b]));
+
+  const send = async (method: string, to: string, body?: unknown) => {
+    const res = await call(http, c, method, to, body);
+    if ((res.status < 200 || res.status >= 300) && !(method === 'DELETE' && res.status === 404)) {
+      throw await failure(res, 'BookOrbit bookmark sync failed');
+    }
+    return res;
+  };
+  const write = (sql: string, ...args: (string | number)[]) => withTransaction(db, () => {
+    if (!matchRow()) return; // unlinked or matched to another book meanwhile
+    db.prepare('UPDATE bookmark_sync_clock SET revision = revision + 1 WHERE id = 1').run();
+    db.prepare(sql).run(...args);
+  });
+  const change = (set: string, id: string, ...args: (string | number)[]) => write(
+    `UPDATE bookmarks SET ${set}, updated_at = ?, revision = (SELECT revision FROM bookmark_sync_clock WHERE id = 1)
+     WHERE user_id = ? AND document = ? AND id = ? AND deleted = 0`, ...args, nowSeconds(), userId, document, id);
+
+  try {
+    for (const [id, link] of Object.entries(links)) {
+      const ours = local.get(id);
+      const theirs = remote.get(link.id);
+      if (!ours) { delete links[id]; continue; }
+      if (!theirs || ours.deleted) {
+        if (theirs) {
+          await send('DELETE', `${path}/${link.id}`);
+          remote.delete(link.id);
+        } else if (!ours.deleted) {
+          change('deleted = 1', id);
+          Object.assign(ours, { deleted: 1, updated_at: nowSeconds() });
+        }
+        delete links[id];
+      } else if (theirs.title !== link.title) {
+        // Cut on a character boundary: readers ignore a longer name.
+        const name = Buffer.from(theirs.title).subarray(0, MAX_NAME_BYTES).toString().replace(/\uFFFD+$/, '');
+        change('name = ?', id, name);
+        links[id] = { ...link, title: theirs.title, name };
+      } else if ((ours.name ?? '') !== link.name) {
+        const title = bookmarkTitle(ours);
+        await send('PATCH', `${path}/${link.id}`, { title });
+        links[id] = { ...link, title, name: ours.name ?? '' };
+      }
+    }
+
+    const unsent = () => [...local.values()].filter((b) => !b.deleted && !links[b.id]);
+    // PDF pages have no CFI.
+    const linked = new Set(Object.values(links).map((link) => link.id));
+    const unknown = [...remote.values()].filter((b) => typeof b.cfi === 'string' && !linked.has(b.id));
+    if (!unknown.length && !unsent().length) return;
+    const file = (await fileWithProgress(cred, c, http, m, ctx))?.file;
+    if (!file) return;
+    // Another edition's CFI points somewhere else in this file.
+    const fresh = unknown.filter((b) => b.bookFileId == null || String(b.bookFileId) === file);
+    // A bookmark that can't be placed exactly is skipped, not guessed.
+    const places = await positionMap(http, c, m, file, ctx, async (b) => {
+      const found = new Map<string, Awaited<ReturnType<typeof epubPlace>>>();
+      const place = async (points: string[]) => {
+        for (const point of points) {
+          await setImmediate(); // each one parses a chapter: let other requests run in between
+          const at = await epubPlace(b, point).catch(() => null);
+          if (at) found.set(point, at);
+        }
+      };
+      await place(fresh.map((r) => r.cfi));
+      await place((found.size ? [...local.values()] : unsent()).map((l) => l.xpath));
+      return found;
+    });
+    const spot = (point: string) => {
+      const at = places.get(point);
+      return at && `${at.spine}:${at.offset}`;
+    };
+    const bySpot = new Map<string | undefined, LocalBookmark>();
+    for (const b of [...local.values()].sort((x, y) => y.deleted - x.deleted)) bySpot.set(spot(b.xpath), b);
+
+    for (const theirs of fresh) {
+      const at = places.get(theirs.cfi);
+      if (!at || at.xpath.length > 512) continue;
+      const id = createHash('sha256').update(at.xpath).digest('hex').slice(0, 16); // as CrossPoint readers do
+      const ours = bySpot.get(spot(theirs.cfi)) ?? local.get(id);
+      if (ours && links[ours.id]) continue;
+      if (ours && !ours.deleted) {
+        links[ours.id] = { id: theirs.id, title: theirs.title, name: ours.name ?? '' };
+        continue;
+      }
+      // Deleted here: only a newer bookmark brings it back. BookOrbit also stamps one it restores.
+      if (ours && !(Date.parse(theirs.updatedAt ?? theirs.createdAt ?? '') > ours.updated_at * 1000)) continue;
+      const added: LocalBookmark = {
+        id: ours?.id ?? id, xpath: ours?.xpath || at.xpath, summary: theirs.title.slice(0, 256), name: null, deleted: 0,
+        percentage: await epubPercentage(await epub(http, c, file), at.xpath), updated_at: nowSeconds(),
+      };
+      write(`INSERT INTO bookmarks (user_id, document, id, xpath, percentage, summary, spine_index, visible_offset, updated_at, revision)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT revision FROM bookmark_sync_clock WHERE id = 1))
+        ON CONFLICT(user_id, document, id) DO UPDATE SET xpath = excluded.xpath, percentage = excluded.percentage,
+          summary = excluded.summary, spine_index = excluded.spine_index, visible_offset = excluded.visible_offset,
+          paragraph_count = NULL, paragraph_pos = NULL, name = NULL, deleted = 0,
+          updated_at = excluded.updated_at, revision = excluded.revision WHERE deleted = 1`,
+      userId, document, added.id, added.xpath, added.percentage, added.summary, at.spine, at.offset, added.updated_at);
+      local.set(added.id, added);
+      bySpot.set(spot(theirs.cfi), added);
+      links[added.id] = { id: theirs.id, title: theirs.title, name: '' };
+    }
+
+    for (const ours of unsent()) {
+      const at = places.get(ours.xpath);
+      if (!at) continue;
+      const res = await send('POST', path, { bookFileId: Number(file), cfi: at.cfi, title: bookmarkTitle(ours) });
+      const saved = await res.json() as OrbitBookmark;
+      links[ours.id] = { id: saved.id, title: saved.title, name: ours.name ?? '' };
+    }
+  } finally {
+    // Kept even when a later request fails: what was already done must not look like a new change.
+    const snapshot = JSON.stringify(links);
+    if (snapshot !== before.snapshot) {
+      db.prepare(`UPDATE connector_matches SET snapshot = ?
+        WHERE user_id = ? AND connector_id = 'bookorbit' AND document = ? AND external_id = ?`)
+        .run(snapshot, userId, document, m.externalId);
+    }
+  }
+}
+
 async function push(
   cred: Credential, m: Match, ev: OutboundEvent, http: HttpTransport, ctx?: ConnectorContext
 ): Promise<PushResult> {
   const c = parseCred(cred);
   if (!c) return { ok: false, retryable: false, needsReauth: true, error: 'bad credential' };
   try {
+    if (ev.kind === 'bookmark') {
+      if (ctx) await syncBookmarks(cred, m, http, ctx);
+      return { ok: true };
+    }
     if (ev.kind === 'highlight') {
       const file = (await fileWithProgress(cred, c, http, m, ctx))?.file;
       if (!file) return { ok: false, retryable: false, error: 'book has no EPUB file in BookOrbit' };
@@ -482,7 +647,7 @@ export const bookorbitConnector: Connector = {
   displayName: 'BookOrbit',
   tier: 1,
   capabilities: { read: true, write: true },
-  carries: ['progress', 'finished', 'highlight'],
+  carries: ['progress', 'finished', 'highlight', 'bookmark'],
   credentialKind: 'kosync',
   beta: true,
   validate,

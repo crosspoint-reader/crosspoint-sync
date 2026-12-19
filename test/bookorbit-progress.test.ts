@@ -29,7 +29,7 @@ function fixture(extra: object = {}) {
     else if (url.endsWith('/books/files/71/progress') && init.method === 'GET') {
       body = { percentage: 60, koreaderProgress: XPATH, updatedAt: new Date(WEB_TIME).toISOString(),
         textUpdatedAt: new Date(PLUGIN_TIME).toISOString(), ...extra };
-    } else if (url.endsWith('/annotations')) body = [];
+    } else if (url.endsWith('/annotations') || url.endsWith('/bookmarks')) body = [];
     else throw new Error(`Unexpected request: ${init.method} ${url}`);
     return { status: 200, json: async () => body, text: async () => JSON.stringify(body) };
   };
@@ -49,7 +49,7 @@ it('returns newer plugin progress to CrossPoint even when the web-reader timesta
   expect(response.status).toBe(200);
   expect(await response.json()).toMatchObject({ percentage: 0.6, progress: XPATH,
     device_id: 'bookorbit', timestamp: PLUGIN_TIME / 1000 });
-  expect(db.prepare("SELECT COUNT(*) n FROM connector_queue WHERE connector_id='bookorbit'").get()).toEqual({ n: 0 });
+  expect(db.prepare("SELECT COUNT(*) n FROM connector_queue WHERE connector_id='bookorbit' AND kind <> 'bookmark'").get()).toEqual({ n: 0 });
 });
 
 it.each(['progress', 'finished'] as const)('protects newer plugin progress from a queued %s write', async (kind) => {
