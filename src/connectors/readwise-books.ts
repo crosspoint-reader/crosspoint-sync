@@ -105,28 +105,39 @@ function missing(session: Session, sent: BooksSession[]): Session {
   return { started_at, ended_at: session.ended_at, seconds: Math.min(seconds, session.ended_at - started_at) };
 }
 
-// A paused session gives only a total. Fully timed spans inside it prove
-// a minimum amount of reading, even if they are separated by a break.
+// Within each overlapping group, find the least reading consistent with
+// every timer. Work backwards by start and put required seconds as early
+// as possible, so earlier sessions can reuse them but never count them twice.
+function minimumReading(sessions: Session[]): number {
+  const active: { start: number; end: number }[] = [];
+  for (let j = sessions.length - 1; j >= 0; j--) {
+    const { started_at: start, ended_at, seconds } = sessions[j];
+    let needed = seconds;
+    for (let k = active.length - 1; k >= 0 && active[k].start < ended_at && needed > 0; k--) {
+      needed -= Math.min(active[k].end, ended_at) - active[k].start;
+    }
+    if (needed <= 0) continue;
+    // Fill only the gaps, skipping time already counted.
+    let end = start + needed;
+    while (active.length && active.at(-1)!.start <= end) {
+      const covered = active.pop()!;
+      end += covered.end - covered.start;
+    }
+    active.push({ start, end });
+  }
+  return active.reduce((sum, a) => sum + a.end - a.start, 0);
+}
+
 function coalesce(sessions: Session[]): Session[] {
   const spans: Session[] = [];
-  let measured = 0;
-  let through = 0;
-  for (const s of sessions) {
-    const last = spans.at(-1);
-    const full = s.seconds === s.ended_at - s.started_at;
-    if (!last || s.started_at >= last.ended_at) {
-      spans.push({ ...s });
-      measured = full ? s.seconds : 0;
-      through = full ? s.ended_at : s.started_at;
-      continue;
+  for (let i = 0; i < sessions.length;) {
+    const first = i;
+    const span = { ...sessions[i++] };
+    while (i < sessions.length && sessions[i].started_at < span.ended_at) {
+      span.ended_at = Math.max(span.ended_at, sessions[i++].ended_at);
     }
-    if (full) {
-      measured += Math.max(0, s.ended_at - Math.max(through, s.started_at));
-      through = Math.max(through, s.ended_at);
-    }
-    const overlap = Math.min(last.ended_at, s.ended_at) - s.started_at;
-    last.seconds = Math.max(measured, last.seconds, s.seconds, last.seconds + s.seconds - overlap);
-    last.ended_at = Math.max(last.ended_at, s.ended_at);
+    if (i > first + 1) span.seconds = minimumReading(sessions.slice(first, i));
+    spans.push(span);
   }
   return spans;
 }
@@ -231,7 +242,7 @@ async function push(cred: Credential, m: Match, ev: OutboundEvent, http: HttpTra
     };
   });
   for (let i = 0; i < items.length; i += MAX_ITEMS) {
-    if (ctx.canPush && !ctx.canPush()) return { ok: true };
+    if (ctx.canPush && !ctx.canPush()) return { ok: false, retryable: true, error: 'session delivery changed' };
     const publish = connectorOptions(db, userId, readwiseBooksConnector).feed === true;
     const batch = items.slice(i, i + MAX_ITEMS).map(item => ({ ...item, publish_to_feed: publish }));
     const { results } = await request(cred, http, '/sessions', batch);

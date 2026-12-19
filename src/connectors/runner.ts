@@ -1,3 +1,4 @@
+import { statsDocuments } from '../models/merge.js';
 import type { DB } from '../db/db.js';
 import { nowSeconds } from '../models/sync.js';
 import { isCrossPaperEdition } from '../models/crosspaper-counts.js';
@@ -48,7 +49,8 @@ export async function resolveMatch(
   userId: number,
   document: string,
   http: HttpTransport,
-  ev?: OutboundEvent
+  ev?: OutboundEvent,
+  stillCurrent?: () => boolean
 ): Promise<Match | null> {
   const connector = getConnector(connectorId);
   const meta = documentMeta(db, userId, document);
@@ -105,11 +107,13 @@ export async function resolveMatch(
   }
 
   if (!match && ev && connector.createBook) {
+    if (stillCurrent && !stillCurrent()) return null;
     match = await connector.createBook(cred, meta, ev, http);
   }
 
   // Background history imports can still be matching when the user unlinks,
   // replaces credentials, or picks a manual match. Discard the stale result.
+  if (stillCurrent && !stillCurrent()) return null;
   const freshAccount = getAccount(db, userId, connectorId);
   const freshMatch = getMatch(db, userId, connectorId, document);
   if (!freshAccount?.enabled || freshAccount.cred_enc !== account.cred_enc ||
@@ -145,10 +149,19 @@ export async function processRow(db: DB, row: QueueRow, http: HttpTransport): Pr
   const publication = row.connector_id === 'microblog' && ev.kind === 'highlight';
   const originalPost = publication ? db.prepare('SELECT identity FROM microblog_clipping_posts WHERE user_id=? AND document=?')
     .get(row.user_id, row.document) as { identity: string } | undefined : undefined;
-  const stillCurrent = () => row.connector_id !== 'microblog' || (
-    getAccount(db, row.user_id, row.connector_id)?.cred_enc === account.cred_enc && (!originalPost ||
-      (db.prepare('SELECT identity FROM microblog_clipping_posts WHERE user_id=? AND document=?').get(row.user_id, row.document) as { identity: string } | undefined)?.identity === originalPost.identity)
-  );
+  const family = () => JSON.stringify(statsDocuments(db, row.user_id, row.document).sort());
+  const originalFamily = ev.kind === 'session' ? family() : null;
+  const stillCurrent = () => {
+    if (originalFamily) {
+      const current = getAccount(db, row.user_id, row.connector_id);
+      return !!current?.enabled && current.status !== 'needs_reauth' && current.cred_enc === account.cred_enc &&
+        readyRow(db, row.id)?.payload === row.payload && family() === originalFamily;
+    }
+    return row.connector_id !== 'microblog' || (
+      getAccount(db, row.user_id, row.connector_id)?.cred_enc === account.cred_enc && (!originalPost ||
+        (db.prepare('SELECT identity FROM microblog_clipping_posts WHERE user_id=? AND document=?').get(row.user_id, row.document) as { identity: string } | undefined)?.identity === originalPost.identity)
+    );
+  };
   if (row.connector_id === 'microblog' && ev.kind === 'highlight'
       && !getMatch(db, row.user_id, 'microblog', row.document)?.external_id) {
     // Publication intent remains durable; a later matched sync reschedules it.
@@ -183,7 +196,7 @@ export async function processRow(db: DB, row: QueueRow, http: HttpTransport): Pr
   // A match whose first pull failed is still new: pull before pushing over the service's place.
   const wasMatched = !!before?.external_id && !before.first_pull_pending;
   try {
-    match = await resolveMatch(db, row.connector_id, row.user_id, row.document, http, ev);
+    match = await resolveMatch(db, row.connector_id, row.user_id, row.document, http, ev, originalFamily ? stillCurrent : undefined);
     if (!stillCurrent()) return;
   } catch (err) {
     if (!stillCurrent()) return;
@@ -229,12 +242,8 @@ export async function processRow(db: DB, row: QueueRow, http: HttpTransport): Pr
     const result = match
       ? await connector.push(cred, match, ev, http, {
           db, userId: row.user_id, document: row.document,
-          canPush: () => {
-            const current = getAccount(db, row.user_id, row.connector_id);
-            return !!current?.enabled && current.status !== 'needs_reauth' && current.cred_enc === account.cred_enc &&
-              readyRow(db, row.id)?.payload === row.payload &&
-              getMatch(db, row.user_id, row.connector_id, row.document)?.external_id === match.externalId;
-          },
+          canPush: () => stillCurrent() &&
+            getMatch(db, row.user_id, row.connector_id, row.document)?.external_id === match.externalId,
         })
       : unmatchedNow(db, row, account.cred_enc)
         ? await connector.pushUnmatched?.(cred, documentMeta(db, row.user_id, row.document), ev, http)
