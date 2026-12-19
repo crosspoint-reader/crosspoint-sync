@@ -9,6 +9,45 @@ export async function readImport(entry) {
   return new File([bytes instanceof ArrayBuffer ? bytes : new Uint8Array(bytes)], entry.name)
 }
 
+const QUEUED_CROSSPAPER = 'crosspoint-queued-crosspaper'
+const paperKey = (session, name) => JSON.stringify([session.server, session.username, name])
+const queuedPapers = () => {
+  try { return JSON.parse(localStorage.getItem(QUEUED_CROSSPAPER)) ?? {} } catch { return {} }
+}
+const saveQueuedPapers = papers => {
+  try { localStorage.setItem(QUEUED_CROSSPAPER, JSON.stringify(papers)) } catch { /* queue remains available for manual Send */ }
+}
+
+export function trackQueuedCrossPaper(session, name, id) {
+  const papers = queuedPapers()
+  const key = paperKey(session, name)
+  papers[key] = [...new Set([...(papers[key] ?? []), id])]
+  saveQueuedPapers(papers)
+}
+
+export async function clearQueuedCrossPaper(session, name) {
+  const papers = queuedPapers()
+  const key = paperKey(session, name)
+  const ids = papers[key] ?? []
+  if (!ids.length) return 0
+  const entries = new Map((await listImports()).map(entry => [entry.id, entry.name]))
+  const remaining = []
+  let removed = 0, failure
+  for (const id of ids) {
+    if (entries.get(id) !== name) continue
+    try { await removeImport(id); removed++ } catch (error) { remaining.push(id); failure ??= error }
+  }
+  const latest = queuedPapers()
+  const processed = new Set(ids)
+  const next = [...(latest[key] ?? []).filter(id => !processed.has(id)), ...remaining]
+  if (next.length) latest[key] = next
+  else delete latest[key]
+  saveQueuedPapers(latest)
+  if (removed) window.dispatchEvent(new Event('crosspoint-imports-changed'))
+  if (failure) throw failure
+  return removed
+}
+
 // One observer lives above the tabs. Native producers need no WebView to be
 // running; startup and foreground checks discover their durable files as well.
 export function watchImports(onIncoming, onError) {

@@ -43,7 +43,7 @@ export function forgetSentBookEverywhere(sourceName) {
 }
 
 export async function syncBooks({ base, status, prefs, session, now = () => new Date(), listFiles, downloads, sendBook, crossPaperEpub, destinationName = async name => name, downloadGeneration = () => 0, readHistory = () => storedHistory(bookSyncReaderId(prefs, status)), writeHistory = (history) => storeHistory(bookSyncReaderId(prefs, status), history), onProgress = () => {}, shouldContinue = () => true }) {
-  if (!prefs.syncBooks) return { sent: [], failed: [] }
+  if (!prefs.syncBooks) return { sent: [], failed: [], crossPaperSatisfied: null }
 
   // Finish the whole scan before sending: a failed directory listing must not
   // make a book already on the reader look missing.
@@ -61,6 +61,7 @@ export async function syncBooks({ base, status, prefs, session, now = () => new 
 
   const sent = []
   const failed = []
+  let crossPaperSatisfied = null
   const alreadyPresent = (name, key, fingerprint) => {
     const history = readHistory()
     if (present.has(readerName(name))) {
@@ -72,7 +73,7 @@ export async function syncBooks({ base, status, prefs, session, now = () => new 
   const send = async (source, key, fingerprint) => {
     if (!shouldContinue()) return
     const name = typeof source === 'string' ? source : source.name
-    if (alreadyPresent(name, key, fingerprint)) return
+    if (alreadyPresent(name, key, fingerprint)) return 'delivered'
     const generation = typeof source === 'string' ? downloadGeneration(name) : null
     const remember = actualName => {
       if (generation === null || downloadGeneration(name) === generation) {
@@ -83,11 +84,11 @@ export async function syncBooks({ base, status, prefs, session, now = () => new 
       if (typeof source === 'string') {
         const planned = await destinationName(name, prefs)
         if (!shouldContinue()) return
-        if (alreadyPresent(name, key, fingerprint)) return
+        if (alreadyPresent(name, key, fingerprint)) return 'delivered'
         const destination = planned?.normalize('NFC')
         if (destination && present.has(readerName(destination))) {
           remember(present.get(readerName(destination)))
-          return
+          return 'delivered'
         }
       }
       onProgress({ name, state: 'sending' })
@@ -98,13 +99,14 @@ export async function syncBooks({ base, status, prefs, session, now = () => new 
       remember(actualName)
       sent.push(name)
       onProgress({ name, state: 'done' })
+      return 'delivered'
     } catch (error) {
       const message = error.message ?? String(error)
       const existing = message.startsWith('Already on your reader: ') ? message.slice('Already on your reader: '.length).normalize('NFC') : null
       if (existing && present.has(readerName(existing))) {
         remember(present.get(readerName(existing)))
         onProgress({ name, state: 'done' })
-        return
+        return 'delivered'
       }
       failed.push({ name, error: message })
       onProgress({ name, state: 'error', error: message })
@@ -126,16 +128,20 @@ export async function syncBooks({ base, status, prefs, session, now = () => new 
     const date = `${issueNow.getFullYear()}-${String(issueNow.getMonth() + 1).padStart(2, '0')}-${String(issueNow.getDate()).padStart(2, '0')}`
     const name = `CrossPaper ${month[issueNow.getMonth()]} ${issueNow.getDate()} ${issueNow.getFullYear()}.epub`
     const key = `crosspaper:${date}`
-    if (!alreadyPresent(name, key, date)) {
+    if (alreadyPresent(name, key, date)) {
+      crossPaperSatisfied = name
+    } else {
       try {
         const edition = await crossPaperEpub(session, date)
-        if (shouldContinue()) await send(edition, key, date)
+        if (shouldContinue()) {
+          if (await send(edition, key, date) === 'delivered') crossPaperSatisfied = name
+        }
       } catch (error) {
-        if (error.message === 'Nothing new to read yet.') return { sent, failed }
+        if (error.message === 'Nothing new to read yet.') return { sent, failed, crossPaperSatisfied }
         failed.push({ name, error: error.message ?? String(error) })
         onProgress({ name, state: 'error', error: error.message ?? String(error) })
       }
     }
   }
-  return { sent, failed }
+  return { sent, failed, crossPaperSatisfied }
 }

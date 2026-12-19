@@ -19,6 +19,7 @@ import Send from './Send.jsx'
 import { connect, folders, listFiles, deleteFiles, renameFile, makeFolder, loadDevicePrefs, saveDevicePrefs } from './device.js'
 import { syncBooks } from './bookSync.js'
 import { rememberReaderConnection, sendBook } from './catalogs.js'
+import * as importQueue from './importQueue.js'
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -66,6 +67,16 @@ it('records an automatically sent download only once', async () => {
   const progress = vi.fn()
   await syncBooks.mock.calls[0][0].sendBook('book.epub', { host: 'reader.local' }, progress)
   expect(sendBook).toHaveBeenCalledWith('book.epub', { host: 'reader.local' }, progress, undefined, false, { base: 'http://192.0.2.1', status: expect.objectContaining({ device: 'X3' }) })
+})
+
+it('clears an app-queued CrossPaper edition after automatic delivery', async () => {
+  const session = { username: 'reader', server: 'https://example.test' }
+  const name = 'CrossPaper Dec 18 2026.epub'
+  loadDevicePrefs.mockReturnValue({ host: 'reader.local', folder: '/', optimize: false, quality: 85, syncBooks: true, syncCrossPaper: true })
+  syncBooks.mockResolvedValueOnce({ sent: [name], failed: [], crossPaperSatisfied: name })
+  const clear = vi.spyOn(importQueue, 'clearQueuedCrossPaper').mockResolvedValue(1)
+  render(<Send session={session} />)
+  await waitFor(() => expect(clear).toHaveBeenCalledExactlyOnceWith(session, name))
 })
 
 it('waits for an accepted sync transfer before starting a scan after remount', async () => {

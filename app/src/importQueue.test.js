@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 vi.mock('./api.js', () => ({ ipcBytes: async () => new Uint8Array([1, 2]) }))
 import { invoke } from '@tauri-apps/api/core'
-import { watchImports, readImport } from './importQueue.js'
+import { clearQueuedCrossPaper, readImport, trackQueuedCrossPaper, watchImports } from './importQueue.js'
 let stop
 beforeEach(() => { vi.useFakeTimers(); invoke.mockReset() })
 afterEach(() => { stop?.(); vi.useRealTimers() })
@@ -42,4 +42,49 @@ it.each([new Uint8Array([1, 2]).buffer, [1, 2]])('reads raw and JSON native byte
   const file = await readImport({ id: 'one', name: 'Shared.epub' })
   expect(file.name).toBe('Shared.epub')
   expect(file.size).toBe(2)
+})
+
+it('clears only app-created queued editions after confirmed delivery', async () => {
+  const session = { server: 'https://sync.test', username: 'reader' }
+  const name = 'CrossPaper Dec 18 2026.epub'
+  localStorage.removeItem('crosspoint-queued-crosspaper')
+  trackQueuedCrossPaper(session, name, 'app-paper')
+  invoke.mockImplementation(async command => command === 'list_imports'
+    ? [{ id: 'app-paper', name }, { id: 'user-file', name }] : undefined)
+  expect(await clearQueuedCrossPaper({ ...session, username: 'other' }, name)).toBe(0)
+  expect(await clearQueuedCrossPaper(session, name)).toBe(1)
+  expect(invoke.mock.calls.filter(([command]) => command === 'remove_import')).toEqual([['remove_import', { id: 'app-paper' }]])
+  expect(await clearQueuedCrossPaper(session, name)).toBe(0)
+})
+
+it('retains a queued edition marker when removing the import fails', async () => {
+  const session = { server: 'https://sync.test', username: 'reader' }
+  const name = 'CrossPaper Dec 18 2026.epub'
+  localStorage.removeItem('crosspoint-queued-crosspaper')
+  trackQueuedCrossPaper(session, name, 'app-paper')
+  let fail = true
+  invoke.mockImplementation(async command => {
+    if (command === 'list_imports') return [{ id: 'app-paper', name }]
+    if (command === 'remove_import' && fail) throw new Error('busy')
+  })
+  await expect(clearQueuedCrossPaper(session, name)).rejects.toThrow('busy')
+  fail = false
+  expect(await clearQueuedCrossPaper(session, name)).toBe(1)
+})
+
+it('keeps an edition queued while an earlier cleanup is in progress', async () => {
+  const session = { server: 'https://sync.test', username: 'reader' }
+  const name = 'CrossPaper Dec 18 2026.epub'
+  localStorage.removeItem('crosspoint-queued-crosspaper')
+  trackQueuedCrossPaper(session, name, 'first')
+  let finishListing
+  invoke.mockImplementation(async command => command === 'list_imports'
+    ? new Promise(resolve => { finishListing = resolve }) : undefined)
+  const cleaning = clearQueuedCrossPaper(session, name)
+  await vi.waitFor(() => expect(finishListing).toBeTypeOf('function'))
+  trackQueuedCrossPaper(session, name, 'second')
+  finishListing([{ id: 'first', name }])
+  expect(await cleaning).toBe(1)
+  invoke.mockImplementation(async command => command === 'list_imports' ? [{ id: 'second', name }] : undefined)
+  expect(await clearQueuedCrossPaper(session, name)).toBe(1)
 })

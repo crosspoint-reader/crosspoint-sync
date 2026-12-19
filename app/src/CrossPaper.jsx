@@ -4,7 +4,7 @@ import { api, isApp } from './api.js'
 import { readerConnection, sendFile } from './catalogs.js'
 import { bookSyncReaderId, rememberSentBook } from './bookSync.js'
 import { loadDevicePrefs } from './device.js'
-import { addImport, listImports, readImport, removeImport } from './importQueue.js'
+import { addImport, listImports, readImport, removeImport, trackQueuedCrossPaper } from './importQueue.js'
 import { importKind } from './importTypes.js'
 import { EmptyState, ErrorNote, Eyebrow, notify } from './ui.jsx'
 
@@ -256,7 +256,8 @@ export default function CrossPaper({ session, aside }) {
           rememberSentBook({ ...prefs, deviceId }, file.name, sent)
           notify({ title: 'Sent to your CrossPoint', detail: file.name })
         } catch {
-          await addImport(file)
+          const queued = await addImport(file)
+          trackQueuedCrossPaper(session, file.name, queued.id)
           notify({ error: true, title: "Couldn't reach your reader", detail: 'This edition is waiting in Send. Open File Transfer on your reader, then send it from there.' })
           location.hash = '#/send'
         }

@@ -45,16 +45,34 @@ it('treats today’s CrossPaper as a missing book only when enabled and signed i
   expect(crossPaperEpub).toHaveBeenCalledExactlyOnceWith(session, '2026-12-18')
   expect(sendBook).toHaveBeenCalledWith(expect.objectContaining({ name: 'CrossPaper Dec 18 2026.epub' }), options.prefs, expect.any(Function))
   expect(result.sent).toContain('CrossPaper Dec 18 2026.epub')
+  expect(result.crossPaperSatisfied).toBe('CrossPaper Dec 18 2026.epub')
 
   sendBook.mockClear()
   crossPaperEpub.mockClear()
   files['/Other'] = [{ name: 'CrossPaper Dec 18 2026.epub', isDirectory: false }]
-  await run(options)
+  const alreadyPresent = await run(options)
   expect(crossPaperEpub).not.toHaveBeenCalled()
+  expect(alreadyPresent.crossPaperSatisfied).toBe('CrossPaper Dec 18 2026.epub')
 
   files['/Other'] = []
   await run({ ...options, session: null })
   expect(crossPaperEpub).not.toHaveBeenCalled()
+})
+
+it('keeps a queued CrossPaper edition when automatic delivery fails', async () => {
+  sendBook.mockImplementation(async source => {
+    if (typeof source !== 'string') throw new Error('upload failed')
+    return { name: source }
+  })
+  const result = await run({ prefs: { ...prefs, syncCrossPaper: true } })
+  expect(result.failed).toEqual([{ name: 'CrossPaper Dec 18 2026.epub', error: 'upload failed' }])
+  expect(result.crossPaperSatisfied).toBeNull()
+})
+
+it('confirms CrossPaper delivery when the reader renames it and history storage is unavailable', async () => {
+  sendBook.mockImplementation(async source => ({ name: typeof source === 'string' ? source : 'The Daily Paper.epub' }))
+  const result = await run({ prefs: { ...prefs, syncCrossPaper: true }, readHistory: () => ({}), writeHistory: () => {} })
+  expect(result.crossPaperSatisfied).toBe('CrossPaper Dec 18 2026.epub')
 })
 
 it('remembers the reader filename when transfer settings rename a book', async () => {

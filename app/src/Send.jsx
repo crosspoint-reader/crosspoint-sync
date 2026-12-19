@@ -20,7 +20,7 @@ import { syncBooks } from './bookSync.js'
 import { ActionSheet, EmptyState, filesOnly, folderLabel, notify, Tabs, Toggle } from './ui.jsx'
 import ConversionLog from './ConversionLog.jsx'
 import { importKind } from './importTypes.js'
-import { listImports, addImport, readImport, removeImport } from './importQueue.js'
+import { listImports, addImport, readImport, removeImport, clearQueuedCrossPaper } from './importQueue.js'
 import Plugins from './Plugins.jsx'
 import ReaderFonts from './ReaderFonts.jsx'
 import ReaderSettings from './ReaderSettings.jsx'
@@ -508,7 +508,7 @@ export default function Send({ tab = '', session = null }) {
       if (!live) return
       setSyncState('Checking books on your reader…')
       try {
-        const { sent, failed } = await syncBooks({
+        const { sent, failed, crossPaperSatisfied } = await syncBooks({
           base: device.base, status: device.status, prefs: current, session,
           listFiles: (base, path) => listFiles(base, path, true), downloads: listDownloads,
           sendBook: (source, prefs, progress) => sendBook(source, prefs, progress, undefined, false, { base: device.base, status: device.status }),
@@ -516,6 +516,11 @@ export default function Send({ tab = '', session = null }) {
           onProgress: ({ name, state }) => { if (live && state === 'sending') setSyncState(`Sending ${name}…`) },
           shouldContinue: () => live,
         })
+        if (crossPaperSatisfied) {
+          try { await clearQueuedCrossPaper(session, crossPaperSatisfied) } catch (error) {
+            if (live) notify({ error: true, title: "Couldn't clear queued CrossPaper", detail: error.message ?? String(error) })
+          }
+        }
         if (!live) return
         setSyncState(failed.length ? `${failed.length} book${failed.length === 1 ? '' : 's'} could not sync` : sent.length ? `Synced ${sent.length} book${sent.length === 1 ? '' : 's'}` : 'Books are up to date')
         if (failed.length) notify({ error: true, title: "Couldn't sync all books", detail: failed[0].error })
