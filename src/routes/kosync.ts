@@ -432,22 +432,18 @@ export function writeDeviceProgress(db: DB, record: ProgressUpsert): { document:
   const clientDocument = record.document;
   record.document = adoptFilenameTwin(db, record.userId, clientDocument, record.metadata?.filename ?? null, record.updatedAt);
   const current = latestProgress(db, record.userId, record.document);
-  if (current) {
-    const behind = isBehind(record, current) && !isReread(current, record.deviceId);
-    if (behind) return { document: clientDocument, stored: false };
-    if (current.device_id === 'elevenreader') {
-      // A new reader can open at the cover with a path enclosing the current paragraph.
-      if (record.percentage < current.percentage && (record.percentage === 0 ||
-          (compareXPointers(record.progress, current.progress) ?? 0) <= 0)) {
-        return { document: clientDocument, stored: false };
-      }
-      record.updatedAt = Math.max(record.updatedAt, current.updated_at + 1);
-    } else if (current.device_id === record.deviceId && current.updated_at > record.updatedAt &&
-        db.prepare("SELECT 1 FROM progress WHERE user_id = ? AND document = ? AND device_id = 'elevenreader'")
-          .get(record.userId, record.document)) {
-      // Keep subsequent page turns ahead of the import in the same second.
-      record.updatedAt = current.updated_at;
-    }
+  if (current && isBehind(record, current) && !isReread(current, record.deviceId)) {
+    return { document: clientDocument, stored: false };
+  }
+  if (current?.device_id === 'elevenreader') {
+    // A borrowed page must not let a lower percentage replace the listening position.
+    if (record.percentage < current.percentage) return { document: clientDocument, stored: false };
+    record.updatedAt = Math.max(record.updatedAt, current.updated_at + 1);
+  } else if (current?.device_id === record.deviceId && current.updated_at > record.updatedAt &&
+      db.prepare("SELECT 1 FROM progress WHERE user_id = ? AND document = ? AND device_id = 'elevenreader'")
+        .get(record.userId, record.document)) {
+    // Keep rapid page turns ahead of an import in the same second.
+    record.updatedAt = current.updated_at;
   }
   upsertProgress(db, record);
   // Harvest this real device position as a (percentage -> position) sample so

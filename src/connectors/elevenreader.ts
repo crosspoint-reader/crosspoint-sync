@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { nowSeconds } from '../models/sync.js';
 import { decryptCredential, getAccount, getMatch, latestProgress } from './store.js';
 import { extractTitleAuthor, normalizeAuthor, normalizeText } from './matching.js';
 import {
@@ -125,7 +124,6 @@ async function library(cred: SavableCredential, http: HttpTransport): Promise<Ex
   return items;
 }
 
-type Place = { percentage: number; progress?: string };
 async function position(cred: SavableCredential, http: HttpTransport, id: string) {
   if (!validId(id)) throw new ConnectorOperationError('Invalid ElevenReader book ID.', false);
   const path = '/reads/' + encodeURIComponent(id);
@@ -137,15 +135,7 @@ async function position(cred: SavableCredential, http: HttpTransport, id: string
   if (raw !== undefined && (typeof raw !== 'number' || !Number.isSafeInteger(raw) || raw < 0 || raw > length)) throw invalid();
   const offset = finished ? length : raw ?? (read.marked_as_unread === true ? 0 : undefined);
   if (offset === undefined) throw invalid();
-  return { path, offset, length, reported: finished || raw !== undefined };
-}
-
-// Compare positions directly because ElevenReader has no reliable position timestamp.
-function reconcile({ offset, length }: { offset: number; length: number }, local: Place | null) {
-  const pct = local?.percentage ?? 0;
-  const target = pct === 1 ? length : Math.min(length - 1, Math.floor(pct * length + 1e-8));
-  if (offset === target) return { winner: 'equal', target };
-  return { winner: target > offset ? 'reader' : 'remote', target };
+  return { path, offset, length };
 }
 
 export const elevenReaderConnector: Connector = {
@@ -188,17 +178,11 @@ export const elevenReaderConnector: Connector = {
     return { ...book, confidence: author && book.author ? 1 : 0.85, queryUsed: wanted.title };
   },
 
-  async pullProgress(cred, match, http, _since, ctx) {
-    const id = match.externalId;
-    const remote = await position(cred, http, id);
-    if (!remote.reported) return null;
-    const local = ctx?.document ? latestProgress(ctx.db, ctx.userId, ctx.document) : null;
-    const { winner } = reconcile(remote, local);
-    if (winner !== 'remote') return null;
-    const { offset, length } = remote;
-    return { externalId: id, percentage: offset / length, finished: offset === length,
-      precise: true, reconciled: true,
-      updatedAtMs: Math.max(nowSeconds(), (local?.updated_at ?? 0) + 1) * 1000 };
+  async pullProgress(cred, match, http) {
+    const { offset, length } = await position(cred, http, match.externalId);
+    if (!offset) return null;
+    return { externalId: match.externalId, percentage: offset / length, finished: offset === length,
+      precise: true, furthestReadOnly: true, updatedAtMs: Date.now() };
   },
 
   async push(cred, match, ev, http, ctx) {
@@ -210,7 +194,6 @@ export const elevenReaderConnector: Connector = {
     }
     const id = match.externalId;
     const remote = await position(cred, http, id);
-    const local = { percentage: pct, progress: ev.progress };
     // A user may unlink or select a different upload while the GET is in flight.
     if (ctx) {
       const account = getAccount(ctx.db, ctx.userId, 'elevenreader');
@@ -222,9 +205,11 @@ export const elevenReaderConnector: Connector = {
       const current = latestProgress(ctx.db, ctx.userId, ev.document);
       if (!current || current.percentage !== pct || current.progress !== ev.progress) return { ok: true };
     }
-    const { winner, target } = reconcile(remote, local);
-    if (winner === 'remote') return { ok: true, note: 'ElevenReader is further ahead. Sync this book to update the reader.' };
-    if (winner === 'reader') {
+    const { length, offset } = remote;
+    // Keep fractional characters on the reader and reserve the end for 100%.
+    const target = pct === 1 ? length : Math.min(length - 1, Math.floor(pct * length + 1e-8));
+    if (target < offset) return { ok: true, note: 'ElevenReader is further ahead. Sync this book to update the reader.' };
+    if (target > offset) {
       await request(cred, http, remote.path, { last_listened_char_offset: target, marked_as_unread: false });
     }
     return { ok: true };

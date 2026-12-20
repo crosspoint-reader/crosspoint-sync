@@ -999,9 +999,9 @@ uploads, pick the right read ID under **Connected services** on the book.
 A reader can also supply `metadata.elevenreader_id`.
 
 The server checks matched books hourly and when a reader requests progress.
-Only forward progress syncs. Moving back in either app does not move the
-other app back. ElevenReader has no reliable position timestamp, so avoid
-simultaneous playback and sync.
+The furthest position wins. Moving back in one app never moves the other
+app back. Avoid simultaneous playback and sync because ElevenReader does
+not provide a reliable position timestamp.
 
 Progress is converted between the reader's percentage and ElevenReader's
 character offset. Page boundaries may differ between the two apps.

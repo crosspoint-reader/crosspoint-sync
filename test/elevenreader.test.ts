@@ -254,6 +254,7 @@ it('imports the last character of a long book', async () => {
   const f = await setup(1999999);
   f.state.read.char_count = 2000000;
   await pollMatched(f.db, 'elevenreader', f.http);
+  expect(latestPercentage(f.db, f.id, DOC)).toBe(1999999 / 2000000);
   f.state.read.last_listened_char_offset = 2000000;
   await pollMatched(f.db, 'elevenreader', f.http);
   expect(latestPercentage(f.db, f.id, DOC)).toBe(1);
@@ -320,4 +321,13 @@ it('keeps rapid forward updates after a listening import in the same second', as
   expect(latestPercentage(f.db, f.id, DOC)).toBe(0.7);
   await f.drain();
   expect(f.state.read.last_listened_char_offset).toBe(7000);
+});
+
+it('rejects an earlier paragraph at the same listening percentage', async () => {
+  const f = await setup(5018);
+  const paragraph = '/body/DocFragment[2]/body/p[6]';
+  await f.put(0.5, paragraph, 'readest-1');
+  expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(1);
+  await f.put(0.5018, '/body/DocFragment[2]/body/p[1]', 'readest-1');
+  expect(await (await f.req('/syncs/progress/' + DOC)).json()).toMatchObject({ progress: paragraph });
 });

@@ -65,8 +65,11 @@ export async function pollConnector(
   function apply(ch: InboundChange, document: string, onStored?: () => void): number {
     const exact = ch.progress !== undefined;
     const current = latestProgress(db, userId, document);
-    const dated = exact || ch.reconciled || connectorId === 'bookorbit';
-    const pct = exact || ch.reconciled ? ch.percentage : ch.finished || ch.percentage >= 0.999 ? 1 : ch.percentage;
+    // Precise forward-only sources can be ordered by progress alone, even for
+    // the last character or a pending push. Keep the unrounded fraction.
+    const forward = ch.precise && ch.furthestReadOnly;
+    const dated = exact || forward || connectorId === 'bookorbit';
+    const pct = exact || forward ? ch.percentage : ch.finished || ch.percentage >= 0.999 ? 1 : ch.percentage;
     let updatedAt = dated ? Math.floor(ch.updatedAtMs / 1000) : nowSeconds();
     if (!dated && options.positionOnly) return 0; // can't be ordered against the queued push
     // First contact reads from the start, so keep the usual "newer than ours" rule for undated changes.
@@ -74,7 +77,7 @@ export async function pollConnector(
     if (dated && current && updatedAt <= current.updated_at) {
       // A book the service has already read further: its place wins, stamped newest for devices
       // to pick up, instead of a fresh device's page 1 overwriting it.
-      if (!options.firstContact || !(ch.further ?? pct > current.percentage + ECHO_EPSILON)) return 0;
+      if (!forward && (!options.firstContact || !(ch.further ?? pct > current.percentage + ECHO_EPSILON))) return 0;
       updatedAt = Math.max(nowSeconds(), current.updated_at + 1);
     }
     // Furthest-read-only sources (Kindle FRL): apply only when ADVANCING the
@@ -83,7 +86,7 @@ export async function pollConnector(
     // undated annotations, which can't be ordered by timestamp at all.
     if (ch.furthestReadOnly && current && pct <= current.percentage) return 0;
     const echoWindow = exact ? 0.000001 : ch.precise ? PRECISE_ECHO_EPSILON : ECHO_EPSILON;
-    const samePosition = !ch.reconciled && current && Math.abs(current.percentage - pct) < echoWindow &&
+    const samePosition = !forward && current && Math.abs(current.percentage - pct) < echoWindow &&
       (!exact || current.progress.replace(/\[1\]/g, '') === ch.progress!.replace(/\[1\]/g, ''));
     if (samePosition && !exact) return 0;
     // Percentage-only providers use recorded samples; exact providers never borrow a stale page.
@@ -125,7 +128,7 @@ export async function pollConnector(
         if (!freshAccount?.enabled || freshAccount.cred_enc !== account.cred_enc || freshAccount.status !== 'ok') break;
         const freshMatch = getMatch(db, userId, connectorId, match.document);
         // A KOSync position without a time must not undo one of ours that is still on its way there.
-        if (change?.furthestReadOnly && !options.firstContact && (waitedBefore || waiting())) continue;
+        if (change?.furthestReadOnly && !change.precise && !options.firstContact && (waitedBefore || waiting())) continue;
         if (change && freshMatch?.external_id === match.external_id && freshMatch.source === match.source) {
           applied += apply(change, match.document,
             () => conn.progressStored?.(pulled, change, { db, userId, document: match.document }));
