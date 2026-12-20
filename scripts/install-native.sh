@@ -38,8 +38,8 @@ state=/var/lib/$service
 config=/etc/$service.env
 units=/etc/systemd/system
 
-revision=00ca54545b322a8fef4f60bcd8519b1aeb73fc4a
-source_sha=7e76f22af244f2ab9f2c0bd134e44642e6d375b1fbf1f6f1d3939d5057a4c51c
+revision=bd232450a266f14c2d4638216e9e185a7048f32e
+source_sha=7eae478625c9634e43ae538e00275ef73ea80fc5c77f0fb57dbd822f2cbeb0be
 version=v24.24.0
 case $(dpkg --print-architecture) in
   amd64) arch=x64; node_sha=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17 ;;
@@ -120,6 +120,12 @@ if [[ $mode == server ]]; then
   if ! systemctl is-active --quiet "$service" || ! healthy; then
     fail 'The current server must be running.'
   fi
+  # The server loads connector icons at startup. Keep existing icons intact.
+  for icon in build/source/assets/icons/*.png; do
+    if [[ ! -e "$dest/assets/icons/${icon##*/}" ]]; then
+      install -m 0644 "$icon" "$dest/assets/icons/"
+    fi
+  done
   previous=$(mktemp -d "$dest/server-backup.XXXXXXXX")
   mv build/source/dist "$previous/dist"
   chown -Rh root:root "$previous/dist"
