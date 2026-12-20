@@ -167,8 +167,9 @@ async function push(cred: Credential, m: Match, ev: OutboundEvent, http: HttpTra
     .all(userId, document) as unknown as Position[];
   if (!log.length) return { ok: false, retryable: true, error: 'no reading position for this book yet' };
 
-  const sent: BooksSession[] = await list(cred, http,
-    `/sessions?book_ids=${encodeURIComponent(m.externalId)}&include_deleted=true&limit=${PAGE}`);
+  // Opening a book in the Readwise app can leave a session without any reading.
+  const sent: BooksSession[] = (await list(cred, http,
+    `/sessions?book_ids=${encodeURIComponent(m.externalId)}&include_deleted=true&limit=${PAGE}`)).filter((s) => s.total_time_seconds !== 0);
   const unsent = grouped(sessions.map((s) => missing(s, sent)).filter((s) => s.seconds > 0));
   if (!unsent.length) return { ok: true };
   // Only the positions around these sessions matter.
