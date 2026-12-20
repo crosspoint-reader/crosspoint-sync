@@ -290,6 +290,15 @@ describe('Readwise Books sessions', () => {
     expect(f.sessions.slice(1)).toEqual([expect.objectContaining({ started_at: iso(LINKED + 5 * MIN), total_time_seconds: 30 * MIN })]);
   });
 
+  it('keeps the device percentages when only the end has a known place', async () => {
+    const f = await fixture();
+    f.state.reader = 200;
+    await f.place('/body/DocFragment[2]/body/p[1]/text().0', 0.8, 15);
+    await f.koreader([10, 120, 50], [12, 120, 80]);
+    await f.drain(40);
+    expect(f.sessions).toMatchObject([{ percent_at_start: 0.5, percent_at_end: 0.8 }]);
+  });
+
   it('never records a session twice, also after a lost reply', async () => {
     const f = await fixture();
     f.at(0.2, LINKED);

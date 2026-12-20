@@ -210,7 +210,8 @@ async function inReadwise(cred: Credential, log: Position[], http: HttpTransport
     const place = readerPlace(ctx, document, p);
     return place ? [{ ...p, place }] : [];
   });
-  if (!known.length || (known.length === 1 && log.length > 1)) return log;
+  // KOReader only syncs its place when a book is closed, so a first reading has none at its start.
+  if (known[0]?.at !== log[0].at || (known.length === 1 && log.length > 1)) return log;
   try {
     const found = await readerPercentages(cred, document, known.map(p => p.place), http, ctx);
     return found ? known.map((p, i) => ({ at: p.at, percentage: found[i] })) : log;
