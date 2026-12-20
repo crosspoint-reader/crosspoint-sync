@@ -159,6 +159,16 @@ describe('Readwise Books sessions', () => {
     expect(f.sessions.map((s) => s.percent_at_end)).toEqual([expect.closeTo(0.2, 5), expect.closeTo(0.5, 5)]);
   });
 
+  it('ignores an empty session from the Readwise app', async () => {
+    const f = await fixture();
+    f.sessions.push({ book_id: 7, started_at: iso(LINKED + 10 * MIN), ended_at: iso(LINKED + 19 * MIN), total_time_seconds: 0 });
+    f.at(0.2, LINKED);
+    setNow(LINKED + 40 * MIN);
+    await f.upload([5, 35]);
+    await f.drain(56);
+    expect(f.sessions.slice(1)).toEqual([expect.objectContaining({ started_at: iso(LINKED + 5 * MIN), total_time_seconds: 30 * MIN })]);
+  });
+
   it('never records a session twice, also after a lost reply', async () => {
     const f = await fixture();
     f.at(0.2, LINKED);
