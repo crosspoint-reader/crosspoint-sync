@@ -178,8 +178,35 @@ it('matches numbered chapter openings past images, empty paragraphs, inline tags
   expect(wordOffset(map, '/body/DocFragment[2]/body/p[4]')).toBe(1020);
   expect(wordOffset(map, '/body/DocFragment[2]/body/p[5]')).toBeUndefined();
   expect(wordPath(map, 1020)).toBe('/body/DocFragment[2]/body/p[4]');
-  expect(wordPath(map, 1021)).toBeUndefined();
+  expect(wordPath(map, 1019)).toBeUndefined();
+  expect(wordPath(map, 1054)).toBe('/body/DocFragment[2]/body/p[4]');
+  expect(wordPath(map, 1080)).toBe('/body/DocFragment[2]/body/p[4]');
+  expect(wordPath(map, 1081)).toBeUndefined();
   expect(() => buildChapterMap(code, html, 10000, DOC)).toThrow();
+});
+
+it.each(['fresh', 'percentage', 'previous page'])('resumes at the opening without rewinding audio (%s)', async cached => {
+  const f = await setup(4034);
+  const body = '/body/DocFragment[2]/body/p';
+  const map = { document: DOC, length: 10000, rows: [[body, [0, 4000]], [body + '[6]', [0, 4000]]] };
+  const previous = '/body/DocFragment[1]/body/p[1]';
+  if (cached !== 'percentage') await f.put(cached === 'fresh' ? 0.1 : 0.4, previous, 'readest-1');
+  if (cached !== 'fresh') {
+    expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(1);
+    expect((await (await f.req('/syncs/progress/' + DOC)).json()).progress)
+      .toBe(cached === 'percentage' ? 'elevenreader:403400' : previous);
+  }
+  saveEpubMap({ db: f.db, userId: f.id }, 'elevenreader', book.read_id,
+    new Map([['words-v1', Buffer.from(JSON.stringify(map))]]));
+  expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(1);
+  expect(await (await f.req('/syncs/progress/' + DOC)).json()).toMatchObject({
+    progress: body + '[6]', percentage: 0.4034,
+  });
+  expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(0);
+  await f.put(0.41, body + '[1]', 'readest-1');
+  await f.drain();
+  expect(f.patches).toEqual([]);
+  expect(f.state.read.last_listened_char_offset).toBe(4034);
 });
 
 it('falls back to percentages on missing paths or changed uploads', async () => {

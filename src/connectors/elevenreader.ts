@@ -126,7 +126,7 @@ async function library(cred: SavableCredential, http: HttpTransport): Promise<Ex
   return items;
 }
 
-type Place = { percentage: number; progress?: string };
+type Place = { percentage: number; progress?: string; device_id?: string };
 type Listening = { offset: number; length: number; completedAt?: number; atFinish?: number };
 type Checkpoint = Listening & { reader: string };
 
@@ -191,9 +191,13 @@ function reconcile(ctx: ConnectorContext | undefined, id: string,
   { offset, length, prior }: Listening & { prior: Checkpoint | null }, local: Place | null) {
   const readerMoved = !local || prior?.length !== length || readerKey(local) !== prior.reader;
   const listeningMoved = prior?.length !== length || offset !== prior.offset;
-  if (!readerMoved && !listeningMoved) return { winner: 'equal', target: offset, progress: undefined };
-  const map = readingMap(ctx, id, length);
+  const unchanged = !readerMoved && !listeningMoved;
+  // A past pull may have stored a percentage or borrowed a nearby page.
+  // Upgrade just that connector row, never the reader's own position.
+  const lookup = !unchanged || local?.device_id === 'elevenreader';
+  const map = lookup ? readingMap(ctx, id, length) : undefined;
   const progress = map && offset < length ? wordPath(map, offset) : undefined;
+  if (unchanged) return { winner: progress && progress !== local?.progress ? 'remote' : 'equal', target: offset, progress };
   const pct = local?.percentage ?? 0;
   const mapped = map && local && pct > 0 && pct < 1 ? wordOffset(map, local.progress) : undefined;
   const target = mapped ?? (pct === 1 ? length : Math.min(length - 1, Math.floor(pct * length + 1e-8)));

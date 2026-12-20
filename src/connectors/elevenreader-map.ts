@@ -179,9 +179,10 @@ export function wordPath(map: ReadingMap, offset: number) {
     if (pairs[1] > offset) continue;
     for (let i = pairs.length - 2; i >= 0; i -= 2) {
       if (pairs[i + 1] > offset) continue;
-      if (!path.includes('/text()')) return offset === pairs[i + 1] ? path : undefined;
-      if (offset - pairs[i + 1] <= 60) return path + '.' + pairs[i];
-      return;
+      // A chapter code names the opening paragraph, even when playback
+      // stopped a few words into it. Never jump ahead to the next chapter.
+      if (offset - pairs[i + 1] > 60) return;
+      return path.includes('/text()') ? path + '.' + pairs[i] : path;
     }
   }
 }

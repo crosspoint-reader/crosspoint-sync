@@ -1043,8 +1043,11 @@ the compiled app and the EPUB. Pass the resulting `chapters:…` string in place
 of the file on the server. It contains spine and paragraph indices and short
 fingerprints of opening text. Treat it as private, since it can identify a book.
 This smaller map only aligns recognized chapter openings and cannot replace a
-full word map. It skips missing or ambiguous openings. The command rejects
-a code if fewer than three or fewer than 75% of the openings match.
+full word map. When playback stops up to 60 characters into a recognized
+opening, the reader resumes at the first prose paragraph. The listening
+offset stays intact. A position before the opening never snaps forward to it.
+Missing or ambiguous openings are skipped. The command rejects a code if
+fewer than three or fewer than 75% of the openings match.
 
 The output compares the current listening offset, the percentage estimate and
 the mapped reader offset. Importing a map alone does not move playback.
