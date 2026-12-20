@@ -27,10 +27,11 @@ const PAGE = 1000;
 const MATCH_THRESHOLD = 0.85;
 // The reader's position can arrive after its sessions, and reading may go on after a short break.
 const SETTLE = 15 * 60;
+const SESSION_GAP = 10 * 60;
 
 interface Position { percentage: number; at: number }
 type Session = Pick<ReadingSession, 'started_at' | 'ended_at' | 'seconds'>;
-interface BooksSession { started_at: string; ended_at: string | null; total_time_seconds: number | null }
+interface BooksSession { started_at: number; ended_at: number; total_time_seconds: number | null }
 
 async function request(cred: Credential, http: HttpTransport, path: string, items?: unknown[]): Promise<any> {
   const res = await http(BASE + path, {
@@ -87,15 +88,17 @@ async function createBook(cred: Credential, doc: DocumentMeta, _ev: OutboundEven
   return { externalId: String(book.book_id), confidence: 1 };
 }
 
+function overlapSeconds(session: Session, sent: BooksSession): number {
+  return Math.min(sent.ended_at, session.ended_at) - Math.max(sent.started_at, session.started_at);
+}
+
 /** What Readwise does not have of a session yet: all of it, or the reading after what was already sent. */
 function missing(session: Session, sent: BooksSession[]): Session {
   let { started_at, seconds } = session;
   for (const s of sent) {
-    const start = Date.parse(s.started_at) / 1000;
-    const end = s.ended_at ? Date.parse(s.ended_at) / 1000 : start;
-    const overlap = Math.min(end, session.ended_at) - Math.max(start, session.started_at);
-    if (overlap <= 0) continue;
-    started_at = Math.max(started_at, Math.ceil(end));
+    const overlap = overlapSeconds(session, s);
+    if (!(overlap > 0)) continue;
+    started_at = Math.max(started_at, Math.ceil(s.ended_at));
     // One sent session can cover several of ours, so what counts for this one is used up for the next.
     const counted = Math.min(s.total_time_seconds ?? overlap, overlap, seconds);
     seconds -= counted;
@@ -104,15 +107,52 @@ function missing(session: Session, sent: BooksSession[]): Session {
   return { started_at, ended_at: session.ended_at, seconds: Math.min(seconds, session.ended_at - started_at) };
 }
 
+// Within each overlapping group, find the least reading consistent with
+// every timer. Work backwards by start and put required seconds as early
+// as possible, so earlier sessions can reuse them but never count them twice.
+function minimumReading(sessions: Session[]): number {
+  const active: { start: number; end: number }[] = [];
+  for (let j = sessions.length - 1; j >= 0; j--) {
+    const { started_at: start, ended_at, seconds } = sessions[j];
+    let needed = seconds;
+    for (let k = active.length - 1; k >= 0 && active[k].start < ended_at && needed > 0; k--) {
+      needed -= Math.min(active[k].end, ended_at) - active[k].start;
+    }
+    if (needed <= 0) continue;
+    // Fill only the gaps, skipping time already counted.
+    let end = start + needed;
+    while (active.length && active.at(-1)!.start <= end) {
+      const covered = active.pop()!;
+      end += covered.end - covered.start;
+    }
+    active.push({ start, end });
+  }
+  return active.reduce((sum, a) => sum + a.end - a.start, 0);
+}
+
+function coalesce(sessions: Session[]): Session[] {
+  const spans: Session[] = [];
+  for (let i = 0; i < sessions.length;) {
+    const first = i;
+    const span = { ...sessions[i++] };
+    while (i < sessions.length && sessions[i].started_at < span.ended_at) {
+      span.ended_at = Math.max(span.ended_at, sessions[i++].ended_at);
+    }
+    if (i > first + 1) span.seconds = minimumReading(sessions.slice(first, i));
+    spans.push(span);
+  }
+  return spans;
+}
+
 /** Closes breaks under 10 minutes, and leaves out what stays under a minute. */
 function grouped(sessions: Session[]): Session[] {
   const groups: Session[] = [];
-  for (const s of sessions) {
+  for (const s of coalesce(sessions)) {
     const last = groups.at(-1);
-    if (last && s.started_at - last.ended_at < 600) {
-      last.ended_at = Math.max(last.ended_at, s.ended_at);
-      last.seconds = Math.min(last.seconds + s.seconds, last.ended_at - last.started_at);
-    } else groups.push({ ...s });
+    if (last && s.started_at - last.ended_at < SESSION_GAP) {
+      last.seconds += s.seconds;
+      last.ended_at = s.ended_at;
+    } else groups.push(s);
   }
   return groups.filter((g) => g.seconds >= 60);
 }
@@ -134,12 +174,29 @@ function placeAt(log: Position[], sessions: Session[], time: number): number {
 /** The book's sessions since the account was linked, oldest first, or none if they are too short to send. */
 export function booksSessions(db: DB, userId: number, document: string): Session[] {
   const account = getAccount(db, userId, ID);
-  if (!account) return [];
+  if (!account?.enabled) return [];
   const documents = statsDocuments(db, userId, document);
   const sessions = db.prepare(`SELECT started_at, ended_at, seconds FROM reading_sessions WHERE user_id = ?
     AND document IN (${documents.map(() => '?').join(',')}) AND started_at >= ? ORDER BY started_at`)
     .all(userId, ...documents, account.created_at) as unknown as Session[];
+  // Skip the entire KOReader group already underway at opt-in. Keep later
+  // timers separate until missing() has checked both sides of each break.
+  const pages = db.prepare(`SELECT start_time AS started_at, start_time + duration AS ended_at, duration AS seconds
+    FROM reader_history_pages WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})
+    AND duration > 0 ORDER BY start_time`).all(userId, ...documents) as unknown as Session[];
+  let skippedEnd = 0;
+  for (const page of pages) {
+    if (page.started_at <= account.created_at || page.started_at - skippedEnd < SESSION_GAP) {
+      skippedEnd = Math.max(skippedEnd, page.ended_at);
+    } else sessions.push(page);
+  }
+  if (pages.length) sessions.sort((a, b) => a.started_at - b.started_at);
   return grouped(sessions).length ? sessions : [];
+}
+
+function readerPlace(ctx: ConnectorContext, document: string, p: Position): string | undefined {
+  const place = nearestProgressSample(ctx.db, ctx.userId, document, p.percentage)?.progress;
+  return place?.startsWith('/body') ? place : undefined;
 }
 
 /**
@@ -147,11 +204,17 @@ export function booksSessions(db: DB, userId: number, document: string): Session
  * also in Reader, which shares the EPUB; any other keeps the reader's own percentages.
  */
 async function inReadwise(cred: Credential, log: Position[], http: HttpTransport, ctx: ConnectorContext, document: string): Promise<Position[]> {
-  const places = log.map((p) => nearestProgressSample(ctx.db, ctx.userId, document, p.percentage)?.progress ?? '');
-  if (!places.every((place) => place.startsWith('/body'))) return log;
+  // Page turns can lack an XPath. Interpolate between known Reader positions
+  // without mixing Reader percentages with page numbers.
+  const known = log.flatMap((p) => {
+    const place = readerPlace(ctx, document, p);
+    return place ? [{ ...p, place }] : [];
+  });
+  // KOReader only syncs its place when a book is closed, so a first reading has none at its start.
+  if (known[0]?.at !== log[0].at || (known.length === 1 && log.length > 1)) return log;
   try {
-    const found = await readerPercentages(cred, document, places, http, ctx);
-    return found ? log.map((p, i) => ({ ...p, percentage: found[i] })) : log;
+    const found = await readerPercentages(cred, document, known.map(p => p.place), http, ctx);
+    return found ? known.map((p, i) => ({ at: p.at, percentage: found[i] })) : log;
   } catch (err) {
     if (err instanceof ConnectorOperationError && !err.retryable) return log;
     throw err; // a session can't be corrected later, so wait for Reader
@@ -169,23 +232,39 @@ async function push(cred: Credential, m: Match, ev: OutboundEvent, http: HttpTra
 
   // Opening a book in the Readwise app can leave a session without any reading.
   const sent: BooksSession[] = (await list(cred, http,
-    `/sessions?book_ids=${encodeURIComponent(m.externalId)}&include_deleted=true&limit=${PAGE}`)).filter((s) => s.total_time_seconds !== 0);
-  const unsent = grouped(sessions.map((s) => missing(s, sent)).filter((s) => s.seconds > 0));
+    `/sessions?book_ids=${encodeURIComponent(m.externalId)}&include_deleted=true&limit=${PAGE}`))
+    .filter(s => s.total_time_seconds !== 0 && s.ended_at)
+    .map(s => ({ started_at: Date.parse(s.started_at) / 1000, ended_at: Date.parse(s.ended_at) / 1000,
+      total_time_seconds: s.total_time_seconds }));
+  // Reconcile shared time once. Keep untouched timers separate so trimming
+  // a longer session cannot swallow a page read before the remote session.
+  const untouched: Session[] = [];
+  const overlapping: Session[] = [];
+  for (const s of sessions) {
+    if (sent.some(r => overlapSeconds(s, r) > 0)) overlapping.push(s);
+    else untouched.push(s);
+  }
+  const tails = coalesce(overlapping).map(s => missing(s, sent)).filter(s => s.seconds > 0);
+  const unsent = grouped(untouched.concat(tails).sort((a, b) => a.started_at - b.started_at));
   if (!unsent.length) return { ok: true };
   // Only the positions around these sessions matter.
-  const first = log.filter((p) => p.at <= unsent[0].started_at).length - 1;
+  const start = unsent[0].started_at;
+  let first = log.filter((p) => p.at <= start).length - 1;
+  // A page turn at the start can hide the preceding Reader position.
+  if (first > 0 && log[first].at === start && !readerPlace(ctx, document, log[first])) first--;
   const last = log.findIndex((p) => p.at >= unsent.at(-1)!.ended_at);
   const places = await inReadwise(cred, log.slice(Math.max(0, first), last < 0 ? undefined : last + 1), http, ctx, document);
+  const weights = coalesce(sessions);
   const publish = connectorOptions(db, userId, readwiseBooksConnector).feed === true;
   const items = unsent.map((s) => {
-    const end = placeAt(places, sessions, s.ended_at);
+    const end = placeAt(places, weights, s.ended_at);
     return {
       book_id: Number(m.externalId),
       started_at: new Date(s.started_at * 1000).toISOString(),
       ended_at: new Date(s.ended_at * 1000).toISOString(),
       paused_seconds: s.ended_at - s.started_at - s.seconds,
       format: 'ebook',
-      percent_at_start: Math.min(placeAt(places, sessions, s.started_at), end),
+      percent_at_start: Math.min(placeAt(places, weights, s.started_at), end),
       percent_at_end: end,
       device: { type: 'E-Reader' },
       publish_to_feed: publish,

@@ -106,12 +106,133 @@ async function fixture(books: any[] = [{ id: 7, title: 'Dawn', author: 'Octavia 
     setNow(LINKED + minute * MIN);
     await drainQueue(db, http, 50, LINKED + minute * MIN);
   };
+  const koreader = async (...timers: [number, number, number][]) => {
+    const pages = timers.map(([minute, duration, page]) => ({
+      start_time: LINKED + minute * MIN, duration, page, total_pages: 100,
+    }));
+    const res = await app.request('/api/v1/stats/koreader', {
+      method: 'POST', headers: user.headers,
+      body: JSON.stringify({ version: 1, timezone: 'UTC', book: { md5: DOC, title: 'Dawn', authors: 'Octavia E. Butler' }, pages }),
+    });
+    expect(res.status).toBe(200);
+  };
   const queue = () => db.prepare("SELECT status, last_error FROM connector_queue WHERE connector_id = 'readwise-books'").get() as
     { status: string; last_error: string | null } | undefined;
-  return { app, db, id, headers: user.headers, books, sessions, calls, state, http, at, place, upload, drain, queue };
+  return { app, db, id, headers: user.headers, books, sessions, calls, state, http, at, place, upload, koreader, drain, queue };
 }
 
 describe('Readwise Books sessions', () => {
+  it('sends KOReader through the same queue and counts overlapping page timers once', async () => {
+    const f = await fixture();
+    setNow(LINKED + 40 * MIN);
+    await f.koreader([10, 120, 10], [11, 120, 11], [15, 60, 12]);
+    expect(f.queue()?.status).toBe('pending');
+    expect(f.calls).toEqual([]);
+    await f.drain(50);
+    expect(f.sessions).toEqual([]);
+    f.state.loseReply = true;
+    await f.drain(56);
+    expect(f.sessions).toEqual([expect.objectContaining({
+      book_id: 7, started_at: iso(LINKED + 10 * MIN), ended_at: iso(LINKED + 16 * MIN),
+      paused_seconds: 120, percent_at_start: 0.1, percent_at_end: 0.12, publish_to_feed: false,
+    })]);
+    await f.drain(90);
+    await f.koreader([10, 120, 10], [11, 120, 11], [15, 60, 12]);
+    await f.drain(110);
+    expect(backfillConnector(f.db, f.id, 'readwise-books')).toBe(1);
+    await f.drain(120);
+    expect(f.calls.filter(c => c === 'POST /sessions')).toHaveLength(1);
+  });
+
+  it('excludes KOReader groups starting before or at opt-in, including a group spanning it', async () => {
+    const f = await fixture([]);
+    setNow(LINKED + 60 * MIN);
+    await f.koreader([-30, 180, 1], [-1, 120, 2], [2, 60, 3], [30, 30, 4]);
+    await f.drain(90);
+    expect(f.calls).toEqual([]);
+    expect(backfillConnector(f.db, f.id, 'readwise-books')).toBe(0);
+    const g = await fixture();
+    setNow(LINKED + 30 * MIN);
+    await g.koreader([0, 120, 1]);
+    expect(g.queue()).toBeUndefined();
+  });
+
+  it('shares one book and one delivery for overlapping firmware and KOReader reading', async () => {
+    const f = await fixture([]);
+    setNow(LINKED + 60 * MIN);
+    setConnectorOptions(f.db, f.id, 'readwise-books', { feed: true });
+    await f.upload([10, 15]);
+    await f.koreader([10, 300, 10], [18, 60, 11], [40, 120, 15]);
+    await f.drain(80);
+    expect(f.calls.filter(c => c === 'POST /books')).toHaveLength(1);
+    expect(f.sessions.map(s => s.publish_to_feed)).toEqual([true, true]);
+    expect(f.sessions.map(s => [s.book_id, s.total_time_seconds, s.paused_seconds])).toEqual([
+      [100, 360, 180], [100, 120, 0],
+    ]);
+  });
+
+  it('orders remaining spans after trimming against Books', async () => {
+    const f = await fixture();
+    f.sessions.push({ book_id: 7, started_at: iso(LINKED + 20 * MIN), ended_at: iso(LINKED + 25 * MIN), total_time_seconds: 300 });
+    setNow(LINKED + 40 * MIN);
+    await f.upload([10, 30]);
+    await f.koreader([15, 300, 1]);
+    await f.drain(60);
+    expect(f.sessions.slice(1)).toMatchObject([{ started_at: iso(LINKED + 15 * MIN), paused_seconds: 300, total_time_seconds: 600 }]);
+  });
+
+  it('counts measured pages inside a paused firmware span', async () => {
+    const f = await fixture();
+    setNow(LINKED + 40 * MIN);
+    await f.upload([9, 20, 2]);
+    await f.koreader([10, 120, 1], [17, 120, 2]);
+    await f.drain(60);
+    expect(f.sessions).toMatchObject([{ total_time_seconds: 240, paused_seconds: 420 }]);
+  });
+
+  it('keeps disjoint page and firmware time inside a longer paused span', async () => {
+    const f = await fixture();
+    setNow(LINKED + 50 * MIN);
+    await f.upload([9, 40, 2], [30, 40, 2]);
+    await f.koreader([10, 120, 1]);
+    await f.drain(70);
+    expect(f.sessions).toMatchObject([{ total_time_seconds: 240 }]);
+  });
+
+  it('weights overlapping reading only once when estimating progress', async () => {
+    const f = await fixture();
+    setNow(LINKED + 60 * MIN);
+    await f.upload([1, 11], [41, 51]);
+    await f.koreader([1, 120, 1]);
+    f.db.exec('DELETE FROM progress_log');
+    f.at(0, LINKED);
+    f.at(1, LINKED + 60 * MIN);
+    await f.drain(80);
+    expect(f.sessions).toMatchObject([{ percent_at_end: 0.5 }, { percent_at_start: 0.5 }]);
+  });
+
+  it('keeps KOReader reading on both sides of a session already in Books', async () => {
+    const f = await fixture();
+    f.sessions.push({ book_id: 7, started_at: iso(LINKED + 14 * MIN), ended_at: iso(LINKED + 16 * MIN), total_time_seconds: 120 });
+    setNow(LINKED + 30 * MIN);
+    await f.koreader([10, 120, 1], [18, 120, 2]);
+    await f.drain(50);
+    expect(f.sessions.slice(1)).toMatchObject([{ started_at: iso(LINKED + 10 * MIN), total_time_seconds: 240 }]);
+  });
+
+  it('respects the Books switch and manual match on KOReader uploads', async () => {
+    const f = await fixture();
+    setNow(LINKED + 20 * MIN);
+    f.db.exec("UPDATE connector_accounts SET enabled=0");
+    await f.koreader([1, 120, 1]);
+    expect(f.queue()).toBeUndefined();
+    f.db.exec("UPDATE connector_accounts SET enabled=1");
+    saveMatch(f.db, f.id, 'readwise-books', DOC, { externalId: '9', confidence: 1 }, 'manual');
+    await f.koreader([1, 120, 1], [16, 120, 2]);
+    await f.drain(40);
+    expect(f.sessions.map(s => s.book_id)).toEqual([9, 9]);
+  });
+
   it('records a session with its places in the book, off the feed', async () => {
     const f = await fixture();
     f.at(0.2, LINKED);
@@ -169,6 +290,15 @@ describe('Readwise Books sessions', () => {
     expect(f.sessions.slice(1)).toEqual([expect.objectContaining({ started_at: iso(LINKED + 5 * MIN), total_time_seconds: 30 * MIN })]);
   });
 
+  it('keeps the device percentages when only the end has a known place', async () => {
+    const f = await fixture();
+    f.state.reader = 200;
+    await f.place('/body/DocFragment[2]/body/p[1]/text().0', 0.8, 15);
+    await f.koreader([10, 120, 50], [12, 120, 80]);
+    await f.drain(40);
+    expect(f.sessions).toMatchObject([{ percent_at_start: 0.5, percent_at_end: 0.8 }]);
+  });
+
   it('never records a session twice, also after a lost reply', async () => {
     const f = await fixture();
     f.at(0.2, LINKED);
@@ -202,6 +332,23 @@ describe('Readwise Books sessions', () => {
     ]);
   });
 
+  it('credits shared KOReader time once when a delivered firmware session grows', async () => {
+    const f = await fixture();
+    setNow(LINKED + 40 * MIN);
+    await f.upload([10, 40, 10]);
+    await f.koreader([9, 600, 1]);
+    await f.drain(60);
+    expect(f.sessions.map(s => s.total_time_seconds / MIN)).toEqual([11]);
+
+    await f.upload([10, 50, 15]);
+    await f.drain(80);
+    expect(f.sessions.map(s => s.total_time_seconds / MIN)).toEqual([11, 5]);
+    expect(f.sessions[1].started_at).toBe(iso(LINKED + 40 * MIN));
+    backfillConnector(f.db, f.id, 'readwise-books');
+    await f.drain(100);
+    expect(f.sessions).toHaveLength(2);
+  });
+
   it('counts the rest exactly when the sent part was merged with an earlier session', async () => {
     const f = await fixture();
     f.at(0.2, LINKED);
@@ -212,6 +359,27 @@ describe('Readwise Books sessions', () => {
     await f.upload([25, 65, 30]);
     await f.drain(90);
     expect(f.sessions.map((s) => s.total_time_seconds / MIN)).toEqual([20, 20]);
+  });
+
+  it('uses an exact-start Reader position despite older percentage-only progress', async () => {
+    const f = await fixture();
+    f.state.reader = 200;
+    f.at(0.3, LINKED);
+    await f.place('/body/DocFragment[2]/body/p[1]/text().0', 0.8, 10);
+    setNow(LINKED + 40 * MIN);
+    await f.upload([10, 40]);
+    await f.drain(60);
+    expect(f.sessions).toMatchObject([{ percent_at_start: expect.closeTo(0.25, 2), percent_at_end: expect.closeTo(0.25, 2) }]);
+  });
+
+  it('uses Reader positions around KOReader page turns without an XPath', async () => {
+    const f = await fixture();
+    f.state.reader = 200;
+    await f.place('/body/DocFragment[2]/body/p[1]/text().0', 0.8, 5);
+    await f.place('/body/DocFragment[2]/body/p[2]/text().0', 0.9, 41);
+    await f.koreader([10, 600, 81], [20, 600, 85], [30, 600, 89]);
+    await f.drain(60);
+    expect(f.sessions).toMatchObject([{ percent_at_start: expect.closeTo(0.25, 2), percent_at_end: expect.closeTo(0.625, 2) }]);
   });
 
   it.each([
