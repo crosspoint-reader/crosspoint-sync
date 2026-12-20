@@ -1,3 +1,4 @@
+import { validDailySessionProgress } from './reading-sessions.js';
 import crypto from 'node:crypto';
 import { withTransaction, type DB } from '../db/db.js';
 import { isValidDocument } from '../routes/kosync.js';
@@ -89,6 +90,10 @@ export function importAccountData(db: DB, userId: number, input: unknown, replac
       if (table === 'reading_goals' && (!goalYear(row.year) || !goalTarget(row.target))) return invalid('Invalid reading goal.');
       if ('seconds' in row && (Number(row.seconds) < 0 || Number(row.seconds) > 4294967295)) return invalid(`Invalid seconds in ${table}.`);
       if ('date' in row && (typeof row.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(row.date) || !Number.isFinite(Date.parse(row.date)) || new Date(row.date).toISOString().slice(0, 10) !== row.date)) return invalid(`Invalid date in ${table}.`);
+      if (table === 'reading_sessions' && typeof row.daily_progress === 'string') {
+        try { if (!validDailySessionProgress(JSON.parse(row.daily_progress))) return invalid('Invalid session progress.'); }
+        catch { return invalid('Invalid session progress.'); }
+      }
       if (table === 'reading_sessions' && (Number(row.ended_at) < Number(row.started_at) || Number(row.seconds) > Number(row.ended_at) - Number(row.started_at))) return invalid('Invalid reading session duration.');
       for (const key of ['position', 'payload']) {
         if (typeof row[key] === 'string') {

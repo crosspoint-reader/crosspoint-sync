@@ -21,7 +21,7 @@ async function seed(s: Awaited<ReturnType<typeof fixture>>) {
   s.db.prepare('INSERT INTO stats_device_book_day VALUES (?, ?, ?, ?, ?, ?)').run(s.id, 'reader', DOC, '2026-10-01', 123, 12);
   s.db.prepare('INSERT INTO stats_device_global VALUES (?, ?, ?, ?, ?)').run(s.id, 'reader', 'Reader', '{"total_reading_time":123}', 12);
   s.db.prepare('INSERT INTO stats_device_book VALUES (?, ?, ?, ?, ?)').run(s.id, 'reader', DOC, '{"reading_time":123}', 12);
-  s.db.prepare('INSERT INTO reading_sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(s.id, 'reader', 'session', DOC, 10, 20, 10, 0, 20);
+  s.db.prepare('INSERT INTO reading_sessions (user_id, device_id, session_id, document, started_at, ended_at, seconds, utc_offset_minutes, created_at, daily_progress) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(s.id, 'reader', 'session', DOC, 10, 20, 10, 0, 20, '[{"date":"2026-10-01","start_progress_permille":100,"end_progress_permille":200}]');
   s.db.prepare('INSERT INTO document_aliases VALUES (?, ?, ?, ?, ?)').run(s.id, 'opaque-id', DOC, 12, 1);
   s.db.prepare('UPDATE users SET auto_pause_days = 7, profile_slug = ?, display_name = ? WHERE id = ?').run('source-profile', 'Jane Reader', s.id);
   s.db.prepare('INSERT INTO reading_goals (user_id,year,target) VALUES (?,2026,24)').run(s.id);

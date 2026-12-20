@@ -1,4 +1,4 @@
-import { sessionDays, type MeasuredSession } from './reading-sessions.js';
+import { sessionDays, type MeasuredSession, type DailySessionProgress } from './reading-sessions.js';
 import type { DB } from '../db/db.js';
 import { combineBookStats, type BookStatsSnapshot } from './stats.js';
 import { resolveDocument, statsAliases, statsDocuments } from './merge.js';
@@ -82,6 +82,52 @@ export interface DayBook {
   to: number;
 }
 
+interface SessionAdvance {
+  document: string;
+  at: number;
+  date: string;
+  from: number;
+  to: number;
+}
+
+function sessionAdvances(db: DB, userId: number, aliases: Map<string, string>, onlyDocs?: string[]): SessionAdvance[] {
+  const items: SessionAdvance[] = [];
+  const scope = onlyDocs ? `AND document IN (${onlyDocs.map(() => '?').join(',')})` : '';
+  for (const row of db.prepare(`SELECT document, ended_at, utc_offset_minutes, daily_progress
+    FROM reading_sessions WHERE user_id=? AND daily_progress IS NOT NULL ${scope}`)
+    .iterate(userId, ...(onlyDocs ?? [])) as Iterable<{
+      document: string; ended_at: number; utc_offset_minutes: number; daily_progress: string;
+    }>) {
+    const key = aliases.get(row.document) ?? row.document;
+    for (const day of JSON.parse(row.daily_progress) as DailySessionProgress[]) {
+      if (day.end_progress_permille <= day.start_progress_permille) continue;
+      const midnight = Date.parse(day.date) / 1000 + 86400 - row.utc_offset_minutes * 60;
+      items.push({ document: key, at: Math.min(midnight, row.ended_at), date: day.date,
+        from: day.start_progress_permille / 1000, to: day.end_progress_permille / 1000 });
+    }
+  }
+  return items;
+}
+
+// Union progress ranges so overlapping sessions and normal syncs cannot both
+// earn the same pages. Count no gap unless the ordinary progress log covers it.
+function claimRange(ranges: [number, number][], from: number, to: number): number {
+  let added = to - from;
+  let i = 0;
+  while (i < ranges.length && ranges[i][1] < from) i++;
+  let j = i;
+  const start = from;
+  const end = to;
+  while (j < ranges.length && ranges[j][0] <= to) {
+    const [low, high] = ranges[j++];
+    added -= Math.max(0, Math.min(end, high) - Math.max(start, low));
+    from = Math.min(from, low);
+    to = Math.max(to, high);
+  }
+  ranges.splice(i, j - i, [from, to]);
+  return Math.max(0, added);
+}
+
 /**
  * `finishedDates` / `startDates`: device-reported dates (CrossInk `finished_date` /
  * `start_date`), unix seconds at UTC midnight of the device's local calendar date.
@@ -91,7 +137,8 @@ export function computeActivity(
   docs: Map<string, DocInfo>,
   tzOffsetMinutes: ActivityTimezone = 0,
   finishedDates: Map<string, number> = new Map(),
-  startDates: Map<string, number> = new Map()
+  startDates: Map<string, number> = new Map(),
+  measured: SessionAdvance[] = []
 ): Activity {
   // Device dates are calendar dates: pin them to local noon in the client
   // timezone so they land on that same day however they're displayed.
@@ -110,20 +157,26 @@ export function computeActivity(
     }
   }
 
+  const measuredByDoc = new Map<string, SessionAdvance[]>();
+  for (const row of measured) {
+    if (!byDoc.has(row.document)) byDoc.set(row.document, []);
+    const existing = measuredByDoc.get(row.document) ?? [];
+    existing.push(row);
+    measuredByDoc.set(row.document, existing);
+  }
+
   const books: BookActivity[] = [];
   const readingDays = new Set<string>();
   const days = new Map<string, { pages: number; syncs: number; books: Map<string, DayBook> }>();
   // The day bucket for a sync, and this book's entry in it (opened at position `from`).
   const dayKey = (at: number) => new Date((at - activityOffset(tzOffsetMinutes, at) * 60) * 1000).toISOString().slice(0, 10);
-  const dayOf = (at: number, document: string, from: number) => {
-    const key = dayKey(at);
+  const dayOf = (key: string, document: string, from: number, sync = true) => {
     readingDays.add(key);
     let d = days.get(key);
     if (!d) days.set(key, (d = { pages: 0, syncs: 0, books: new Map() }));
     let b = d.books.get(document);
     if (!b) d.books.set(document, (b = { document, pages: 0, syncs: 0, from, to: from }));
-    d.syncs++;
-    b.syncs++;
+    if (sync) { d.syncs++; b.syncs++; }
     return { d, b };
   };
   let pagesTotal = 0;
@@ -133,18 +186,38 @@ export function computeActivity(
     const pageCount = info?.page_count ?? null;
     let max = list[0]?.percentage ?? 0;
     let logFinish = max >= FINISHED_AT ? list[0].at : null;
-    if (list.length) dayOf(list[0].at, document, max);
+    const measured = measuredByDoc.get(document) ?? [];
+    const events: (SessionAdvance & { sync: boolean; baseline?: boolean })[] = measured.map((s) => ({ ...s, sync: false }));
+    if (list.length) events.push({
+      document, at: list[0].at, date: dayKey(list[0].at), from: max, to: max, sync: true, baseline: true
+    });
     for (const r of list.slice(1)) {
-      const { d, b } = dayOf(r.at, document, max);
+      events.push({ document, at: r.at, date: dayKey(r.at), from: max, to: Math.max(max, r.percentage), sync: true });
       if (r.percentage <= max) continue;
-      if (pageCount) {
-        d.pages += (r.percentage - max) * pageCount;
-        b.pages += (r.percentage - max) * pageCount;
-      }
       max = r.percentage;
-      b.to = max;
       if (logFinish === null && max >= FINISHED_AT) logFinish = r.at;
     }
+    // Use actual reading time, not upload order. Earlier evidence owns overlapping
+    // coverage so a reread does not move pages from the original date.
+    const ranges: [number, number][] = [];
+    for (const e of events.sort((a, b) => a.at - b.at || Number(a.sync) - Number(b.sync) || a.date.localeCompare(b.date))) {
+      const { d, b } = dayOf(e.date, document, e.from, e.sync);
+      if (e.baseline) {
+        // This progress already existed when tracking began: reserve it, but
+        // do not credit it on the first sync (or on a subsequent reread).
+        if (pageCount && e.to > 0) claimRange(ranges, 0, e.to);
+        continue;
+      }
+      if (e.to <= e.from) continue;
+      b.from = Math.min(b.from, e.from);
+      b.to = Math.max(b.to, e.to);
+      if (pageCount) {
+        const pages = claimRange(ranges, e.from, e.to) * pageCount;
+        d.pages += pages;
+        b.pages += pages;
+      }
+    }
+    const measuredMax = measured.reduce((m, s) => Math.max(m, s.to), 0);
     // A finish date the user set, else the device's.
     const manualFinish = localNoon(info?.finished_date ?? undefined);
     const datedFinish = manualFinish ?? localNoon(finishedDates.get(document));
@@ -166,7 +239,7 @@ export function computeActivity(
       }
     }
     const completed = info?.status === 'finished' || finished !== null;
-    const pagesRead = pageCount ? (list.length ? Math.round(max * pageCount) : completed ? pageCount : null) : null;
+    const pagesRead = pageCount ? (list.length || measured.length ? Math.round(Math.max(max, measuredMax) * pageCount) : completed ? pageCount : null) : null;
     pagesTotal += pagesRead ?? 0;
     // A start date the user set, else CrossInk's when it comes before the first sync: a book is often
     // read before it ever syncs. A device that started later (another device opened it first) did not
@@ -174,9 +247,14 @@ export function computeActivity(
     const manualStart = localNoon(info?.start_date ?? undefined);
     const deviceStart = localNoon(startDates.get(document));
     const firstSync = list[0]?.at;
+    const firstMeasured = measured.length
+      ? localNoon(measured.reduce((first, s) => Math.min(first, Date.parse(s.date) / 1000), Infinity))
+      : null;
+    const lastMeasured = measured.reduce((last, s) => Math.max(last, s.at), 0);
     const datedStart =
       manualStart ?? (deviceStart !== null && (firstSync === undefined || deviceStart <= firstSync) ? deviceStart : null);
-    const started = datedStart ?? firstSync ?? 0;
+    const started = datedStart ?? (firstSync !== undefined && firstMeasured !== null
+      ? Math.min(firstSync, firstMeasured) : firstSync ?? firstMeasured ?? 0);
     if (datedStart !== null) {
       const key = dayKey(datedStart);
       let d = days.get(key);
@@ -198,9 +276,9 @@ export function computeActivity(
     }
     books.push({
       document,
-      started_at: started,
-      last_at: list.at(-1)?.at ?? finished ?? datedStart ?? info?.status_at ?? 0,
-      percentage: max,
+      started_at: Number.isFinite(started) ? started : 0,
+      last_at: list.at(-1)?.at ?? (lastMeasured || finished || datedStart || info?.status_at || 0),
+      percentage: list.length ? max : measuredMax,
       finished_at: finished,
       completed,
       page_count: pageCount,
@@ -261,10 +339,10 @@ export function readingActivity(db: DB, userId: number, tz: ActivityTimezone, op
     }
     if (combined.start_date > 0) startDates.set(document, combined.start_date);
   }
-  const activity = computeActivity(rows, docs, tz, finishedDates, startDates);
+  const activity = computeActivity(rows, docs, tz, finishedDates, startDates, sessionAdvances(db, userId, merged));
   const imported = readBookorbitStats(db, userId);
   // Session dates use the recorded local offset, just like the daily stats.
-  // Do not create synthetic progress events or page counts for these dates.
+  // Time-only sessions extend the calendar without inventing page counts.
   const measuredDays = new Set<string>();
   for (const session of db.prepare(
     'SELECT started_at, ended_at, seconds, utc_offset_minutes FROM reading_sessions WHERE user_id = ? AND seconds > 0'
@@ -327,7 +405,8 @@ export function bookActivity(db: DB, userId: number, tz: number, document: strin
   }
   // Always this book: with no documents row, device-reported dates alone still make an entry.
   const docInfo: DocInfo = info ?? { page_count: null, status: null, status_at: null };
-  const activity = computeActivity(rows, new Map([[canonical, docInfo]]), tz, finishedDates, startDates);
+  const activity = computeActivity(rows, new Map([[canonical, docInfo]]), tz, finishedDates, startDates,
+    sessionAdvances(db, userId, new Map(statsDocs.map((hash) => [hash, canonical])), statsDocs));
 
   const seconds = new Map<string, number>();
   const timed = db
@@ -339,10 +418,9 @@ export function bookActivity(db: DB, userId: number, tz: number, document: strin
   // Sessions measure the same reading as the snapshots: per day the larger, as the overview counts it.
   const sessions = new Map<string, number>();
   for (const s of db
-    .prepare(`SELECT started_at, utc_offset_minutes, seconds FROM reading_sessions WHERE user_id = ? AND document IN (${marks})`)
-    .all(userId, ...statsDocs) as { started_at: number; utc_offset_minutes: number; seconds: number }[]) {
-    const date = new Date((Number(s.started_at) + Number(s.utc_offset_minutes) * 60) * 1000).toISOString().slice(0, 10);
-    sessions.set(date, (sessions.get(date) ?? 0) + Number(s.seconds));
+    .prepare(`SELECT started_at, ended_at, utc_offset_minutes, seconds FROM reading_sessions WHERE user_id = ? AND document IN (${marks})`)
+    .iterate(userId, ...statsDocs) as Iterable<MeasuredSession>) {
+    for (const { date, seconds } of sessionDays(s)) sessions.set(date, (sessions.get(date) ?? 0) + seconds);
   }
   for (const [date, s] of sessions) seconds.set(date, Math.max(seconds.get(date) ?? 0, s));
   const book = activity.books.find((b) => b.document === canonical);

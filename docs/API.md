@@ -573,6 +573,16 @@ from the export) is recognized by the times the reader sent, before any move.
 Sessions ending more than a day ahead come from a faulty clock and are not stored. Undated reading remains in legacy
 counters and is not manufactured into dated sessions.
 
+Optional `daily_progress` has up to two unique local dates inside the
+session, with integer progress in thousandths of the book (0–1000):
+`[{"date":"2021-01-01","start_progress_permille":100,"end_progress_permille":200}]`.
+Dates remain as recorded on the reader even if the server corrects the upload's
+UTC times. Legacy top-level progress bounds are used only if the whole session
+falls on one local date. Invalid optional metadata does not discard reading time.
+Deploy Sync first: an older Sync server can acknowledge the session while
+discarding its progress fields, so those already-uploaded days cannot be recreated
+from time totals alone.
+
 Each record is handled on its own, so one bad record never blocks the rest of
 the batch. Checkpoints keep their ID, book and start; a later checkpoint of the
 same session keeps the larger duration and the later end, and an older or
@@ -900,8 +910,12 @@ The answer waits at most 3 seconds for that; a slower lookup keeps running on th
 page count is in a later answer. `page_counts_pending` is how many books are still waiting for a
 lookup: while it is above 0, ask again after a few seconds.
 
-Pages are print pages (furthest percent x page count), not screen pages. A day's `pages` counts only
-forward progress after a book's first logged sync, as a running max across devices; `syncs` counts
+Pages are estimated print pages (book progress x page count), not screen pages.
+Daily pages use dated reading-session advances where available, plus uncovered
+forward progress after the first logged sync. Overlaps across sources and readers
+do not add pages twice. Existing progress at the first logged sync is a baseline,
+not credited to that date; later rereading of already covered ranges does not
+add print pages. `syncs` counts
 every logged sync that day, so any day with a sync is a reading day. `books` breaks the day down per
 book for a reading timeline; `from`/`to` are the furthest position before and after that day. History from before the log
 existed is backfilled from progress samples (migration 0013). `started_at` is a manual start date, else CrossInk's
