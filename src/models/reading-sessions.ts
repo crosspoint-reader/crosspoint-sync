@@ -10,6 +10,26 @@ export interface ReadingSession {
   ended_at: number;
   seconds: number;
   utc_offset_minutes: number;
+  daily_progress?: DailySessionProgress[];
+}
+
+export interface DailySessionProgress {
+  date: string;
+  start_progress_permille: number;
+  end_progress_permille: number;
+}
+
+export function validDailySessionProgress(raw: unknown): raw is DailySessionProgress[] {
+  const validProgress = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 1000;
+  if (!Array.isArray(raw) || raw.length > 2) return false;
+  const dates = new Set<string>();
+  for (const row of raw) {
+    if (!row || typeof row.date !== 'string' || !/^20\d{2}-\d{2}-\d{2}$/.test(row.date) ||
+        !Number.isFinite(Date.parse(row.date)) || new Date(row.date).toISOString().slice(0, 10) !== row.date ||
+        dates.has(row.date) || !validProgress(row.start_progress_permille) || !validProgress(row.end_progress_permille)) return false;
+    dates.add(row.date);
+  }
+  return true;
 }
 
 export type MeasuredSession = Pick<ReadingSession, 'started_at' | 'ended_at' | 'seconds' | 'utc_offset_minutes'>;
@@ -94,7 +114,7 @@ export function deviceClockLead(deviceTime: unknown, now: number): number {
 // Times are the reader's own; storeReadingSessions moves a batch from a clock running ahead back.
 export function checkReadingSession(raw: unknown, now: number): ReadingSession | Exclude<SessionRefusal, 'conflict'> {
   if (!raw || typeof raw !== 'object') return 'invalid';
-  const s = raw as ReadingSession;
+  const s = raw as ReadingSession & Partial<DailySessionProgress>;
   if (typeof s.session_id !== 'string' || !SESSION_ID.test(s.session_id) ||
       typeof s.document !== 'string' || !/^[a-fA-F0-9]{32}$/.test(s.document) ||
       !Number.isSafeInteger(s.started_at) || !Number.isSafeInteger(s.ended_at) ||
@@ -103,7 +123,17 @@ export function checkReadingSession(raw: unknown, now: number): ReadingSession |
       s.seconds < 10 || s.seconds > s.ended_at - s.started_at ||
       !Number.isInteger(s.utc_offset_minutes) || s.utc_offset_minutes < -720 || s.utc_offset_minutes > 840) return 'invalid';
   if (s.ended_at > now + MAX_CLOCK_LEAD_SECONDS) return 'future';
-  return { session_id: s.session_id, document: s.document, started_at: s.started_at,
+  const localDate = (at: number) => new Date((at + s.utc_offset_minutes * 60) * 1000).toISOString().slice(0, 10);
+  const startDate = localDate(s.started_at);
+  const endDate = localDate(s.ended_at - 1);
+  const proposed = s.daily_progress ?? (startDate === endDate ? [{
+    date: startDate, start_progress_permille: s.start_progress_permille, end_progress_permille: s.end_progress_permille
+  }] : []);
+  const daily = validDailySessionProgress(proposed)
+    ? proposed.filter((day) => day.date >= startDate && day.date <= endDate)
+      .map(({ date, start_progress_permille, end_progress_permille }) => ({ date, start_progress_permille, end_progress_permille }))
+    : [];
+  return { ...(daily.length ? { daily_progress: daily } : {}), session_id: s.session_id, document: s.document, started_at: s.started_at,
     ended_at: s.ended_at, seconds: s.seconds, utc_offset_minutes: s.utc_offset_minutes };
 }
 
@@ -132,7 +162,7 @@ export function storeReadingSessions(db: DB, userId: number, deviceId: string, i
   const acknowledged = new Set<string>();
   const refused: StoredSessions['refused'] = [];
   const documents = new Set<string>();
-  const existing = db.prepare(`SELECT document, started_at, ended_at, seconds FROM reading_sessions
+  const existing = db.prepare(`SELECT document, started_at, ended_at, seconds, daily_progress FROM reading_sessions
     WHERE user_id=? AND device_id=? AND session_id=?`);
   // A checkpoint whose start was moved back by another amount than the stored one (or not at all, once
   // the server's clock caught up) is still the same session.
@@ -143,6 +173,9 @@ export function storeReadingSessions(db: DB, userId: number, deviceId: string, i
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id,device_id,session_id) DO UPDATE SET
       seconds=MAX(reading_sessions.seconds, excluded.seconds),
       ended_at=MAX(reading_sessions.ended_at, excluded.ended_at)`);
+  const saveProgress = db.prepare(`UPDATE reading_sessions SET
+    daily_progress=?
+    WHERE user_id=? AND device_id=? AND session_id=?`);
   // A reader seeded from /stats/sessions/export uploads that history back under its own IDs:
   // acknowledge it without storing it again. Matched on the times the reader sent, before any clock
   // correction: the export carries stored times, and a corrected time must never make two sessions equal.
@@ -154,7 +187,7 @@ export function storeReadingSessions(db: DB, userId: number, deviceId: string, i
     refused.push({ session_id: id, reason });
     acknowledged.add(id);
   };
-  type Held = { document: string; started_at: number; ended_at: number; seconds: number };
+  type Held = { document: string; started_at: number; ended_at: number; seconds: number; daily_progress: string | null };
   const held = (s: ReadingSession) => existing.get(userId, deviceId, s.session_id) as Held | undefined;
   // An ID already stored for another book, or for a start more than a day from the one sent (a stored start
   // is at most a day before it), belongs to another session.
@@ -187,11 +220,18 @@ export function storeReadingSessions(db: DB, userId: number, deviceId: string, i
         refuse(s.session_id, 'conflict');
         continue;
       }
+      const recordProgress = () => {
+        if (old && (s.seconds < Number(old.seconds) ||
+            (s.seconds === Number(old.seconds) && old.daily_progress !== null))) return;
+        if (!s.daily_progress?.length) return;
+        saveProgress.run(JSON.stringify(s.daily_progress),
+          userId, deviceId, s.session_id);
+      };
       const moved = old ? Math.abs(Number(old.started_at) - s.started_at) : 0;
       acknowledged.add(s.session_id);
       documents.add(s.document);
       // An older or repeated checkpoint adds no reading, so it changes nothing.
-      if (old && moved > 0 && s.seconds <= Number(old.seconds)) continue;
+      if (old && moved > 0 && s.seconds <= Number(old.seconds)) { recordProgress(); continue; }
       if (old && moved > 0) {
         // It ends no later than this checkpoint's corrected end (the server's clock at most); to fit the
         // reading the checkpoint adds, its start moves back to the corrected one, never forward.
@@ -199,6 +239,7 @@ export function storeReadingSessions(db: DB, userId: number, deviceId: string, i
         const start = Math.min(Number(old.started_at), Math.max(s.started_at, end - s.seconds));
         const seconds = Math.max(Number(old.seconds), Math.min(s.seconds, end - start));
         grow.run(start, end, seconds, userId, deviceId, s.session_id);
+        recordProgress();
         continue;
       }
       // A later checkpoint of a stored session always merges, even when another session matches it.
@@ -209,6 +250,7 @@ export function storeReadingSessions(db: DB, userId: number, deviceId: string, i
       storedNow.add(s.session_id);
       insert.run(userId, deviceId, s.session_id, s.document, s.started_at,
         s.ended_at, s.seconds, s.utc_offset_minutes, now);
+      recordProgress();
     }
   });
   return { acknowledged: [...acknowledged], refused, documents: [...documents], clockLead };
