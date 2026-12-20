@@ -75,10 +75,11 @@ export async function pollConnector(
     if (!dated && options.positionOnly) return 0; // can't be ordered against the queued push
     // First contact reads from the start, so keep the usual "newer than ours" rule for undated changes.
     if (!dated && options.firstContact && current && ch.updatedAtMs <= current.updated_at * 1000) return 0;
-    if (dated && current && updatedAt <= current.updated_at) {
+    if (forward && current && updatedAt < current.updated_at) return 0;
+    if (dated && !forward && current && updatedAt <= current.updated_at) {
       // A book the service has already read further: its place wins, stamped newest for devices
       // to pick up, instead of a fresh device's page 1 overwriting it.
-      if (!forward && (!options.firstContact || !(ch.further ?? pct > current.percentage + ECHO_EPSILON))) return 0;
+      if (!options.firstContact || !(ch.further ?? pct > current.percentage + ECHO_EPSILON)) return 0;
       updatedAt = Math.max(nowSeconds(), current.updated_at + 1);
     }
     // Furthest-read-only sources (Kindle FRL): apply only when ADVANCING the
@@ -101,6 +102,8 @@ export async function pollConnector(
     // only when a stock KOReader (which can't open a bare percentage) reads the book.
     const borrow = !exact && (!ch.precise || hasPathOnlyReader(db, userId, document));
     const sample = borrow ? nearestProgressSample(db, userId, document, pct) : null;
+    // A higher listening fraction can still resolve to an earlier borrowed page.
+    if (forward && current && sample && (compareXPointers(sample.progress, current.progress) ?? 0) < 0) return 0;
     const progress = ch.progress ?? sample?.progress ?? `${connectorId}:${Math.round(pct * 1_000_000)}`;
     const position = sample?.position ?? null;
     upsertProgress(db, {

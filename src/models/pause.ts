@@ -1,3 +1,4 @@
+import { progressOrder } from './changes.js';
 import type { DB } from '../db/db.js';
 import { nowSeconds } from './sync.js';
 import { completedBookStatsSql } from './stats.js';
@@ -34,7 +35,7 @@ export function autoPause(db: DB, opts: { userId?: number; document?: string } =
         AND MAX(l.at) < ? - ${daysSql('l.user_id')} * 86400
         AND NOT ${completedBookStatsSql('l.user_id', 'l.document')}
         AND (SELECT p.percentage FROM progress p WHERE p.user_id = l.user_id AND p.document = l.document
-              ORDER BY p.updated_at DESC, p.device_id LIMIT 1) < ${FINISHED}
+              ORDER BY ${progressOrder('p')} LIMIT 1) < ${FINISHED}
      ON CONFLICT(user_id, document) DO UPDATE SET
        status = 'paused', status_at = excluded.status_at, pause_reason = 'auto'
       WHERE documents.status IS NULL OR documents.status = 'reading'

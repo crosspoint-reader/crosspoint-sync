@@ -1,6 +1,19 @@
 import type { DB } from '../db/db.js';
 import { aliasesByDocument } from './merge.js';
 
+// Keep real event times for dated providers. Only ties in the same second
+// as an ElevenReader import need arrival order instead of the device ID.
+export function progressOrder(row: 'progress' | 'p' | 'p2' = 'progress') {
+  return `${row}.updated_at DESC, CASE WHEN EXISTS (
+    SELECT 1 FROM progress er WHERE er.user_id = ${row}.user_id AND er.document = ${row}.document
+      AND er.device_id = 'elevenreader' AND er.updated_at = ${row}.updated_at
+  ) THEN ${row}.change_seq END DESC, ${row}.device_id`;
+}
+
+export const latestDevice = `SELECT p2.device_id FROM progress p2
+  WHERE p2.user_id = p.user_id AND p2.document = p.document
+  ORDER BY ${progressOrder('p2')} LIMIT 1`;
+
 /**
  * Progress change feed (GET /api/v1/progress/changes). Every progress write
  * stamps the next value of one server-wide counter on the row it touches, so a
@@ -73,7 +86,7 @@ export function listProgressChanges(
        ), newest AS (
          SELECT p.document, p.device_id, p.device, p.percentage, p.progress, p.position, p.updated_at, p.change_seq,
                 MAX(p.server_change_seq) OVER (PARTITION BY p.document) AS server_change_seq,
-                ROW_NUMBER() OVER (PARTITION BY p.document ORDER BY p.updated_at DESC, p.device_id) AS rn
+                ROW_NUMBER() OVER (PARTITION BY p.document ORDER BY ${progressOrder('p')}) AS rn
          FROM progress p JOIN changed c ON c.document = p.document
          WHERE p.user_id = ?
        )

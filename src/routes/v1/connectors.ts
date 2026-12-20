@@ -1,3 +1,4 @@
+import { latestDevice } from '../../models/changes.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { withTransaction, type DB } from '../../db/db.js';
@@ -942,13 +943,7 @@ export function connectorRoutes(
          LEFT JOIN documents d ON d.user_id = p.user_id AND d.document = p.document
          LEFT JOIN connector_matches m ON m.user_id = p.user_id AND m.connector_id = ? AND m.document = p.document
          WHERE p.user_id = ?
-           AND p.updated_at = (
-             SELECT MAX(p2.updated_at) FROM progress p2 WHERE p2.user_id = p.user_id AND p2.document = p.document
-           )
-           AND p.device_id = (
-             SELECT MIN(p3.device_id) FROM progress p3
-             WHERE p3.user_id = p.user_id AND p3.document = p.document AND p3.updated_at = p.updated_at
-           )
+           AND p.device_id = (${latestDevice})
            AND (? IS NULL OR p.updated_at < ? OR (p.updated_at = ? AND p.document < ?))
          ORDER BY p.updated_at DESC, p.document DESC
          LIMIT ?`

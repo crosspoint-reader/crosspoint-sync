@@ -16,7 +16,7 @@ import { parsePosition } from '../models/position.js';
 import { compareXPointers } from '../models/xpointer.js';
 import { adoptFilenameTwin, resolveDocument } from '../models/merge.js';
 import { nowSeconds } from '../models/sync.js';
-import { nextChangeSeq } from '../models/changes.js';
+import { nextChangeSeq, progressOrder } from '../models/changes.js';
 import { reconcileCrossPaperClippings } from '../models/crosspaper-attribution.js';
 import { FINISHED_AT } from '../models/activity.js';
 import { fanOutHighlight, fanOutProgress, highlightFromRow, type ClippingHighlightRow } from '../connectors/fanout.js';
@@ -286,7 +286,7 @@ function previousPercentage(db: DB, p: ProgressUpsert): number | undefined {
   const newest = db
     .prepare(
       `SELECT percentage FROM progress WHERE user_id = ? AND document = ?
-       ORDER BY updated_at DESC, device_id LIMIT 1`
+       ORDER BY ${progressOrder()} LIMIT 1`
     )
     .get(p.userId, p.document) as { percentage: number } | undefined;
   return newest?.percentage;
@@ -296,7 +296,7 @@ export function upsertProgress(db: DB, p: ProgressUpsert): void {
   withTransaction(db, () => {
     const previous = db.prepare(
       `SELECT device_id FROM progress WHERE user_id = ? AND document = ?
-       ORDER BY updated_at DESC, device_id LIMIT 1`
+       ORDER BY ${progressOrder()} LIMIT 1`
     ).get(p.userId, p.document) as { device_id: string } | undefined;
     const seq = nextChangeSeq(db);
     // History for server-derived activity stats; skip re-pushes of the same spot.
@@ -343,7 +343,7 @@ export function upsertProgress(db: DB, p: ProgressUpsert): void {
         `UPDATE progress SET change_seq = ?, server_change_seq = ?
          WHERE rowid = (
            SELECT rowid FROM progress WHERE user_id = ? AND document = ?
-           ORDER BY updated_at DESC, device_id LIMIT 1
+           ORDER BY ${progressOrder()} LIMIT 1
          ) AND device_id <> ?`
       ).run(seq, seq, p.userId, p.document, p.deviceId);
     }
@@ -435,18 +435,16 @@ export function writeDeviceProgress(db: DB, record: ProgressUpsert): { document:
   if (current && isBehind(record, current) && !isReread(current, record.deviceId)) {
     return { document: clientDocument, stored: false };
   }
-  if (current?.device_id === 'elevenreader') {
-    // A provably later paragraph can have a lower percentage on another reader.
-    if (record.percentage < current.percentage && (record.percentage === 0 ||
+  if (current && record.percentage < current.percentage && !isReread(current, record.deviceId)) {
+    // When arrival order breaks a tie, a lower fraction needs proof of a later paragraph.
+    const listening = current.device_id === 'elevenreader';
+    const tied = record.updatedAt === current.updated_at && current.device_id !== record.deviceId &&
+      db.prepare("SELECT 1 FROM progress WHERE user_id = ? AND document = ? AND device_id = 'elevenreader' AND updated_at = ?")
+        .get(record.userId, record.document, record.updatedAt);
+    if ((listening || tied) && (record.percentage === 0 ||
         (compareXPointers(record.progress, current.progress) ?? 0) <= 0)) {
       return { document: clientDocument, stored: false };
     }
-    record.updatedAt = Math.max(record.updatedAt, current.updated_at + 1);
-  } else if (current && current.updated_at >= record.updatedAt &&
-      db.prepare("SELECT 1 FROM progress WHERE user_id = ? AND document = ? AND device_id = 'elevenreader'")
-        .get(record.userId, record.document)) {
-    // A different reader must win outright, independent of the device ID tie-break.
-    record.updatedAt = current.updated_at + (current.device_id === record.deviceId ? 0 : 1);
   }
   upsertProgress(db, record);
   // Harvest this real device position as a (percentage -> position) sample so
@@ -580,7 +578,7 @@ export function kosyncRoutes(db: DB, config: Config, refreshProgress: ProgressRe
       .prepare(
         `SELECT document, progress, percentage, device, device_id, updated_at
          FROM progress WHERE user_id = ? AND document = ?
-         ORDER BY updated_at DESC, device_id LIMIT 1`
+         ORDER BY ${progressOrder()} LIMIT 1`
       )
       .get(user.id, canonical) as
       | {

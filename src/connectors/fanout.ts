@@ -1,3 +1,4 @@
+import { latestDevice } from '../models/changes.js';
 import type { DB } from '../db/db.js';
 import { secretsEnabled } from '../crypto/secrets.js';
 import { getConnector } from './registry.js';
@@ -328,15 +329,7 @@ export function backfillConnector(db: DB, userId: number, connectorId: string, d
         `SELECT p.document, p.percentage, p.progress, p.position, p.updated_at
          FROM progress p
          WHERE p.user_id = ?
-           AND p.updated_at = (
-             SELECT MAX(p2.updated_at) FROM progress p2
-             WHERE p2.user_id = p.user_id AND p2.document = p.document
-           )
-           AND p.device_id = (
-             SELECT MIN(p3.device_id) FROM progress p3
-             WHERE p3.user_id = p.user_id AND p3.document = p.document
-               AND p3.updated_at = p.updated_at
-           )`
+           AND p.device_id = (${latestDevice})`
       )
       .all(userId) as {
       document: string;

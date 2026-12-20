@@ -19,7 +19,7 @@ import { aliasesByDocument, resolveDocument } from '../../models/merge.js';
 import { enrichSoon } from '../../models/cover.js';
 import { autoPause } from '../../models/pause.js';
 import { completedBookStatsSql } from '../../models/stats.js';
-import { CHANGES_DEFAULT_LIMIT, CHANGES_MAX_LIMIT, listProgressChanges } from '../../models/changes.js';
+import { CHANGES_DEFAULT_LIMIT, CHANGES_MAX_LIMIT, listProgressChanges, latestDevice, progressOrder } from '../../models/changes.js';
 
 // Positions per batch PUT: readers send a handful of changed books at a time.
 export const MAX_PROGRESS_BATCH = 20;
@@ -136,15 +136,7 @@ export function progressRoutes(db: DB, refreshProgress: ProgressRefresh = async 
          FROM library p
          LEFT JOIN documents d ON d.user_id = p.user_id AND d.document = p.document
          WHERE p.user_id = ?
-           AND (p.device_id IS NULL OR (p.updated_at = (
-             SELECT MAX(p2.updated_at) FROM progress p2
-             WHERE p2.user_id = p.user_id AND p2.document = p.document
-           )
-           AND p.device_id = (
-             SELECT MIN(p3.device_id) FROM progress p3
-             WHERE p3.user_id = p.user_id AND p3.document = p.document
-               AND p3.updated_at = p.updated_at
-           )))
+           AND (p.device_id IS NULL OR p.device_id = (${latestDevice}))
            AND (? IS NULL OR p.updated_at < ? OR (p.updated_at = ? AND p.document < ?))
          ORDER BY p.updated_at DESC, p.document DESC
          LIMIT ?`
@@ -263,7 +255,7 @@ export function progressRoutes(db: DB, refreshProgress: ProgressRefresh = async 
       .prepare(
         `SELECT device_id, device, percentage, progress, position, updated_at
          FROM progress WHERE user_id = ? AND document = ?
-         ORDER BY updated_at DESC, device_id`
+         ORDER BY ${progressOrder()}`
       )
       .all(user.id, canonical) as {
       device_id: string;

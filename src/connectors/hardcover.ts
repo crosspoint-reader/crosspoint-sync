@@ -1,3 +1,4 @@
+import { progressOrder } from '../models/changes.js';
 import { decideMatch, extractTitleAuthor, type Candidate } from './matching.js';
 import { noteWithCrossPaperCredit } from '../models/crosspaper-attribution.js';
 import { connectorOptions, getMatchSnapshot, setMatchSnapshot } from './store.js';
@@ -577,7 +578,7 @@ async function push(
   const localState = () => context ? context.db.prepare(
     `SELECT d.status, d.status_at, (SELECT p.percentage FROM progress p
        WHERE p.user_id = d.user_id AND p.document = d.document
-       ORDER BY p.updated_at DESC, p.device_id LIMIT 1) AS percentage
+       ORDER BY ${progressOrder('p')} LIMIT 1) AS percentage
      FROM documents d WHERE d.user_id = ? AND d.document = ?`
   ).get(context.userId, document) as { status: string | null; status_at: number; percentage: number | null } | undefined : undefined;
   const local = localState();

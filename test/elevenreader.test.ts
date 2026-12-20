@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { writeDeviceProgress } from '../src/routes/kosync.js';
+import { bookorbitConnector } from '../src/connectors/bookorbit.js';
 import { elevenReaderConnector as connector } from '../src/connectors/elevenreader.js';
 import { pollMatched } from '../src/connectors/fanin.js';
 import { drainQueue } from '../src/connectors/runner.js';
-import { decryptCredential, getAccount, getMatch, latestPercentage, saveMatch } from '../src/connectors/store.js';
+import { decryptCredential, getAccount, getMatch, latestProgress, latestPercentage, saveMatch } from '../src/connectors/store.js';
 import type { HttpTransport } from '../src/connectors/types.js';
 import { resetEncryptionKeyCache } from '../src/crypto/secrets.js';
 import { DOC, makeTestApp, registerUser } from './helpers.js';
@@ -369,4 +371,63 @@ it('uses metadata.elevenreader_id to disambiguate duplicate titles', async () =>
   await f.drain();
   expect(getMatch(f.db, f.id, 'elevenreader', DOC)).toMatchObject({ source: 'sidecar', external_id: book.read_id });
   expect(f.state.read.last_listened_char_offset).toBe(6500);
+});
+
+it('does not let a slightly higher listening offset restore an earlier paragraph', async () => {
+  const f = await setup(5018);
+  const p = '/body/DocFragment[2]/body/p';
+  await f.put(0.5, p + '[6]', 'readest-1');
+  await pollMatched(f.db, 'elevenreader', f.http);
+  await f.put(0.4, p + '[7]', 'readest-2');
+  f.state.read.last_listened_char_offset = 5019;
+  expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(0);
+  expect((await (await f.req('/syncs/progress/' + DOC)).json()).progress).toBe(p + '[7]');
+  f.state.read.last_listened_char_offset = 6500;
+  expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(1);
+});
+
+it('keeps actual event times for echoes and a later BookOrbit edit', async () => {
+  const f = await setup(5000);
+  const t = Math.floor(Date.now() / 1000);
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(t * 1000);
+  try {
+    await f.put(0.4);
+    await pollMatched(f.db, 'elevenreader', f.http);
+    const latest = () => latestProgress(f.db, f.id, DOC)!;
+    const path = latest().progress;
+    for (const id of ['a','b','a']) await f.put(0.5, path, id);
+    expect(latest().updated_at).toBe(t);
+    await f.put(0.6, 'page', 'reader-z');
+    expect(latest()).toMatchObject({ percentage: 0.6, updated_at: t });
+    expect((await (await f.req('/api/v1/progress')).json()).items[0].percentage).toBe(0.6);
+    expect((await (await f.req('/api/v1/progress/' + DOC)).json()).devices[0].percentage).toBe(0.6);
+    const cred = { server: 'progress.test', username: 'clock', password: 'pw' };
+    const match = { externalId: '12', externalEdition: '71', confidence: 1 };
+    const http: HttpTransport = async (url, init) => {
+      if (url.endsWith('/auth/login')) return Response.json({ accessToken: 'token' });
+      if (url.endsWith('/books/12')) return Response.json({ files: [{ id: 71, format: 'epub', role: 'primary' }] });
+      if (url.endsWith('/books/files/71/progress') && init.method === 'GET') return Response.json({
+        percentage: 70, koreaderProgress: '/body/DocFragment[7]/body/p', textUpdatedAt: new Date((t+1)*1000).toISOString(),
+      });
+      throw Error('Unexpected BookOrbit request: ' + init.method + ' ' + url);
+    };
+    expect(await bookorbitConnector.pullProgress!(cred, match, http, latest().updated_at * 1000))
+      .toMatchObject({ percentage: 0.7 });
+    expect(await bookorbitConnector.push(cred, match, { kind: 'progress', document: DOC,
+      percentage: 0.6, timestamp: latest().updated_at }, http)).toEqual({ ok: true });
+  } finally { clock.mockRestore(); }
+});
+
+it.each([0, 50])('does not promote an incomparable XPath delayed by %i seconds', async delay => {
+  const f = await setup(5000);
+  await pollMatched(f.db, 'elevenreader', f.http);
+  const imported = latestProgress(f.db, f.id, DOC)!;
+  writeDeviceProgress(f.db, { userId: f.id, document: DOC, deviceId: 'reader-a', device: 'reader-a',
+    progress: '/body/DocFragment[2]/body/p[6]', percentage: 0.6, position: null,
+    metadata: null, updatedAt: imported.updated_at });
+  const current = latestProgress(f.db, f.id, DOC)!;
+  writeDeviceProgress(f.db, { userId: f.id, document: DOC, deviceId: 'older', device: 'old',
+    progress: '/body/DocFragment[2]/body/div[2]', percentage: 0.31, position: null,
+    metadata: null, updatedAt: current.updated_at - delay });
+  expect(latestProgress(f.db, f.id, DOC)).toEqual(current);
 });

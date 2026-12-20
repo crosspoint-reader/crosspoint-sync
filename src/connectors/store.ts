@@ -1,3 +1,4 @@
+import { progressOrder } from '../models/changes.js';
 import { bookorbitDestination } from '../models/reading-sessions.js';
 import { withTransaction, type DB } from '../db/db.js';
 import { nowSeconds } from '../models/sync.js';
@@ -396,7 +397,7 @@ export function inProgressDocuments(db: DB, userId: number): string[] {
        LEFT JOIN documents d ON d.user_id = p.user_id AND d.document = p.document
       WHERE p.user_id = ? AND COALESCE(d.status, 'reading') IN ('reading', 'paused')
         AND (SELECT p2.percentage FROM progress p2 WHERE p2.user_id = p.user_id AND p2.document = p.document
-              ORDER BY p2.updated_at DESC, p2.device_id LIMIT 1) < 0.98`
+              ORDER BY ${progressOrder('p2')} LIMIT 1) < 0.98`
   ).all(userId) as { document: string }[]).map((r) => r.document);
 }
 
@@ -509,7 +510,7 @@ export function documentForExternal(
 /** Canonical progress, using the same ordering as the KOSync endpoint. */
 export function latestProgress(db: DB, userId: number, document: string) {
   return db.prepare(
-    'SELECT percentage, progress, updated_at, device_id FROM progress WHERE user_id = ? AND document = ? ORDER BY updated_at DESC, device_id LIMIT 1'
+    `SELECT percentage, progress, updated_at, device_id FROM progress WHERE user_id = ? AND document = ? ORDER BY ${progressOrder()} LIMIT 1`
   ).get(userId, document) as { percentage: number; progress: string; updated_at: number; device_id: string } | undefined ?? null;
 }
 
