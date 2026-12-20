@@ -425,20 +425,37 @@ function clientTime(value: unknown): number {
  * (a reader opening the file at its cover, say) is dropped, `stored` is false,
  * and the device finds the further position on its next pull. The exception
  * is a re-read: the device that finished a book may move it back. Another
- * device still can't, and an unfinished book still only moves forward. Moving
- * a book back from any device goes through PUT /api/v1/progress or a reset.
+ * device still can't. For a synced ElevenReader book the active reader can
+ * also rewind an unfinished book. Other books retain the forward-only rule.
  */
 export function writeDeviceProgress(db: DB, record: ProgressUpsert): { document: string; stored: boolean } {
   const clientDocument = record.document;
   record.document = adoptFilenameTwin(db, record.userId, clientDocument, record.metadata?.filename ?? null, record.updatedAt);
   const current = db
     .prepare(
-      `SELECT percentage, progress, device_id FROM progress WHERE user_id = ? AND document = ?
+      `SELECT percentage, progress, device_id, updated_at FROM progress WHERE user_id = ? AND document = ?
        ORDER BY updated_at DESC, device_id LIMIT 1`
     )
-    .get(record.userId, record.document) as { percentage: number; progress: string; device_id: string } | undefined;
-  if (current && isBehind(record, current) && !isReread(current, record.deviceId)) {
-    return { document: clientDocument, stored: false };
+    .get(record.userId, record.document) as { percentage: number; progress: string; device_id: string; updated_at: number } | undefined;
+  if (current) {
+    const behind = isBehind(record, current) && !isReread(current, record.deviceId);
+    const listening = current.device_id === 'elevenreader';
+    const sameDevice = current.device_id === record.deviceId;
+    const paired = (behind || listening || (sameDevice && current.updated_at > record.updatedAt)) && db.prepare(`SELECT 1 FROM connector_matches m
+      JOIN connector_accounts a USING(user_id,connector_id) WHERE m.user_id=? AND m.document=?
+      AND m.connector_id='elevenreader' AND m.external_id IS NOT NULL AND m.snapshot IS NOT NULL
+      AND a.enabled=1 AND a.status='ok'`).get(record.userId, record.document);
+    const prior = paired && listening && db.prepare(`SELECT percentage, progress FROM progress
+      WHERE user_id=? AND document=? AND device_id=?`).get(record.userId, record.document, record.deviceId);
+    // Opening a new reader at the cover, or replaying its old position after
+    // a listening move, is not a new reading position.
+    if ((behind && !(paired && (sameDevice || prior))) ||
+        (prior && prior.percentage === record.percentage && prior.progress === record.progress)) {
+      return { document: clientDocument, stored: false };
+    }
+    // A pull may have won a same-second race by advancing the clock. Keep
+    // subsequent writes from this reader above that listening row too.
+    if (paired) record.updatedAt = Math.max(record.updatedAt, current.updated_at + (listening ? 1 : 0));
   }
   upsertProgress(db, record);
   // Harvest this real device position as a (percentage -> position) sample so

@@ -67,15 +67,16 @@ async function setup(offset: number, manual = true) {
   expect(linked.status).toBe(200);
   expect(await linked.text()).not.toContain(api.token);
   if (manual) saveMatch(db, id, 'elevenreader', DOC, match, 'manual');
-  const put = async (percentage: number, progress = 'page') => {
-    expect((await req('/syncs/progress', 'PUT', { document: DOC, device_id: 'crosspoint-1',
+  const put = async (percentage: number, progress = 'page', device_id = 'crosspoint-1') => {
+    expect((await req('/syncs/progress', 'PUT', { document: DOC, device_id,
       progress, percentage, metadata: { title: 'Dune', authors: 'Frank Herbert' } })).status).toBe(200);
   };
   return { ...api, db, id, req, put, drain: () => drainQueue(db, api.http, 10) };
 }
 
 const start = '/body/DocFragment[2]/body/p[1]';
-const story = 'Árvíztűrő tükörfúrógép mellett vártak az olvasók. A nyári kertben zöld levelek között énekelt egy madár, a messzi dombon pedig egy régi harang szólt. Mire beesteledett, mindenki hazaért a faluba, ahol már meleg vacsora és friss kenyér várta őket.';
+// Synthetic nine-codepoint words keep the XPointer positions deterministic.
+const story = Array.from({ length: 40 }, (_, i) => 'testÁ' + String(i).padStart(4, '0')).join(' ');
 const makeBook = (front: string) => archive({
   'META-INF/container.xml': '<container><rootfiles><rootfile full-path="package.opf"/></rootfiles></container>',
   'package.opf': '<package><manifest><item id="a" href="first.xhtml"/><item id="b" href="last.xhtml"/></manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>',
@@ -88,7 +89,7 @@ const html = '<div><p>' + story.split(' ').map((w, i) => `<span c="${5000 + i * 
 async function mapped(offset: number) {
   const f = await setup(offset);
   const map = await buildReadingMap(localBook, html, 10000, DOC);
-  expect(JSON.stringify(map)).not.toContain('tükörfúrógép');
+  expect(JSON.stringify(map)).not.toContain(story.split(' ')[1]);
   saveEpubMap({ db: f.db, userId: f.id }, 'elevenreader', book.read_id,
     new Map([['words-v1', Buffer.from(JSON.stringify(map))]]));
   return { ...f, map };
@@ -115,7 +116,7 @@ it('does not pull an alternate spelling of the same word over a page fraction', 
   expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(0);
 });
 
-it('pulls the later word even when the reader page fraction looks ahead and never rewinds on a retry', async () => {
+it('pulls a later word despite the page fraction and follows a subsequent listening rewind', async () => {
   const f = await mapped(5020);
   await f.put(0.51, start);
   await f.drain();
@@ -125,8 +126,14 @@ it('pulls the later word even when the reader page fraction looks ahead and neve
   expect(await (await f.req('/syncs/progress/' + DOC)).json()).toMatchObject({
     progress: '/body/DocFragment[2]/body/p/text().12', percentage: 0.502,
   });
-  f.state.read.last_listened_char_offset = 4900;
-  expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(0);
+  f.state.read.last_listened_char_offset = 5000;
+  expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(1);
+  expect(await (await f.req('/syncs/progress/' + DOC)).json()).toMatchObject({
+    progress: '/body/DocFragment[2]/body/p/text().2', percentage: 0.5,
+  });
+  await f.req(base + '/sync/' + DOC, 'POST');
+  await f.drain();
+  expect(f.patches).toEqual([]);
 });
 
 it('does not pull an earlier mapped word over a later one or lose completion', async () => {
@@ -367,4 +374,149 @@ it('shares a refresh across concurrent requests to the same account', async () =
   const f = provider(500);
   await Promise.all([1, 2].map(() => connector.pullProgress!({ token: f.token }, match, f.http, 0)));
   expect(f.calls.filter(c => c.startsWith('POST'))).toHaveLength(1);
+});
+it('sends a Readest rewind even if the old listening position is polled before delivery', async () => {
+  const f = await mapped(4600);
+  await f.put(0.55, start + '/text().12', 'readest-1');
+  await f.drain();
+  expect(f.state.read.last_listened_char_offset).toBe(5018);
+  await f.put(0.51, start, 'readest-1');
+  expect(await (await f.req('/syncs/progress/' + DOC)).json()).toMatchObject({ percentage: 0.51, progress: start });
+  await f.drain();
+  expect(f.state.read.last_listened_char_offset).toBe(5000);
+  expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(0);
+});
+
+it.each([0.3, 0])('sends a reader rewind to %s after establishing equal positions', async percentage => {
+  const f = await setup(6700);
+  await f.put(0.67);
+  await f.drain();
+  await f.put(percentage);
+  expect((await f.req(base + '/sync/' + DOC, 'POST')).status).toBe(200);
+  await f.drain();
+  expect(f.state.read.last_listened_char_offset).toBe(percentage * 10000);
+  expect(latestPercentage(f.db, f.id, DOC)).toBe(percentage);
+});
+
+it.each([3200, 0])('accepts a listening rewind to %s once and ignores a stale reader replay', async offset => {
+  const f = await setup(0);
+  await f.put(0.73);
+  await f.drain();
+  f.state.read.last_listened_char_offset = offset;
+  expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(1);
+  await f.put(0.73);
+  await f.req(base + '/sync', 'POST');
+  await f.drain();
+  expect(latestPercentage(f.db, f.id, DOC)).toBe(offset / 10000);
+  expect(f.patches).toHaveLength(1);
+  expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(0);
+  await f.put(0.25);
+  await f.drain();
+  expect(f.state.read.last_listened_char_offset).toBe(2500);
+});
+
+it('ignores a new device on the cover and unrelated books', async () => {
+  const f = await setup(0);
+  await f.put(0.75);
+  await f.drain();
+  const send = (device_id: string, document: string, percentage: number) =>
+    f.req('/syncs/progress', 'PUT', { device_id, document, percentage, progress: 'page' });
+  await send('new-reader', DOC, 0);
+  await send('crosspoint-1', 'unrelated', 0.6);
+  await send('crosspoint-1', 'unrelated', 0.1);
+  await f.drain();
+  expect(latestPercentage(f.db, f.id, DOC)).toBe(0.75);
+  expect(latestPercentage(f.db, f.id, 'unrelated')).toBe(0.6);
+  expect(f.state.read.last_listened_char_offset).toBe(7500);
+});
+
+it('preserves new listening when both sides moved during a failed rewind', async () => {
+  const f = await setup(6500);
+  await f.put(0.65);
+  await f.drain();
+  f.state.patch = 503;
+  await f.put(0.32);
+  await f.drain();
+  expect(f.patches).toHaveLength(1);
+  f.state.patch = 200;
+  f.state.read.last_listened_char_offset = 7100;
+  await drainQueue(f.db, f.http, 10, Math.floor(Date.now() / 1000) + 60);
+  expect(f.patches).toHaveLength(1);
+  expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(1);
+  expect(latestPercentage(f.db, f.id, DOC)).toBe(0.71);
+});
+
+it('does not infer a rewind from a missing offset, a rematch or a changed book length', async () => {
+  const f = await setup(6000);
+  await f.put(0.6);
+  await f.drain();
+  f.state.read.last_listened_char_offset = null;
+  f.state.read.marked_as_unread = true;
+  expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(0);
+  f.state.read.last_listened_char_offset = 200;
+  f.state.read.char_count = 15000;
+  expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(0);
+  saveMatch(f.db, f.id, 'elevenreader', DOC, null, 'none');
+  saveMatch(f.db, f.id, 'elevenreader', DOC, match, 'manual');
+  f.state.read.char_count = 10000;
+  expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(0);
+});
+
+it('drops an older pending finish when the reader rewinds before delivery', async () => {
+  const f = await setup(0);
+  await f.put(0.7);
+  await f.drain();
+  await f.put(1);
+  await f.put(0.3);
+  await f.drain();
+  expect(f.patches).toEqual([7000, 3000].map(last_listened_char_offset => ({ last_listened_char_offset, marked_as_unread: false })));
+});
+
+it('ignores a stale listening GET that completes after a successful reader rewind', async () => {
+  const f = await setup(7200);
+  await f.put(0.72);
+  await f.drain();
+  await f.put(0.41);
+  const applied = await pollMatched(f.db, 'elevenreader', async (url, init) => {
+    const reply = await f.http(url, init);
+    if (init.method === 'GET') await f.drain();
+    return reply;
+  });
+  expect(applied).toBe(0);
+  expect(latestPercentage(f.db, f.id, DOC)).toBe(0.41);
+  expect(f.state.read.last_listened_char_offset).toBe(4100);
+});
+
+it('keeps the last reader rewind across rapid writes after a listening move', async () => {
+  const f = await setup(0);
+  await f.put(0.52);
+  await f.drain();
+  f.state.read.last_listened_char_offset = 7100;
+  expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(1);
+  // Model a pull stamped just ahead of the server clock even on a slow CI host.
+  f.db.prepare("UPDATE progress SET updated_at = unixepoch()+2 WHERE device_id = 'elevenreader'").run();
+  await f.put(0.48);
+  await f.put(0.35);
+  await f.drain();
+  expect(latestPercentage(f.db, f.id, DOC)).toBe(0.35);
+  expect(f.state.read.last_listened_char_offset).toBe(3500);
+});
+
+it('allows a reread without requiring the service to clear an old completion timestamp', async () => {
+  const f = await setup(9950);
+  f.state.read.completed_at_unix = 123;
+  await f.put(0.9);
+  expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(1);
+  expect(latestPercentage(f.db, f.id, DOC)).toBe(1);
+  expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(0);
+  await f.put(0.4);
+  await f.drain();
+  expect(f.state.read.last_listened_char_offset).toBe(4000);
+  expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(0);
+  f.state.read.last_listened_char_offset = 2000;
+  expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(1);
+  expect(latestPercentage(f.db, f.id, DOC)).toBe(0.2);
+  f.state.read.completed_at_unix = 456;
+  expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(1);
+  expect(latestPercentage(f.db, f.id, DOC)).toBe(1);
 });

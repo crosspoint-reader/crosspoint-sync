@@ -995,14 +995,26 @@ author information. No book files, audio, highlights or listening history are
 transferred.
 
 Reader progress requests and hourly checks pull matched positions. A per-book
-**Sync now** pulls before queueing outbound progress. By default the server
-compares `last_listened_char_offset / char_count` with local progress. It uses the
-greater value because the examples provide no reliable position timestamp.
-Rewinds do not propagate. A positive `completed_at_unix` counts as complete.
-The connector reads the current offset before writing a higher one, but the
-remote read and write are separate requests. Avoid simultaneous playback and
-sync. Different editions and formatting can shift the result. Stock KOReader
-may need a previously sampled XPath to open a percentage-only position.
+**Sync now** pulls before queueing outbound progress. Run it once after
+upgrading while the reader and ElevenReader are at the same place. Each
+matched book remembers the last synchronized listening offset, book length
+and a fingerprint of the corresponding reader position. A move on either
+side then syncs in either direction, including an explicit return to zero.
+A missing offset alone cannot reset the book. A new `completed_at_unix`
+marks the book complete. A later offset change with the same completion
+time counts as a reread.
+
+On first sync, after a rematch or change in book length, and when both sides
+have moved, the further position wins. ElevenReader has no reliable position
+timestamp. Comparison uses the EPUB map when available and otherwise the
+fraction `last_listened_char_offset / char_count`. The preflight read and write
+are separate requests, so avoid simultaneous playback and sync.
+
+For these matched books, KOSync accepts a rewind from the active reader or
+a known reader resuming after ElevenReader. A new device opening at the cover
+cannot reset the book. An unchanged replay of a device's previous position
+after listening is ignored. Stock KOReader may need a previously sampled
+XPath to open a percentage-only position.
 
 **Optional local EPUB alignment for Readest and KOReader**
 
@@ -1035,10 +1047,10 @@ full word map. It skips missing or ambiguous openings. The command rejects
 a code if fewer than three or fewer than 75% of the openings match.
 
 The output compares the current listening offset, the percentage estimate and
-the mapped reader offset. If an earlier sync overshot, manually resume at the
-intended spot in ElevenReader. Sync never automatically rewinds playback.
-Where a map resolves both locations, the later word wins. Unmapped locations,
-changed document IDs and changed text lengths retain the percentage fallback.
+the mapped reader offset. Importing a map alone does not move playback.
+If an earlier sync overshot, resume at the intended place and sync again.
+Unmapped locations, changed document IDs and changed text lengths retain the
+percentage fallback.
 Rerun the import if you replace the edition.
 
 Protocol references for this independent implementation are

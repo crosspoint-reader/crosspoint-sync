@@ -51,7 +51,7 @@ function Appearance({ theme: [pref, setPref] }) {
 const HINTS = {
   hardcover: 'Syncs your reading progress and shelf status to Hardcover, and your highlights if you turn them on.',
   microblog: 'Keeps your Currently reading and Finished reading bookshelves in sync. Optional clipping sync publishes one post per book and updates its generated content on later syncs, replacing edits made on Micro.blog.',
-  elevenreader: 'Syncs the furthest reading or listening position both ways for matched books. Unofficial integration.',
+  elevenreader: 'Syncs forward and backward after the first sync. Unofficial integration.',
   readwise: 'Syncs your highlights to Readwise.',
   'readwise-reader': 'Syncs reading progress both ways for matched books, adds your clippings as highlights, and archives finished books. Clippings on a book that is not in Reader go to their own Readwise book. Does not import your Reader library or highlights.',
   kosync: 'Syncs your reading progress both ways with another KOReader-compatible (KOSync) server. For Calibre-Web, use your library URL ending in /kosync.',
@@ -534,7 +534,7 @@ function Service({ session, conn, onChange }) {
             {conn.name}
             {conn.beta && <span className="rounded-full bg-stone-100 px-1.5 py-0.5 text-[0.6rem] font-medium text-stone-500">Beta</span>}
           </p>
-          <p className={`truncate text-xs ${needsRelink ? 'text-red-700' : 'text-stone-500'}`}>
+          <p className={`${conn.id === 'elevenreader' && !conn.linked ? '' : 'truncate'} text-xs ${needsRelink ? 'text-red-700' : 'text-stone-500'}`}>
             {needsRelink ? 'Needs to be linked again' : conn.linked ? `Linked${conn.account ? ` as ${conn.account}` : ''}` : (HINTS[conn.id] ?? HINTS[conn.credential_kind] ?? 'Not linked')}
           </p>
         </div>
