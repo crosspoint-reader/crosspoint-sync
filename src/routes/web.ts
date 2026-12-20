@@ -632,7 +632,7 @@ async function linkCredential(body) {
 const HINTS = {
   hardcover: 'Syncs your reading progress and shelf status to Hardcover.',
   microblog: 'Connect an app token to keep your Currently reading and Finished reading bookshelves in sync. Optional clipping sync publishes one post per book and updates its generated content on later syncs, replacing edits made on Micro.blog.',
-  elevenreader: 'Unofficial. Syncs forward and backward after the first sync. Use your ElevenReader Firebase refresh token only on a trusted server. It grants account access.',
+  elevenreader: 'Unofficial. Only syncs forward progress. Use your ElevenReader Firebase refresh token only on a trusted server. It grants account access.',
   readwise: 'Paste your Readwise access token from readwise.io/access_token. Syncs your highlights.',
   'readwise-reader': 'Paste your Readwise access token from readwise.io/access_token. Syncs reading progress both ways for matched books, adds your clippings as highlights on the matched document, and archives finished books. Clippings on a book that is not in Reader go to their own Readwise book. Sync a book from your device, then check Matches. Does not import your Reader library or highlights.',
   'readwise-books': 'Paste your Readwise access token from readwise.io/access_token. Sends your reading sessions to Readwise Books.',

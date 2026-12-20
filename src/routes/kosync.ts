@@ -425,8 +425,8 @@ function clientTime(value: unknown): number {
  * (a reader opening the file at its cover, say) is dropped, `stored` is false,
  * and the device finds the further position on its next pull. The exception
  * is a re-read: the device that finished a book may move it back. Another
- * device still can't. For a synced ElevenReader book the active reader can
- * also rewind an unfinished book. Other books retain the forward-only rule.
+ * device still can't, and an unfinished book still only moves forward. Moving
+ * a book back from any device goes through PUT /api/v1/progress or a reset.
  */
 export function writeDeviceProgress(db: DB, record: ProgressUpsert): { document: string; stored: boolean } {
   const clientDocument = record.document;
@@ -434,27 +434,20 @@ export function writeDeviceProgress(db: DB, record: ProgressUpsert): { document:
   const current = latestProgress(db, record.userId, record.document);
   if (current) {
     const behind = isBehind(record, current) && !isReread(current, record.deviceId);
-    const listening = current.device_id === 'elevenreader';
-    const sameDevice = current.device_id === record.deviceId;
-    const lower = record.percentage < current.percentage;
-    const needsCheck = behind || lower || listening || (sameDevice && current.updated_at > record.updatedAt);
-    const paired = needsCheck && db.prepare(`SELECT 1 FROM connector_matches m
-      JOIN connector_accounts a USING(user_id, connector_id) WHERE m.user_id = ? AND m.document = ?
-      AND m.connector_id = 'elevenreader' AND m.external_id IS NOT NULL AND m.snapshot IS NOT NULL
-      AND a.enabled = 1 AND a.status = 'ok'`).get(record.userId, record.document);
-    // After listening, ignore a replay of this device's old position. A new
-    // device opening at the cover cannot rewind the book.
-    const prior = paired && listening && db.prepare(`SELECT percentage, progress FROM progress
-      WHERE user_id = ? AND document = ? AND device_id = ?`).get(record.userId, record.document, record.deviceId);
-    const replay = prior && prior.percentage === record.percentage && prior.progress === record.progress;
-    // A new reader can open a little past zero. A lower percentage is safe
-    // only when its path is demonstrably later in the book.
-    const canRewind = paired && (sameDevice || prior);
-    const rewind = behind || (paired && lower && (record.percentage === 0 ||
-      (compareXPointers(record.progress, current.progress) ?? 0) <= 0));
-    if (replay || (rewind && !canRewind)) return { document: clientDocument, stored: false };
-    // Preserve ordering when a listening update advanced the clock in the same second.
-    if (paired) record.updatedAt = Math.max(record.updatedAt, current.updated_at + (listening ? 1 : 0));
+    if (behind) return { document: clientDocument, stored: false };
+    if (current.device_id === 'elevenreader') {
+      // A new reader can open at the cover with a path enclosing the current paragraph.
+      if (record.percentage < current.percentage && (record.percentage === 0 ||
+          (compareXPointers(record.progress, current.progress) ?? 0) <= 0)) {
+        return { document: clientDocument, stored: false };
+      }
+      record.updatedAt = Math.max(record.updatedAt, current.updated_at + 1);
+    } else if (current.device_id === record.deviceId && current.updated_at > record.updatedAt &&
+        db.prepare("SELECT 1 FROM progress WHERE user_id = ? AND document = ? AND device_id = 'elevenreader'")
+          .get(record.userId, record.document)) {
+      // Keep subsequent page turns ahead of the import in the same second.
+      record.updatedAt = current.updated_at;
+    }
   }
   upsertProgress(db, record);
   // Harvest this real device position as a (percentage -> position) sample so

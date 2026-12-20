@@ -72,9 +72,6 @@ export function upsertAccount(
     } catch { /* Reconnecting also recovers an unreadable old credential. */ }
   }
   withTransaction(db, () => {
-    if (connectorId === 'elevenreader') {
-      db.prepare("UPDATE connector_matches SET snapshot=NULL WHERE user_id=? AND connector_id='elevenreader'").run(userId);
-    }
     if (changedSeekquelAccount) purgeStatsQueue(db, userId, connectorId);
     if (verifyMicroblogPosts) {
       // Retain URL/destination/history. Publication validates access to each
@@ -267,7 +264,7 @@ export function saveMatch(
        -- a book that stays unmatched keeps the note on where its clippings went
        push_note = CASE WHEN excluded.external_id IS NULL AND connector_matches.external_id IS NULL
                          AND excluded.source = connector_matches.source THEN connector_matches.push_note ELSE NULL END,
-       snapshot = CASE WHEN connector_matches.connector_id IN ('hardcover', 'bookorbit', 'elevenreader')
+       snapshot = CASE WHEN connector_matches.connector_id IN ('hardcover', 'bookorbit')
                          AND excluded.external_id = connector_matches.external_id THEN connector_matches.snapshot ELSE NULL END,
        anchor = CASE WHEN excluded.external_id IS connector_matches.external_id THEN connector_matches.anchor ELSE NULL END,
        updated_at = excluded.updated_at`
