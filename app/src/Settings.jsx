@@ -11,7 +11,7 @@ import { api, isApp, setShowUntitled, showUntitled } from './api.js'
 import { pullCatalogs } from './catalogs.js'
 import { setShowCrossPaper, showCrossPaper } from './CrossPaper.jsx'
 import { setIncludeCrossPaperInFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
-import { ActionSheet, Bone, Card, copyText, EmptyState, notify, SaveRecoveryToken, Toggle, useLoad } from './ui.jsx'
+import { ActionSheet, Bone, Card, copyText, EmptyState, notify, SaveRecoveryToken, Tabs, Toggle, useLoad } from './ui.jsx'
 import { saveFile, savedMessage } from './shareCard.js'
 import { useNativeBack } from './tabbar.js'
 
@@ -72,6 +72,7 @@ const TOKEN_HELP = {
   elevenreader: ['Open ElevenReader', 'https://elevenreader.io/'],
   readwise: ['Get your access token', 'https://readwise.io/access_token'],
   'readwise-reader': ['Get your access token', 'https://readwise.io/access_token'],
+  'readwise-books': ['Get your access token', 'https://readwise.io/access_token'],
 }
 
 const open = (url) => (isApp ? openUrl(url) : window.open(url, '_blank', 'noopener'))
@@ -500,7 +501,111 @@ export function LinkForm({ session, conn, onLinked }) {
   )
 }
 
-function Service({ session, conn, onChange }) {
+function MatchAndSync({ name, href, busy, onSync }) {
+  const button = 'grid size-9 place-items-center rounded-full text-stone-500 active:bg-stone-100 md:hover:bg-stone-100'
+  return (
+    <>
+      {href && <a href={href} aria-label={`${name} matches`} className={button}><ListChecks className="size-4" /></a>}
+      <button type="button" aria-label={`Sync ${name} now`} disabled={!!busy} onClick={onSync} className={button}>
+        {busy === 'sync' ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
+      </button>
+    </>
+  )
+}
+
+// Readwise's services share one token: they are one entry here, with a switch for each.
+const READWISE = {
+  'readwise-reader': 'Your place in the book, both ways, and your clippings as highlights. Finished books are archived.',
+  'readwise-books': 'Your reading sessions, from when you turn it on.',
+}
+
+function Readwise({ session, conns, onChange }) {
+  const [openForm, setOpenForm] = useState(false)
+  const [unlinking, setUnlinking] = useState(false)
+  const [busy, setBusy] = useState(null)
+  const on = conns.filter((c) => c.linked)
+  const stale = on.filter((c) => c.status === 'needs_reauth')
+
+  async function toggle(conn, next) {
+    if (!next && on.length === 1) return setUnlinking(true)
+    setBusy('toggle')
+    try {
+      if (next) await api.linkConnector(session, conn.id)
+      else await api.unlinkConnector(session, conn.id, true)
+    } catch (e) {
+      notify({ error: true, title: `${conn.name}: that didn't work`, detail: e.message })
+    } finally {
+      setBusy(null)
+      onChange()
+    }
+  }
+
+  async function sync() {
+    setBusy('sync')
+    const results = await Promise.allSettled(on.map((c) => api.syncConnector(session, c.id)))
+    const failed = results.findIndex((r) => r.status === 'rejected')
+    const queued = results.reduce((sum, r) => sum + (r.value?.queued ?? 0), 0)
+    notify(failed >= 0
+      ? { error: true, title: `${on[failed].name}: that didn't work`, detail: results[failed].reason.message }
+      : { title: 'Syncing to Readwise', detail: queued ? `${queued} item${queued === 1 ? '' : 's'} queued` : 'No synced items to queue' })
+    setBusy(null)
+    onChange()
+  }
+
+  return (
+    <>
+      <div className="px-4 py-3">
+        <div className="flex items-center gap-3">
+          <img src={`${session.server}/icons/readwise.png`} alt="" className="size-9 shrink-0 rounded-lg" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-stone-900">Readwise</p>
+            <p className={`text-xs ${stale.length ? 'text-red-700' : 'text-stone-500'}`}>
+              {stale.length ? 'Needs to be linked again' : on.length ? 'Linked' : 'Syncs your place in the book, highlights and reading sessions.'}
+            </p>
+          </div>
+          {on.length > 0 && !stale.length ? (
+            <div className="flex shrink-0 items-center gap-1">
+              <MatchAndSync name="Readwise" href={`#/settings/${on[0].id}`} busy={busy} onSync={sync} />
+              <button type="button" onClick={() => setUnlinking(true)} className="h-9 rounded-full px-3 text-sm font-medium text-red-600 active:bg-stone-100 md:hover:bg-stone-100">
+                Unlink
+              </button>
+            </div>
+          ) : (
+            <button type="button" onClick={() => setOpenForm(!openForm)} className="h-9 shrink-0 rounded-full px-3.5 text-sm font-semibold text-brand-600 ring-1 ring-brand-200 active:bg-brand-50">
+              {openForm ? 'Cancel' : stale.length ? 'Relink' : 'Link'}
+            </button>
+          )}
+        </div>
+        {openForm && (
+          <LinkForm session={session} conn={stale[0] ?? conns[0]} onLinked={() => {
+            setOpenForm(false)
+            notify({ title: 'Readwise linked' })
+            onChange()
+          }} />
+        )}
+      </div>
+      {on.length > 0 && !stale.length && conns.map((conn) => (
+        <Service key={conn.id} session={session} conn={conn} onChange={onChange}
+          part={<Toggle label={conn.name} checked={conn.linked} disabled={!!busy} onChange={(next) => toggle(conn, next)} />} />
+      ))}
+      {unlinking && (
+        <ActionSheet title="Unlink Readwise?" actionLabel="Unlink" pendingLabel="Unlinking…" danger onClose={() => setUnlinking(false)} onConfirm={async () => {
+          try {
+            for (const c of conns) await api.unlinkConnector(session, c.id)
+            notify({ title: 'Readwise unlinked' })
+          } finally {
+            onChange()
+          }
+        }}>
+          Its book matches and any queued syncs are removed.
+        </ActionSheet>
+      )}
+    </>
+  )
+}
+
+// `part`: one switch of an entry that links several services at once.
+function Service({ session, conn, onChange, part }) {
   const [unlinking, setUnlinking] = useState(false)
   const [openForm, setOpenForm] = useState(false)
   const [busy, setBusy] = useState(null)
@@ -528,45 +633,28 @@ function Service({ session, conn, onChange }) {
   return (
     <div className="px-4 py-3">
       <div className="flex items-center gap-3">
-        <img src={icon} alt="" className="size-9 shrink-0 rounded-lg" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} />
+        {!part && <img src={icon} alt="" className="size-9 shrink-0 rounded-lg" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} />}
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-2 text-sm font-semibold text-stone-900">
             {conn.name}
             {conn.beta && <span className="rounded-full bg-stone-100 px-1.5 py-0.5 text-[0.6rem] font-medium text-stone-500">Beta</span>}
           </p>
-          <p className={`${conn.id === 'elevenreader' && !conn.linked ? '' : 'truncate'} text-xs ${needsRelink ? 'text-red-700' : 'text-stone-500'}`}>
-            {needsRelink ? 'Needs to be linked again' : conn.linked ? `Linked${conn.account ? ` as ${conn.account}` : ''}` : (HINTS[conn.id] ?? HINTS[conn.credential_kind] ?? 'Not linked')}
+          <p className={`text-xs ${part || (conn.id === 'elevenreader' && !conn.linked) ? '' : 'truncate'} ${needsRelink ? 'text-red-700' : 'text-stone-500'}`}>
+            {part ? READWISE[conn.id] : needsRelink ? 'Needs to be linked again' : conn.linked ? `Linked${conn.account ? ` as ${conn.account}` : ''}` : (HINTS[conn.id] ?? HINTS[conn.credential_kind] ?? 'Not linked')}
           </p>
         </div>
-        {conn.linked && !needsRelink ? (
+        {part ?? (conn.linked && !needsRelink ? (
           <div className="flex shrink-0 items-center gap-1">
-            {conn.matches !== false && (
-              <a
-                href={`#/settings/${conn.id}`}
-                aria-label={`${conn.name} matches`}
-                className="grid size-9 place-items-center rounded-full text-stone-500 active:bg-stone-100 md:hover:bg-stone-100"
-              >
-                <ListChecks className="size-4" />
-              </a>
-            )}
-            <button
-              type="button"
-              aria-label={`Sync ${conn.name} now`}
-              disabled={!!busy}
-              onClick={() =>
-                act('sync', async () => {
-                  const r = await api.syncConnector(session, conn.id)
-                  const queued = r?.queued ? `${r.queued} item${r.queued === 1 ? '' : 's'} queued` : conn.id === 'readwise-reader' ? 'No eligible books to send. Sync a book from your device and check its Reader match in Connected services.' : 'No synced items to queue'
-                  notify({
-                    title: `Syncing to ${conn.name}`,
-                    detail: r?.pulled === undefined ? queued : `${r.pulled} position${r.pulled === 1 ? '' : 's'} pulled, ${queued.toLowerCase()}`,
-                  })
+            <MatchAndSync name={conn.name} href={conn.matches !== false && `#/settings/${conn.id}`} busy={busy} onSync={() =>
+              act('sync', async () => {
+                const r = await api.syncConnector(session, conn.id)
+                const queued = r?.queued ? `${r.queued} item${r.queued === 1 ? '' : 's'} queued` : conn.id === 'readwise-reader' ? 'No eligible books to send. Sync a book from your device and check its Reader match in Connected services.' : 'No synced items to queue'
+                notify({
+                  title: `Syncing to ${conn.name}`,
+                  detail: r?.pulled === undefined ? queued : `${r.pulled} position${r.pulled === 1 ? '' : 's'} pulled, ${queued.toLowerCase()}`,
                 })
-              }
-              className="grid size-9 place-items-center rounded-full text-stone-500 active:bg-stone-100 md:hover:bg-stone-100"
-            >
-              {busy === 'sync' ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
-            </button>
+              })
+            } />
             {canUpgrade && (
               <button
                 type="button"
@@ -595,7 +683,7 @@ function Service({ session, conn, onChange }) {
           >
             {openForm ? 'Cancel' : needsRelink ? 'Relink' : 'Link'}
           </button>
-        )}
+        ))}
       </div>
       {unlinking && (
         <ActionSheet title={`Unlink ${conn.name}?`} actionLabel="Unlink" pendingLabel="Unlinking…" danger onClose={() => setUnlinking(false)} onConfirm={async () => {
@@ -704,13 +792,17 @@ function Services({ session, sub }) {
   }
   // Linked services first and always in view; the rest wait behind one row, open only
   // while nothing is linked yet.
-  const linked = data.connectors.filter((c) => c.linked)
-  const rest = data.connectors.filter((c) => !c.linked)
+  // An older server has no Readwise Books and can't share the token: its services stay apart.
+  const readwise = data.connectors.some((c) => c.id === 'readwise-books') ? data.connectors.filter((c) => READWISE[c.id]) : []
+  const shown = data.connectors.filter((c) => !readwise.includes(c) || c === readwise[0])
+  const isLinked = (c) => c.linked || (readwise.includes(c) && readwise.some((r) => r.linked))
+  const linked = shown.filter(isLinked)
+  const rest = shown.filter((c) => !isLinked(c))
   const cards = (list) => (
     <Card className="mt-2 divide-y divide-stone-100">
-      {list.map((conn) => (
-        <Service key={conn.id} session={session} conn={conn} onChange={reload} />
-      ))}
+      {list.map((conn) => readwise.includes(conn)
+        ? <Readwise key={conn.id} session={session} conns={readwise} onChange={reload} />
+        : <Service key={conn.id} session={session} conn={conn} onChange={reload} />)}
     </Card>
   )
   return (
@@ -1389,6 +1481,8 @@ export function Matches({ session, id }) {
   const [picking, setPicking] = useState(null)
   const conn = conns?.connectors.find((c) => c.id === id)
   const name = conn?.name ?? id
+  const service = READWISE[id] ? 'Readwise' : name
+  const readwise = READWISE[id] ? conns?.connectors.filter((c) => READWISE[c.id] && c.linked) ?? [] : []
 
   return (
     <div className="max-w-2xl px-4 pt-6 pb-8 md:px-8 md:pt-6 lg:px-12">
@@ -1397,8 +1491,9 @@ export function Matches({ session, id }) {
           <ArrowLeft className="size-4" /> Settings
         </a>
       </div>
-      <h1 className="font-display text-3xl font-semibold tracking-tight text-stone-900 md:mt-3 md:text-4xl">{name} matches</h1>
-      <p className="mt-1 text-sm/6 text-stone-500">Which book on {name} each title you read maps to. Fix any that matched wrong.</p>
+      <h1 className="font-display text-3xl font-semibold tracking-tight text-stone-900 md:mt-3 md:text-4xl">{service} matches</h1>
+      <p className="mt-1 text-sm/6 text-stone-500">Which book on {service} each title you read maps to. Fix any that matched wrong.</p>
+      {readwise.length > 1 && <Tabs route="settings" tabs={readwise.map((c) => [c.id, c.name])} tab={id} />}
 
       {error && !books ? (
         <p className="py-6 text-sm text-stone-500">Couldn&apos;t load matches ({error.message}).</p>

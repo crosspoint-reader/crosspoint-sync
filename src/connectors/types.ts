@@ -18,7 +18,7 @@ export interface ConnectorContext {
 }
 
 /** What data types a connector carries (progress/shelves vs highlights vs reading stats). */
-export type DataKind = 'progress' | 'finished' | 'highlight' | 'stats' | 'status' | 'bookmark';
+export type DataKind = 'progress' | 'finished' | 'highlight' | 'stats' | 'status' | 'bookmark' | 'session';
 
 /** A per-account setting on a connector, stored in connector_accounts.options. */
 export interface ConnectorOption {
@@ -99,6 +99,9 @@ export interface InboundChange {
   finished: boolean;
   /** Exact KOSync XPath, when the provider position can be resolved in the same EPUB. */
   progress?: string;
+  /** The service's own percentage, when it counts differently, and whether the place is past ours. */
+  servicePercentage?: number;
+  further?: boolean;
   /** Source last-update timestamp, ms epoch — used as the poll cursor. */
   updatedAtMs: number;
   /**

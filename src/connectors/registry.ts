@@ -2,6 +2,7 @@ import type { Connector, HttpTransport } from './types.js';
 import { hardcoverConnector } from './hardcover.js';
 import { readwiseConnector } from './readwise.js';
 import { readwiseReaderConnector } from './readwise-reader.js';
+import { readwiseBooksConnector } from './readwise-books.js';
 import { kosyncConnector } from './kosync.js';
 import { bookfusionConnector } from './bookfusion.js';
 import { audiobookshelfConnector } from './audiobookshelf.js';
@@ -18,6 +19,9 @@ import { readestConnector } from './readest.js';
 /** Up to three KOSync servers: the same connector under its own id, so each has its own account, queue and matches. */
 export const KOSYNC_IDS = ['kosync', 'kosync-2', 'kosync-3'];
 
+/** Readwise's services: separate libraries and matches, one account and token. */
+export const READWISE_IDS = ['readwise-reader', 'readwise-books'];
+
 let byId: Map<string, Connector> | undefined;
 
 /** Storage and connectors can import each other; resolve exports on first use. */
@@ -29,6 +33,7 @@ function connectorRegistry(): Map<string, Connector> {
       hardcoverConnector,
       readwiseConnector,
       readwiseReaderConnector,
+      readwiseBooksConnector,
       bookfusionConnector,
       audiobookshelfConnector,
       jellyfinConnector,

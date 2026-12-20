@@ -158,12 +158,14 @@ function xml(bytes: Buffer, xhtml = false): Element {
 
 const PACKAGE_ENTRY = /^META-INF\/|\.opf$/i;
 const MAP_UNUSED_DAYS = 30;
+const SIZES = 'sizes'; // the entry of a redacted map with the original bytes of each file
 
 /**
  * The book's structure without its content: chapter text becomes same-length filler
  * (astral characters stay astral, so UTF-16 and codepoint counts both survive),
  * comments and PIs are emptied, and only id attributes remain. Every position
  * lookup here depends only on tags, ids, and text lengths, so it resolves the same.
+ * Each chapter also keeps its number of words, which Readwise Reader counts by.
  */
 export function redactEpub(book: TextEpub): TextEpub {
   const out: TextEpub = new Map();
@@ -172,6 +174,8 @@ export function redactEpub(book: TextEpub): TextEpub {
     if (!/\.(?:x?html?|xml)$/i.test(path)) continue; // e.g. the NCX: never read
     let root: Element;
     try { root = xml(data, true); } catch { continue; }
+    // Reader drops the line breaks between paragraphs, joining the words around them.
+    const words = visibleText(root).filter(value => !/^\s*\n\s*$/.test(value)).join('').match(/\S+/g)?.length ?? 0;
     for (let node: Node | null = root; node;) {
       if (text(node)) {
         (node as Node & { data: string }).data = node.nodeValue =
@@ -188,6 +192,7 @@ export function redactEpub(book: TextEpub): TextEpub {
       while (node !== root && !node.nextSibling) node = node.parentNode!;
       node = node === root ? null : node.nextSibling;
     }
+    root.setAttribute('words', String(words));
     out.set(path, Buffer.from(new XMLSerializer().serializeToString(root)));
   }
   return out;
@@ -230,10 +235,13 @@ export async function withEpubMap<T>(
   download: () => Promise<TextEpub>, use: (epub: Epub) => Promise<T>
 ): Promise<T> {
   const stored = ctx && loadEpubMap(ctx, connectorId, externalId);
-  if (stored) {
+  const sized = connectorId === 'readwise-reader'; // only Reader needs percentages from the map
+  if (stored && (!sized || stored.has(SIZES))) {
     try { return await use(stored); } catch { /* rebuild from a fresh download below */ }
   }
-  const map = redactEpub(await download());
+  const book = await download();
+  const map = redactEpub(book);
+  if (sized) map.set(SIZES, Buffer.from(JSON.stringify(Object.fromEntries([...book].map(([path, data]) => [path, data?.length ?? MAX_XML])))));
   if (ctx) saveEpubMap(ctx, connectorId, externalId, map);
   return use(map);
 }
@@ -304,7 +312,8 @@ async function withChapter<T>(
   if (!Number.isSafeInteger(index) || index < 0 || index >= spineItems.length) invalid('chapter out of range');
   const html = xml(read(paths[index] || invalid('spine item missing from manifest')), true);
   const body = child(html, 'body');
-  const sizes = paths.map(path => (path && book.has(path) ? book.get(path)?.length ?? MAX_XML : 0));
+  const original = JSON.parse(book.get(SIZES)?.toString() ?? '{}') as Record<string, number>;
+  const sizes = paths.map(path => (path && book.has(path) ? original[path] ?? book.get(path)?.length ?? MAX_XML : 0));
   return resolve({ opf, spine, spineItems, index, html, body, sizes });
 }
 
@@ -504,6 +513,48 @@ export async function epubXPath(bytes: Epub, cfi: string): Promise<string> {
 
 // Text the firmware never counts: CrossPoint's VisibleTextUtils::isNonVisibleElement.
 const NON_VISIBLE = new Set(['head', 'style', 'script', 'title', 'rp']);
+
+/** The text nodes a reader shows, in order. */
+function visibleText(node: Node): string[] {
+  if (text(node)) return [node.nodeValue ?? ''];
+  if (NON_VISIBLE.has(((node as Element).localName ?? '').toLowerCase())) return [];
+  return children(node).flatMap(visibleText);
+}
+
+/** The words before each chapter, then in the whole book. Needs a redacted map, which holds the counts. */
+async function wordStarts(map: Epub): Promise<number[]> {
+  const starts = [0];
+  for (let index = 0, chapters = 1; index < chapters; index++) {
+    starts.push(starts[index] + await withChapter(map, (_opf, _spine, items) => {
+      chapters = items.length;
+      return index;
+    }, ({ html }) => Number(html.getAttribute('words'))));
+  }
+  return starts;
+}
+
+/** The visible codepoints in a chapter, which offsets from epubPlace count. */
+const visibleLength = (map: Epub, index: number) =>
+  withChapter(map, () => index, ({ body }) => Array.from(visibleText(body).join('')).length);
+
+/** How far into the book an XPath is for Readwise Reader, where chapters count by their number of words. */
+export async function epubWordPercentage(map: Epub, xpath: string): Promise<number> {
+  const { spine: index, offset } = await epubPlace(map, xpath);
+  const starts = await wordStarts(map);
+  const inChapter = offset / (await visibleLength(map, index) || 1);
+  const percentage = (starts[index] + inChapter * (starts[index + 1] - starts[index])) / starts.at(-1)!;
+  return Number.isFinite(percentage) ? percentage : invalid('EPUB has no text');
+}
+
+/** The XPath at a Readwise Reader percentage: the inverse of epubWordPercentage. */
+export async function epubXPathAtWords(map: Epub, percentage: number): Promise<string> {
+  const starts = await wordStarts(map);
+  const at = percentage * starts.at(-1)!;
+  // The margin keeps a rounded chapter start out of the chapter before it.
+  const index = starts.slice(0, -1).filter(start => start <= at + 0.01).length - 1;
+  const start = Math.floor(Math.max(0, at - starts[index]) / (starts[index + 1] - starts[index]) * await visibleLength(map, index));
+  return epubXPath(map, (await epubRangeCfi(map, index, start, start + 1)).cfi);
+}
 
 /** CFI steps from the chapter's <html> down to a text node, plus the UTF-16 offset within its CFI text slot. */
 function textPoint(html: Element, node: Node, offset: number): string {
