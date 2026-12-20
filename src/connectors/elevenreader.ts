@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { nowSeconds } from '../models/sync.js';
 import { decryptCredential, getAccount, getMatch, latestProgress } from './store.js';
 import { extractTitleAuthor, normalizeAuthor, normalizeText } from './matching.js';
 import {
@@ -234,7 +235,8 @@ export const elevenReaderConnector: Connector = {
     if (winner !== 'remote') return null;
     const { offset, length } = remote;
     const change: InboundChange = { externalId: id, percentage: offset / length, finished: offset === length,
-      updatedAtMs: 0, precise: true };
+      precise: true, reconciled: true,
+      updatedAtMs: Math.max(nowSeconds(), (local?.updated_at ?? 0) + 1) * 1000 };
     observed.set(change, remote);
     return change;
   },

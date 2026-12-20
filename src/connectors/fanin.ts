@@ -65,16 +65,12 @@ export async function pollConnector(
   function apply(ch: InboundChange, document: string, onStored?: () => void): number {
     const exact = ch.progress !== undefined;
     const current = latestProgress(db, userId, document);
-    // ElevenReader already resolved both positions against its last shared offset.
-    const byOffset = connectorId === 'elevenreader';
-    const dated = exact || connectorId === 'bookorbit';
-    const pct = exact || byOffset ? ch.percentage : ch.finished || ch.percentage >= 0.999 ? 1 : ch.percentage;
-    let updatedAt = byOffset ? Math.max(nowSeconds(), (current?.updated_at ?? 0) + 1)
-      : dated ? Math.floor(ch.updatedAtMs / 1000) : nowSeconds();
-    if (!dated && !byOffset) {
-      if (options.positionOnly) return 0; // can't be ordered against the queued push
-      if (options.firstContact && current && ch.updatedAtMs <= current.updated_at * 1000) return 0;
-    }
+    const dated = exact || ch.reconciled || connectorId === 'bookorbit';
+    const pct = exact || ch.reconciled ? ch.percentage : ch.finished || ch.percentage >= 0.999 ? 1 : ch.percentage;
+    let updatedAt = dated ? Math.floor(ch.updatedAtMs / 1000) : nowSeconds();
+    if (!dated && options.positionOnly) return 0; // can't be ordered against the queued push
+    // First contact reads from the start, so keep the usual "newer than ours" rule for undated changes.
+    if (!dated && options.firstContact && current && ch.updatedAtMs <= current.updated_at * 1000) return 0;
     if (dated && current && updatedAt <= current.updated_at) {
       // A book the service has already read further: its place wins, stamped newest for devices
       // to pick up, instead of a fresh device's page 1 overwriting it.
@@ -87,7 +83,7 @@ export async function pollConnector(
     // undated annotations, which can't be ordered by timestamp at all.
     if (ch.furthestReadOnly && current && pct <= current.percentage) return 0;
     const echoWindow = exact ? 0.000001 : ch.precise ? PRECISE_ECHO_EPSILON : ECHO_EPSILON;
-    const samePosition = !byOffset && current && Math.abs(current.percentage - pct) < echoWindow &&
+    const samePosition = !ch.reconciled && current && Math.abs(current.percentage - pct) < echoWindow &&
       (!exact || current.progress.replace(/\[1\]/g, '') === ch.progress!.replace(/\[1\]/g, ''));
     if (samePosition && !exact) return 0;
     // Percentage-only providers use recorded samples; exact providers never borrow a stale page.

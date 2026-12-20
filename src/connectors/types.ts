@@ -117,6 +117,8 @@ export interface InboundChange {
    * a recorded page from nearby, which is usually one already read past.
    */
   precise?: boolean;
+  /** Already compared with the local position. Preserve the fraction and use the supplied timestamp without echo filtering. */
+  reconciled?: boolean;
 }
 
 /** A highlight pulled FROM a connector, positioned in chapter codepoints like a clipping. */
