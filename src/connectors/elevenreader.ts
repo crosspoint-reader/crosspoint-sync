@@ -19,7 +19,7 @@ type Session = { bearer: string; expires: number; books?: { items: ExternalBook[
 // Backfill and the search picker reuse metadata, never listening positions.
 const sessions = new Map<string, Session>();
 const refreshing = new Map<string, Promise<{ fresh: Session; next: string }>>();
-const fingerprint = (token: string) => createHash('sha256').update(token).digest('hex');
+const fingerprint = (value: string) => createHash('sha256').update(value).digest('hex');
 const invalid = () => new ConnectorOperationError('Incomplete ElevenReader response. Try again later.', true);
 
 async function send(http: HttpTransport, url: string, init: Parameters<HttpTransport>[1]) {
@@ -153,14 +153,14 @@ async function position(cred: SavableCredential, http: HttpTransport, id: string
 
 /** Only the local, explicit import command needs access to the book text. */
 export async function mappingSource(cred: SavableCredential, http: HttpTransport, id: string) {
-  const { path, length, offset } = await position(cred, http, id);
+  const { path, length } = await position(cred, http, id);
   const res = await send(http, READER + path + '/simple-html?make_pageable=false', {
     method: 'GET', headers: { Authorization: 'Bearer ' + (await session(cred, http)).bearer },
   });
   if (res.status !== 200) throw new Error('ElevenReader text unavailable (HTTP ' + res.status + ').');
   const bytes = await readCapped(res, 24 * 1024 * 1024);
   if (!bytes) throw new Error('ElevenReader HTML exceeds 24 MiB.');
-  return { length, offset, html: bytes.toString('utf8') };
+  return { length, html: bytes.toString('utf8') };
 }
 
 const observed = new WeakMap<InboundChange, Listening>();
@@ -178,10 +178,9 @@ function remember(ctx: ConnectorContext | undefined, id: string, remote: Listeni
   const { offset, length, completedAt, atFinish } = remote;
   const value: Checkpoint = { offset, length, completedAt, atFinish, reader: readerKey(local) };
   const next = JSON.stringify(value);
-  if (checkpoint(ctx, id) === next) return;
   ctx.db.prepare(`UPDATE connector_matches SET snapshot = ?
-    WHERE user_id = ? AND document = ? AND connector_id = 'elevenreader' AND external_id = ?`)
-    .run(next, ctx.userId, ctx.document, id);
+    WHERE user_id = ? AND document = ? AND connector_id = 'elevenreader' AND external_id = ? AND snapshot IS NOT ?`)
+    .run(next, ctx.userId, ctx.document, id, next);
 }
 
 // ElevenReader has no reliable position timestamp. If exactly one side moved
@@ -201,12 +200,11 @@ function reconcile(ctx: ConnectorContext | undefined, id: string,
   const pct = local?.percentage ?? 0;
   const mapped = map && local && pct > 0 && pct < 1 ? wordOffset(map, local.progress) : undefined;
   const target = mapped ?? (pct === 1 ? length : Math.min(length - 1, Math.floor(pct * length + 1e-8)));
-  let winner = offset > target ? 'remote' : offset < target ? 'reader' : 'equal';
-  if (map && mapped !== undefined && wordOffset(map, progress) === mapped) winner = 'equal';
-  if (winner !== 'equal' && readerMoved !== listeningMoved) {
-    winner = readerMoved ? 'reader' : 'remote';
+  if (offset === target || (map && mapped !== undefined && wordOffset(map, progress) === mapped)) {
+    return { winner: 'equal', target, progress };
   }
-  return { winner, target, progress };
+  const preferReader = readerMoved === listeningMoved ? target > offset : readerMoved;
+  return { winner: preferReader ? 'reader' : 'remote', target, progress };
 }
 
 export const elevenReaderConnector: Connector = {
@@ -282,18 +280,19 @@ export const elevenReaderConnector: Connector = {
     const saved = checkpoint(ctx, id);
     const remote = await position(cred, http, id, saved);
     const local = { percentage: pct, progress: ev.progress };
-    const { winner, target } = reconcile(ctx, id, remote, local);
     // A user may unlink or select a different upload while the GET is in flight.
     if (ctx) {
       const account = getAccount(ctx.db, ctx.userId, 'elevenreader');
+      const linked = getMatch(ctx.db, ctx.userId, 'elevenreader', ev.document);
       if (!account?.enabled || account.status !== 'ok' || decryptCredential(account).token !== cred.token ||
-          getMatch(ctx.db, ctx.userId, 'elevenreader', ev.document)?.external_id !== match.externalId) {
+          linked?.external_id !== id) {
         throw new ConnectorOperationError('ElevenReader link or book changed. Retry sync.', true);
       }
       const current = latestProgress(ctx.db, ctx.userId, ev.document);
       if (!current || readerKey(current) !== readerKey(local)) return { ok: true };
-      if (checkpoint(ctx, id) !== saved) throw new ConnectorOperationError('Position changed. Retry sync.', true);
+      if (linked.snapshot !== saved) throw new ConnectorOperationError('Position changed. Retry sync.', true);
     }
+    const { winner, target } = reconcile(ctx, id, remote, local);
     if (winner === 'remote') return { ok: true, note: 'Listening position changed. Sync this book to bring that place back.' };
     if (winner === 'reader') {
       await request(cred, http, remote.path, { last_listened_char_offset: target, marked_as_unread: false });

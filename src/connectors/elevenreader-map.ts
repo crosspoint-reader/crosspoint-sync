@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type { Node, Element } from '@xmldom/xmldom';
 import { parseHTML } from 'linkedom';
 import { epubBodies, loadEpubMap } from './bookfusion-epub.js';
@@ -38,9 +37,6 @@ function indexWords(html: string, length: number) {
   return { index, count: words.length };
 }
 
-// A short private import code can travel from a machine that has the EPUB
-// to the Sync host. Only direct, numbered chapter openings are represented.
-const prefix = (key: string) => createHash('sha256').update(key).digest().subarray(0, 6);
 const basePath = (chapter: number) => canon('/body/DocFragment[' + (chapter + 1) + ']/body');
 
 function opening(body: Element) {
@@ -52,49 +48,12 @@ function opening(body: Element) {
   if (key.length === windowSize) return { p: i + 1, key };
 }
 
-export async function chapterCode(epub: Buffer) {
-  const parts: Buffer[] = [];
-  for await (const { body, index } of epubBodies(epub)) {
-    const start = opening(body);
-    if (!start) continue;
-    const entry = Buffer.alloc(9);
-    entry.writeUInt16BE(index);
-    entry[2] = start.p;
-    prefix(start.key).copy(entry, 3);
-    parts.push(entry);
-  }
-  if (parts.length < 3) throw Error('Too few numbered chapters. Import the original EPUB instead.');
-  return 'chapters:' + Buffer.concat(parts).toString('base64url');
-}
-
-export function buildChapterMap(code: string, html: string, length: number, document: string): ReadingMap {
-  const data = Buffer.from(code.slice('chapters:'.length), 'base64url');
-  if (data.length < 27 || data.length % 9) throw Error('Invalid chapter code.');
-  const { index } = indexWords(html, length);
-  const hits = new Map<string, number>();
-  for (const [key, c] of index) {
-    const id = prefix(key).toString('hex');
-    hits.set(id, hits.has(id) ? -1 : c);
-  }
-  const rows: Row[] = [];
-  let previous = -1;
-  for (let i = 0; i < data.length; i += 9) {
-    const c = hits.get(data.toString('hex', i + 3, i + 9));
-    if (c === undefined || c <= previous) continue;
-    const path = basePath(data.readUInt16BE(i)) + '/p';
-    rows.push([path, [0, c]], [path + '[' + data[i + 2] + ']', [0, c]]);
-    previous = c;
-  }
-  if (rows.length / 2 < Math.max(3, data.length / 9 * 0.75)) throw Error('Chapter code does not match this upload.');
-  return { document, length, rows };
-}
-
 export async function buildReadingMap(epub: Buffer, html: string, length: number, document: string): Promise<ReadingMap> {
   const { index, count } = indexWords(html, length);
-  const candidates: [string, number, number, string?][] = [];
-  const seen = new Set<number>(), ambiguous = new Set<number>();
+  const candidates = new Map<number, [string, number, string?] | null>();
   let total = 0;
   for await (const { body, index: chapter } of epubBodies(epub)) {
+    const base = basePath(chapter);
     const starts: [string, number, number][] = [];
     let stream = '';
     function visit(parent: Node, path: string, depth: number) {
@@ -117,27 +76,26 @@ export async function buildReadingMap(epub: Buffer, html: string, length: number
         }
       }
     }
-    visit(body, basePath(chapter), 0);
+    visit(body, base, 0);
     // ElevenReader may omit the number and images that precede the prose.
     const start = opening(body);
     const first = start && index.get(start.key);
-    const p = basePath(chapter) + '/p';
+    const p = base + '/p';
     total += starts.length;
     for (const [path, offset, at] of starts) {
       const c = index.get(stream.slice(at, at + windowSize));
       if (c === undefined || c < 0) continue;
-      if (seen.has(c)) ambiguous.add(c);
-      seen.add(c);
       const openingPath = start && path.startsWith(p + '[' + start.p + ']/') && c === first ? p : undefined;
-      candidates.push([path, offset, c, openingPath]);
+      candidates.set(c, candidates.has(c) ? null : [path, offset, openingPath]);
     }
   }
   // An extract in the local front matter can repeat later prose, even if the
   // service omitted the extract. Discard both occurrences before ordering.
   const rows: Row[] = [];
   let last = -1, matched = 0;
-  for (const [path, offset, c, openingPath] of candidates) {
-    if (ambiguous.has(c) || c <= last) continue;
+  for (const [c, candidate] of candidates) {
+    if (!candidate || c <= last) continue;
+    const [path, offset, openingPath] = candidate;
     if (openingPath && !rows.at(-1)?.[0].startsWith(openingPath + '/')) {
       rows.push([openingPath, [0, c]]);
     }
@@ -179,8 +137,7 @@ export function wordPath(map: ReadingMap, offset: number) {
     if (pairs[1] > offset) continue;
     for (let i = pairs.length - 2; i >= 0; i -= 2) {
       if (pairs[i + 1] > offset) continue;
-      // A chapter code names the opening paragraph, even when playback
-      // stopped a few words into it. Never jump ahead to the next chapter.
+      // A sparse map may only name the opening paragraph. Never skip forward.
       if (offset - pairs[i + 1] > 60) return;
       return path.includes('/text()') ? path + '.' + pairs[i] : path;
     }

@@ -65,15 +65,16 @@ export async function pollConnector(
   function apply(ch: InboundChange, document: string, onStored?: () => void): number {
     const exact = ch.progress !== undefined;
     const current = latestProgress(db, userId, document);
-    // ElevenReader's word offsets have no timestamp, even with an EPUB map.
+    // ElevenReader already resolved both positions against its last shared offset.
     const byOffset = connectorId === 'elevenreader';
-    const dated = (exact && !byOffset) || connectorId === 'bookorbit';
+    const dated = exact || connectorId === 'bookorbit';
     const pct = exact || byOffset ? ch.percentage : ch.finished || ch.percentage >= 0.999 ? 1 : ch.percentage;
-    let updatedAt = dated ? Math.floor(ch.updatedAtMs / 1000) : nowSeconds();
-    if (byOffset && current) updatedAt = Math.max(updatedAt, current.updated_at + 1);
-    if (!dated && !byOffset && options.positionOnly) return 0; // can't be ordered against the queued push
-    // First contact reads from the start, so keep the usual "newer than ours" rule for undated changes.
-    if (!dated && !byOffset && options.firstContact && current && ch.updatedAtMs <= current.updated_at * 1000) return 0;
+    let updatedAt = byOffset ? Math.max(nowSeconds(), (current?.updated_at ?? 0) + 1)
+      : dated ? Math.floor(ch.updatedAtMs / 1000) : nowSeconds();
+    if (!dated && !byOffset) {
+      if (options.positionOnly) return 0; // can't be ordered against the queued push
+      if (options.firstContact && current && ch.updatedAtMs <= current.updated_at * 1000) return 0;
+    }
     if (dated && current && updatedAt <= current.updated_at) {
       // A book the service has already read further: its place wins, stamped newest for devices
       // to pick up, instead of a fresh device's page 1 overwriting it.

@@ -510,9 +510,7 @@ export function documentForExternal(
 }
 
 /** Canonical progress, using the same ordering as the KOSync endpoint. */
-export function latestProgress(db: DB, userId: number, document: string): {
-  percentage: number; progress: string; updated_at: number; device_id: string;
-} | null {
+export function latestProgress(db: DB, userId: number, document: string) {
   return db.prepare(
     'SELECT percentage, progress, updated_at, device_id FROM progress WHERE user_id = ? AND document = ? ORDER BY updated_at DESC, device_id LIMIT 1'
   ).get(userId, document) as { percentage: number; progress: string; updated_at: number; device_id: string } | undefined ?? null;

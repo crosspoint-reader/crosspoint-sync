@@ -51,7 +51,7 @@ function Appearance({ theme: [pref, setPref] }) {
 const HINTS = {
   hardcover: 'Syncs your reading progress and shelf status to Hardcover, and your highlights if you turn them on.',
   microblog: 'Keeps your Currently reading and Finished reading bookshelves in sync. Optional clipping sync publishes one post per book and updates its generated content on later syncs, replacing edits made on Micro.blog.',
-  elevenreader: 'Syncs forward and backward after the first sync. Unofficial integration.',
+  elevenreader: 'Syncs progress both ways.',
   readwise: 'Syncs your highlights to Readwise.',
   'readwise-reader': 'Syncs reading progress both ways for matched books, adds your clippings as highlights, and archives finished books. Clippings on a book that is not in Reader go to their own Readwise book. Does not import your Reader library or highlights.',
   kosync: 'Syncs your reading progress both ways with another KOReader-compatible (KOSync) server. For Calibre-Web, use your library URL ending in /kosync.',
@@ -314,6 +314,8 @@ export function LinkForm({ session, conn, onLinked }) {
     </button>
   )
   const help = TOKEN_HELP[conn.id]
+  const elevenReader = conn.id === 'elevenreader'
+  const tokenLabel = elevenReader ? 'Firebase refresh token' : undefined
   const tokenForm = (
     <form className="space-y-2">
       {help && (
@@ -321,20 +323,19 @@ export function LinkForm({ session, conn, onLinked }) {
           {help[0]}
         </button>
       )}
-      {conn.id === 'elevenreader' && (
+      {elevenReader && (
         <div className="space-y-2 rounded-xl bg-stone-100 p-3 text-sm text-stone-600">
           <p className="font-semibold text-stone-900">How to find your Firebase refresh token</p>
           <ol aria-label="ElevenReader setup steps" className="list-decimal space-y-1.5 pl-5 [overflow-wrap:anywhere]">
-            <li>On a computer, sign in to ElevenReader in Chrome.</li>
-            <li>On the ElevenReader tab, open the Chrome menu <strong>⋮ → More tools → Developer tools</strong>.</li>
+            <li>Sign in to ElevenReader in Chrome on a computer. Open <strong>⋮ → More tools → Developer tools</strong>.</li>
             <li>Go to <strong>Application → Local storage → https://elevenreader.io</strong>.</li>
             <li>Select the row starting with <code>firebase:authUser:</code> and expand <code>stsTokenManager</code> in the preview below.</li>
             <li>Copy only the <code>refreshToken</code> value without quotes. Paste it below and select <strong>Link ElevenReader</strong>.</li>
           </ol>
-          <p>This token grants account access. Only paste it on a server you trust. Never share it in messages or screenshots.</p>
+          <p>This unofficial integration uses a token that grants account access. Only paste it on a server you trust. Never share it in messages or screenshots.</p>
         </div>
       )}
-      <input className={`${field} font-mono`} type="password" aria-label={conn.id === 'elevenreader' ? 'Firebase refresh token' : 'Token'} placeholder={conn.id === 'elevenreader' ? 'Firebase refresh token' : 'Paste token'} value={v.token ?? ''} onChange={set('token')} autoComplete="off" />
+      <input className={`${field} font-mono`} type="password" aria-label={tokenLabel ?? 'Token'} placeholder={tokenLabel ?? 'Paste token'} value={v.token ?? ''} onChange={set('token')} autoComplete="off" />
       {submit(`Link ${conn.name}`, () => ({
         token: (v.token ?? '').trim().replace(/^Bearer\s+/i, ''),
       }))}
@@ -639,7 +640,7 @@ function Service({ session, conn, onChange, part }) {
             {conn.name}
             {conn.beta && <span className="rounded-full bg-stone-100 px-1.5 py-0.5 text-[0.6rem] font-medium text-stone-500">Beta</span>}
           </p>
-          <p className={`text-xs ${part || (conn.id === 'elevenreader' && !conn.linked) ? '' : 'truncate'} ${needsRelink ? 'text-red-700' : 'text-stone-500'}`}>
+          <p className={`text-xs ${part ? '' : 'truncate'} ${needsRelink ? 'text-red-700' : 'text-stone-500'}`}>
             {part ? READWISE[conn.id] : needsRelink ? 'Needs to be linked again' : conn.linked ? `Linked${conn.account ? ` as ${conn.account}` : ''}` : (HINTS[conn.id] ?? HINTS[conn.credential_kind] ?? 'Not linked')}
           </p>
         </div>

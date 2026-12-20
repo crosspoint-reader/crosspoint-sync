@@ -20,7 +20,7 @@ import { nextChangeSeq } from '../models/changes.js';
 import { reconcileCrossPaperClippings } from '../models/crosspaper-attribution.js';
 import { FINISHED_AT } from '../models/activity.js';
 import { fanOutHighlight, fanOutProgress, highlightFromRow, type ClippingHighlightRow } from '../connectors/fanout.js';
-import { documentMeta, seedSidecarMatches } from '../connectors/store.js';
+import { documentMeta, latestProgress, seedSidecarMatches } from '../connectors/store.js';
 import { scheduleMicroblogClippings } from '../connectors/microblog-clippings.js';
 import { getConnector } from '../connectors/registry.js';
 
@@ -431,30 +431,27 @@ function clientTime(value: unknown): number {
 export function writeDeviceProgress(db: DB, record: ProgressUpsert): { document: string; stored: boolean } {
   const clientDocument = record.document;
   record.document = adoptFilenameTwin(db, record.userId, clientDocument, record.metadata?.filename ?? null, record.updatedAt);
-  const current = db
-    .prepare(
-      `SELECT percentage, progress, device_id, updated_at FROM progress WHERE user_id = ? AND document = ?
-       ORDER BY updated_at DESC, device_id LIMIT 1`
-    )
-    .get(record.userId, record.document) as { percentage: number; progress: string; device_id: string; updated_at: number } | undefined;
+  const current = latestProgress(db, record.userId, record.document);
   if (current) {
     const behind = isBehind(record, current) && !isReread(current, record.deviceId);
     const listening = current.device_id === 'elevenreader';
     const sameDevice = current.device_id === record.deviceId;
-    const paired = (behind || listening || (sameDevice && current.updated_at > record.updatedAt)) && db.prepare(`SELECT 1 FROM connector_matches m
-      JOIN connector_accounts a USING(user_id,connector_id) WHERE m.user_id=? AND m.document=?
-      AND m.connector_id='elevenreader' AND m.external_id IS NOT NULL AND m.snapshot IS NOT NULL
-      AND a.enabled=1 AND a.status='ok'`).get(record.userId, record.document);
+    // A cover and a nested location in the same chapter may not be orderable by XPath.
+    const cover = record.percentage === 0 && current.percentage > 0;
+    const needsCheck = behind || cover || listening || (sameDevice && current.updated_at > record.updatedAt);
+    const paired = needsCheck && db.prepare(`SELECT 1 FROM connector_matches m
+      JOIN connector_accounts a USING(user_id, connector_id) WHERE m.user_id = ? AND m.document = ?
+      AND m.connector_id = 'elevenreader' AND m.external_id IS NOT NULL AND m.snapshot IS NOT NULL
+      AND a.enabled = 1 AND a.status = 'ok'`).get(record.userId, record.document);
+    // After listening, ignore a replay of this device's old position. A new
+    // device opening at the cover cannot rewind the book.
     const prior = paired && listening && db.prepare(`SELECT percentage, progress FROM progress
-      WHERE user_id=? AND document=? AND device_id=?`).get(record.userId, record.document, record.deviceId);
-    // Opening a new reader at the cover, or replaying its old position after
-    // a listening move, is not a new reading position.
-    if ((behind && !(paired && (sameDevice || prior))) ||
-        (prior && prior.percentage === record.percentage && prior.progress === record.progress)) {
-      return { document: clientDocument, stored: false };
-    }
-    // A pull may have won a same-second race by advancing the clock. Keep
-    // subsequent writes from this reader above that listening row too.
+      WHERE user_id = ? AND document = ? AND device_id = ?`).get(record.userId, record.document, record.deviceId);
+    const replay = prior && prior.percentage === record.percentage && prior.progress === record.progress;
+    const rewind = behind || (paired && cover);
+    const canRewind = paired && (sameDevice || prior);
+    if (replay || (rewind && !canRewind)) return { document: clientDocument, stored: false };
+    // Preserve ordering when a listening update advanced the clock in the same second.
     if (paired) record.updatedAt = Math.max(record.updatedAt, current.updated_at + (listening ? 1 : 0));
   }
   upsertProgress(db, record);

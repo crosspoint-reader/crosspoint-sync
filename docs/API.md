@@ -975,86 +975,33 @@ service before storing; returns `400` if rejected. `{"id": "hardcover", "linked"
 
 #### ElevenReader (beta)
 
-Only link a trusted server over HTTPS. This unofficial connector uses the
-ElevenReader web session, which can grant full account access. In a desktop
-browser signed in to [ElevenReader](https://elevenreader.io/), inspect your own
-site storage under Application → Local Storage. In the Firebase auth record
-(`firebase:authUser:…`), use only `stsTokenManager.refreshToken`. Never share it
-or put it in logs. The standard token form sends
-`PUT /api/v1/connectors/elevenreader` with `{"credential":{"token":"<refresh token>"}}`.
-The server exchanges it with Firebase, validates the library, and stores the
-credential encrypted. Relink if the session expires. Unlink before changing
-accounts to clear previous matches.
+Use the link form in Settings or send `{"credential":{"token":"<Firebase refresh token>"}}`
+to `PUT /api/v1/connectors/elevenreader`. This unofficial integration uses your
+ElevenReader web session. The token grants account access. Use HTTPS on a
+trusted server, keep the token out of logs and unlink before switching accounts.
 
-Sync a copy of the book from a reader. Open **Connected services** on that book,
-search by title, author or read ID, and select the correct upload. A device can
-also send `metadata.elevenreader_id` (e.g. `u:abc123`). **Sync now** on the
-service checks matched books and queues eligible local books for matching and
-delivery. Automatic matching requires a unique normalized title with compatible
-author information. No book files, audio, highlights or listening history are
-transferred.
+Choose **Sync now** to match existing books by title and author. For duplicate
+uploads, pick the right read ID under **Connected services** on the book.
+A reader can also supply `metadata.elevenreader_id`.
 
-Reader progress requests and hourly checks pull matched positions. A per-book
-**Sync now** pulls before queueing outbound progress. Run it once after
-upgrading while the reader and ElevenReader are at the same place. Each
-matched book remembers the last synchronized listening offset, book length
-and a fingerprint of the corresponding reader position. A move on either
-side then syncs in either direction, including an explicit return to zero.
-A missing offset alone cannot reset the book. A new `completed_at_unix`
-marks the book complete. A later offset change with the same completion
-time counts as a reread.
+The server checks matched books hourly and when a reader requests progress.
+On first sync or if both sides moved, the further position wins. Otherwise a
+move on either side syncs in either direction. A new device opening at the cover
+cannot reset the book. ElevenReader has no reliable position timestamp, so avoid
+simultaneous playback and sync.
 
-On first sync, after a rematch or change in book length, and when both sides
-have moved, the further position wins. ElevenReader has no reliable position
-timestamp. Comparison uses the EPUB map when available and otherwise the
-fraction `last_listened_char_offset / char_count`. The preflight read and write
-are separate requests, so avoid simultaneous playback and sync.
+**Optional EPUB alignment.** To match words instead of estimating the page
+from the listening percentage, run this once with the same EPUB on the server,
+using its `DATABASE_PATH` and `TOKEN_ENC_KEY` environment settings.
 
-For these matched books, KOSync accepts a rewind from the active reader or
-a known reader resuming after ElevenReader. A new device opening at the cover
-cannot reset the book. An unchanged replay of a device's previous position
-after listening is ignored. Stock KOReader may need a previously sampled
-XPath to open a percentage-only position.
-
-**Optional local EPUB alignment for Readest and KOReader**
-
-Readest sends a page fraction and an EPUB XPointer. The fraction alone can
-skip several paragraphs when the book is resumed in ElevenReader. On the native
-Ubuntu server, match the book first, then copy the same EPUB to a private
-location outside the web root. Run the following in the guest as root, replacing
-the username and filename as needed.
-
-```bash
-cd /opt/crosspoint-sync
-./node --env-file=/etc/crosspoint-sync.env dist/elevenreader-map.js crosspoint /root/book.epub
+```sh
+node dist/elevenreader-map.js USERNAME BOOK.epub [DOCUMENT]
 ```
 
-If several books are matched, append the document ID shown next to the correct
-title. The command reads the local EPUB and requests the processed text from
-ElevenReader once via `/simple-html?make_pageable=false`. It never uploads the
-EPUB or changes either reading position. It compares unique sequences of letters
-and digits, then saves only the document ID, length, structural paths and numeric
-word offsets in the existing EPUB map cache. The local copy can be removed after
-import. Unlinking the service clears its maps.
-
-For numbered chapters, you can instead run
-`node dist/elevenreader-map.js --chapter-code book.epub` on a machine with
-the compiled app and the EPUB. Pass the resulting `chapters:…` string in place
-of the file on the server. It contains spine and paragraph indices and short
-fingerprints of opening text. Treat it as private, since it can identify a book.
-This smaller map only aligns recognized chapter openings and cannot replace a
-full word map. When playback stops up to 60 characters into a recognized
-opening, the reader resumes at the first prose paragraph. The listening
-offset stays intact. A position before the opening never snaps forward to it.
-Missing or ambiguous openings are skipped. The command rejects a code if
-fewer than three or fewer than 75% of the openings match.
-
-The output compares the current listening offset, the percentage estimate and
-the mapped reader offset. Importing a map alone does not move playback.
-If an earlier sync overshot, resume at the intended place and sync again.
-Unmapped locations, changed document IDs and changed text lengths retain the
-percentage fallback.
-Rerun the import if you replace the edition.
+If several books are matched, the command lists their document IDs. It compares
+the local EPUB with ElevenReader's processed text without uploading the file
+or changing progress. The saved map contains only paths, offsets, document ID
+and length. Reimport it if you change editions.
 
 Protocol references for this independent implementation are
 [MIt9/mcp-elevenreader](https://github.com/MIt9/mcp-elevenreader/blob/38a5c5e074e4b6da6f3e852c6c45d572b6ea6c40/src/mcp_elevenreader/server.py)

@@ -6,7 +6,7 @@ import { decryptCredential, getAccount, getMatch, latestPercentage, saveMatch } 
 import type { HttpTransport } from '../src/connectors/types.js';
 import { resetEncryptionKeyCache } from '../src/crypto/secrets.js';
 import { saveEpubMap } from '../src/connectors/bookfusion-epub.js';
-import { buildReadingMap, wordOffset, wordPath, buildChapterMap, chapterCode } from '../src/connectors/elevenreader-map.js';
+import { buildReadingMap, wordOffset, wordPath, type ReadingMap } from '../src/connectors/elevenreader-map.js';
 import { archive, DOC, makeTestApp, registerUser } from './helpers.js';
 
 beforeEach(() => { process.env.TOKEN_ENC_KEY = 'c'.repeat(64); resetEncryptionKeyCache(); });
@@ -77,11 +77,11 @@ async function setup(offset: number, manual = true) {
 const start = '/body/DocFragment[2]/body/p[1]';
 // Synthetic nine-codepoint words keep the XPointer positions deterministic.
 const story = Array.from({ length: 40 }, (_, i) => 'testÁ' + String(i).padStart(4, '0')).join(' ');
-const makeBook = (front: string) => archive({
+const makeBook = (front: string, last = '<p>😀 ' + story + '</p>') => archive({
   'META-INF/container.xml': '<container><rootfiles><rootfile full-path="package.opf"/></rootfiles></container>',
   'package.opf': '<package><manifest><item id="a" href="first.xhtml"/><item id="b" href="last.xhtml"/></manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>',
   'first.xhtml': '<html><body><p>' + front + '</p></body></html>',
-  'last.xhtml': '<html><body><p>😀 ' + story + '</p></body></html>',
+  'last.xhtml': '<html><body>' + last + '</body></html>',
 });
 const localBook = makeBook('Cover');
 const html = '<div><p>' + story.split(' ').map((w, i) => `<span c="${5000 + i * 18}">${w}</span>`).join('') + '</p></div>';
@@ -160,35 +160,23 @@ it('refuses unrelated text and ambiguous or broken offsets', async () => {
   await expect(buildReadingMap(localBook, html + html.replaceAll('c="5', 'c="6'), 10000, DOC)).rejects.toThrow();
 });
 
-it('matches numbered chapter openings past images, empty paragraphs, inline tags and soft hyphens', async () => {
-  const chapters = ['Alpha', 'Delta', 'Gamma', 'Theta'];
-  const epub = archive({
-    'META-INF/container.xml': '<container><rootfiles><rootfile full-path="package.opf"/></rootfiles></container>',
-    'package.opf': '<package><manifest>' + chapters.map(id => `<item id="${id}" href="${id}.xhtml"/>`).join('')
-      + '</manifest><spine>' + chapters.map(id => `<itemref idref="${id}"/>`).join('') + '</spine></package>',
-    ...Object.fromEntries(chapters.map((id, i) => [id + '.xhtml',
-      `<html><body><p>${i+1}</p><p><img src="a.png"/></p><p/><p><i>${id}</i> ${story.replace(/(\p{L})(?=\p{L})/gu, '$1\u00ad')}</p></body></html>`])),
-  });
-  const source = chapters.map((id, i) => ('— ' + id + ' ' + story).split(' ')
-    .map((w, j) => `<span c="${i * 1000 + j * 20}">${w}</span>`).join('')).join('');
-  const code = await chapterCode(epub);
-  expect(code).not.toContain('Alpha');
-  const map = buildChapterMap(code, source, 5000, DOC);
-  expect(wordOffset(map, start)).toBe(1020);
-  expect(wordOffset(map, '/body/DocFragment[2]/body/p[4]')).toBe(1020);
+it('maps the chapter number to the first prose after images and empty paragraphs', async () => {
+  const opening = '<p>2</p><p><img src="a.png"/></p><p/><p><i>Alpha</i> ' + story.replace(/(\p{L})(?=\p{L})/gu, '$1\u00ad') + '</p>';
+  const epub = makeBook('Cover', opening);
+  const source = html.replace('<p>', '<p><span c="4900">Alpha</span>');
+  const map = await buildReadingMap(epub, source, 10000, DOC);
+  expect(wordOffset(map, start)).toBe(4900);
   expect(wordOffset(map, '/body/DocFragment[2]/body/p[5]')).toBeUndefined();
-  expect(wordPath(map, 1020)).toBe('/body/DocFragment[2]/body/p[4]');
-  expect(wordPath(map, 1019)).toBeUndefined();
-  expect(wordPath(map, 1054)).toBe('/body/DocFragment[2]/body/p[4]');
-  expect(wordPath(map, 1080)).toBe('/body/DocFragment[2]/body/p[4]');
-  expect(wordPath(map, 1081)).toBeUndefined();
-  expect(() => buildChapterMap(code, html, 10000, DOC)).toThrow();
+  expect(wordPath(map, 4900)).toBe('/body/DocFragment[2]/body/p[4]/i/text().0');
 });
 
 it.each(['fresh', 'percentage', 'previous page'])('resumes at the opening without rewinding audio (%s)', async cached => {
   const f = await setup(4034);
   const body = '/body/DocFragment[2]/body/p';
-  const map = { document: DOC, length: 10000, rows: [[body, [0, 4000]], [body + '[6]', [0, 4000]]] };
+  const map: ReadingMap = { document: DOC, length: 10000, rows: [[body, [0, 4000]], [body + '[6]', [0, 4000]]] };
+  expect(wordPath(map, 3999)).toBeUndefined();
+  expect(wordPath(map, 4060)).toBe(body + '[6]');
+  expect(wordPath(map, 4061)).toBeUndefined();
   const previous = '/body/DocFragment[1]/body/p[1]';
   if (cached !== 'percentage') await f.put(cached === 'fresh' ? 0.1 : 0.4, previous, 'readest-1');
   if (cached !== 'fresh') {
@@ -218,6 +206,16 @@ it('falls back to percentages on missing paths or changed uploads', async () => 
   await f.put(0.5, start);
   await f.drain();
   expect(f.state.read.last_listened_char_offset).toBe(10000);
+});
+
+it('serves the ElevenReader icon', async () => {
+  const { app } = makeTestApp();
+  const res = await app.request('/icons/elevenreader.png');
+  expect(res.status).toBe(200);
+  expect(res.headers.get('content-type')).toBe('image/png');
+  const png = Buffer.from(await res.arrayBuffer());
+  expect(png.subarray(1, 4).toString()).toBe('PNG');
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([128, 128]);
 });
 
 it('links encrypted, rotates the token after a 401 and never returns either secret', async () => {
@@ -440,6 +438,15 @@ it.each([3200, 0])('accepts a listening rewind to %s once and ignores a stale re
   await f.put(0.25);
   await f.drain();
   expect(f.state.read.last_listened_char_offset).toBe(2500);
+});
+
+it('ignores a new device at zero even if its path contains the mapped listening position', async () => {
+  const f = await mapped(5018);
+  expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(1);
+  await f.put(0, '/body/DocFragment[2]/body', 'new-reader');
+  await f.drain();
+  expect(f.patches).toEqual([]);
+  expect(latestPercentage(f.db, f.id, DOC)).toBe(0.5018);
 });
 
 it('ignores a new device on the cover and unrelated books', async () => {
