@@ -2,6 +2,7 @@
 # Fresh Ubuntu 26.04 installation behind an HTTPS reverse proxy.
 # Run in the target guest as root: bash install-native.sh GUEST_IPV4 PROXY_IPV4
 # Refresh only the web UI of this installation: bash install-native.sh --update-web
+# Refresh server code with unchanged dependencies and schema: bash install-native.sh --update-server
 # Forward the entire HTTPS host to http://GUEST_IPV4:8080, preserving Host
 # and setting X-Forwarded-Proto. Back up the database and env file together.
 set -euo pipefail
@@ -17,11 +18,13 @@ ipv4() {
 mode=install
 if [[ $# == 1 && $1 == --update-web ]]; then
   mode=web
+elif [[ $# == 1 && $1 == --update-server ]]; then
+  mode=server
 elif [[ $# == 2 ]] && ipv4 "$1" && ipv4 "$2" && [[ $1 != "$2" ]]; then
   guest=$1
   proxy=$2
 else
-  fail 'Usage: bash install-native.sh GUEST_IPV4 PROXY_IPV4 | --update-web'
+  fail 'Usage: bash install-native.sh GUEST_IPV4 PROXY_IPV4 | --update-web | --update-server'
 fi
 [[ $EUID == 0 && -d /run/systemd/system ]] || fail 'Run as root inside a systemd guest.'
 # shellcheck source=/dev/null
@@ -35,15 +38,15 @@ state=/var/lib/$service
 config=/etc/$service.env
 units=/etc/systemd/system
 
-revision=2b2e6897881bb7befb93e538ad80749497d1701c
-source_sha=ec08df7f81b9f76207c2e6cf3df1def665073e5ab3c87f51792807c1b0c104a4
+revision=da7888e6f88c4d4bc470ac826aa9bcc590be48bf
+source_sha=cca2a74117fe53e3b99a3bc54f9faa2d6f81740cfdd17a14caa8c4c0a26585c4
 version=v24.24.0
 case $(dpkg --print-architecture) in
   amd64) arch=x64; node_sha=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17 ;;
   arm64) arch=arm64; node_sha=1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31 ;;
   *) fail 'Supported architectures: amd64, arm64' ;;
 esac
-if [[ $mode == web ]]; then
+if [[ $mode != install ]]; then
   [[ -f $config && -x $dest/node && -s $dest/web/index.html && ! -L $dest/web ]] ||
     fail 'Expected an existing native CrossPoint Sync installation.'
 else
@@ -85,16 +88,51 @@ cd "$HOME"
 mkdir source
 tar -xzf ../source.tgz --strip-components=1 -C source
 cd source
-if [[ $MODE == install ]]; then
+if [[ $MODE != web ]]; then
   npm ci --ignore-scripts --no-audit --no-fund
   npm run build
   npm prune --omit=dev --ignore-scripts --no-audit --no-fund
+  if [[ $MODE == server ]]; then
+    test -s dist/index.js
+    test -s dist/elevenreader-map.js
+    exit 0
+  fi
 fi
 npm ci --prefix app --no-audit --no-fund
 npm run build --prefix app
 test -s app/dist/index.html
 test -s assets/icons/elevenreader.png
 BUILD
+
+base=http://127.0.0.1:8081
+check() { curl --noproxy '*' -fsS --max-time 5 "$@"; }
+healthy() {
+  check --retry 15 --retry-delay 1 --retry-connrefused "$base/healthz" 2>/dev/null | grep -Fq '"status":"ok"'
+}
+
+if [[ $mode == server ]]; then
+  [[ -s $dest/dist/index.js && ! -L $dest/dist ]] || fail 'Missing native server build.'
+  if ! cmp -s build/source/package.json "$dest/package.json" ||
+     ! cmp -s build/source/node_modules/.package-lock.json "$dest/node_modules/.package-lock.json" ||
+     ! diff -qr build/source/migrations "$dest/migrations"; then
+    fail 'Server-only updates require identical package metadata and migrations.'
+  fi
+  if ! systemctl is-active --quiet "$service" || ! healthy; then
+    fail 'The current server must be running.'
+  fi
+  previous=$(mktemp -d "$dest/server-backup.XXXXXXXX")
+  mv build/source/dist "$previous/dist"
+  chown -Rh root:root "$previous/dist"
+  chmod -R u=rwX,go=rX "$previous/dist"
+  mv --exchange -T "$previous/dist" "$dest/dist"
+  if ! systemctl restart "$service" || ! healthy; then
+    mv --exchange -T "$previous/dist" "$dest/dist"
+    systemctl restart "$service"
+    fail 'Update failed. Restored the previous server code.'
+  fi
+  echo "Server updated. Previous code: $previous/dist"
+  exit 0
+fi
 
 if [[ $mode == web ]]; then
   # Publish the entire Vite bundle at once, keeping the previous UI for rollback.
@@ -206,9 +244,7 @@ UNIT
 
 systemctl daemon-reload
 systemctl enable --now "$service"
-base=http://127.0.0.1:8081
-check() { curl --noproxy '*' -fsS --max-time 5 "$@"; }
-if ! check --retry 15 --retry-delay 1 --retry-connrefused "$base/healthz" 2>/dev/null | grep -Fq '"status":"ok"'; then
+if ! healthy; then
   fail "Startup failed. Inspect journalctl -u $service"
 fi
 check "$base/app/" | cmp - "$dest/web/index.html"
