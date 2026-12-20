@@ -436,9 +436,8 @@ export function writeDeviceProgress(db: DB, record: ProgressUpsert): { document:
     const behind = isBehind(record, current) && !isReread(current, record.deviceId);
     const listening = current.device_id === 'elevenreader';
     const sameDevice = current.device_id === record.deviceId;
-    // A cover and a nested location in the same chapter may not be orderable by XPath.
-    const cover = record.percentage === 0 && current.percentage > 0;
-    const needsCheck = behind || cover || listening || (sameDevice && current.updated_at > record.updatedAt);
+    const lower = record.percentage < current.percentage;
+    const needsCheck = behind || lower || listening || (sameDevice && current.updated_at > record.updatedAt);
     const paired = needsCheck && db.prepare(`SELECT 1 FROM connector_matches m
       JOIN connector_accounts a USING(user_id, connector_id) WHERE m.user_id = ? AND m.document = ?
       AND m.connector_id = 'elevenreader' AND m.external_id IS NOT NULL AND m.snapshot IS NOT NULL
@@ -448,8 +447,11 @@ export function writeDeviceProgress(db: DB, record: ProgressUpsert): { document:
     const prior = paired && listening && db.prepare(`SELECT percentage, progress FROM progress
       WHERE user_id = ? AND document = ? AND device_id = ?`).get(record.userId, record.document, record.deviceId);
     const replay = prior && prior.percentage === record.percentage && prior.progress === record.progress;
-    const rewind = behind || (paired && cover);
+    // A new reader can open a little past zero. A lower percentage is safe
+    // only when its path is demonstrably later in the book.
     const canRewind = paired && (sameDevice || prior);
+    const rewind = behind || (paired && lower && (record.percentage === 0 ||
+      (compareXPointers(record.progress, current.progress) ?? 0) <= 0));
     if (replay || (rewind && !canRewind)) return { document: clientDocument, stored: false };
     // Preserve ordering when a listening update advanced the clock in the same second.
     if (paired) record.updatedAt = Math.max(record.updatedAt, current.updated_at + (listening ? 1 : 0));

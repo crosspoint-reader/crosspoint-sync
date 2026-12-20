@@ -59,10 +59,9 @@ export async function bookFusionEpub(
 }
 
 /** Unzip just the text entries; images, fonts, and media are skipped without inflating. */
-async function textEntries(bytes: Buffer, maxBytes = Infinity): Promise<TextEpub> {
+async function textEntries(bytes: Buffer): Promise<TextEpub> {
   const zip = await fromBufferPromise(bytes, { lazyEntries: true, strictFileNames: true });
   const book: TextEpub = new Map();
-  let total = 0;
   const seen = new Set<string>();
   try {
     for await (const entry of zip.eachEntry()) {
@@ -75,8 +74,6 @@ async function textEntries(bytes: Buffer, maxBytes = Infinity): Promise<TextEpub
       let size = 0;
       for await (const chunk of await zip.openReadStreamPromise(entry)) {
         size += chunk.length;
-        total += chunk.length;
-        if (total > maxBytes) invalid('EPUB text is too large');
         if (size > MAX_XML) invalid('EPUB XML exceeds 1 MiB');
         chunks.push(chunk);
       }
@@ -214,8 +211,7 @@ export function loadEpubMap(ctx: EpubMapContext, connectorId: string, externalId
 /** Store a redacted map, pruning maps whose book is no longer matched or long unused. */
 export function saveEpubMap(ctx: EpubMapContext, connectorId: string, externalId: string, map: TextEpub): void {
   const now = Math.floor(Date.now() / 1000);
-  // Locally imported ElevenReader maps cannot be downloaded again.
-  ctx.db.prepare(`DELETE FROM epub_maps WHERE (used_at < ? AND connector_id <> 'elevenreader') OR NOT EXISTS (
+  ctx.db.prepare(`DELETE FROM epub_maps WHERE used_at < ? OR NOT EXISTS (
     SELECT 1 FROM connector_matches m WHERE m.user_id = epub_maps.user_id
       AND m.connector_id = epub_maps.connector_id AND m.external_id = epub_maps.external_id)`)
     .run(now - MAP_UNUSED_DAYS * 86400);
@@ -263,7 +259,12 @@ interface Chapter {
   sizes: number[];
 }
 
-function spineFiles(book: TextEpub) {
+async function withChapter<T>(
+  epub: Epub,
+  select: (opf: Element, spine: Element, items: Element[]) => number,
+  resolve: (chapter: Chapter) => T
+): Promise<T> {
+  const book = epub instanceof Map ? epub : await textEntries(epub);
   const read = (path: string): Buffer => {
     const data = book.get(path);
     if (data === null) invalid('EPUB XML exceeds 1 MiB');
@@ -277,6 +278,8 @@ function spineFiles(book: TextEpub) {
   const opf = xml(read(opfPath));
   const spine = child(opf, 'spine');
   const spineItems = elements(spine).filter(e => e.localName === 'itemref');
+  const index = select(opf, spine, spineItems);
+  if (!Number.isSafeInteger(index) || index < 0 || index >= spineItems.length) invalid('chapter out of range');
   const manifest = new Map(elements(child(opf, 'manifest')).filter(e => e.localName === 'item')
     .map(e => [e.getAttribute('id'), e.getAttribute('href')]));
   const paths = spineItems.map(e => {
@@ -285,31 +288,6 @@ function spineFiles(book: TextEpub) {
       return href && posix.join(posix.dirname(opfPath), decodeURIComponent(href.split('#')[0]));
     } catch { return null; } // a malformed path only matters for its own chapter
   });
-  return { opf, spine, spineItems, paths, read };
-}
-
-/** Iterate the source XHTML once, keeping the original DocFragment numbers. */
-export async function* epubBodies(bytes: Buffer) {
-  const { paths, read } = spineFiles(await textEntries(bytes, MAX_CACHE));
-  let remaining = MAX_CACHE;
-  for (const [index, path] of paths.entries()) {
-    if (!path || !/\.x?html?$/i.test(path)) continue;
-    const data = read(path);
-    remaining -= data.length;
-    if (remaining < 0) invalid('EPUB spine too large');
-    yield { index, body: child(xml(data, true), 'body') };
-  }
-}
-
-async function withChapter<T>(
-  epub: Epub,
-  select: (opf: Element, spine: Element, items: Element[]) => number,
-  resolve: (chapter: Chapter) => T
-): Promise<T> {
-  const book = epub instanceof Map ? epub : await textEntries(epub);
-  const { opf, spine, spineItems, paths, read } = spineFiles(book);
-  const index = select(opf, spine, spineItems);
-  if (!Number.isSafeInteger(index) || index < 0 || index >= spineItems.length) invalid('chapter out of range');
   const html = xml(read(paths[index] || invalid('spine item missing from manifest')), true);
   const body = child(html, 'body');
   const original = JSON.parse(book.get(SIZES)?.toString() ?? '{}') as Record<string, number>;
