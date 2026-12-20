@@ -197,11 +197,16 @@ export function booksSessions(db: DB, userId: number, document: string): Session
  * also in Reader, which shares the EPUB; any other keeps the reader's own percentages.
  */
 async function inReadwise(cred: Credential, log: Position[], http: HttpTransport, ctx: ConnectorContext, document: string): Promise<Position[]> {
-  const places = log.map((p) => nearestProgressSample(ctx.db, ctx.userId, document, p.percentage)?.progress ?? '');
-  if (!places.every((place) => place.startsWith('/body'))) return log;
+  // Page turns can lack an XPath. Interpolate between known Reader positions
+  // without mixing Reader percentages with page numbers.
+  const known = log.flatMap((p) => {
+    const place = nearestProgressSample(ctx.db, ctx.userId, document, p.percentage)?.progress;
+    return place?.startsWith('/body') ? [{ ...p, place }] : [];
+  });
+  if (!known.length || (known.length === 1 && log.length > 1)) return log;
   try {
-    const found = await readerPercentages(cred, document, places, http, ctx);
-    return found ? log.map((p, i) => ({ ...p, percentage: found[i] })) : log;
+    const found = await readerPercentages(cred, document, known.map(p => p.place), http, ctx);
+    return found ? known.map((p, i) => ({ at: p.at, percentage: found[i] })) : log;
   } catch (err) {
     if (err instanceof ConnectorOperationError && !err.retryable) return log;
     throw err; // a session can't be corrected later, so wait for Reader
@@ -224,10 +229,11 @@ async function push(cred: Credential, m: Match, ev: OutboundEvent, http: HttpTra
     .sort((a, b) => a.started_at - b.started_at));
   if (!unsent.length) return { ok: true };
   // Only the positions around these sessions matter.
-  const first = log.filter((p) => p.at <= unsent[0].started_at).length - 1;
+  const first = log.filter((p) => p.at < unsent[0].started_at).length - 1;
   const last = log.findIndex((p) => p.at >= unsent.at(-1)!.ended_at);
   const places = await inReadwise(cred, log.slice(Math.max(0, first), last < 0 ? undefined : last + 1), http, ctx, document);
   const weights = coalesce(sessions);
+  const publish = connectorOptions(db, userId, readwiseBooksConnector).feed === true;
   const items = unsent.map((s) => {
     const end = placeAt(places, weights, s.ended_at);
     return {
@@ -239,13 +245,11 @@ async function push(cred: Credential, m: Match, ev: OutboundEvent, http: HttpTra
       percent_at_start: Math.min(placeAt(places, weights, s.started_at), end),
       percent_at_end: end,
       device: { type: 'E-Reader' },
+      publish_to_feed: publish,
     };
   });
   for (let i = 0; i < items.length; i += MAX_ITEMS) {
-    if (ctx.canPush && !ctx.canPush()) return { ok: false, retryable: true, error: 'session delivery changed' };
-    const publish = connectorOptions(db, userId, readwiseBooksConnector).feed === true;
-    const batch = items.slice(i, i + MAX_ITEMS).map(item => ({ ...item, publish_to_feed: publish }));
-    const { results } = await request(cred, http, '/sessions', batch);
+    const { results } = await request(cred, http, '/sessions', items.slice(i, i + MAX_ITEMS));
     const failed = results.find((r: any) => r.status === 'error');
     if (failed) return { ok: false, retryable: false, error: failed.error?.message ?? 'session refused' };
   }

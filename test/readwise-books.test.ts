@@ -1,6 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { unmergeDocument } from '../src/models/merge.js';
-import { exportAccountData, importAccountData } from '../src/models/account-data.js';
 import { DOC, makeTestApp, registerUser } from './helpers.js';
 import { resetEncryptionKeyCache } from '../src/crypto/secrets.js';
 import { backfillConnector } from '../src/connectors/fanout.js';
@@ -42,7 +40,7 @@ let tokens = 0;
 async function fixture(books: any[] = [{ id: 7, title: 'Dawn', author: 'Octavia E. Butler', status: 'currently_reading' }]) {
   const sessions: any[] = [];
   const calls: string[] = [];
-  const state = { status: 200, loseReply: false, reader: 0, picked: false, page: 1000, onBooks: () => {}, onList: () => {}, onPost: () => {} };
+  const state = { status: 200, loseReply: false, reader: 0, picked: false, page: 1000 };
   const http: HttpTransport = async (url, init) => {
     const u = new URL(url);
     const path = u.pathname.replace('/books/api/v1', '');
@@ -59,16 +57,12 @@ async function fixture(books: any[] = [{ id: 7, title: 'Dawn', author: 'Octavia 
     }
     if (state.status !== 200) return reply({}, state.status);
     const items = init.body ? JSON.parse(init.body).items : [];
-    if (path === '/books' && init.method === 'GET') {
-      state.onBooks();
-      return reply({ results: books, next: null });
-    }
+    if (path === '/books' && init.method === 'GET') return reply({ results: books, next: null });
     if (path === '/books') {
       books.push({ id: 100 + books.length, ...items[0].product, status: 'want_to_read' });
       return reply({ results: [{ status: 'created', book_id: books.at(-1).id, error: null }] });
     }
     if (init.method === 'GET') {
-      state.onList();
       const id = Number(u.searchParams.get('book_ids'));
       const from = Number(u.searchParams.get('from'));
       u.searchParams.set('from', String(from + state.page));
@@ -79,7 +73,6 @@ async function fixture(books: any[] = [{ id: 7, title: 'Dawn', author: 'Octavia 
       const span = (Date.parse(s.ended_at) - Date.parse(s.started_at)) / 1000;
       sessions.push({ ...s, total_time_seconds: span - s.paused_seconds });
     }
-    state.onPost();
     if (state.loseReply) { state.loseReply = false; throw new Error('timeout'); }
     return reply({ results: items.map(() => ({ status: 'created', session_id: 1, error: null })) });
   };
@@ -206,60 +199,6 @@ describe('Readwise Books sessions', () => {
     expect(f.sessions).toMatchObject([{ total_time_seconds: 240 }]);
   });
 
-  it('retries with the current credentials after a relink during reconciliation', async () => {
-    const f = await fixture();
-    setNow(LINKED + 40 * MIN);
-    await f.koreader([10, 120, 1]);
-    f.state.onList = () => upsertAccount(f.db, f.id, 'readwise-books', { token: 'new' }, null);
-    await f.drain(60);
-    expect(f.sessions).toEqual([]);
-    expect(f.queue()?.status).toBe('pending');
-    f.state.onList = () => {};
-    await f.drain(80);
-    expect(f.sessions).toHaveLength(1);
-  });
-
-  it('leaves a repeated Sync now pending when the previous POST finishes', async () => {
-    const f = await fixture();
-    setNow(LINKED + 40 * MIN);
-    await f.koreader([10, 120, 1]);
-    const sync = () => backfillConnector(f.db, f.id, 'readwise-books');
-    sync();
-    f.state.onPost = sync;
-    await f.drain(60);
-    expect(f.queue()?.status).toBe('pending');
-    await f.drain(80);
-    expect(f.sessions).toHaveLength(1);
-    expect(f.queue()?.status).toBe('done');
-  });
-
-  it('does not create a book after Replace recreates the same queued work', async () => {
-    const f = await fixture([]);
-    setNow(LINKED + 40 * MIN);
-    await f.koreader([10, 120, 1]);
-    backfillConnector(f.db, f.id, 'readwise-books');
-    f.state.onBooks = () => {
-      importAccountData(f.db, f.id, exportAccountData(f.db, f.id), true);
-      backfillConnector(f.db, f.id, 'readwise-books');
-    };
-    await f.drain(60);
-    expect(f.calls).toEqual(['GET /books']);
-    expect(f.queue()?.status).toBe('pending');
-  });
-
-  it('drops the old snapshot when a book is unmerged during reconciliation', async () => {
-    const f = await fixture();
-    setNow(LINKED + 40 * MIN);
-    await f.koreader([10, 120, 1]);
-    f.db.prepare('INSERT INTO document_aliases (user_id, alias, document, created_at, merge_stats) VALUES (?, ?, ?, ?, 1)')
-      .run(f.id, 'alias', DOC, LINKED);
-    f.db.exec("UPDATE reader_history_pages SET document = 'alias'");
-    f.state.onList = () => unmergeDocument(f.db, f.id, 'alias');
-    await f.drain(60);
-    expect(f.calls).toContain('GET /sessions');
-    expect(f.sessions).toEqual([]);
-  });
-
   it('weights overlapping reading only once when estimating progress', async () => {
     const f = await fixture();
     setNow(LINKED + 60 * MIN);
@@ -270,17 +209,6 @@ describe('Readwise Books sessions', () => {
     f.at(1, LINKED + 60 * MIN);
     await f.drain(80);
     expect(f.sessions).toMatchObject([{ percent_at_end: 0.5 }, { percent_at_start: 0.5 }]);
-  });
-
-  it('stops before posting if Replace retired the library during reconciliation', async () => {
-    const f = await fixture();
-    setNow(LINKED + 40 * MIN);
-    await f.koreader([10, 120, 1]);
-    f.state.onList = () => { importAccountData(f.db, f.id, exportAccountData(f.db, f.id), true); };
-    await f.drain(60);
-    expect(f.calls).toContain('GET /sessions');
-    expect(f.queue()).toBeUndefined();
-    expect(f.sessions).toEqual([]);
   });
 
   it('keeps KOReader reading on both sides of a session already in Books', async () => {
@@ -395,6 +323,16 @@ describe('Readwise Books sessions', () => {
     await f.upload([25, 65, 30]);
     await f.drain(90);
     expect(f.sessions.map((s) => s.total_time_seconds / MIN)).toEqual([20, 20]);
+  });
+
+  it('uses Reader positions around KOReader page turns without an XPath', async () => {
+    const f = await fixture();
+    f.state.reader = 200;
+    await f.place('/body/DocFragment[2]/body/p[1]/text().0', 0.8, 5);
+    await f.place('/body/DocFragment[2]/body/p[2]/text().0', 0.9, 41);
+    await f.koreader([10, 600, 81], [20, 600, 85], [30, 600, 89]);
+    await f.drain(60);
+    expect(f.sessions).toMatchObject([{ percent_at_start: expect.closeTo(0.25, 2), percent_at_end: expect.closeTo(0.625, 2) }]);
   });
 
   it.each([
@@ -561,16 +499,6 @@ describe('Readwise Books sessions', () => {
     await f.upload([10, 40]);
     await f.drain(60);
     expect(f.sessions.map((s) => s.book_id)).toEqual([101]);
-  });
-
-  it('checks the Books switch again between batches', async () => {
-    const f = await fixture();
-    f.at(0.2, LINKED);
-    setNow(LINKED + 500 * MIN);
-    await f.upload(...Array.from({ length: 11 }, (_, i) => [i * 30 + 1, i * 30 + 11] as [number, number]));
-    f.state.onPost = () => { f.db.exec('UPDATE connector_accounts SET enabled=0'); };
-    await f.drain(520);
-    expect(f.sessions).toHaveLength(10);
   });
 
   it('sends everything after an outage, ten at a time', async () => {

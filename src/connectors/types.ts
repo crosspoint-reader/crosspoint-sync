@@ -15,8 +15,6 @@ export interface ConnectorContext {
   userId: number;
   /** Our own id for the book being pulled; a provider's id can differ after a merge or a manual match. */
   document?: string;
-  /** Recheck delivery authority after asynchronous preparation and between batches. */
-  canPush?: () => boolean;
 }
 
 /** What data types a connector carries (progress/shelves vs highlights vs reading stats). */

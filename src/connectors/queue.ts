@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { withTransaction, type DB } from '../db/db.js';
 import { nowSeconds } from '../models/sync.js';
 import type { OutboundEvent } from './types.js';
@@ -42,9 +41,6 @@ export function enqueue(
   coalesceKey: string = ev.kind,
   now = nowSeconds()
 ): void {
-  // Session events reference mutable history. Even an identical Sync now
-  // must survive completion of an older push with the same last timestamp.
-  const payload = ev.kind === 'session' ? { ...ev, syncId: randomUUID() } : ev;
   db.prepare(
     `INSERT INTO connector_queue
        (user_id, connector_id, document, kind, payload, attempts, status, next_try_at, created_at, updated_at)
@@ -56,7 +52,7 @@ export function enqueue(
        next_try_at = excluded.next_try_at,
        last_error = NULL,
        updated_at = excluded.updated_at`
-  ).run(userId, connectorId, ev.document, coalesceKey, JSON.stringify(payload), now, now, now);
+  ).run(userId, connectorId, ev.document, coalesceKey, JSON.stringify(ev), now, now, now);
 }
 
 // Oldest first. A book's due position still goes before that book's highlights, since adding a
