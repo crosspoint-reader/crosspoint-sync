@@ -323,6 +323,23 @@ describe('Readwise Books sessions', () => {
     ]);
   });
 
+  it('credits shared KOReader time once when a delivered firmware session grows', async () => {
+    const f = await fixture();
+    setNow(LINKED + 40 * MIN);
+    await f.upload([10, 40, 10]);
+    await f.koreader([9, 600, 1]);
+    await f.drain(60);
+    expect(f.sessions.map(s => s.total_time_seconds / MIN)).toEqual([11]);
+
+    await f.upload([10, 50, 15]);
+    await f.drain(80);
+    expect(f.sessions.map(s => s.total_time_seconds / MIN)).toEqual([11, 5]);
+    expect(f.sessions[1].started_at).toBe(iso(LINKED + 40 * MIN));
+    backfillConnector(f.db, f.id, 'readwise-books');
+    await f.drain(100);
+    expect(f.sessions).toHaveLength(2);
+  });
+
   it('counts the rest exactly when the sent part was merged with an earlier session', async () => {
     const f = await fixture();
     f.at(0.2, LINKED);

@@ -31,7 +31,7 @@ const SESSION_GAP = 10 * 60;
 
 interface Position { percentage: number; at: number }
 type Session = Pick<ReadingSession, 'started_at' | 'ended_at' | 'seconds'>;
-interface BooksSession { started_at: string; ended_at: string | null; total_time_seconds: number | null }
+interface BooksSession { started_at: number; ended_at: number; total_time_seconds: number | null }
 
 async function request(cred: Credential, http: HttpTransport, path: string, items?: unknown[]): Promise<any> {
   const res = await http(BASE + path, {
@@ -88,15 +88,17 @@ async function createBook(cred: Credential, doc: DocumentMeta, _ev: OutboundEven
   return { externalId: String(book.book_id), confidence: 1 };
 }
 
+function overlapSeconds(session: Session, sent: BooksSession): number {
+  return Math.min(sent.ended_at, session.ended_at) - Math.max(sent.started_at, session.started_at);
+}
+
 /** What Readwise does not have of a session yet: all of it, or the reading after what was already sent. */
 function missing(session: Session, sent: BooksSession[]): Session {
   let { started_at, seconds } = session;
   for (const s of sent) {
-    const start = Date.parse(s.started_at) / 1000;
-    const end = s.ended_at ? Date.parse(s.ended_at) / 1000 : start;
-    const overlap = Math.min(end, session.ended_at) - Math.max(start, session.started_at);
-    if (overlap <= 0) continue;
-    started_at = Math.max(started_at, Math.ceil(end));
+    const overlap = overlapSeconds(session, s);
+    if (!(overlap > 0)) continue;
+    started_at = Math.max(started_at, Math.ceil(s.ended_at));
     // One sent session can cover several of ours, so what counts for this one is used up for the next.
     const counted = Math.min(s.total_time_seconds ?? overlap, overlap, seconds);
     seconds -= counted;
@@ -229,10 +231,20 @@ async function push(cred: Credential, m: Match, ev: OutboundEvent, http: HttpTra
 
   // Opening a book in the Readwise app can leave a session without any reading.
   const sent: BooksSession[] = (await list(cred, http,
-    `/sessions?book_ids=${encodeURIComponent(m.externalId)}&include_deleted=true&limit=${PAGE}`)).filter((s) => s.total_time_seconds !== 0);
-  // Trimming can move a session past the start of the next one.
-  const unsent = grouped(sessions.map((s) => missing(s, sent)).filter((s) => s.seconds > 0)
-    .sort((a, b) => a.started_at - b.started_at));
+    `/sessions?book_ids=${encodeURIComponent(m.externalId)}&include_deleted=true&limit=${PAGE}`))
+    .filter(s => s.total_time_seconds !== 0 && s.ended_at)
+    .map(s => ({ started_at: Date.parse(s.started_at) / 1000, ended_at: Date.parse(s.ended_at) / 1000,
+      total_time_seconds: s.total_time_seconds }));
+  // Reconcile shared time once. Keep untouched timers separate so trimming
+  // a longer session cannot swallow a page read before the remote session.
+  const untouched: Session[] = [];
+  const overlapping: Session[] = [];
+  for (const s of sessions) {
+    if (sent.some(r => overlapSeconds(s, r) > 0)) overlapping.push(s);
+    else untouched.push(s);
+  }
+  const tails = coalesce(overlapping).map(s => missing(s, sent)).filter(s => s.seconds > 0);
+  const unsent = grouped(untouched.concat(tails).sort((a, b) => a.started_at - b.started_at));
   if (!unsent.length) return { ok: true };
   // Only the positions around these sessions matter.
   const start = unsent[0].started_at;
