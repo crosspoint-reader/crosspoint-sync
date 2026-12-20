@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { elevenReaderConnector as connector } from '../src/connectors/elevenreader.js';
 import { pollMatched } from '../src/connectors/fanin.js';
 import { drainQueue } from '../src/connectors/runner.js';
@@ -330,4 +330,43 @@ it('rejects an earlier paragraph at the same listening percentage', async () => 
   expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(1);
   await f.put(0.5018, '/body/DocFragment[2]/body/p[1]', 'readest-1');
   expect(await (await f.req('/syncs/progress/' + DOC)).json()).toMatchObject({ progress: paragraph });
+});
+
+it('keeps a later paragraph with a lower page fraction across listening polls', async () => {
+  const f = await setup(5018);
+  const p = '/body/DocFragment[2]/body/p';
+  await f.put(0.5, p + '[6]', 'readest-1');
+  expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(1);
+  await f.put(0.4, p + '[7]', 'readest-2');
+  expect(latestPercentage(f.db, f.id, DOC)).toBe(0.4);
+  expect(await pollMatched(f.db, 'elevenreader', f.http)).toBe(0);
+  expect((await (await f.req('/syncs/progress/' + DOC)).json()).progress).toBe(p + '[7]');
+  await f.drain();
+  expect(f.patches).toEqual([]);
+});
+
+it.each([0, 1000, 2000])('keeps a second reader ahead of a promoted write after %i ms', async delay => {
+  const f = await setup(5000);
+  const now = Date.now();
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+  try {
+    await f.put(0.4);
+    await pollMatched(f.db, 'elevenreader', f.http);
+    await f.put(0.6, 'page', 'reader-a');
+    clock.mockReturnValue(now + delay);
+    await f.put(0.7, 'page', 'reader-b');
+    expect(latestPercentage(f.db, f.id, DOC)).toBe(0.7);
+    await f.drain();
+    expect(f.state.read.last_listened_char_offset).toBe(7000);
+  } finally { clock.mockRestore(); }
+});
+
+it('uses metadata.elevenreader_id to disambiguate duplicate titles', async () => {
+  const f = await setup(0, false);
+  f.state.duplicate = true;
+  await f.req('/syncs/progress', 'PUT', { document: DOC, device_id: 'readest-1',
+    progress: 'page', percentage: 0.65, metadata: { title: book.title, authors: book.author, elevenreader_id: book.read_id } });
+  await f.drain();
+  expect(getMatch(f.db, f.id, 'elevenreader', DOC)).toMatchObject({ source: 'sidecar', external_id: book.read_id });
+  expect(f.state.read.last_listened_char_offset).toBe(6500);
 });

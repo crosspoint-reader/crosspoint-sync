@@ -436,14 +436,17 @@ export function writeDeviceProgress(db: DB, record: ProgressUpsert): { document:
     return { document: clientDocument, stored: false };
   }
   if (current?.device_id === 'elevenreader') {
-    // A borrowed page must not let a lower percentage replace the listening position.
-    if (record.percentage < current.percentage) return { document: clientDocument, stored: false };
+    // A provably later paragraph can have a lower percentage on another reader.
+    if (record.percentage < current.percentage && (record.percentage === 0 ||
+        (compareXPointers(record.progress, current.progress) ?? 0) <= 0)) {
+      return { document: clientDocument, stored: false };
+    }
     record.updatedAt = Math.max(record.updatedAt, current.updated_at + 1);
-  } else if (current?.device_id === record.deviceId && current.updated_at > record.updatedAt &&
+  } else if (current && current.updated_at >= record.updatedAt &&
       db.prepare("SELECT 1 FROM progress WHERE user_id = ? AND document = ? AND device_id = 'elevenreader'")
         .get(record.userId, record.document)) {
-    // Keep rapid page turns ahead of an import in the same second.
-    record.updatedAt = current.updated_at;
+    // A different reader must win outright, independent of the device ID tie-break.
+    record.updatedAt = current.updated_at + (current.device_id === record.deviceId ? 0 : 1);
   }
   upsertProgress(db, record);
   // Harvest this real device position as a (percentage -> position) sample so
