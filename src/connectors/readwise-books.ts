@@ -192,6 +192,11 @@ export function booksSessions(db: DB, userId: number, document: string): Session
   return grouped(sessions).length ? sessions : [];
 }
 
+function readerPlace(ctx: ConnectorContext, document: string, p: Position): string | undefined {
+  const place = nearestProgressSample(ctx.db, ctx.userId, document, p.percentage)?.progress;
+  return place?.startsWith('/body') ? place : undefined;
+}
+
 /**
  * The same positions in Readwise's percentages, which count a book by its words. Only for books that are
  * also in Reader, which shares the EPUB; any other keeps the reader's own percentages.
@@ -200,8 +205,8 @@ async function inReadwise(cred: Credential, log: Position[], http: HttpTransport
   // Page turns can lack an XPath. Interpolate between known Reader positions
   // without mixing Reader percentages with page numbers.
   const known = log.flatMap((p) => {
-    const place = nearestProgressSample(ctx.db, ctx.userId, document, p.percentage)?.progress;
-    return place?.startsWith('/body') ? [{ ...p, place }] : [];
+    const place = readerPlace(ctx, document, p);
+    return place ? [{ ...p, place }] : [];
   });
   if (!known.length || (known.length === 1 && log.length > 1)) return log;
   try {
@@ -229,7 +234,10 @@ async function push(cred: Credential, m: Match, ev: OutboundEvent, http: HttpTra
     .sort((a, b) => a.started_at - b.started_at));
   if (!unsent.length) return { ok: true };
   // Only the positions around these sessions matter.
-  const first = log.filter((p) => p.at < unsent[0].started_at).length - 1;
+  const start = unsent[0].started_at;
+  let first = log.filter((p) => p.at <= start).length - 1;
+  // A page turn at the start can hide the preceding Reader position.
+  if (first > 0 && log[first].at === start && !readerPlace(ctx, document, log[first])) first--;
   const last = log.findIndex((p) => p.at >= unsent.at(-1)!.ended_at);
   const places = await inReadwise(cred, log.slice(Math.max(0, first), last < 0 ? undefined : last + 1), http, ctx, document);
   const weights = coalesce(sessions);

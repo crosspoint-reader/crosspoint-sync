@@ -325,6 +325,17 @@ describe('Readwise Books sessions', () => {
     expect(f.sessions.map((s) => s.total_time_seconds / MIN)).toEqual([20, 20]);
   });
 
+  it('uses an exact-start Reader position despite older percentage-only progress', async () => {
+    const f = await fixture();
+    f.state.reader = 200;
+    f.at(0.3, LINKED);
+    await f.place('/body/DocFragment[2]/body/p[1]/text().0', 0.8, 10);
+    setNow(LINKED + 40 * MIN);
+    await f.upload([10, 40]);
+    await f.drain(60);
+    expect(f.sessions).toMatchObject([{ percent_at_start: expect.closeTo(0.25, 2), percent_at_end: expect.closeTo(0.25, 2) }]);
+  });
+
   it('uses Reader positions around KOReader page turns without an XPath', async () => {
     const f = await fixture();
     f.state.reader = 200;
