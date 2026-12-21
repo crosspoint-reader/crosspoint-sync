@@ -9,6 +9,7 @@ import { isCrossPaperEdition } from '../models/crosspaper-counts.js';
 import type { Connector, OutboundEvent } from './types.js';
 import { combineBookStats, HISTORY_DEVICE, type BookStatsSnapshot } from '../models/stats.js';
 import { resolveDocument, statsDocuments } from '../models/merge.js';
+import { sessionDocuments } from '../models/session-spans.js';
 import { scheduleMicroblogClippings } from './microblog-clippings.js';
 import { booksSessions } from './readwise-books.js';
 import { sourceFromClipping } from '../models/crosspaper-attribution.js';
@@ -372,9 +373,7 @@ export function backfillConnector(db: DB, userId: number, connectorId: string, d
   }
 
   if (carriesFor(db, userId, conn, 'session')) {
-    const read = db.prepare(`SELECT document FROM reading_sessions WHERE user_id = ?
-      UNION SELECT document FROM reader_history_pages WHERE user_id = ?`).all(userId, userId) as { document: string }[];
-    for (const d of new Set(read.map((r) => resolveDocument(db, userId, r.document)))) {
+    for (const d of sessionDocuments(db, userId)) {
       const last = booksSessions(db, userId, d).at(-1);
       if ((document && d !== document) || !last || !isAttemptable(db, userId, conn, d)) continue;
       enqueue(db, userId, connectorId, { kind: 'session', document: d, timestamp: last.ended_at });

@@ -1,6 +1,5 @@
 import { nowSeconds } from '../models/sync.js';
-import { statsDocuments } from '../models/merge.js';
-import type { ReadingSession } from '../models/reading-sessions.js';
+import { coalesce, groupSessions, readingSpans, type SessionSpan as Session } from '../models/session-spans.js';
 import type { DB } from '../db/db.js';
 import { decideMatch, extractTitleAuthor, normalizeText } from './matching.js';
 import { authHeaders, highlightResult, tokenOf } from './readwise.js';
@@ -30,7 +29,6 @@ const SETTLE = 15 * 60;
 const SESSION_GAP = 10 * 60;
 
 interface Position { percentage: number; at: number }
-type Session = Pick<ReadingSession, 'started_at' | 'ended_at' | 'seconds'>;
 interface BooksSession { started_at: number; ended_at: number; total_time_seconds: number | null }
 
 async function request(cred: Credential, http: HttpTransport, path: string, items?: unknown[]): Promise<any> {
@@ -107,54 +105,8 @@ function missing(session: Session, sent: BooksSession[]): Session {
   return { started_at, ended_at: session.ended_at, seconds: Math.min(seconds, session.ended_at - started_at) };
 }
 
-// Within each overlapping group, find the least reading consistent with
-// every timer. Work backwards by start and put required seconds as early
-// as possible, so earlier sessions can reuse them but never count them twice.
-function minimumReading(sessions: Session[]): number {
-  const active: { start: number; end: number }[] = [];
-  for (let j = sessions.length - 1; j >= 0; j--) {
-    const { started_at: start, ended_at, seconds } = sessions[j];
-    let needed = seconds;
-    for (let k = active.length - 1; k >= 0 && active[k].start < ended_at && needed > 0; k--) {
-      needed -= Math.min(active[k].end, ended_at) - active[k].start;
-    }
-    if (needed <= 0) continue;
-    // Fill only the gaps, skipping time already counted.
-    let end = start + needed;
-    while (active.length && active.at(-1)!.start <= end) {
-      const covered = active.pop()!;
-      end += covered.end - covered.start;
-    }
-    active.push({ start, end });
-  }
-  return active.reduce((sum, a) => sum + a.end - a.start, 0);
-}
-
-function coalesce(sessions: Session[]): Session[] {
-  const spans: Session[] = [];
-  for (let i = 0; i < sessions.length;) {
-    const first = i;
-    const span = { ...sessions[i++] };
-    while (i < sessions.length && sessions[i].started_at < span.ended_at) {
-      span.ended_at = Math.max(span.ended_at, sessions[i++].ended_at);
-    }
-    if (i > first + 1) span.seconds = minimumReading(sessions.slice(first, i));
-    spans.push(span);
-  }
-  return spans;
-}
-
-/** Closes breaks under 10 minutes, and leaves out what stays under a minute. */
 function grouped(sessions: Session[]): Session[] {
-  const groups: Session[] = [];
-  for (const s of coalesce(sessions)) {
-    const last = groups.at(-1);
-    if (last && s.started_at - last.ended_at < SESSION_GAP) {
-      last.seconds += s.seconds;
-      last.ended_at = s.ended_at;
-    } else groups.push(s);
-  }
-  return groups.filter((g) => g.seconds >= 60);
+  return groupSessions(sessions, SESSION_GAP).filter((g) => g.seconds >= 60);
 }
 
 /**
@@ -175,22 +127,8 @@ function placeAt(log: Position[], sessions: Session[], time: number): number {
 export function booksSessions(db: DB, userId: number, document: string): Session[] {
   const account = getAccount(db, userId, ID);
   if (!account?.enabled) return [];
-  const documents = statsDocuments(db, userId, document);
-  const sessions = db.prepare(`SELECT started_at, ended_at, seconds FROM reading_sessions WHERE user_id = ?
-    AND document IN (${documents.map(() => '?').join(',')}) AND started_at >= ? ORDER BY started_at`)
-    .all(userId, ...documents, account.created_at) as unknown as Session[];
-  // Skip the entire KOReader group already underway at opt-in. Keep later
-  // timers separate until missing() has checked both sides of each break.
-  const pages = db.prepare(`SELECT start_time AS started_at, start_time + duration AS ended_at, duration AS seconds
-    FROM reader_history_pages WHERE user_id = ? AND document IN (${documents.map(() => '?').join(',')})
-    AND duration > 0 ORDER BY start_time`).all(userId, ...documents) as unknown as Session[];
-  let skippedEnd = 0;
-  for (const page of pages) {
-    if (page.started_at <= account.created_at || page.started_at - skippedEnd < SESSION_GAP) {
-      skippedEnd = Math.max(skippedEnd, page.ended_at);
-    } else sessions.push(page);
-  }
-  if (pages.length) sessions.sort((a, b) => a.started_at - b.started_at);
+  const sessions = readingSpans(db, userId, document, account.created_at, SESSION_GAP);
+  // Keep the original spans until reconciliation has checked both sides of each break.
   return grouped(sessions).length ? sessions : [];
 }
 
