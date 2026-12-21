@@ -291,7 +291,7 @@ function Pages({ book, close }) {
       </div>
       {controls && <div className="flex min-h-7 items-center gap-3 px-4 text-xs text-stone-500 tabular-nums">
         <span className="min-w-0 flex-1 truncate">{title}</span>
-        <span>{Math.round(fraction * 100)}%</span>
+        <span className="shrink-0">Ch {page.page}/{page.pages} · {Math.round(page.page / page.pages * 100)}% · Book {Math.round(fraction * 100)}%</span>
       </div>}
       {controls && <div role="progressbar" aria-label="Book progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fraction * 100)} className="h-0.5 bg-stone-200">
         <div className="h-full bg-brand-500" style={{ width: fraction * 100 + '%' }} />
