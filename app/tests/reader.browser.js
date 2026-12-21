@@ -97,3 +97,109 @@ test('shows a loading state and lets the reader close an unreadable file', async
   await page.getByRole('button', { name: 'Close reader' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
+
+test('renders publisher initials, first lines and emphasis without changing the book text', async ({ page }) => {
+  const external = []
+  page.on('request', r => { if (r.url().includes('invalid.example')) external.push(r.url()) })
+  await page.goto('/tests/reader.html?typography')
+  await page.evaluate(() => Object.defineProperty(crypto, 'randomUUID', { value: undefined }))
+  const click = name => page.getByRole('button', { name, exact: true }).click()
+  await click('Read Book.epub')
+  const paragraphs = page.getByRole('article').locator('p')
+  const first = paragraphs.first()
+  await expect(first).toHaveText('“Where is the harbour?” asked the captain. The water was still.')
+  const pseudo = (n, which, prop) => paragraphs.nth(n).evaluate((p, [which, prop]) =>
+    getComputedStyle(p, '::first-' + which).getPropertyValue(prop), [which, prop])
+  await expect(first).toBeInViewport()
+  expect(await pseudo(0, 'letter', 'float')).toBe('left')
+  expect(await pseudo(0, 'letter', 'font-size')).toBe('60px')
+  expect(await pseudo(0, 'letter', 'font-weight')).toBe('700')
+  await expect(first).toHaveCSS('text-indent', '0px')
+  const emphasis = first.locator('span')
+  await expect(emphasis).toHaveCSS('font-variant-caps', 'small-caps')
+  await expect(emphasis).toHaveCSS('font-weight', '700')
+  await expect(emphasis).toHaveCSS('font-style', 'italic')
+  expect(await pseudo(1, 'line', 'font-variant-caps')).toBe('small-caps')
+  expect(parseFloat(await pseudo(1, 'line', 'letter-spacing'))).toBeCloseTo(.8)
+  const initial = await page.evaluate(() => CSS.supports('initial-letter', '2') ? 'initial-letter' : '-webkit-initial-letter')
+  expect(await pseudo(2, 'letter', initial)).toMatch(/^2/)
+  const span = paragraphs.nth(3).locator('span')
+  await expect(span).toHaveCSS('float', 'left')
+  await expect(span).toHaveCSS('line-height', '45px')
+  await expect(paragraphs.nth(3)).toHaveCSS('text-indent', '0px')
+  const boldItalic = paragraphs.nth(3).locator('strong em')
+  await expect(boldItalic).toHaveCSS('font-weight', '700')
+  await expect(boldItalic).toHaveCSS('font-style', 'italic')
+  expect(await pseudo(4, 'letter', 'font-size')).toBe('60px')
+  expect(await pseudo(4, 'letter', 'float')).toBe('none')
+  await expect(paragraphs.nth(1)).toHaveCSS('text-indent', '30px')
+  await expect(paragraphs.nth(5)).toHaveCSS('text-indent', '-20px')
+  await expect(paragraphs.nth(5)).toHaveCSS('margin-left', '20px')
+  await expect(paragraphs.nth(6)).toHaveCSS('text-indent', '-20px')
+  await expect(paragraphs.nth(6)).toHaveCSS('padding-left', '20px')
+  const list = page.getByRole('article').locator('li')
+  await expect(list.locator('cite')).toHaveCSS('font-style', 'italic')
+  await expect(list.locator('s')).toHaveCSS('text-decoration-line', 'line-through')
+  await expect(list.locator('u')).toHaveCSS('text-decoration-line', 'underline')
+  expect((await list.boundingBox()).x).toBeGreaterThanOrEqual((await first.boundingBox()).x)
+  await expect(paragraphs.last()).toHaveCSS('text-indent', '0px')
+  await expect(paragraphs.last().locator('span')).toHaveCSS('text-decoration-line', 'underline')
+  await click('Add bookmark')
+  await expect(page.getByRole('button', { name: 'Remove bookmark' })).toBeVisible()
+  const xpath = await page.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k => k.endsWith(':bookmarks'))))[0].xpath)
+  expect(xpath).toBe('/body/DocFragment[1]/body/p[1]/text()[1].0')
+  expect(external).toEqual([])
+  await click('Appearance')
+  await page.getByRole('switch', { name: 'Book’s embedded style' }).click()
+  await click('Close panel')
+  await expect(first).toHaveText('“Where is the harbour?” asked the captain. The water was still.')
+  expect(await pseudo(0, 'letter', 'float')).toBe('none')
+  await expect(emphasis).toHaveCSS('font-style', 'normal')
+  await expect(boldItalic).toHaveCSS('font-style', 'italic')
+})
+
+test('a space wrapping before italic text on the next page cannot move a bookmark forward', async ({ page }) => {
+  await page.goto('/tests/reader.html')
+  const progress = await page.evaluate(async () => {
+    const { visiblePlace } = await import('/src/epub/layout.js')
+    const view = document.createElement('article')
+    view.className = 'paged'
+    view.style.cssText = 'margin:20px;width:120px;height:60px;column-width:300px;column-fill:auto;column-gap:0;overflow:hidden;font:20px/20px monospace'
+    view.innerHTML = '<p>Start</p><p style="break-before:column">Opener <i>testing</i></p>'
+    document.body.append(view)
+    const readable = [view.firstChild.firstChild, view.lastChild.firstChild, view.querySelector('i').firstChild]
+      .map((node, i) => ({ node, path: 'text' + i, start: i * 7 }))
+    return visiblePlace(view, { readable, illustrations: new Map(), count: 19 }, 0, 1).progress
+  })
+  expect(progress).toBe('text0.0')
+})
+
+test('keeps the same column when a percentage rounds just below a page boundary', async ({ page }) => {
+  await page.goto('/tests/reader.html')
+  expect(await page.evaluate(async () => {
+    const { restore, visiblePlace } = await import('/src/epub/layout.js')
+    const view = document.createElement('article')
+    view.className = 'paged'
+    view.style.cssText = 'width:350px;overflow:hidden'
+    view.innerHTML = '<div style="width:1050px;height:30px"></div>'
+    document.body.append(view)
+    const chapter = { root: '/body', readable: [], illustrations: new Map() }
+    view.scrollLeft = 700
+    const saved = visiblePlace(view, chapter, 3, 52)
+    view.scrollLeft = 0
+    restore(view, chapter, 3, 52, saved)
+    return view.scrollLeft
+  })).toBe(700)
+})
+
+test('keeps a full-page illustration with publisher margins in one column after rotation', async ({ page }) => {
+  await page.goto('/tests/reader.html?illustration')
+  await page.getByRole('button', { name: 'Read Book.epub' }).click()
+  const view = page.getByRole('article')
+  await expect(view.locator('img')).toBeVisible()
+  await page.setViewportSize({ width: 844, height: 390 })
+  await expect.poll(() => view.evaluate(el => el.querySelector('img').getClientRects().length)).toBe(1)
+  await expect.poll(() => view.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect.poll(async () => (await view.locator('img').boundingBox()).height).toBeGreaterThan(400)
+})

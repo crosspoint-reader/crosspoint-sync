@@ -14,6 +14,45 @@ zip.file('OPS/text/page.xhtml', `<html xmlns="http://www.w3.org/1999/xhtml"><hea
 <script>window.leaked = true</script><img src="https://invalid.example/secret" onerror="window.leaked = true"/>
 <a href="cover.xhtml#note">Note</a>${'<p>Words to read. Here is the next sentence in a chapter long enough to read.</p>'.repeat(65)}</body></html>`)
 zip.file('OPS/toc.ncx', '<ncx><navMap><navPoint><navLabel><text>Chapter one</text></navLabel><content src="text/page.xhtml"/></navPoint></navMap></ncx>')
+if (location.search === '?illustration') {
+  zip.file('OPS/text/cover.xhtml', '<html xmlns="http://www.w3.org/1999/xhtml"><body><p style="margin:1em 0"><img src="../images/cover.png"/></p></body></html>')
+}
+if (location.search === '?typography') {
+  zip.file('OPS/styles/book.css', `
+    @font-face { font-family: Missing; src: url(../fonts/missing.ttf) }
+    .opening { page-break-before: always }
+    p.raised:first-letter, p[class="opening"]::first-letter { font-size: 3em; font-weight: bold }
+    .opening::first-letter { float: left; line-height: .75; margin-right: .05em }
+    p.lead:first-line { font-variant: small-caps; letter-spacing: .04em }
+    .initial::first-letter { initial-letter: 2 }
+    .cap { float: left; font-size: 300%; line-height: .75em; height: .75em }
+    .opening > .emphasis { font: italic small-caps bold 1em serif }
+    span { font-weight: normal; font-style: normal }
+    .hanging { text-indent: -1em; margin-left: 1em }
+    p { text-indent: 1.5em }
+    .plain { text-indent: 0 !important }
+    @media screen {
+      .decorated { text-decoration: underline }
+      .footnote { text-indent: -1em }
+    }
+    @media print { .opening { display: none } }
+    li { margin-left: -2em }
+    .opening::before { content: url(https://invalid.example/secret) }
+    .opening::first-letter { background-image: url(https://invalid.example/secret) }
+  `)
+  zip.file('OPS/text/cover.xhtml', `<html xmlns="http://www.w3.org/1999/xhtml">
+    <head><link rel="stylesheet" href="../styles/book.css"/></head><body>
+    <p class="opening">“Where <span class="emphasis">is the harbour</span>?” asked the captain. The water was still.</p>
+    <p class="lead">The light in the tower swept across the dunes. A single boat was waiting on the other side.</p>
+    <p class="initial">Across the bay, a lantern flashed twice to signal the crossing.</p>
+    <p><span class="cap">T</span>he old <strong><em>brass compass</em></strong> pointed out to sea.</p>
+    <p class="raised">Daybreak was near.</p>
+    <p class="hanging">Log entry — A steady wind, clear skies, and calm seas.</p>
+    <p class="footnote">1. A footnote with a hanging first line.</p>
+    <ol><li><cite>Departure</cite> <s>delayed</s> <u>confirmed</u></li></ol>
+    <p class="plain" style="text-indent: 2em"><span class="decorated">Home at last.</span></p>
+    </body></html>`)
+}
 const data = await zip.generateAsync({ type: 'arraybuffer' })
 window.__TAURI_INTERNALS__ = {
   invoke: async cmd => {

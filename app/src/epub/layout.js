@@ -12,8 +12,10 @@ export function metrics(view) {
 
 function textRect(node, offset) {
   const range = document.createRange()
-  range.setStart(node, offset)
-  range.collapse(true)
+  // WebKit reports an empty caret inside text styled with ::first-letter.
+  const start = Math.min(offset, node.length - 1)
+  range.setStart(node, start)
+  range.setEnd(node, start + 1)
   return range.getBoundingClientRect()
 }
 
@@ -30,7 +32,8 @@ export function visiblePlace(view, chapter, index, total) {
   while (start < end) {
     const mid = (start + end) >> 1
     const { node } = nodes[mid]
-    if (before(node, node.length)) start = mid + 1
+    // The caret after a wrapped space can be missing or land in the next column.
+    if (before(node, node.data.trimEnd().length - 1)) start = mid + 1
     else end = mid
   }
   const entry = nodes[start]
@@ -42,7 +45,7 @@ export function visiblePlace(view, chapter, index, total) {
         return { progress, percentage: (index + scroll / extent) / total }
       }
     }
-    if (!entry) return { progress: chapter.root, percentage: (index + scroll / Math.max(1, paged ? extent : extent - size)) / total }
+    return { progress: chapter.root, percentage: (index + scroll / Math.max(1, paged ? extent : extent - size)) / total }
   }
   let offset = 0, limit = entry.node.length
   while (offset < limit) {
@@ -62,7 +65,8 @@ export function restore(view, chapter, index, total, position, fragment) {
   const box = view.getBoundingClientRect()
   const fraction = Math.max(0, Math.min(1, (position?.percentage || 0) * total - index))
   if (paged) {
-    const x = rect ? offset + rect.left - box.left + 0.5 : fraction * extent
-    view.scrollLeft = Math.floor(x / size) * size
+    const x = rect ? offset + rect.left - box.left : fraction * extent
+    // Match visiblePlace's one-pixel tolerance at a column boundary.
+    view.scrollLeft = Math.floor((x + 1) / size) * size
   } else view.scrollTop = rect ? offset + rect.top - box.top : fraction * (extent - size)
 }

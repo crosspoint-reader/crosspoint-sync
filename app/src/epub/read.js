@@ -70,60 +70,168 @@ async function contents(zip, opf, items, chapters) {
   return chapters.map((_, index) => ({ index, label: 'Chapter ' + (index + 1) }))
 }
 
-// Parse publisher declarations in an inert document. Only apply typography and box
-// properties, never publisher selectors, URLs, scripts or stylesheets to the app.
-const properties = /^(font-(style|weight|size|variant|variant-caps)|text-(align|transform|decoration|indent)|vertical-align|margin(-\w+)?|padding(-\w+)?|background-color|border(-\w+)?|float|clear|white-space|break-(before|after|inside)|page-break-(before|after|inside)|display)$/
-async function styles(zip, doc, source, prefs, fonts) {
-  if (!prefs.embedded) return () => {}
+// Parse in an inert document. Match selectors against the XHTML, never the app.
+const properties = /^(font-(style|weight|size|variant(-[\w-]+)?|feature-settings|kerning)|text-(align|transform|decoration(-line)?|indent)|letter-spacing|vertical-align|margin(-[\w-]+)?|padding(-[\w-]+)?|background-color|border(-(top|bottom|left|right))?(-(color|style|width|radius))?|float|clear|white-space|list-style-type|(page-)?break-(before|after|inside)|display|(-webkit-)?initial-letter)$/
+
+let styleId = 0
+
+// Split a CSSOM selector list without splitting attribute values or :is(...).
+function* selectors(text) {
+  let depth = 0, start = 0
+  for (const { 0: token, index } of text.matchAll(/\\.|"(?:\\.|[^"\\])*"|[(),[\]]/g)) {
+    if (token === '(' || token === '[') depth++
+    if (token === ')' || token === ']') depth--
+    if (token === ',' && !depth) {
+      yield text.slice(start, index)
+      start = index + 1
+    }
+  }
+  yield text.slice(start)
+}
+
+// Order the tag, class and ID selectors used by publishers. Ties stay in source order.
+function specificity(selector) {
+  const count = re => selector.match(re)?.length || 0
+  return count(/#/g) * 10000 + count(/[.[:]/g) * 100 + count(/(?:^|[\s>+~])[a-z]/gi)
+}
+
+function* activeRules(rules) {
+  for (const rule of rules) {
+    if (rule.type === CSSRule.MEDIA_RULE) {
+      if (matchMedia(rule.conditionText).matches) yield* activeRules(rule.cssRules)
+    } else if (rule.type === CSSRule.SUPPORTS_RULE) {
+      if (CSS.supports(rule.conditionText)) yield* activeRules(rule.cssRules)
+    } else yield rule
+  }
+}
+
+async function styles(zip, doc, source, prefs, fonts, copies) {
+  if (!prefs.embedded) return
   const sheet = document.implementation.createHTMLDocument('').createElement('style')
   sheet.ownerDocument.head.append(sheet)
   const rules = []
   const families = new Map()
-  for (const el of [...elements(doc, 'link'), ...elements(doc, 'style')].slice(0, 12)) {
+  const familyKey = name => name.trim().replace(/["']/g, '').toLowerCase()
+  let attempts = 0
+  const initial = CSS.supports('initial-letter', '2') ? 'initial-letter' : '-webkit-initial-letter'
+  const normalize = css => css.replace(/(^|[;{])(\s*)(?:-webkit-)?initial-letter\s*:/gi, '$1$2' + initial + ':')
+  for (const el of [...doc.querySelectorAll('link, style')].slice(0, 12)) {
     const linked = el.localName === 'link'
+    if (linked && el.hasAttribute('rel') && !/\bstylesheet\b/i.test(el.getAttribute('rel'))) continue
+    if (el.hasAttribute('media') && !matchMedia(el.getAttribute('media')).matches) continue
     const path = linked ? resolve(source, el.getAttribute('href')) : source
     try {
-      sheet.textContent = linked ? await (await bytes(zip, path, 512 * 1024)).text() : el.textContent
-      for (const rule of sheet.sheet.cssRules) {
-        if (rule.selectorText && rule.selectorText.length < 256) rules.push(rule)
-        if (rule.type !== 5 || prefs.publisher === 'Off' || fonts.length >= 12) continue
+      sheet.textContent = normalize(linked ? await (await bytes(zip, path, 512 * 1024)).text() : el.textContent)
+    } catch { continue }
+    for (const rule of activeRules(sheet.sheet.cssRules)) {
+      if (rule.selectorText && rule.selectorText.length < 256) {
+        for (const text of selectors(rule.selectorText)) {
+          const pseudo = text.match(/::first-(letter|line)$/)?.[0] || ''
+          const selector = text.slice(0, text.length - pseudo.length).trim() || '*'
+          rules.push({ selector, pseudo, style: rule.style, rank: specificity(selector) })
+        }
+      }
+      if (rule.type !== CSSRule.FONT_FACE_RULE || prefs.publisher === 'Off' || fonts.length >= 12 || attempts >= 24) continue
+      try {
         const href = /url\(["']?([^"')]+)/.exec(rule.style.getPropertyValue('src'))?.[1]
-        if (!/\.(otf|ttf|ttc)$/i.test(href)) continue
-        const family = rule.style.fontFamily.replace(/["']/g, '')
-        const name = families.get(family) || 'epub-' + crypto.randomUUID()
-        const data = await (await bytes(zip, resolve(path, href), 5 * 1024 * 1024)).arrayBuffer()
+        const file = resolve(path, href)
+        if (!/\.(otf|ttf|ttc|woff2?)$/i.test(file) || !zip.file(file)) continue
+        attempts++
+        const family = familyKey(rule.style.fontFamily)
+        const name = families.get(family) || 'epub-' + ++styleId
+        const data = await (await bytes(zip, file, 5 * 1024 * 1024)).arrayBuffer()
         const font = new FontFace(name, data, { weight: rule.style.fontWeight || 'normal', style: rule.style.fontStyle || 'normal' })
         await font.load()
         fonts.push(font)
         families.set(family, name)
-      }
-    } catch { /* Keep the reader defaults for missing CSS or unsupported fonts. */ }
+      } catch { /* A missing font should not discard the rest of the stylesheet. */ }
+    }
   }
-  const inline = document.createElement('span')
-  return (el, child) => {
-    function apply(style) {
-      for (const prop of style) {
-        let value = style.getPropertyValue(prop)
-        if (prop === 'font-family') {
-          const family = families.get(value.split(',')[0].trim().replace(/["']/g, ''))
-          if (family && (prefs.publisher === 'All text' || !/^(body|p|div|section)$/.test(el.localName))) child.style.fontFamily = family
-          continue
+  function apply(style, target, tag) {
+    for (let prop of style) {
+      let value = style.getPropertyValue(prop)
+      const priority = style.getPropertyPriority(prop)
+      if (prop === 'font-family') {
+        if (prefs.publisher !== 'All text' && /^(body|p|div|section)$/.test(tag)) continue
+        value = value.split(',').map(name => families.get(familyKey(name))).find(Boolean)
+        if (!value) continue
+      } else if (prop === 'line-height' || prop === 'height' || prop === 'width') {
+        if (!/^(::first-letter|span|img|image|b|strong|em|i)$/.test(tag)) continue
+      } else if (!properties.test(prop)) continue
+      if (/url|var\(|attr\(|image|\\/i.test(value)) continue
+      if (prop === 'text-align' && prefs.align !== 'Book style') continue
+      if (prop === 'margin-left' && tag === 'li' && value.startsWith('-')) continue
+      if (prop === 'display' && !/^(none|block|inline|inline-block)$/.test(value)) continue
+      if (prop.includes('break') && /^(always|page|left|right|recto|verso)$/.test(value)) {
+        prop = prop.replace('page-', '')
+        value = 'column'
+      }
+      if (priority || !target.getPropertyPriority(prop)) target.setProperty(prop, value, priority)
+    }
+  }
+
+  // Let the WebView shape initials and reflow first lines without splitting text
+  // nodes, which would change selection offsets and synced reading positions.
+  const generated = document.createElement('style')
+  const openings = new Set()
+  for (const { selector, pseudo, style } of rules.sort((a, b) => a.rank - b.rank)) {
+    let matches
+    try { matches = doc.querySelectorAll(selector) } catch { continue }
+    let token
+    for (const el of matches) {
+      const child = copies.get(el)
+      if (!child) continue
+      if (!pseudo) apply(style, child.style, el.localName)
+      else {
+        if (!token) {
+          token = 'epub-' + ++styleId
+          if (!generated.sheet) document.head.append(generated)
+          const css = generated.sheet
+          const index = css.insertRule('.reader-text .' + token + pseudo + '{}', css.cssRules.length)
+          apply(style, css.cssRules[index].style, pseudo)
         }
-        if (!properties.test(prop) || /url|var\(|attr\(|image|\\/i.test(value)) continue
-        if (prop === 'text-align' && prefs.align !== 'Book style') continue
-        if (prop === 'display' && !/^(none|block|inline|inline-block)$/.test(value)) continue
-        if (prop.includes('break') && /^(always|page|left|right)$/.test(value)) {
-          child.style.setProperty(prop.replace('page-', ''), 'column')
-        } else child.style.setProperty(prop, value)
+        child.classList.add(token)
+        if (pseudo === '::first-letter' && (style.cssFloat === 'left' || style.getPropertyValue(initial))) openings.add(child)
       }
     }
-    for (const rule of rules) {
-      try { if (el.matches(rule.selectorText)) apply(rule.style) } catch { /* Unsupported selector. */ }
-    }
+  }
+  const inline = sheet.ownerDocument.createElement('span')
+  for (const [el, child] of copies) {
     if (el.hasAttribute('style')) {
-      inline.style.cssText = el.getAttribute('style')
-      apply(inline.style)
+      inline.style.cssText = normalize(el.getAttribute('style'))
+      apply(inline.style, child.style, el.localName)
     }
+    // Negative indents need space inside a column, even if a later margin reset removed it.
+    const { textIndent, paddingLeft, marginLeft } = child.style
+    if (el.localName === 'p' && textIndent.startsWith('-') && !parseFloat(paddingLeft) && !parseFloat(marginLeft)) {
+      child.style.paddingLeft = textIndent.slice(1)
+    }
+    if (child.style.cssFloat === 'left' && child.parentElement?.firstElementChild === child && !child.previousSibling?.textContent.trim()) {
+      openings.add(child.parentElement)
+    }
+  }
+  for (const child of openings) child.style.textIndent = '0'
+  return generated
+}
+
+// Let a full-page picture shrink inside publisher margins. Otherwise WebKit
+// splits it across columns and Chromium can leave the first column empty.
+function fitIllustration(wrapper, illustrations, hasText) {
+  const image = illustrations.values().next().value
+  if (!image?.hasAttribute('src')) return
+  const first = wrapper.firstElementChild
+  const page = !hasText && illustrations.size === 1 ? wrapper : first
+  if (page === first && (!first.contains(image) || first.textContent.trim() || first.nextElementSibling?.style.breakBefore !== 'column')) return
+  const frame = document.createElement('div')
+  page.replaceWith(frame)
+  frame.append(page)
+  // Leave room for an explicit break at the following heading.
+  frame.style.height = 'calc(var(--page-height) - 1px)'
+  image.style.minHeight = '0'
+  for (let el = image.parentElement; el !== frame.parentElement; el = el.parentElement) {
+    if (el.style.display !== 'none') el.style.display = 'flex'
+    el.style.flexDirection = 'column'
+    el.style.minHeight = '0'
   }
 }
 
@@ -159,9 +267,8 @@ export async function openEpub(data) {
       const links = []
       const fragments = new Map()
       const fonts = []
-      const style = await styles(zip, body.ownerDocument, source, prefs, fonts)
       const wrapper = document.createElement('div')
-      style(body, wrapper)
+      const copies = new Map([[body, wrapper]])
       content.append(wrapper)
       let visible = 0
       const images = []
@@ -191,11 +298,12 @@ export async function openEpub(data) {
             const src = resolve(source, el.getAttribute('src') || el.getAttribute('href') || el.getAttribute('xlink:href'))
             const img = document.createElement('img')
             img.alt = el.getAttribute('alt') || ''
+            copies.set(el, img)
             target.append(img)
             illustrations.set(address, img)
             if (src && /\.(png|jpe?g|gif|webp)$/i.test(src)) images.push([img, src])
           } else if (!/^(script|style|head|title|rp|iframe|object|template)$/i.test(name)) {
-            const safe = /^(p|div|section|article|h[1-6]|br|hr|em|i|b|strong|sup|sub|blockquote|pre|code|ol|ul|li|ruby|rt|small|figure|figcaption|table|tr|th|td)$/
+            const safe = /^(p|div|section|article|h[1-6]|br|hr|em|i|b|strong|cite|dfn|u|s|strike|ins|del|sup|sub|blockquote|pre|code|ol|ul|li|dl|dt|dd|ruby|rt|big|small|figure|figcaption|table|tr|th|td)$/
             const link = name === 'a' && linkTarget(chapters, source, el.getAttribute('href'))
             const child = document.createElement(link ? 'a' : safe.test(name) ? name : 'span')
             if (link) {
@@ -208,7 +316,7 @@ export async function openEpub(data) {
               child.colSpan = Math.min(100, Number(el.getAttribute('colspan')) || 1)
               child.rowSpan = Math.min(100, Number(el.getAttribute('rowspan')) || 1)
             }
-            style(el, child)
+            copies.set(el, child)
             target.append(child)
             copy(el, child, address, depth + 1)
           }
@@ -216,6 +324,10 @@ export async function openEpub(data) {
       }
       const root = '/body/DocFragment[' + (index + 1) + ']/body'
       copy(body, wrapper, root, 0)
+      const generated = await styles(zip, body.ownerDocument, source, prefs, fonts, copies)
+      // A chapter already starts on a new page. WebKit would insert an empty column.
+      const first = wrapper.firstElementChild
+      if (first?.style.breakBefore === 'column') first.style.removeProperty('break-before')
       let remaining = 16 * 1024 * 1024
       for (const [img, src] of images) {
         try {
@@ -225,8 +337,10 @@ export async function openEpub(data) {
           await img.decode()
         } catch { img.removeAttribute('src') }
       }
+      if (!prefs.continuous) fitIllustration(wrapper, illustrations, nodes.length > 0)
       fonts.forEach(font => document.fonts.add(font))
       return { content, nodes, count, root, illustrations, fragments, links, dispose() {
+        generated?.remove()
         images.forEach(([img]) => URL.revokeObjectURL(img.src))
         fonts.forEach(font => document.fonts.delete(font))
       } }
