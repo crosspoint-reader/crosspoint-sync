@@ -30,17 +30,6 @@ const groups = {
     ['orientation', 'Orientation', 'Device', ['Device', 'Portrait', 'Landscape', 'Inverted portrait', 'Reversed landscape']],
     ['refresh', 'Page flash interval', 0, [0, 1, 5, 10, 15, 30]],
   ],
-  'Status bar': [
-    ['status', 'Show status bar', true],
-    ['title', 'Title', 'Chapter', ['Book', 'Chapter', 'Hide']],
-    ['pages', 'Chapter pages', true],
-    ['percent', 'Book progress', true],
-    ['bar', 'Progress bar', 'Hide', ['Book', 'Chapter', 'Hide']],
-    ['thickness', 'Bar thickness', 'Medium', ['Thin', 'Medium', 'Thick']],
-    ['clock', 'Clock', 'Hide', ['Hide', 'Right', 'Left']],
-    ['battery', 'Battery', true],
-    ['hideBattery', 'Hide battery percentage', false],
-  ],
   Controls: [
     ['touch', 'Touch page turns', true],
     ['next', 'Next page', gestures[0], gestures],

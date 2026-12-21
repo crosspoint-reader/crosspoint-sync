@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { ArrowLeft, Bookmark, ChevronLeft, ChevronRight, List, Menu, RefreshCw, Type, X } from 'lucide-react'
+import { ArrowLeft, Bookmark, Menu, Type, X } from 'lucide-react'
 import { cached } from '../api.js'
 import { readImport } from '../importQueue.js'
 import { useSheet } from '../tabbar.js'
@@ -70,7 +70,7 @@ function Pages({ book, close }) {
   const [syncMessage, setSyncMessage] = useState('')
   const { place, fraction, status, conflict, resolve, sync, save } = usePosition(book, setTarget, warn)
   const fonts = useFonts(prefs.family, warn)
-  const { battery, clock } = useDisplay(prefs, !panel)
+  useDisplay(prefs, !panel)
   const { index } = target
   const title = toc.findLast(item => item.index <= index)?.label || 'Chapter ' + (index + 1)
   const marked = bookmarks.find(b => b.xpath === page.progress)
@@ -305,7 +305,6 @@ function Pages({ book, close }) {
     setSelection(null)
   }
 
-  const progress = prefs.bar === 'Chapter' ? page.page / page.pages : fraction
   return <>
     <div inert={!!panel} className="mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col">
       {controls && <header className="flex items-center border-b border-stone-200 px-2">
@@ -343,25 +342,13 @@ function Pages({ book, close }) {
         <button className="min-h-11" onClick={() => setPanel('Dictionary')}>Look up</button>
         <button className="min-h-11" onClick={() => { navigator.clipboard.writeText(selection.text).catch(() => warn('Could not copy text.')); setSelection(null) }}>Copy</button>
       </div>}
-      {prefs.status && <div className="flex min-h-7 items-center gap-3 px-4 text-xs text-stone-500 tabular-nums">
-        {prefs.clock === 'Left' && clock}
-        <span className="min-w-0 flex-1 truncate">{prefs.title === 'Book' ? book.title : prefs.title === 'Chapter' ? title : ''}</span>
-        {prefs.pages && <span>{page.page} / {page.pages}</span>}
-        {prefs.percent && <span>{Math.round(fraction * 100)}%</span>}
-        {prefs.battery && battery != null && battery >= 0 && battery <= 100 && (prefs.hideBattery ? <meter aria-label="Battery" className="w-7" value={battery} max="100" /> : <span aria-label="Battery">▰ {battery}%</span>)}
-        {prefs.clock === 'Right' && clock}
+      {controls && <div className="flex min-h-7 items-center gap-3 px-4 text-xs text-stone-500 tabular-nums">
+        <span className="min-w-0 flex-1 truncate">{title}</span>
+        <span>{Math.round(fraction * 100)}%</span>
       </div>}
-      {prefs.status && prefs.bar !== 'Hide' && <div className="bg-stone-200" style={{ height: { Thin: 2, Medium: 4, Thick: 6 }[prefs.thickness] }}>
-        <div className="h-full bg-brand-500" style={{ width: progress * 100 + '%' }} />
+      {controls && <div role="progressbar" aria-label="Book progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fraction * 100)} className="h-0.5 bg-stone-200">
+        <div className="h-full bg-brand-500" style={{ width: fraction * 100 + '%' }} />
       </div>}
-      {controls && <footer className="flex items-center justify-between border-t border-stone-200 px-2">
-        <button aria-label="Previous page" className={icon} disabled={loading} onClick={() => turn(-1)}><ChevronLeft /></button>
-        <button aria-label="Contents" className={icon} onClick={() => setPanel('Contents')}><List className="size-5" /></button>
-        {state.session && <button aria-label="Sync position" className="flex min-h-11 min-w-0 items-center gap-2 text-xs text-brand-700" disabled={!!conflict} onClick={() => sync()}>
-          <RefreshCw className="size-3.5" /><span role="status">{conflict ? 'Sync paused' : status}</span>
-        </button>}
-        <button aria-label="Next page" className={icon} disabled={loading} onClick={() => turn(1)}><ChevronRight /></button>
-      </footer>}
     </div>
     {panel && <Panels key={panel} panel={panel} open={setPanel} close={() => { setSelection(null); setPanel('') }} index={index} links={current.current?.links ?? []}
       book={book} go={go} prefs={prefs} fonts={fonts} change={change} bookmarks={bookmarks} clips={clips} edit={edit}

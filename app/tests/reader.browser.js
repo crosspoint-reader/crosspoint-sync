@@ -2,6 +2,27 @@ import { expect, test } from '@playwright/test'
 
 test.use({ viewport: { width: 390, height: 844 } })
 
+test('shows only chapter progress at the bottom while reader controls are visible', async ({ page }) => {
+  await page.goto('/tests/reader.html')
+  await page.evaluate(() => localStorage.setItem('crosspoint-reading-preferences', JSON.stringify({ status: false, bar: 'Hide', battery: true, clock: 'Right' })))
+  await page.getByRole('button', { name: 'Read Book.epub' }).click()
+  const reader = page.getByRole('dialog')
+  const book = reader.getByRole('article', { name: 'Book text' })
+  const progress = reader.getByRole('progressbar', { name: 'Book progress' })
+  await expect(reader.getByText('Chapter 1', { exact: true })).toBeVisible()
+  await expect(progress).toBeVisible()
+  await expect(reader.getByRole('button', { name: /^(Previous page|Next page|Contents|Sync position)$/ })).toHaveCount(0)
+  await expect(reader.getByLabel('Battery')).toHaveCount(0)
+  const { width, height } = await book.boundingBox()
+  await book.click({ position: { x: width / 2, y: height / 2 } })
+  await expect(reader.getByRole('button', { name: 'Reading tools' })).toHaveCount(0)
+  await expect(progress).toHaveCount(0)
+  await expect(reader.getByText('Chapter 1', { exact: true })).toHaveCount(0)
+  await book.click({ position: { x: width / 2, y: height / 2 } })
+  await expect(progress).toBeVisible()
+  await expect(reader.getByText('Chapter 1', { exact: true })).toBeVisible()
+})
+
 test('reads a local EPUB, navigates, annotates and restores the same text after reflow', async ({ page }) => {
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
@@ -9,6 +30,10 @@ test('reads a local EPUB, navigates, annotates and restores the same text after 
   await page.goto('/tests/reader.html')
   const click = name => page.getByRole('button', { name, exact: true }).click()
   const box = page.getByRole('article')
+  const next = async () => {
+    const { width, height } = await box.boundingBox()
+    await box.click({ position: { x: width - 10, y: height / 2 } })
+  }
   const place = () => page.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k => k.startsWith('crosspoint-guest-reader:') && k.split(':').length === 2))))
   await click('Read Book.epub')
   await page.evaluate(() => document.documentElement.style.setProperty('--reader-bottom', '24px'))
@@ -16,11 +41,12 @@ test('reads a local EPUB, navigates, annotates and restores the same text after 
   await expect(box.locator('img').first()).toHaveJSProperty('complete', true)
   expect(await place()).toBeNull()
   await expect(page.getByRole('button', { name: 'Sync position' })).toHaveCount(0)
-  await click('Next page')
+  await next()
   expect((await place()).progress).toContain('/img[1]')
   await click('Close reader')
   await click('Read Book.epub')
   await expect.poll(() => box.evaluate(el => el.scrollLeft)).toBeGreaterThan(200)
+  await click('Reading tools')
   await click('Contents')
   await click('Chapter one')
   await expect(box.locator('h1')).toHaveCSS('font-variant-caps', 'small-caps')
@@ -37,7 +63,7 @@ test('reads a local EPUB, navigates, annotates and restores the same text after 
   await click('Highlights')
   await expect(page.getByText('Hello 🌊 world.', { exact: true }).last()).toBeVisible()
   await click('Close panel')
-  await click('Next page')
+  await next()
   await expect.poll(() => box.evaluate(el => el.scrollLeft)).toBeGreaterThan(200)
   await click('Add bookmark')
   await expect(page.getByRole('button', { name: 'Remove bookmark' })).toBeVisible()

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { marks } from './annotations.js'
 
@@ -11,8 +11,6 @@ export async function defineWord(word) {
 }
 
 export function useDisplay(prefs, reading) {
-  const [battery, setBattery] = useState(null)
-  const [clock, setClock] = useState(new Date())
   useEffect(() => {
     function configure(open) {
       const orientation = orientations.indexOf(prefs.orientation)
@@ -22,18 +20,6 @@ export function useDisplay(prefs, reading) {
     configure(true)
     return () => configure(false)
   }, [prefs.orientation, prefs.awake, prefs.keys, reading])
-  useEffect(() => {
-    function update() {
-      setClock(new Date())
-      if (!prefs.battery) return
-      if (android) setBattery(android.battery())
-      else invoke('reader_display', { open: true, awake: false, orientation: -1, word: '' }).then(setBattery, () => {})
-    }
-    update()
-    const timer = setInterval(update, 30000)
-    return () => clearInterval(timer)
-  }, [prefs.battery])
-  return { battery, clock: clock.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }
 }
 
 export function useReadingTime(state, active) {
