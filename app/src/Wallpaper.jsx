@@ -5,7 +5,7 @@ import { isApp } from './api.js'
 import { reader, sendFile } from './catalogs.js'
 import { connect, folders, loadDevicePrefs, makeFolder } from './device.js'
 import { findReader, readerFor, readers, refreshReaders } from './readers.js'
-import { saveImage } from './shareCard.js'
+import { isIosApp, saveImage, savedMessage } from './shareCard.js'
 import { EmptyState, notify } from './ui.jsx'
 import { CATEGORIES, canFilter, communityPage, fullImage } from './wallpaper/community.js'
 import { DEFAULTS, DITHERS, autoLevels, placement, renderWallpaper, toBmp } from './wallpaper/render.js'
@@ -351,7 +351,12 @@ export default function Wallpaper() {
       const name = fileName()
       const saved = await saveImage(toBmp(result.current), { fileName: name })
       setStatus(null)
-      notify({ title: saved.photos ? 'Saved to your photos' : isApp ? 'Saved to Downloads' : 'Downloaded', detail: name })
+      // iOS keeps the BMP as is in Files; Photos would need it converted.
+      const ios = !saved.photos && isIosApp()
+      notify({
+        title: saved.photos ? 'Saved to your photos' : ios ? 'Saved to Files' : isApp ? 'Saved to Downloads' : 'Downloaded',
+        detail: ios ? savedMessage(saved) : name,
+      })
     } catch (e) {
       setStatus(null)
       notify({ error: true, title: "Couldn't save the wallpaper", detail: String(e?.message ?? e) })

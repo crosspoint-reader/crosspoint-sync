@@ -247,13 +247,15 @@ pub async fn save_file(app: AppHandle, request: Request<'_>) -> Res<String> {
     .filter(|n| !n.is_empty())
     .unwrap_or_else(|| "crosspoint-sync".into());
   let bytes = body_bytes(&request)?;
-  // iOS: images go to Photos; other files to the app's Documents, which the
-  // Files app shows (UIFileSharingEnabled). Android saves via MediaStore in JS.
+  // iOS: photos (PNG, JPEG) go to Photos; other files, including BMP sleep
+  // screens, go as is to the app's Documents, which the Files app shows
+  // (UIFileSharingEnabled). Android saves via MediaStore in JS.
   #[cfg(target_os = "ios")]
   {
     let lower = name.to_ascii_lowercase();
-    if [".png", ".jpg", ".jpeg", ".bmp"].iter().any(|e| lower.ends_with(e)) {
-      save_to_photos(&bytes)?;
+    if [".png", ".jpg", ".jpeg"].iter().any(|e| lower.ends_with(e)) {
+      // Waits on Photos (and the permission prompt), so keep it off the async runtime.
+      tauri::async_runtime::spawn_blocking(move || save_to_photos(&bytes)).await.map_err(err)??;
       return Ok("Photos".into());
     }
   }
@@ -268,13 +270,19 @@ pub async fn save_file(app: AppHandle, request: Request<'_>) -> Res<String> {
 
 #[cfg(target_os = "ios")]
 fn save_to_photos(bytes: &[u8]) -> Res<()> {
-  use objc2_foundation::NSData;
-  use objc2_ui_kit::UIImage;
-  let data = NSData::with_bytes(bytes);
-  let image = UIImage::imageWithData(&data).ok_or("That image couldn't be read")?;
-  // Needs NSPhotoLibraryAddUsageDescription; iOS asks the user once.
-  unsafe { image.write_to_saved_photos_album(None, None, std::ptr::null_mut()) };
-  Ok(())
+  use std::ffi::{c_char, c_void, CStr};
+  extern "C" {
+    // PhotoSave.swift: nil when saved, else a malloc'd message.
+    fn crosspoint_save_image_to_photos(bytes: *const u8, len: usize) -> *mut c_char;
+    fn free(ptr: *mut c_void);
+  }
+  let failure = unsafe { crosspoint_save_image_to_photos(bytes.as_ptr(), bytes.len()) };
+  if failure.is_null() {
+    return Ok(());
+  }
+  let message = unsafe { CStr::from_ptr(failure) }.to_string_lossy().into_owned();
+  unsafe { free(failure.cast()) };
+  Err(message)
 }
 
 fn upload_filename(name: &str, bytes: &[u8], rename: bool) -> String {
