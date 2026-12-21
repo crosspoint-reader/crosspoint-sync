@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Pencil, Trash2 } from 'lucide-react'
+import { ChevronDown, Pencil, Trash2 } from 'lucide-react'
 import { Sheet } from '../ui.jsx'
 import { Preferences, appearanceGroups } from './preferences.jsx'
 
@@ -28,12 +28,12 @@ function MarkRow({ item, edit, go }) {
 function Preview({ link, book, go }) {
   const [text, setText] = useState('')
   return <div className="border-b border-stone-200 py-2">
-    <div className="flex gap-4">
+    <div className="flex items-center gap-2">
       <button className="min-h-11 flex-1 text-left" onClick={() => go(link)}>{link.label}</button>
-      <button className={action} onClick={async () => {
+      <button aria-label="Preview" aria-expanded={!!text} className="grid size-11 shrink-0 place-items-center text-stone-500" onClick={async () => {
         if (text) return setText('')
         try { setText(await book.preview(link)) } catch (e) { setText(e.message) }
-      }}>{text ? 'Hide' : 'Preview'}</button>
+      }}><ChevronDown className={`size-5 transition-transform ${text ? 'rotate-180' : ''}`} /></button>
     </div>
     {text && <p className="mb-2 text-sm/6 whitespace-pre-wrap">{text}</p>}
   </div>
