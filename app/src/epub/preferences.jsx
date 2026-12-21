@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Toggle } from '../ui.jsx'
+import { Card, Toggle } from '../ui.jsx'
 import { isPrebuilt, readFont, savedFonts } from '../fonts/saved.js'
 import { android } from './platform.js'
 
@@ -90,26 +90,42 @@ function Slider({ id, range: [min, max, step], value, set }) {
 export const appearanceGroups = [...Object.keys(groups), 'Font licenses']
 
 // One group of settings, shown in its own sheet.
+// Each sheet's settings in titled cards, in this order.
+const sections = {
+  Typography: [['Text', ['family', 'size', 'align', 'hyphens']], ['Spacing', ['line', 'word', 'letter', 'margin']],
+    ['Paragraphs', ['gap', 'indent']], ['Book style', ['embedded', 'publisher', 'images']]],
+  Display: [['Screen', ['night', 'awake', 'orientation']], ['Pages', ['continuous', 'refresh']]],
+  Controls: [['Page turns', ['touch', 'next', 'previous', 'keys', 'auto']], ['Menu', ['menu']]],
+}
+
 export function Preferences({ group, prefs, fonts, change }) {
   if (group === 'Font licenses') return Object.entries(licenses).map(([name, text]) => <p key={name} className="mb-4 text-xs/5 whitespace-pre-wrap wrap-anywhere">{text}</p>)
-  const settings = groups[group]
-  return <div className="divide-y divide-stone-100">
-      {settings.filter(([key]) => (android || !['keys', 'touch'].includes(key)) && (key !== 'orientation' || !macApp())).map(([key, label, value, choices]) => {
-        const id = 'reader-option-' + key
-        const set = next => change({ ...prefs, [key]: next })
-        const slider = choices?.length === 3 && typeof value === 'number'
-        return <div key={key} className={`flex min-h-12 items-center gap-3 text-sm ${slider ? 'flex-wrap pt-3' : ''}`}>
-          <label className="flex-1" htmlFor={id}>{label}</label>
-          {!choices ? <Toggle id={id} label={label} checked={prefs[key]} onChange={set} /> :
-            slider ? <>
-              <output className="text-stone-500 tabular-nums">{prefs[key]}</output>
-              <Slider id={id} range={choices} value={prefs[key]} set={set} />
-            </> : <select id={id} value={prefs[key]} className="h-11 max-w-[55%] bg-transparent text-right" onChange={e => set(typeof value === 'number' ? +e.target.value : e.target.value)}>
-              {[...new Set(key === 'family' ? choices.concat(fonts) : choices)]
-                .filter(option => key !== 'orientation' || !iPhone() || option !== 'Inverted portrait')
-                .map(option => <option key={option} value={option}>{option === 0 && ['auto', 'refresh'].includes(key) ? 'Off' : option}</option>)}
-            </select>}
-        </div>
-      })}
-  </div>
+  const settings = groups[group].filter(([key]) => (android || !['keys', 'touch'].includes(key)) && (key !== 'orientation' || !macApp()))
+  const row = ([key, label, value, choices]) => {
+    const id = 'reader-option-' + key
+    const set = next => change({ ...prefs, [key]: next })
+    const slider = choices?.length === 3 && typeof value === 'number'
+    if (slider) return <div key={key} className="pt-3 text-sm">
+      <label className="block" htmlFor={id}>{label}</label>
+      <div className="flex items-center gap-4">
+        <Slider id={id} range={choices} value={prefs[key]} set={set} />
+        <output className="w-9 text-right text-stone-500 tabular-nums">{prefs[key]}</output>
+      </div>
+    </div>
+    return <div key={key} className="flex min-h-12 items-center gap-3 text-sm">
+      <label className="flex-1" htmlFor={id}>{label}</label>
+      {!choices ? <Toggle id={id} label={label} checked={prefs[key]} onChange={set} /> : <select id={id} value={prefs[key]} className="h-11 max-w-[55%] bg-transparent text-right" onChange={e => set(typeof value === 'number' ? +e.target.value : e.target.value)}>
+          {[...new Set(key === 'family' ? choices.concat(fonts) : choices)]
+            .filter(option => key !== 'orientation' || !iPhone() || option !== 'Inverted portrait')
+            .map(option => <option key={option} value={option}>{option === 0 && ['auto', 'refresh'].includes(key) ? 'Off' : option}</option>)}
+        </select>}
+    </div>
+  }
+  return sections[group].map(([title, keys]) => {
+    const rows = keys.map(key => settings.find(setting => setting[0] === key)).filter(Boolean)
+    return rows.length > 0 && <section key={title} className="mt-5 first:mt-0">
+      <h3 className="mb-2 px-1 text-xs font-semibold tracking-wide text-stone-500 uppercase">{title}</h3>
+      <Card className="divide-y divide-stone-100 px-4">{rows.map(row)}</Card>
+    </section>
+  })
 }

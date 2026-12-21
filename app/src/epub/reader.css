@@ -62,7 +62,8 @@ section.reader-safe { --gutter: 1.25rem; }
 .reader-range {
   -webkit-appearance: none;
   appearance: none;
-  flex-basis: 100%;
+  flex: 1;
+  min-width: 0;
   height: 2.75rem;
   background: transparent;
 }
