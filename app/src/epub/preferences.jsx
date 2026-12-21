@@ -5,6 +5,8 @@ import { android } from './platform.js'
 
 const licenses = import.meta.glob('./fonts/*-OFL.txt', { query: '?raw', import: 'default', eager: true })
 const gestures = ['Tap and swipe', 'Tap only', 'Swipe only', 'Inverted tap', 'Disabled']
+const iPhone = () => /iPhone/.test(navigator.userAgent)
+const macApp = () => '__TAURI_INTERNALS__' in window && /Macintosh/.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1)
 const groups = {
   Typography: [
     ['family', 'Font', 'Noto Serif', ['Noto Serif', 'Noto Sans', 'OpenDyslexic', 'Lora', 'Inter Variable']],
@@ -42,6 +44,7 @@ export const preferenceKey = 'crosspoint-reading-preferences'
 export function preferences() {
   const result = Object.fromEntries(Object.values(groups).flat().map(([key,,value]) => [key, value]))
   try { Object.assign(result, JSON.parse(localStorage.getItem(preferenceKey))) } catch { /* Use defaults. */ }
+  if (macApp() || (iPhone() && result.orientation === 'Inverted portrait')) result.orientation = 'Device'
   return { ...result, auto: 0 }
 }
 
@@ -83,7 +86,7 @@ export function Preferences({ prefs, fonts, change }) {
   return <>{Object.entries(groups).map(([title, settings]) => <details key={title} open={title === 'Typography'}>
     <summary className="cursor-pointer py-3 font-display text-xl">{title}</summary>
     <div className="divide-y divide-stone-100">
-      {settings.filter(([key]) => android || !['keys', 'touch'].includes(key)).map(([key, label, value, choices]) => {
+      {settings.filter(([key]) => (android || !['keys', 'touch'].includes(key)) && (key !== 'orientation' || !macApp())).map(([key, label, value, choices]) => {
         const id = 'reader-option-' + key
         const set = next => change({ ...prefs, [key]: next })
         return <div key={key} className="flex min-h-12 items-center gap-3 text-sm">
@@ -93,7 +96,9 @@ export function Preferences({ prefs, fonts, change }) {
               <input id={id} className="h-11 w-1/3 accent-brand-500" type="range" min={choices[0]} max={choices[1]} step={choices[2]} value={prefs[key]} onChange={e => set(+e.target.value)} />
               <output className="w-7 text-right tabular-nums">{prefs[key]}</output>
             </> : <select id={id} value={prefs[key]} className="h-11 max-w-[55%] bg-transparent text-right" onChange={e => set(typeof value === 'number' ? +e.target.value : e.target.value)}>
-              {[...new Set(key === 'family' ? choices.concat(fonts) : choices)].map(option => <option key={option} value={option}>{option === 0 && ['auto', 'refresh'].includes(key) ? 'Off' : option}</option>)}
+              {[...new Set(key === 'family' ? choices.concat(fonts) : choices)]
+                .filter(option => key !== 'orientation' || !iPhone() || option !== 'Inverted portrait')
+                .map(option => <option key={option} value={option}>{option === 0 && ['auto', 'refresh'].includes(key) ? 'Off' : option}</option>)}
             </select>}
         </div>
       })}
