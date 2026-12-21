@@ -17,7 +17,7 @@ import { api, isApp } from './api.js'
 import { DEFAULT_HOST, connect, deleteFiles, folders, isBook, joinPath, listFiles, loadDevicePrefs, makeFolder, renameFile, saveDevicePrefs } from './device.js'
 import { downloads as listDownloads, getDownloadGeneration, plannedDownloadName, rememberReaderConnection, removeDownload, sendBook } from './catalogs.js'
 import { syncBooks } from './bookSync.js'
-import { ActionSheet, EmptyState, filesOnly, folderLabel, notify, Tabs, Toggle } from './ui.jsx'
+import { ActionSheet, Card, EmptyState, filesOnly, folderLabel, notify, Tabs, Toggle } from './ui.jsx'
 import ConversionLog from './ConversionLog.jsx'
 import { importKind } from './importTypes.js'
 import { listImports, addImport, readImport, removeImport, clearQueuedCrossPaper } from './importQueue.js'
@@ -57,7 +57,14 @@ function Elapsed({ since }) {
   return <> · {clock(Math.max(0, now - since))}</>
 }
 
-const settingRow = 'flex min-h-12 items-center gap-3 py-2'
+const settingRow = 'flex min-h-14 items-center gap-3 py-2'
+
+function TransferGroup({ title, children }) {
+  return <section>
+    <h2 className="mb-2 font-display text-xl">{title}</h2>
+    <Card className="divide-y divide-stone-100 px-4">{children}</Card>
+  </section>
+}
 
 // One line under the tabs: is the reader there, and where files will land. Opens to the transfer settings.
 // `books` adds what only applies to sending books: the destination folder and the EPUB options.
@@ -67,21 +74,21 @@ function Device({ prefs, setPrefs, device, onRetry, books, session, syncState })
   const { state, status, error, dirs } = device
   return (
     <details className="group border-b border-stone-200">
-      <summary className="flex list-none items-center gap-2.5 py-3 text-sm [&::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer list-none items-center gap-2.5 py-3 text-sm [&::-webkit-details-marker]:hidden">
         {state === 'searching' ? (
           <Loader2 className="size-3.5 shrink-0 animate-spin text-stone-400" />
         ) : (
           <span className={`mx-[3px] size-2 shrink-0 rounded-full ${state === 'ok' ? 'bg-brand-500' : 'bg-red-500'}`} />
         )}
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-stone-500">
+          <span className="block wrap-anywhere text-stone-500" role="status">
             <span className="font-medium text-stone-900">
               {state === 'searching' ? `Looking for ${prefs.host}…` : state === 'ok' ? `CrossPoint ${status.device ?? ''}`.trim() : 'Reader not found'}
             </span>
             {state === 'ok' && books && ` · ${folderLabel(prefs.folder)}`}
           </span>
           {state === 'ok' && syncState && <span className="block truncate text-xs/5 text-stone-500" role="status">{syncState}</span>}
-          {state === 'error' && <span className="block text-xs/5 text-stone-500">Open File Transfer on your reader, on the same Wi-Fi.</span>}
+          {state === 'error' && <span className="block text-xs/5 text-stone-500">Open File Transfer on the same Wi-Fi.</span>}
         </span>
         {state === 'error' && (
           <button
@@ -89,119 +96,127 @@ function Device({ prefs, setPrefs, device, onRetry, books, session, syncState })
               e.preventDefault()
               onRetry()
             }}
-            className="h-9 rounded-lg px-2 font-semibold text-brand-600 active:bg-stone-100"
+            className="h-11 rounded-lg px-2 font-semibold text-brand-600 active:bg-stone-100"
           >
             Retry
           </button>
         )}
-        <ChevronDown className="size-4 shrink-0 text-stone-400 transition group-open:rotate-180" />
+        <span className="text-xs font-semibold text-brand-600">{state === 'error' ? 'Options' : books ? 'Transfer options' : 'Connection'}</span>
+        <ChevronDown className="size-4 shrink-0 text-stone-500 group-open:rotate-180" />
       </summary>
 
-      <div className="divide-y divide-stone-100 pb-1 text-sm text-stone-900">
-        {books && <label className={settingRow}>
-          <span className="flex-1">Save to</span>
-          <select
-            value={prefs.folder}
-            onChange={(e) => setPrefs({ ...prefs, folder: e.target.value })}
-            className="h-9 max-w-[60%] min-w-0 bg-transparent text-stone-600 outline-none"
-          >
-            {[...new Set(['/', ...dirs.map((d) => `/${d}`), prefs.folder])].map((f) => (
-              <option key={f} value={f}>
-                {folderLabel(f)}
-              </option>
-            ))}
-          </select>
-        </label>}
-        {editing ? (
-          <form
-            className={settingRow}
-            onSubmit={(e) => {
-              e.preventDefault()
-              setPrefs({ ...prefs, host: host.trim() || DEFAULT_HOST })
-              setEditing(false)
-            }}
-          >
-            <input
-              autoFocus
-              aria-label="Reader address"
-              value={host}
-              onChange={(e) => setHost(e.target.value)}
-              placeholder="crosspoint.local or 192.168.1.40"
-              inputMode="url"
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
-              className="h-9 min-w-0 flex-1 rounded-lg bg-surface px-3 font-mono text-sm ring-1 ring-stone-950/10 outline-none focus:ring-2 focus:ring-brand-500/60"
-            />
-            <button className="h-9 rounded-lg bg-brand-500 px-3 font-semibold text-white">Save</button>
-          </form>
-        ) : (
-          <div className={settingRow}>
-            <span className="flex-1">Reader address</span>
-            <button onClick={() => setEditing(true)} className="h-9 truncate font-mono text-stone-600 underline decoration-stone-300 underline-offset-4">
-              {prefs.host}
-            </button>
-          </div>
-        )}
-        {books && <><div className={settingRow}>
-          <div className="min-w-0 flex-1">
-            <p>Optimize EPUB</p>
-            <p className="text-xs/5 text-stone-500">Grayscale images sized for your reader, no embedded fonts.</p>
-          </div>
-          <Toggle label="Optimize EPUB" checked={prefs.optimize} onChange={(optimize) => setPrefs({ ...prefs, optimize })} />
-        </div>
-        {prefs.optimize && (
-          <label className={settingRow}>
-            Image quality
-            <input
-              type="range"
-              min="30"
-              max="95"
-              step="5"
-              value={prefs.quality}
-              onChange={(e) => setPrefs({ ...prefs, quality: Number(e.target.value) })}
-              className="min-w-0 flex-1 accent-brand-500"
-            />
-            <span className="w-6 text-right font-mono text-xs text-stone-600">{prefs.quality}</span>
-          </label>
-        )}
-        {prefs.optimize && (
-          <div className={settingRow}>
-            <div className="min-w-0 flex-1">
-              <p>Fix cover and details</p>
-              <p className="text-xs/5 text-stone-500">Uploads the book to metadata.dev to repair its cover, title, author and file name.</p>
+      <div className="space-y-5 pt-1 pb-5 text-sm text-stone-900">
+        <TransferGroup title="Connection">
+          {editing ? (
+            <form
+              className={settingRow}
+              onSubmit={(e) => {
+                e.preventDefault()
+                setPrefs({ ...prefs, host: host.trim() || DEFAULT_HOST })
+                setEditing(false)
+              }}
+            >
+              <input
+                autoFocus
+                aria-label="Reader address"
+                value={host}
+                onChange={(e) => setHost(e.target.value)}
+                placeholder="crosspoint.local or 192.168.1.40"
+                inputMode="url"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                className="h-11 min-w-0 flex-1 rounded-lg bg-surface px-3 font-mono text-sm ring-1 ring-stone-950/10 outline-none focus:ring-2 focus:ring-brand-500/60"
+              />
+              <button className="h-11 rounded-lg bg-brand-500 px-3 font-semibold text-white">Save</button>
+            </form>
+          ) : (
+            <div className={settingRow}>
+              <span className="flex-1">Reader address</span>
+              <button onClick={() => setEditing(true)} className="h-11 max-w-[60%] truncate font-mono text-stone-600 underline decoration-stone-300 underline-offset-4">
+                {prefs.host}
+              </button>
             </div>
-            <Toggle label="Fix cover and details" checked={!!prefs.fixMetadata} onChange={(fixMetadata) => setPrefs({ ...prefs, fixMetadata })} />
-          </div>
-        )}
-        <div className={settingRow}>
-          <div className="min-w-0 flex-1">
-            <p>Rename from metadata</p>
-            <p className="text-xs/5 text-stone-500">Title - Author.epub</p>
-          </div>
-          <Toggle
-            label="Rename from book metadata"
-            checked={prefs.renameFromMetadata}
-            onChange={(renameFromMetadata) => setPrefs({ ...prefs, renameFromMetadata })}
-          />
-        </div>
-        <div className={settingRow}>
-          <div className="min-w-0 flex-1">
-            <p>Sync books</p>
-            <p className="text-xs/5 text-stone-500">Send downloaded books once to each reader when connected.</p>
-          </div>
-          <Toggle label="Sync books" checked={!!prefs.syncBooks} onChange={(syncBooks) => setPrefs({ ...prefs, syncBooks, syncCrossPaper: syncBooks && !!prefs.syncCrossPaper })} />
-        </div>
-        {prefs.syncBooks && session && <div className={`${settingRow} pl-5`}>
-          <div className="min-w-0 flex-1">
-            <p>Sync CrossPaper</p>
-            <p className="text-xs/5 text-stone-500">Send today&apos;s edition once; articles added later won&apos;t update it.</p>
-          </div>
-          <Toggle label="Sync CrossPaper" checked={!!prefs.syncCrossPaper} onChange={(syncCrossPaper) => setPrefs({ ...prefs, syncCrossPaper })} />
-        </div>}
+          )}
+          {state === 'ok' && <p className="py-3 font-mono text-xs wrap-anywhere text-stone-500">{status.ip ?? prefs.host} · firmware {status.version}</p>}
+          {state === 'error' && error && <p role="alert" className="py-3 font-mono text-xs break-all text-stone-500">{error}</p>}
+        </TransferGroup>
+        {books && <>
+          <TransferGroup title="Delivery">
+            <label className={settingRow}>
+              <span className="flex-1">Save to</span>
+              <select
+                value={prefs.folder}
+                onChange={(e) => setPrefs({ ...prefs, folder: e.target.value })}
+                className="h-11 max-w-[60%] min-w-0 bg-transparent text-stone-600"
+              >
+                {[...new Set(['/', ...dirs.map((d) => `/${d}`), prefs.folder])].map((f) => (
+                  <option key={f} value={f}>
+                    {folderLabel(f)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className={settingRow}>
+              <div className="min-w-0 flex-1">
+                <p>Sync books</p>
+                <p className="text-xs/5 text-stone-500">Send downloaded books once to each reader when connected.</p>
+              </div>
+              <Toggle label="Sync books" checked={!!prefs.syncBooks} onChange={(syncBooks) => setPrefs({ ...prefs, syncBooks, syncCrossPaper: syncBooks && !!prefs.syncCrossPaper })} />
+            </div>
+            {prefs.syncBooks && session && <div className={`${settingRow} pl-5`}>
+              <div className="min-w-0 flex-1">
+                <p>Sync CrossPaper</p>
+                <p className="text-xs/5 text-stone-500">Send today&apos;s edition once; articles added later won&apos;t update it.</p>
+              </div>
+              <Toggle label="Sync CrossPaper" checked={!!prefs.syncCrossPaper} onChange={(syncCrossPaper) => setPrefs({ ...prefs, syncCrossPaper })} />
+            </div>}
+          </TransferGroup>
+          <TransferGroup title="EPUB preparation">
+            <div className={settingRow}>
+              <div className="min-w-0 flex-1">
+                <p>Optimize EPUB</p>
+                <p className="text-xs/5 text-stone-500">Grayscale images sized for your reader, no embedded fonts.</p>
+              </div>
+              <Toggle label="Optimize EPUB" checked={prefs.optimize} onChange={(optimize) => setPrefs({ ...prefs, optimize })} />
+            </div>
+            {prefs.optimize && (
+              <label className={settingRow}>
+                Image quality
+                <input
+                  type="range"
+                  min="30"
+                  max="95"
+                  step="5"
+                  value={prefs.quality}
+                  onChange={(e) => setPrefs({ ...prefs, quality: Number(e.target.value) })}
+                  className="h-11 min-w-0 flex-1 accent-brand-500"
+                />
+                <span className="w-6 text-right font-mono text-xs text-stone-600">{prefs.quality}</span>
+              </label>
+            )}
+            {prefs.optimize && (
+              <div className={settingRow}>
+                <div className="min-w-0 flex-1">
+                  <p>Fix cover and details</p>
+                  <p className="text-xs/5 text-stone-500">Uploads the book to metadata.dev to repair its cover, title, author and file name.</p>
+                </div>
+                <Toggle label="Fix cover and details" checked={!!prefs.fixMetadata} onChange={(fixMetadata) => setPrefs({ ...prefs, fixMetadata })} />
+              </div>
+            )}
+            <div className={settingRow}>
+              <div className="min-w-0 flex-1">
+                <p>Rename from metadata</p>
+                <p className="text-xs/5 text-stone-500">Title - Author.epub</p>
+              </div>
+              <Toggle
+                label="Rename from book metadata"
+                checked={prefs.renameFromMetadata}
+                onChange={(renameFromMetadata) => setPrefs({ ...prefs, renameFromMetadata })}
+              />
+            </div>
+          </TransferGroup>
         </>}
-        {state === 'ok' && <p className="py-3 font-mono text-xs text-stone-400">{status.ip ?? prefs.host} · firmware {status.version}</p>}
-        {state === 'error' && error && <p className="py-3 font-mono text-xs break-all text-stone-400">{error}</p>}
       </div>
     </details>
   )
@@ -664,7 +679,7 @@ export default function Send({ tab = '', session = null }) {
         </p>
       ) : (
         <>
-          <Tabs route="send" tabs={TABS.map(([key, label]) => [key, importCounts[key || 'books'] ? `${label} (${importCounts[key || 'books']})` : label])} tab={tab} />
+          <Tabs className="mt-5 max-md:gap-3" route="send" tabs={TABS.map(([key, label]) => [key, importCounts[key || 'books'] ? `${label} (${importCounts[key || 'books']})` : label])} tab={tab} />
           {tab === 'wallpaper' ? (
             <Wallpaper />
           ) : (
@@ -711,7 +726,7 @@ export default function Send({ tab = '', session = null }) {
                       <span className="block font-medium text-stone-900">Add books</span>
                       <span className="block font-mono text-xs text-stone-500">epub · md · txt · acsm</span>
                     </span>
-                    <span className="hidden text-xs text-stone-400 md:block">or drop them here</span>
+                    <span className="hidden text-xs text-stone-500 md:block">or drop them here</span>
                   </button>
                   {skipped > 0 && (
                     <p className="mt-2 text-xs text-stone-500">

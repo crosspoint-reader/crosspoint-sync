@@ -639,10 +639,11 @@ export const apple = /iphone|ipad|ipod|macintosh/i.test(navigator.userAgent)
 export const filesOnly = (extensions) => (apple ? extensions : undefined)
 export const ShareIcon = apple ? Share : Share2
 
-export function Toggle({ checked, onChange, label, disabled }) {
+export function Toggle({ id, checked, onChange, label, disabled }) {
   return (
     <button
       type="button"
+      id={id}
       role="switch"
       aria-checked={checked}
       aria-label={label}
