@@ -95,10 +95,11 @@ test('turns pages on macOS by tap and swipe despite an old disabled-touch prefer
   const afterTap = await book.evaluate(el => el.scrollLeft)
   await book.evaluate(el => {
     const rect = el.getBoundingClientRect()
-    const start = new Touch({ identifier: 1, target: el, clientX: rect.right - 10, clientY: rect.top + rect.height / 2 })
-    const end = new Touch({ identifier: 1, target: el, clientX: rect.left + 10, clientY: rect.top + rect.height / 2 })
-    el.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [start] }))
-    el.dispatchEvent(new TouchEvent('touchend', { bubbles: true, changedTouches: [end] }))
+    const y = rect.top + rect.height / 2
+    // Desktop WebKit has no Touch or TouchEvent constructor, so send plain events with the touch lists.
+    const touch = (type, list, clientX) => el.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { [list]: [{ clientX, clientY: y }] }))
+    touch('touchstart', 'touches', rect.right - 10)
+    touch('touchend', 'changedTouches', rect.left + 10)
   })
   await expect.poll(() => book.evaluate(el => el.scrollLeft)).toBeGreaterThan(afterTap)
 })
