@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { ChevronRight, Pencil, Trash2, X } from 'lucide-react'
-import { Preferences } from './preferences.jsx'
+import { Pencil, Trash2 } from 'lucide-react'
+import { Sheet } from '../ui.jsx'
+import { Preferences, appearanceGroups } from './preferences.jsx'
 
 const action = 'min-h-11 text-sm font-semibold text-brand-700 disabled:opacity-50'
 const field = 'h-11 min-w-0 flex-1 rounded-xl bg-surface px-3 text-base ring-1 ring-stone-950/10'
@@ -38,23 +39,12 @@ function Preview({ link, book, go }) {
   </div>
 }
 
-export default function Panels({ panel, close, open, book, index, links, go, prefs, fonts, change, bookmarks, edit, session, manual, status }) {
+// Each reader panel opens as the app's bottom sheet.
+export default function Panels({ panel, close, book, index, links, go, prefs, fonts, change, bookmarks, edit }) {
   const [percent, setPercent] = useState('')
-  const [busy, setBusy] = useState(false)
-  return <section className="absolute inset-0 z-10 mx-auto flex max-w-2xl flex-col bg-stone-50 reader-safe text-stone-900" aria-label={panel}>
-    <div className="flex items-center border-b border-stone-200 py-2">
-      <h2 className="flex-1 font-display text-2xl">{panel}</h2>
-      <button autoFocus className="grid size-11 place-items-center" aria-label="Close panel" onClick={close}><X className="size-5" /></button>
-    </div>
-    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-3">
-      {panel === 'Reading tools' && <>
-        {['Contents', 'Bookmarks', 'Links and footnotes', 'Appearance'].map(name => <button key={name} className="flex min-h-12 w-full items-center justify-between border-b border-stone-200 text-sm" onClick={() => open(name)}>{name}<ChevronRight className="size-4 text-stone-500" /></button>)}
-        {session && <>
-          <button className={action} disabled={busy} onClick={async () => { setBusy(true); await manual(); setBusy(false) }}>{busy ? 'Syncing…' : 'Sync now'}</button>
-          <p className="text-sm text-stone-500" role="status">{status}</p>
-        </>}
-      </>}
-      {panel === 'Appearance' && <Preferences prefs={prefs} fonts={fonts} change={change} />}
+  return <Sheet title={panel} onClose={close}>
+    <div className="mt-3">
+      {appearanceGroups.includes(panel) && <Preferences group={panel} prefs={prefs} fonts={fonts} change={change} />}
       {panel === 'Contents' && <>
         <form className="mb-4 flex gap-3" onSubmit={e => {
           e.preventDefault()
@@ -72,5 +62,5 @@ export default function Panels({ panel, close, open, book, index, links, go, pre
         {bookmarks.map(item => <MarkRow key={item.id} item={item} edit={edit} go={go} />)}
       </>}
     </div>
-  </section>
+  </Sheet>
 }

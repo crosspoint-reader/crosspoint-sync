@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { ArrowLeft, Bookmark, MoreHorizontal, Type, X } from 'lucide-react'
+import { ArrowLeft, Bookmark, BookmarkCheck, FileText, Link, List, MonitorSmartphone, MoreHorizontal, Pointer, RefreshCw, Type, X } from 'lucide-react'
 import { cached } from '../api.js'
 import { readImport } from '../importQueue.js'
 import { useSheet } from '../tabbar.js'
@@ -41,6 +41,12 @@ export default function Reader({ session, file, onClose }) {
   </dialog>
 }
 
+// The ⋯ and Aa menus; each item opens its own sheet.
+const menus = {
+  'Reading tools': [['Contents', List], ['Bookmarks', BookmarkCheck], ['Links and footnotes', Link]],
+  Appearance: [['Typography', Type], ['Display', MonitorSmartphone], ['Controls', Pointer], ['Font licenses', FileText]],
+}
+const item = 'flex min-h-12 w-full items-center gap-3.5 px-4 text-left active:bg-stone-950/5 disabled:opacity-60'
 const icon = 'grid size-11 shrink-0 place-items-center rounded-full active:bg-stone-950/10 disabled:opacity-50'
 const activeItems = key => marks(key).filter(item => !item.deleted)
 
@@ -57,6 +63,8 @@ function Pages({ book, close }) {
   const [prefs, setPrefs] = useState(preferences)
   const touchTurns = !android || prefs.touch
   const [panel, setPanel] = useState('')
+  const [menu, setMenu] = useState('')
+  const [syncing, setSyncing] = useState(false)
   const [controls, setControls] = useState(true)
   const [error, warn] = useState('')
   const [loading, setLoading] = useState(true)
@@ -261,7 +269,7 @@ function Pages({ book, close }) {
   return <>
     <div inert={!!panel} className="relative mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col">
       {/* The text keeps room for these controls, so showing them never moves the page. */}
-      {controls && <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center gap-2 px-3 pt-1">
+      {controls && <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center gap-2 px-3 pt-1">
         <div className="reader-glass pointer-events-auto flex rounded-full">
           <button className={icon} aria-label="Close reader" onClick={close}><X className="size-5" /></button>
           {!!history.current.length && <button className={icon} aria-label="Back to passage" onClick={back}><ArrowLeft className="size-5" /></button>}
@@ -269,10 +277,24 @@ function Pages({ book, close }) {
         <div className="flex-1" />
         <div className="reader-glass pointer-events-auto flex rounded-full">
           <button className={icon} aria-label={marked ? 'Remove bookmark' : 'Add bookmark'} disabled={loading || !current.current} onClick={bookmark}><Bookmark className="size-5" fill={marked ? 'currentColor' : 'none'} /></button>
-          <button className={icon} aria-label="Appearance" onClick={() => setPanel('Appearance')}><Type className="size-5" /></button>
-          <button className={icon} aria-label="Reading tools" onClick={() => setPanel('Reading tools')}><MoreHorizontal className="size-5" /></button>
+          <button className={icon} aria-label="Appearance" aria-expanded={menu === 'Appearance'} onClick={() => setMenu(menu === 'Appearance' ? '' : 'Appearance')}><Type className="size-5" /></button>
+          <button className={icon} aria-label="Reading tools" aria-expanded={menu === 'Reading tools'} onClick={() => setMenu(menu === 'Reading tools' ? '' : 'Reading tools')}><MoreHorizontal className="size-5" /></button>
         </div>
       </div>}
+      {controls && menu && <>
+        <div className="absolute inset-0 z-20" onClick={() => setMenu('')} />
+        <div aria-label={menu} className="reader-glass absolute top-14 right-3 z-20 w-64 overflow-hidden rounded-[22px] py-1.5">
+          {menus[menu].map(([name, Icon]) =>
+            <button key={name} className={item} onClick={() => { setMenu(''); setPanel(name) }}><Icon className="size-5 shrink-0" />{name}</button>)}
+          {menu === 'Reading tools' && state.session && <>
+            <div className="mx-4 my-1.5 border-t border-stone-950/10" />
+            <button className={item} disabled={syncing} onClick={async () => { setSyncing(true); await manual(); setSyncing(false) }}>
+              <RefreshCw className={`size-5 shrink-0 ${syncing ? 'animate-spin' : ''}`} />
+              <span className="min-w-0">Sync now<span role="status" className="block truncate text-xs text-stone-500">{syncing ? 'Syncing…' : syncMessage || status}</span></span>
+            </button>
+          </>}
+        </div>
+      </>}
       {conflict && <div role="alert" className="px-4 py-2 text-sm">
         {conflict.device || 'Another device'} saved a different place ({Math.round(conflict.percentage * 100)}%).
         <div className="flex gap-5 font-semibold text-brand-600">
@@ -300,8 +322,8 @@ function Pages({ book, close }) {
       <span className="min-w-0 flex-1 truncate">{title}</span>
       <span className="shrink-0">{conflict ? 'Sync paused · ' : ''}{page.page} / {page.pages} · {Math.round(fraction * 100)}%</span>
     </div>}
-    {panel && <Panels key={panel} panel={panel} open={setPanel} close={() => setPanel('')} index={index} links={current.current?.links ?? []}
+    {panel && <Panels key={panel} panel={panel} close={() => setPanel('')} index={index} links={current.current?.links ?? []}
       book={book} go={go} prefs={prefs} fonts={fonts} change={change} bookmarks={bookmarks} edit={edit}
-      session={state.session} manual={manual} status={syncMessage || status} />}
+      />}
   </>
 }

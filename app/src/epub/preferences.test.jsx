@@ -10,13 +10,13 @@ it('hides inverted portrait on iPhone and ignores a previously saved choice', ()
   localStorage.setItem(preferenceKey, JSON.stringify({ orientation: 'Inverted portrait' }))
   const prefs = preferences()
   expect(prefs.orientation).toBe('Device')
-  render(<Preferences prefs={prefs} fonts={[]} change={() => {}} />)
+  render(<Preferences group="Display" prefs={prefs} fonts={[]} change={() => {}} />)
   expect([...screen.getByLabelText('Orientation').options].map(option => option.value)).not.toContain('Inverted portrait')
 })
 
 it('keeps inverted portrait available on iPad', () => {
   vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPad; CPU OS 26_0 like Mac OS X)')
-  render(<Preferences prefs={preferences()} fonts={[]} change={() => {}} />)
+  render(<Preferences group="Display" prefs={preferences()} fonts={[]} change={() => {}} />)
   expect([...screen.getByLabelText('Orientation').options].map(option => option.value)).toContain('Inverted portrait')
 })
 
@@ -26,7 +26,7 @@ it('locks the native macOS reader to Device and hides Orientation', () => {
   localStorage.setItem(preferenceKey, JSON.stringify({ orientation: 'Landscape' }))
   const prefs = preferences()
   expect(prefs.orientation).toBe('Device')
-  render(<Preferences prefs={prefs} fonts={[]} change={() => {}} />)
+  render(<Preferences group="Display" prefs={prefs} fonts={[]} change={() => {}} />)
   expect(screen.queryByLabelText('Orientation')).toBeNull()
 })
 
@@ -34,6 +34,6 @@ it('keeps Orientation on an iPad with a desktop-style user agent', () => {
   vi.stubGlobal('__TAURI_INTERNALS__', {})
   vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X)')
   Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 5 })
-  render(<Preferences prefs={preferences()} fonts={[]} change={() => {}} />)
+  render(<Preferences group="Display" prefs={preferences()} fonts={[]} change={() => {}} />)
   expect(screen.getByLabelText('Orientation')).toBeTruthy()
 })

@@ -82,10 +82,13 @@ export function typography(p) {
   }
 }
 
-export function Preferences({ prefs, fonts, change }) {
-  return <>{Object.entries(groups).map(([title, settings]) => <details key={title} open={title === 'Typography'}>
-    <summary className="cursor-pointer py-3 font-display text-xl">{title}</summary>
-    <div className="divide-y divide-stone-100">
+export const appearanceGroups = [...Object.keys(groups), 'Font licenses']
+
+// One group of settings, shown in its own sheet.
+export function Preferences({ group, prefs, fonts, change }) {
+  if (group === 'Font licenses') return Object.entries(licenses).map(([name, text]) => <p key={name} className="mb-4 text-xs/5 whitespace-pre-wrap wrap-anywhere">{text}</p>)
+  const settings = groups[group]
+  return <div className="divide-y divide-stone-100">
       {settings.filter(([key]) => (android || !['keys', 'touch'].includes(key)) && (key !== 'orientation' || !macApp())).map(([key, label, value, choices]) => {
         const id = 'reader-option-' + key
         const set = next => change({ ...prefs, [key]: next })
@@ -102,10 +105,5 @@ export function Preferences({ prefs, fonts, change }) {
             </select>}
         </div>
       })}
-    </div>
-  </details>)}
-  <details>
-    <summary className="cursor-pointer py-3 font-display text-xl">Font licenses</summary>
-    {Object.entries(licenses).map(([name, text]) => <p key={name} className="mb-4 text-xs/5 whitespace-pre-wrap wrap-anywhere">{text}</p>)}
-  </details></>
+  </div>
 }
