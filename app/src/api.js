@@ -602,7 +602,16 @@ export const cached = {
   },
 }
 
+export const readerKey = (s, doc) => s
+  ? `${OFFLINE}${s.username}@${s.server}/reader/${doc}`
+  : `crosspoint-guest-reader:${doc}`
+
 export const api = {
+  readerChanges: (s, kind, doc, cursor) => call(s, `/api/v1/${kind}/${doc}?cursor=${cursor}&limit=50&format=reader`, { signal: AbortSignal.timeout(15000) }, false),
+  saveReaderItems: (s, kind, doc, items) => call(s, `/api/v1/${kind}/${doc}`, { method: 'PUT', body: JSON.stringify({ items }), signal: AbortSignal.timeout(15000) }),
+  saveReadingTime: (s, device_id, items) => call(s, '/api/v1/stats/sessions', { method: 'PUT', body: JSON.stringify({ device_id, items }), signal: AbortSignal.timeout(15000) }),
+  readerPositions: (s, doc) => call(s, `/api/v1/progress/${doc}`, { signal: AbortSignal.timeout(10000) }, false),
+  savePosition: (s, body) => call(s, '/api/v1/progress', { method: 'PUT', body: JSON.stringify(body), signal: AbortSignal.timeout(10000) }),
   readingGoals: async (s) => {
     const version = sessionVersion, revision = goalsVersion
     const sequence = ++goalReadSequence
@@ -796,6 +805,10 @@ export const api = {
     if (version === sessionVersion) {
       readingVersion++
       removeCachedBook(s, doc)
+      const root = readerKey(s, doc)
+      for (const key of Object.keys(localStorage)) {
+        if (key === root || key.startsWith(root + ':')) localStorage.removeItem(key)
+      }
       await syncShortcutsCache(s)?.catch(() => {})
     }
     return result
@@ -807,10 +820,22 @@ export const api = {
   // `document` becomes an alias of `into`: its progress, clippings and stats move there.
   async merge(s, document, into, stats = true) {
     const version = sessionVersion
+    const source = readerKey(s, document)
+    const target = readerKey(s, into)
+    if (read(source)?.pending) throw Error('Sync your reading position in the source book before merging.')
     const result = await call(s, '/api/v1/documents/merge', { method: 'POST', body: JSON.stringify({ document, into, stats }) })
     if (version === sessionVersion) {
       readingVersion++
       invalidateClippingCaches(s, [document, into])
+      for (const suffix of [':bookmarks', ':clippings', ':time']) {
+        const items = read(source + suffix)
+        if (!items?.length) continue
+        const existing = read(target + suffix) || []
+        const ids = new Set(existing.map(item => item.id ?? item.session_id))
+        const additions = items.filter(item => !ids.has(item.id ?? item.session_id))
+        const moved = suffix === ':time' ? additions.map(item => ({ ...item, document: into })) : additions
+        if (keep(target + suffix, [...existing, ...moved])) localStorage.removeItem(source + suffix)
+      }
       removeCachedBook(s, document)
       // The server selects furthest progress and assigns a new Last Sync.
       // Its merge response lacks those values; fetch before exposing the target.

@@ -7,6 +7,7 @@ import { isPace, moodEmoji } from './moods.js'
 import ShareSheet from './ShareSheet.jsx'
 import ClippingNoteEditor, { AddNote, SavedNote } from './ClippingNoteEditor.jsx'
 import { useNativeBack, useNativeButton } from './tabbar.js'
+import { LibraryReader } from './ReadBook.jsx'
 import SpotifyCard from './SpotifyCard.jsx'
 import AbsCard from './AbsCard.jsx'
 import { Picker } from './Settings.jsx'
@@ -1227,6 +1228,7 @@ export default function Book({ session, book, books, activity, back = { href: '#
                 {title}
               </h1>
               <p className="mt-1 text-sm text-stone-500">{book.author}</p>
+              {isApp && <LibraryReader key={book.document} session={session} book={book} />}
               {untitled(book) && (
                 <div className="mt-2">
                   <p className="text-xs text-stone-500">

@@ -1,6 +1,7 @@
 import { hasReadingTime, readingStreak } from './readingHistory.js'
 import { useEffect, useMemo, useState } from 'react'
 import { BookOpen, ChevronRight, Merge, Star } from 'lucide-react'
+import { ReadBook } from './ReadBook.jsx'
 import { isApp } from './api.js'
 import { countFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
 import { StarRating, firstDuplicate } from './Book.jsx'
@@ -151,7 +152,10 @@ export default function Library({ session, books, summary, activity, tab: initia
   return (
     <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
       <p className="mb-1 inline-block -rotate-1 pr-12 font-hand text-2xl/7 text-brand-600">{greeting()}</p>
-      <h1 className="pr-12 font-display text-3xl font-semibold tracking-tight text-stone-900 md:text-4xl">Your library</h1>
+      <div className="flex flex-wrap items-center justify-between gap-x-3">
+        <h1 className="font-display text-3xl font-semibold tracking-tight text-stone-900 md:text-4xl">Your library</h1>
+        {isApp && <ReadBook session={session} />}
+      </div>
 
       {(hasReadingTime(summary) || activity) && (
         <div className="mt-4 grid grid-cols-3 divide-x divide-stone-200 rounded-xl bg-surface py-3 text-center ring-1 ring-stone-950/5">

@@ -1,0 +1,45 @@
+@font-face { font-family: "Noto Sans"; src: url('./fonts/noto_sans_bold.ttf'); font-weight: 700; font-style: normal; }
+@font-face { font-family: "Noto Sans"; src: url('./fonts/noto_sans_bold_italic.ttf'); font-weight: 700; font-style: italic; }
+@font-face { font-family: "Noto Sans"; src: url('./fonts/noto_sans_italic.ttf'); font-weight: 400; font-style: italic; }
+@font-face { font-family: "Noto Sans"; src: url('./fonts/noto_sans_regular.ttf'); font-weight: 400; font-style: normal; }
+@font-face { font-family: "Noto Serif"; src: url('./fonts/noto_serif_bold.ttf'); font-weight: 700; font-style: normal; }
+@font-face { font-family: "Noto Serif"; src: url('./fonts/noto_serif_bold_italic.ttf'); font-weight: 700; font-style: italic; }
+@font-face { font-family: "Noto Serif"; src: url('./fonts/noto_serif_italic.ttf'); font-weight: 400; font-style: italic; }
+@font-face { font-family: "Noto Serif"; src: url('./fonts/noto_serif_regular.ttf'); font-weight: 400; font-style: normal; }
+@font-face { font-family: "OpenDyslexic"; src: url('./fonts/open_dyslexic_bold.otf'); font-weight: 700; font-style: normal; }
+@font-face { font-family: "OpenDyslexic"; src: url('./fonts/open_dyslexic_bold_italic.otf'); font-weight: 700; font-style: italic; }
+@font-face { font-family: "OpenDyslexic"; src: url('./fonts/open_dyslexic_italic.otf'); font-weight: 400; font-style: italic; }
+@font-face { font-family: "OpenDyslexic"; src: url('./fonts/open_dyslexic_regular.otf'); font-weight: 400; font-style: normal; }
+
+.reader-safe {
+  padding-top: max(env(safe-area-inset-top), var(--native-inset-top, 0px));
+  padding-bottom: max(env(safe-area-inset-bottom), var(--native-inset-bottom, 0px), var(--reader-bottom, 0px));
+  padding-left: max(var(--gutter, 0px), env(safe-area-inset-left), var(--native-inset-left, 0px));
+  padding-right: max(var(--gutter, 0px), env(safe-area-inset-right), var(--native-inset-right, 0px));
+}
+section.reader-safe { --gutter: 1.25rem; }
+.reader-text {
+  overflow-anchor: none;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+  overscroll-behavior: contain;
+  -webkit-text-size-adjust: 100%;
+}
+.reader-text.paged { column-width: 100vw; column-gap: 0; column-fill: auto; overflow: hidden; }
+.reader-text :is(h1,h2,h3,h4,h5,h6) { break-after: avoid; font-weight: bold; text-indent: 0; margin: 1em 0 .6em; text-align: start; }
+.reader-text h1 { font-size: 1.55em; }
+.reader-text h2 { font-size: 1.32em; }
+.reader-text h3 { font-size: 1.14em; }
+.reader-text :is(ul,ol) { padding-inline-start: 1.2em; list-style: revert; }
+.reader-text p { orphans: 2; widows: 2; margin-bottom: var(--gap); text-indent: var(--indent); }
+.reader-text blockquote { margin: 1em; }
+.reader-text pre { white-space: pre-wrap; }
+.reader-text table { width: 100%; table-layout: fixed; font-size: .85em; }
+.reader-text :is(th,td) { padding: .2em; border: 1px solid var(--color-stone-300); }
+.reader-text img { margin: auto; max-height: var(--page-height, 65dvh); object-fit: contain; break-inside: avoid; }
+.reader-text a { text-decoration: underline; color: var(--color-brand-700); }
+.reader-text::highlight(clippings) { background: var(--color-brand-200); }
+.reader-text::highlight(focus-reading) { text-shadow: .04em 0 currentColor; }
+.reader-night { background: var(--color-stone-950); color: var(--color-stone-50); }
+:root[data-theme="dark"] .reader-night { background: var(--color-stone-50); color: var(--color-stone-900); }

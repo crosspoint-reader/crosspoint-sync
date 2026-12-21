@@ -1,0 +1,44 @@
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { BookOpen } from 'lucide-react'
+import { filesOnly, notify } from './ui.jsx'
+import { downloads } from './catalogs.js'
+import { listImports } from './importQueue.js'
+
+const Reader = lazy(() => import('./epub/Reader.jsx'))
+
+export function ReadBook({ session, file }) {
+  const input = useRef(null)
+  const [open, setOpen] = useState(null)
+  if (file && !/\.epub$/i.test(file.name)) return null
+  return <>
+    {!file && <input ref={input} type="file" className="hidden" accept={filesOnly('.epub')} aria-label="Choose an EPUB" onChange={e => {
+      const selected = e.target.files[0]
+      e.target.value = ''
+      if (!selected) return
+      if (/\.epub$/i.test(selected.name)) setOpen(selected)
+      else notify({ error: true, title: 'Choose an EPUB file' })
+    }} />}
+    <button type="button" aria-label={file ? `Read ${file.name}` : 'Open EPUB'} onClick={() => file ? setOpen(file) : input.current.click()} className="inline-flex min-h-11 shrink-0 items-center gap-1 text-sm font-semibold text-brand-600">
+      <BookOpen className="size-4" /> {file ? 'Read' : 'Open EPUB'}
+    </button>
+    {open && <Suspense fallback={<span role="status">Opening…</span>}>
+      <Reader session={session} file={open} onClose={() => setOpen(null)} />
+    </Suspense>}
+  </>
+}
+
+export function LibraryReader({ session, book }) {
+  const [file, setFile] = useState(null)
+  useEffect(() => {
+    let live = true
+    async function find() {
+      const { matchBook } = await import('./epub/position.js')
+      const files = [...await downloads().catch(() => []), ...await listImports().catch(() => [])]
+      const matches = files.filter(f => /\.epub$/i.test(f.name) && matchBook([book], { name: f.name, ...f.meta }))
+      if (live) setFile(matches.length === 1 ? { ...matches[0], document: book.document } : null)
+    }
+    find()
+    return () => { live = false }
+  }, [book])
+  return file && <ReadBook session={session} file={file} />
+}

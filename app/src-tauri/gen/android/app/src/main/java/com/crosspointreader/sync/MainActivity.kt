@@ -11,12 +11,15 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Base64
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.core.content.FileProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import java.io.File
@@ -141,6 +144,77 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  private var readerKeys = false
+  @Volatile private var readerOpen = false
+
+  // Edge-to-edge WebViews can report a zero CSS safe area over the gesture bar.
+  private fun readerInsets(view: View) {
+    val bars = ViewCompat.getRootWindowInsets(view)?.getInsets(WindowInsetsCompat.Type.navigationBars()) ?: return
+    val location = IntArray(2)
+    view.getLocationInWindow(location)
+    val overlap = (location[1] + view.height - view.rootView.height + bars.bottom).coerceIn(0, bars.bottom)
+    webView?.evaluateJavascript("document.documentElement.style.setProperty('--reader-bottom', ($overlap / devicePixelRatio) + 'px')", null)
+  }
+
+  inner class ReaderBridge {
+    @JavascriptInterface
+    fun configure(open: Boolean, awake: Boolean, keys: Boolean, orientation: Int) {
+      runOnUiThread {
+        readerOpen = open
+        if (open) webView?.let { readerInsets(it) }
+        readerKeys = open && keys
+        webView?.keepScreenOn = open && awake
+        requestedOrientation = if (open && orientation in 1..4) intArrayOf(-1, 1, 0, 9, 8)[orientation] else -1
+      }
+    }
+
+    @JavascriptInterface
+    fun battery(): Int = (getSystemService(BATTERY_SERVICE) as android.os.BatteryManager)
+      .getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+
+    @JavascriptInterface
+    fun appendClipping(text: String): Boolean {
+      if (!readerOpen || text.length > 8192 || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+      val folder = "Download/CrossPoint Sync/"
+      val name = "My Clippings.txt"
+      val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+      return try {
+        val id = contentResolver.query(collection, arrayOf("_id"),
+          "relative_path=? AND _display_name=? AND owner_package_name=?", arrayOf(folder, name, packageName), null)
+          ?.use { if (it.moveToFirst()) it.getLong(0) else null }
+        val uri = if (id != null) android.content.ContentUris.withAppendedId(collection, id)
+          else contentResolver.insert(collection, ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, folder)
+          }) ?: return false
+        contentResolver.openOutputStream(uri, "wa")?.use { it.write(text.toByteArray()) } != null
+      } catch (_: Exception) { false }
+    }
+
+    @JavascriptInterface
+    fun lookup(word: String): Boolean {
+      if (!readerOpen || word.length > 200) return false
+      val intent = Intent(Intent.ACTION_PROCESS_TEXT).setType("text/plain")
+        .putExtra(Intent.EXTRA_PROCESS_TEXT, word).putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
+      return try { startActivity(intent); true } catch (_: android.content.ActivityNotFoundException) { false }
+    }
+  }
+
+  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    val key = when (event.keyCode) {
+      KeyEvent.KEYCODE_VOLUME_UP -> if (readerKeys) "up" else null
+      KeyEvent.KEYCODE_VOLUME_DOWN -> if (readerKeys) "down" else null
+      KeyEvent.KEYCODE_BACK -> if (readerOpen) "back" else null
+      else -> null
+    }
+    if (key == null) return super.dispatchKeyEvent(event)
+    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+      webView?.evaluateJavascript("dispatchEvent(new CustomEvent('reader-key',{detail:'$key'}))", null)
+    }
+    return true
+  }
+
   // Android's WebView has no Web Share API, so the app shares clipping cards
   // through this bridge: window.CrossPointShare.share(text, pngBase64, title).
   override fun onWebViewCreate(webView: WebView) {
@@ -152,6 +226,10 @@ class MainActivity : TauriActivity() {
     // fonts overflowed fixed-height buttons. The page scales its root font size
     // by CrossPointTheme.fontScale() instead, which grows every rem together.
     webView.settings.textZoom = 100
+    webView.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+      if (readerOpen) readerInsets(view)
+    }
+    webView.addJavascriptInterface(ReaderBridge(), "CrossPointReader")
     webView.addJavascriptInterface(ShareBridge(), "CrossPointShare")
     webView.addJavascriptInterface(WidgetBridge(), "CrossPointWidget")
     webView.addJavascriptInterface(ThemeBridge(), "CrossPointTheme")

@@ -1,0 +1,68 @@
+import { anchor, locate } from './read.js'
+
+export function metrics(view) {
+  const paged = view.classList.contains('paged')
+  const size = Math.max(1, paged ? view.getBoundingClientRect().width : view.clientHeight)
+  const offset = paged ? view.scrollLeft : view.scrollTop
+  const extent = paged ? view.scrollWidth : view.scrollHeight
+  const pages = Math.max(1, paged ? Math.round(extent / size) : Math.ceil(extent / size))
+  const page = offset + size >= extent - 1 ? pages : Math.max(1, Math.min(pages, Math.round(offset / size) + 1))
+  return { paged, offset, extent, size, page, pages }
+}
+
+function textRect(node, offset) {
+  const range = document.createRange()
+  range.setStart(node, offset)
+  range.collapse(true)
+  return range.getBoundingClientRect()
+}
+
+// Find the first visible character without scanning every line of a long chapter.
+export function visiblePlace(view, chapter, index, total) {
+  const { paged, offset: scroll, extent, size } = metrics(view)
+  const box = view.getBoundingClientRect()
+  function before(node, offset) {
+    const rect = textRect(node, offset)
+    return paged ? rect.left < box.left - 1 : rect.bottom <= box.top
+  }
+  const nodes = chapter.readable
+  let start = 0, end = nodes.length
+  while (start < end) {
+    const mid = (start + end) >> 1
+    const { node } = nodes[mid]
+    if (before(node, node.length)) start = mid + 1
+    else end = mid
+  }
+  const entry = nodes[start]
+  const first = entry && textRect(entry.node, 0)
+  if (!first || (paged ? first.left >= box.right : first.top >= box.bottom)) {
+    for (const [progress, image] of chapter.illustrations) {
+      const rect = image.getBoundingClientRect()
+      if (paged ? rect.right > box.left && rect.left < box.right : rect.bottom > box.top && rect.top < box.bottom) {
+        return { progress, percentage: (index + scroll / extent) / total }
+      }
+    }
+    if (!entry) return { progress: chapter.root, percentage: (index + scroll / Math.max(1, paged ? extent : extent - size)) / total }
+  }
+  let offset = 0, limit = entry.node.length
+  while (offset < limit) {
+    const mid = (offset + limit) >> 1
+    if (before(entry.node, mid)) offset = mid + 1
+    else limit = mid
+  }
+  if (offset && /[\uDC00-\uDFFF]/.test(entry.node.data[offset])) offset--
+  return { progress: anchor(entry, offset), percentage: (index + (entry.start + offset) / chapter.count) / total }
+}
+
+export function restore(view, chapter, index, total, position, fragment) {
+  const target = position?.progress && position.progress !== chapter.root && locate(chapter, position.progress)
+  const rect = fragment ? chapter.fragments.get(fragment)?.getClientRects()[0]
+    : target ? textRect(target.node, target.offset) : chapter.illustrations.get(position?.progress)?.getClientRects()[0]
+  const { paged, size, extent, offset } = metrics(view)
+  const box = view.getBoundingClientRect()
+  const fraction = Math.max(0, Math.min(1, (position?.percentage || 0) * total - index))
+  if (paged) {
+    const x = rect ? offset + rect.left - box.left + 0.5 : fraction * extent
+    view.scrollLeft = Math.floor(x / size) * size
+  } else view.scrollTop = rect ? offset + rect.top - box.top : fraction * (extent - size)
+}

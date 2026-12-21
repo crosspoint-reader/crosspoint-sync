@@ -544,6 +544,17 @@ function Home({ session, onSession, onLogout, theme }) {
     addEventListener('crosspoint-refresh', on)
     return () => removeEventListener('crosspoint-refresh', on)
   })
+  useEffect(() => {
+    if (!isApp) return
+    const retry = () => import('./epub/position.js').then(({ retryPositions }) => retryPositions(session)).catch(() => {})
+    retry()
+    window.addEventListener('online', retry)
+    return () => window.removeEventListener('online', retry)
+  }, [session])
+  useEffect(() => {
+    window.addEventListener('crosspoint-position-saved', reloadBooks)
+    return () => window.removeEventListener('crosspoint-position-saved', reloadBooks)
+  })
   // Settings > Show books without metadata changes which books the list keeps.
   useEffect(() => {
     addEventListener('crosspoint-books-filter', reloadBooks)
