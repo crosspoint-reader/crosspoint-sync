@@ -7,7 +7,7 @@ import { importRoute } from './importTypes.js'
 import { listen } from '@tauri-apps/api/event'
 import { ChartColumn, CloudOff, Compass, MessageSquareQuote, Eye, EyeOff, LibraryBig, Loader2, Lock, Newspaper, Send as SendIcon, Server, Settings as SettingsIcon, ShieldCheck, User } from 'lucide-react'
 import { useTheme } from './theme.js'
-import { DEFAULT_SERVER, syncShortcutsCache, api, hostedServer, isApp, lastServer, loadSession, login, logout, offline, cached, recover, register, saveSession } from './api.js'
+import { DEFAULT_SERVER, syncShortcutsCache, api, hostedServer, isApp, lastServer, loadSession, login, logout, offline, cached, recover, register, saveSession, applySavedPosition } from './api.js'
 import { ErrorNote, LoadCacheProvider, PageSkeleton, RefreshPill, SaveRecoveryToken, Toaster, useLoad, notify } from './ui.jsx'
 import Library from './Library.jsx'
 import Book from './Book.jsx'
@@ -473,7 +473,7 @@ function Home({ session, onSession, onLogout, theme }) {
   }, [])
   const [route, id] = parts
   // Start from the saved copies so launch paints the library at once, then refresh.
-  const [books, error, reloadBooks, booksLoading] = useLoad(() => api.books(session), [session], undefined, () => cached.books(session))
+  const [books, error, reloadBooks, booksLoading, , updateBooks] = useLoad(() => api.books(session), [session], undefined, () => cached.books(session))
   const [summary, , reloadSummary] = useLoad(() => api.summary(session), [session], undefined, () => cached.summary(session))
   const [goals, , reloadGoals] = useLoad(() => api.readingGoals(session), [session], undefined, () => cached.readingGoals(session))
   useEffect(() => {
@@ -552,8 +552,13 @@ function Home({ session, onSession, onLogout, theme }) {
     return () => window.removeEventListener('online', retry)
   }, [session])
   useEffect(() => {
-    window.addEventListener('crosspoint-position-saved', reloadBooks)
-    return () => window.removeEventListener('crosspoint-position-saved', reloadBooks)
+    const onSaved = ({ detail: position }) => {
+      if (position.server !== session.server || position.username !== session.username) return
+      if (!books?.some((book) => book.document === position.document)) return reloadBooks()
+      updateBooks((current) => current ? applySavedPosition(current, position, true) : current)
+    }
+    window.addEventListener('crosspoint-position-saved', onSaved)
+    return () => window.removeEventListener('crosspoint-position-saved', onSaved)
   })
   // Settings > Show books without metadata changes which books the list keeps.
   useEffect(() => {

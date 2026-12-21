@@ -1,5 +1,5 @@
 import SparkMD5 from 'spark-md5'
-import { api, readerKey, loadSession } from '../api.js'
+import { api, readerKey, loadSession, cacheSavedPosition } from '../api.js'
 
 const normalize = value => value?.trim().normalize().toLowerCase()
 export function matchBook(books, { name, title, author }) {
@@ -80,7 +80,9 @@ export function syncPlace(state, override) {
       if (!activeSession(session) || localStorage.getItem(key) !== before) return
       if (response.document !== document || !response.timestamp) throw Error('Position was not acknowledged.')
       localStorage.setItem(key, JSON.stringify({ progress, percentage, timestamp: response.timestamp }))
-      window.dispatchEvent(new Event('crosspoint-position-saved'))
+      const position = { document, progress, percentage, timestamp: response.timestamp }
+      cacheSavedPosition(session, position)
+      window.dispatchEvent(new CustomEvent('crosspoint-position-saved', { detail: { ...position, server: session.server, username: session.username } }))
     }
     return {}
   }).finally(() => { if (running.get(key) === next) running.delete(key) })

@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { act, cleanup, render } from '@testing-library/react'
+import { act, cleanup, render, screen } from '@testing-library/react'
 
 vi.mock('./api.js', () => ({
   DEFAULT_SERVER: 'https://sync.test', isApp: false, hostedServer: null,
   loadSession: vi.fn(), lastServer: vi.fn(() => 'https://sync.test'),
   login: vi.fn(), register: vi.fn(), logout: vi.fn(), saveSession: vi.fn(), syncShortcutsCache: vi.fn(),
   offline: new EventTarget(),
+  applySavedPosition: (books, position) => books.map((book) => book.document === position.document ? { ...book, ...position } : book),
   api: { books: vi.fn(), summary: vi.fn(), activity: vi.fn(), readingGoals: vi.fn() },
   cached: { books: () => [], summary: () => null, activity: () => null, activityUpdatedAt: () => null, readingGoals: () => null },
 }))
@@ -14,7 +15,7 @@ vi.mock('./theme.js', () => ({ useTheme: () => ['system', vi.fn()] }))
 vi.mock('./widget.js', () => ({ clearWidget: vi.fn(), updateWidget: vi.fn() }))
 vi.mock('./tabbar.js', () => ({ nativeTabBar: false, mountTabBar: vi.fn(), selectNativeTab: vi.fn(), useNativeButton: vi.fn(), useSheet: vi.fn() }))
 vi.mock('./Settings.jsx', () => ({ default: () => null, Matches: () => null }))
-vi.mock('./Library.jsx', () => ({ default: () => null }))
+vi.mock('./Library.jsx', () => ({ default: ({ books }) => <div data-testid="books">{books?.map((b) => `${b.document}:${b.percentage}`).join(',')}</div> }))
 vi.mock('./Book.jsx', () => ({ default: ({ onChange }) => <button onClick={onChange}>Update book</button> }))
 vi.mock('./Stats.jsx', () => ({ default: () => null }))
 vi.mock('./Send.jsx', () => ({ default: () => null }))
@@ -67,4 +68,21 @@ it('starts a new minute when a refresh comes in after it gave up', async () => {
   await settle()
   await settle()
   expect(api.activity.mock.calls.length).toBeGreaterThan(stopped + 1)
+})
+
+it('updates a saved EPUB place without fetching the whole library again', async () => {
+  location.hash = '#/library'
+  api.activity.mockResolvedValue(pending(0))
+  api.books.mockResolvedValue([{ document: 'novel', percentage: 0.2, progress: 'old', timestamp: 10 }])
+  render(<App />)
+  await act(async () => {})
+  expect(screen.getByTestId('books').textContent).toBe('novel:0.2')
+  await act(async () => {
+    window.dispatchEvent(new CustomEvent('crosspoint-position-saved', { detail: {
+      server: 'https://sync.test', username: 'reader', document: 'novel',
+      progress: 'new', percentage: 0.3, timestamp: 11,
+    } }))
+  })
+  expect(api.books).toHaveBeenCalledTimes(1)
+  expect(screen.getByTestId('books').textContent).toBe('novel:0.3')
 })

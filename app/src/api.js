@@ -333,6 +333,24 @@ function invalidateClippingCaches(s, documents) {
 
 const PROGRESS = '/api/v1/progress?limit=500'
 
+export const applySavedPosition = (books, position, display = false) => books.map((book) =>
+  book.document === position.document
+    ? { ...book, progress: position.progress, percentage: display && book.status === 'finished' ? 1 : position.percentage,
+      device_percentage: position.percentage, timestamp: position.timestamp, history_only: false }
+    : book)
+
+export function cacheSavedPosition(session, position) {
+  readingVersion++ // An older in-flight library read cannot restore the previous place.
+  const key = `${OFFLINE}${session.username}@${session.server}${PROGRESS}`
+  const snapshot = read(key)
+  if (!snapshot?.items.some((book) => book.document === position.document)) return
+  if (!keep(key, { ...snapshot, items: applySavedPosition(snapshot.items, position) })) {
+    localStorage.removeItem(key)
+    localStorage.removeItem(`${key}:saved-at`)
+  }
+  syncShortcutsCache(session)
+}
+
 function patchCachedBook(session, document, field, result) {
   // A title/author correction or explicit cover clear also invalidates lookups.
   if (field === 'info') localStorage.removeItem(`${OFFLINE}${session.username}@${session.server}/api/v1/documents/${document}/cover`)

@@ -7,7 +7,7 @@ const fetchMock = vi.fn()
 vi.stubGlobal('fetch', fetchMock)
 // Node's experimental localStorage can shadow jsdom's storage in Vitest.
 vi.stubGlobal('localStorage', new JSDOM('', { url: 'https://app.test' }).window.localStorage)
-const { api, cached, loadSession, login, recover, logout, saveSession, hostedServerUrl, setShowUntitled, showUntitled, withServerCovers } = await import('./api.js')
+const { api, cached, cacheSavedPosition, loadSession, login, recover, logout, saveSession, hostedServerUrl, setShowUntitled, showUntitled, withServerCovers } = await import('./api.js')
 const session = (username, server = 'https://sync.test') => ({ server, username, key: 'key' })
 const prefix = (s) => `crosspoint-offline:v2:${s.username}@${s.server}`
 const progress = '/api/v1/progress?limit=500'
@@ -283,6 +283,24 @@ describe('book list paging', () => {
   const book = (n) => ({ document: `d${n}`, title: `Book ${n}` })
   const page = (ns, next) => response({ items: ns.map(book), next })
   const titles = (r) => r.map((b) => b.title)
+
+  it('patches one acknowledged EPUB place in the offline library without refetching it', async () => {
+    const s = session('pager')
+    fetchMock.mockResolvedValueOnce(response({ items: [{ ...book(1), progress: 'old', percentage: 0.2, timestamp: 10 }], next: null }))
+    await api.books(s)
+    cacheSavedPosition(s, { document: 'd1', progress: 'new', percentage: 0.4, timestamp: 11 })
+    expect(cached.books(s)).toMatchObject([{ document: 'd1', progress: 'new', percentage: 0.4, timestamp: 11 }])
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a finished book displayed at 100% while retaining its actual reader place', async () => {
+    const s = session('pager')
+    fetchMock.mockResolvedValueOnce(response({ items: [{ ...book(1), status: 'finished', progress: 'old', percentage: 0.6, timestamp: 10 }], next: null }))
+    await api.books(s)
+    cacheSavedPosition(s, { document: 'd1', progress: 'new', percentage: 0.7, timestamp: 11 })
+    expect(cached.books(s)[0]).toMatchObject({ percentage: 1, device_percentage: 0.7, progress: 'new' })
+    expect(JSON.parse(localStorage.getItem(`${prefix(s)}${progress}`)).items[0].percentage).toBe(0.7)
+  })
 
   it('follows every page and saves the whole list for offline use', async () => {
     const s = session('pager')
