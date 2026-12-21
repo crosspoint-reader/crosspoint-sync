@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { ArrowLeft, Bookmark, Menu, Type, X } from 'lucide-react'
+import { ArrowLeft, Bookmark, MoreHorizontal, Type, X } from 'lucide-react'
 import { cached } from '../api.js'
 import { readImport } from '../importQueue.js'
 import { useSheet } from '../tabbar.js'
@@ -270,7 +270,7 @@ function Pages({ book, close }) {
         <div className="reader-glass pointer-events-auto flex rounded-full">
           <button className={icon} aria-label={marked ? 'Remove bookmark' : 'Add bookmark'} disabled={loading || !current.current} onClick={bookmark}><Bookmark className="size-5" fill={marked ? 'currentColor' : 'none'} /></button>
           <button className={icon} aria-label="Appearance" onClick={() => setPanel('Appearance')}><Type className="size-5" /></button>
-          <button className={icon} aria-label="Reading tools" onClick={() => setPanel('Reading tools')}><Menu className="size-5" /></button>
+          <button className={icon} aria-label="Reading tools" onClick={() => setPanel('Reading tools')}><MoreHorizontal className="size-5" /></button>
         </div>
       </div>}
       {conflict && <div role="alert" className="px-4 py-2 text-sm">
