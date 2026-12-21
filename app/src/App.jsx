@@ -16,6 +16,7 @@ import Send from './Send.jsx'
 import CrossPaper, { useShowCrossPaper } from './CrossPaper.jsx'
 import { syncCrossPaperFinishedPreference, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
 import Settings, { Matches } from './Settings.jsx'
+import FontLicenses from './FontLicenses.jsx'
 import Browse from './Browse.jsx'
 import Clippings from './Clippings.jsx'
 import { clearWidget, updateWidget } from './widget.js'
@@ -577,7 +578,8 @@ function Home({ session, onSession, onLogout, theme }) {
   }, [pulling])
 
   let page
-  if (route === 'settings') page = id && id !== 'goals' ? <Matches key={id} session={session} id={id} /> : <Settings session={session} theme={theme} onSession={onSession} onLogout={onLogout} focusGoals={id === 'goals'} />
+  if (route === 'settings' && id === 'licenses') page = <FontLicenses />
+  else if (route === 'settings') page = id && id !== 'goals' ? <Matches key={id} session={session} id={id} /> : <Settings session={session} theme={theme} onSession={onSession} onLogout={onLogout} focusGoals={id === 'goals'} />
   else if (route === 'send' && isApp) page = <Send tab={id ?? ''} session={session} />
   else if (route === 'crosspaper' && !isApp) page = (
     <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
@@ -633,7 +635,7 @@ function Guest({ theme, onSignIn }) {
   const [parts] = useHash()
   const [route, id] = parts
   const page = route === 'send' ? <Send tab={id ?? ''} />
-    : route === 'settings' ? <Settings theme={theme} onSignIn={onSignIn} />
+    : route === 'settings' ? (id === 'licenses' ? <FontLicenses /> : <Settings theme={theme} onSignIn={onSignIn} />)
     : <Browse parts={route === 'browse' ? parts : ['browse']} />
   return (
     <LoadCacheProvider>

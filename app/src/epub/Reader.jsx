@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { ArrowLeft, Bookmark, BookmarkCheck, FileText, Link, List, MonitorSmartphone, MoreHorizontal, Pointer, RefreshCw, Type, X } from 'lucide-react'
+import { ArrowLeft, Bookmark, BookmarkCheck, Link, List, MonitorSmartphone, MoreHorizontal, Pointer, RefreshCw, Type, X } from 'lucide-react'
 import { cached } from '../api.js'
 import { readImport } from '../importQueue.js'
 import { useNativeButton, useSheet } from '../tabbar.js'
@@ -44,9 +44,9 @@ export default function Reader({ session, file, onClose }) {
 // The ⋯ and Aa menus; each item opens its own sheet.
 const menus = {
   'Reading tools': [['Contents', List], ['Bookmarks', BookmarkCheck], ['Links and footnotes', Link]],
-  Appearance: [['Typography', Type], ['Display', MonitorSmartphone], ['Controls', Pointer], ['Font licenses', FileText]],
+  Appearance: [['Typography', Type], ['Display', MonitorSmartphone], ['Controls', Pointer]],
 }
-const symbols = { Contents: 'list.bullet', Bookmarks: 'bookmark', 'Links and footnotes': 'link', Typography: 'textformat', Display: 'iphone', Controls: 'hand.tap', 'Font licenses': 'doc.text' }
+const symbols = { Contents: 'list.bullet', Bookmarks: 'bookmark', 'Links and footnotes': 'link', Typography: 'textformat', Display: 'iphone', Controls: 'hand.tap' }
 const item = 'flex min-h-12 w-full items-center gap-3.5 px-4 text-left active:bg-stone-950/5 disabled:opacity-60'
 const icon = 'grid size-11 shrink-0 place-items-center rounded-full active:bg-stone-950/10 disabled:opacity-50'
 const activeItems = key => marks(key).filter(item => !item.deleted)

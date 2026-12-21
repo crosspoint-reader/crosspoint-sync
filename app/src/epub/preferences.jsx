@@ -3,7 +3,6 @@ import { Card, Toggle } from '../ui.jsx'
 import { isPrebuilt, readFont, savedFonts } from '../fonts/saved.js'
 import { android } from './platform.js'
 
-const licenses = import.meta.glob('./fonts/*-OFL.txt', { query: '?raw', import: 'default', eager: true })
 const gestures = ['Tap and swipe', 'Tap only', 'Swipe only', 'Inverted tap', 'Disabled']
 const iPhone = () => /iPhone/.test(navigator.userAgent)
 const macApp = () => '__TAURI_INTERNALS__' in window && /Macintosh/.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1)
@@ -83,7 +82,7 @@ function Slider({ id, range: [min, max, step], value, set }) {
     style={{ '--fill': (value - min) / (max - min) * 100 + '%' }} onChange={e => set(+e.target.value)} />
 }
 
-export const appearanceGroups = [...Object.keys(groups), 'Font licenses']
+export const appearanceGroups = Object.keys(groups)
 
 // One group of settings, shown in its own sheet.
 // Each sheet's settings in titled cards, in this order.
@@ -95,7 +94,6 @@ const sections = {
 }
 
 export function Preferences({ group, prefs, fonts, change }) {
-  if (group === 'Font licenses') return Object.entries(licenses).map(([name, text]) => <p key={name} className="mb-4 text-xs/5 whitespace-pre-wrap wrap-anywhere">{text}</p>)
   const settings = groups[group].filter(([key]) => (android || !['keys', 'touch'].includes(key)) && (key !== 'orientation' || !macApp()))
   const row = ([key, label, value, choices]) => {
     const id = 'reader-option-' + key
