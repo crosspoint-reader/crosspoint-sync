@@ -16,7 +16,6 @@ const groups = {
     ['gap', 'Extra paragraph spacing', true],
     ['indent', 'Paragraph indent', 2, [0, 5, 1]],
     ['hyphens', 'Hyphenation', false],
-    ['focus', 'Focus reading', false],
     ['embedded', 'Book’s embedded style', true],
     ['publisher', 'Publisher fonts', 'Ignore body font', ['Off', 'Ignore body font', 'All text']],
     ['smooth', 'Text anti-aliasing', true],

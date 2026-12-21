@@ -59,7 +59,6 @@ pub fn run() {
       set_appearance,
       supports_native_chrome,
       reader_display,
-      books::append_clipping,
       set_page_scroll,
       refresh::end_refresh,
     ])
@@ -157,15 +156,14 @@ fn set_appearance(window: tauri::WebviewWindow, pref: String, dark: bool) -> Res
 }
 
 #[tauri::command]
-fn reader_display(open: bool, awake: bool, orientation: i32, word: String) -> i32 {
+fn reader_display(open: bool, awake: bool, orientation: i32) {
   #[cfg(target_os = "ios")]
   {
     extern "C" {
-      fn crosspoint_reader(open: bool, awake: bool, orientation: i32, word: *const std::ffi::c_char) -> i32;
+      fn crosspoint_reader(open: bool, awake: bool, orientation: i32);
     }
-    let Ok(text) = std::ffi::CString::new(word) else { return -1 };
-    unsafe { crosspoint_reader(open, awake, orientation, text.as_ptr()) }
+    unsafe { crosspoint_reader(open, awake, orientation) }
   }
   #[cfg(not(target_os = "ios"))]
-  { let _ = (open, awake, orientation, word); -1 }
+  { let _ = (open, awake, orientation); }
 }

@@ -2,6 +2,32 @@ import { expect, test } from '@playwright/test'
 
 test.use({ viewport: { width: 390, height: 844 } })
 
+test('keeps bookmarks but offers no reader lookup or highlights', async ({ page }) => {
+  await page.goto('/tests/reader.html')
+  await page.getByRole('button', { name: 'Read Book.epub' }).click()
+  const reader = page.getByRole('dialog')
+  const book = reader.getByRole('article', { name: 'Book text' })
+  await reader.getByRole('button', { name: 'Reading tools' }).click()
+  await reader.getByRole('button', { name: 'Contents' }).click()
+  await reader.getByRole('button', { name: 'Chapter one' }).click()
+  await book.locator('p').first().evaluate(p => {
+    const range = document.createRange()
+    range.selectNodeContents(p)
+    getSelection().removeAllRanges()
+    getSelection().addRange(range)
+  })
+  await expect(reader.getByRole('button', { name: 'Highlight' })).toHaveCount(0)
+  await expect(reader.getByRole('button', { name: 'Look up' })).toHaveCount(0)
+  await reader.getByRole('button', { name: 'Reading tools' }).click()
+  await expect(reader.getByRole('button', { name: 'Highlights' })).toHaveCount(0)
+  await expect(reader.getByRole('button', { name: 'Dictionary' })).toHaveCount(0)
+  await expect(reader.getByRole('switch', { name: 'Sync highlights' })).toHaveCount(0)
+  await expect(reader.getByRole('button', { name: 'Bookmarks' })).toBeVisible()
+  await reader.getByRole('button', { name: 'Appearance' }).last().click()
+  await expect(reader.getByText('Focus reading')).toHaveCount(0)
+  await expect(reader.getByText('Append new highlights to My Clippings.txt')).toHaveCount(0)
+})
+
 test('shows only chapter progress at the bottom while reader controls are visible', async ({ page }) => {
   await page.goto('/tests/reader.html')
   await page.evaluate(() => localStorage.setItem('crosspoint-reading-preferences', JSON.stringify({ status: false, bar: 'Hide', battery: true, clock: 'Right' })))
@@ -23,7 +49,7 @@ test('shows only chapter progress at the bottom while reader controls are visibl
   await expect(reader.getByText('Chapter 1', { exact: true })).toBeVisible()
 })
 
-test('reads a local EPUB, navigates, annotates and restores the same text after reflow', async ({ page }) => {
+test('reads a local EPUB, navigates, bookmarks and restores the same text after reflow', async ({ page }) => {
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   page.on('request', r => { if (r.url().includes('invalid.example')) errors.push('external EPUB request') })
@@ -52,17 +78,6 @@ test('reads a local EPUB, navigates, annotates and restores the same text after 
   await expect(box.locator('h1')).toHaveCSS('font-variant-caps', 'small-caps')
   await expect(box.locator('script')).toHaveCount(0)
   expect(await page.evaluate(() => window.leaked)).toBeUndefined()
-  await box.locator('p').first().evaluate(p => {
-    const range = document.createRange()
-    range.selectNodeContents(p)
-    getSelection().removeAllRanges()
-    getSelection().addRange(range)
-  })
-  await click('Highlight')
-  await click('Reading tools')
-  await click('Highlights')
-  await expect(page.getByText('Hello 🌊 world.', { exact: true }).last()).toBeVisible()
-  await click('Close panel')
   await next()
   await expect.poll(() => box.evaluate(el => el.scrollLeft)).toBeGreaterThan(200)
   await click('Add bookmark')
@@ -80,32 +95,6 @@ test('reads a local EPUB, navigates, annotates and restores the same text after 
   await expect.poll(() => box.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
   expect(await place()).toEqual(saved)
   expect(errors).toEqual([])
-})
-
-test('imports a StarDict archive and looks up a word offline with the keyboard', async ({ page }) => {
-  await page.setViewportSize({ width: 1200, height: 840 })
-  await page.goto('/tests/reader.html')
-  await page.evaluate(() => document.documentElement.dataset.theme = 'dark')
-  const click = name => page.getByRole('button', { name, exact: true }).click()
-  await click('Read Book.epub')
-  await expect(page.getByRole('article').locator('img').first()).toBeVisible()
-  await page.keyboard.press('PageDown')
-  await expect.poll(() => page.getByRole('article').evaluate(el => el.scrollLeft)).toBeGreaterThan(0)
-  await click('Reading tools')
-  await click('Dictionary')
-  const { default: JSZip } = await import('jszip')
-  const zip = new JSZip()
-  zip.file('words.idx', 'sea\0\0\0\0\0\0\0\0\x05')
-  zip.file('words.dict', 'ocean')
-  await page.locator('input[type=file]').setInputFiles({
-    name: 'words.zip', mimeType: 'application/zip', buffer: await zip.generateAsync({ type: 'nodebuffer' }),
-  })
-  await expect(page.getByRole('combobox', { name: 'Dictionary' })).toHaveValue('words')
-  await page.getByLabel('Word', { exact: true }).fill('sea')
-  await page.keyboard.press('Enter')
-  await expect(page.getByText('ocean', { exact: true })).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(page.getByRole('article')).toBeVisible()
 })
 
 test('shows a loading state and lets the reader close an unreadable file', async ({ page }) => {

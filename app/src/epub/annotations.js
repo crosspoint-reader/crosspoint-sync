@@ -31,47 +31,6 @@ export function textPoint(chapter, offset) {
   return { node: entry.node, offset: raw.slice(0, offset - entry.visible).join('').length }
 }
 
-export function selectionIn(chapter, index, title, selection) {
-  if (!selection.rangeCount || selection.isCollapsed) return
-  const range = selection.getRangeAt(0)
-  // Selecting a whole paragraph can give element boundaries instead of text nodes.
-  const first = range.startContainer.nodeType === 3 ? range.startContainer : chapter.nodes.find(n => range.intersectsNode(n.node))?.node
-  const last = range.endContainer.nodeType === 3 ? range.endContainer : chapter.nodes.findLast(n => range.intersectsNode(n.node))?.node
-  if (!first || !last) return
-  const start_offset = sourceOffset(chapter, first, first === range.startContainer ? range.startOffset : 0)
-  const end_offset = sourceOffset(chapter, last, last === range.endContainer ? range.endOffset : last.length)
-  if (start_offset == null || end_offset == null || end_offset <= start_offset) return
-  const text = range.toString().trim()
-  if (!text) return
-  return { text, spine: index, chapter: title, start_offset, end_offset, words: text.split(/\s+/).length }
-}
-
-export function highlight(chapter, index, clippings, focus) {
-  if (!CSS.highlights) return
-  const passages = new Highlight()
-  const words = new Highlight()
-  for (const clip of clippings) {
-    if (clip.deleted || clip.spine !== index) continue
-    const a = textPoint(chapter, clip.start_offset)
-    const b = textPoint(chapter, clip.end_offset)
-    if (!a || !b) continue
-    const range = document.createRange()
-    range.setStart(a.node, a.offset)
-    range.setEnd(b.node, b.offset)
-    passages.add(range)
-  }
-  if (focus) for (const { node } of chapter.nodes) {
-    for (const word of node.data.matchAll(/[\p{L}\p{M}]+/gu)) {
-      const range = document.createRange()
-      range.setStart(node, word.index)
-      range.setEnd(node, word.index + Math.ceil(word[0].length / 2))
-      words.add(range)
-    }
-  }
-  CSS.highlights.set('clippings', passages)
-  CSS.highlights.set('focus-reading', words)
-}
-
 export function bookmarkSummary(chapter, place) {
   const point = locate(chapter, place.progress)
   return point ? { summary: point.node.data.slice(point.offset, point.offset + 140), vo: sourceOffset(chapter, point.node, point.offset) } : {}
@@ -118,14 +77,4 @@ export async function syncTime(state) {
     if (activeSession(state.session) && localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(marks(key).filter(item => !ids.has(item.session_id))))
     if (!batch.every(item => ids.has(item.session_id))) throw Error('Reading time is waiting to sync.')
   }
-}
-
-export function kindleEntry(book, clip) {
-  const date = new Date(clip.created_at * 1000).toLocaleString('en-US', {
-    weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit',
-  })
-  const title = book.authors ? book.title + ' (' + book.authors + ')' : book.title
-  const page = (clip.start_page ?? 0) + 1
-  const chapter = clip.chapter ? ' | ' + clip.chapter : ''
-  return `${title}\n- Your Highlight on Page ${page}${chapter} | Added on ${date}\n\n${clip.text}\n==========\n`
 }

@@ -8,7 +8,7 @@ import { anchor, openEpub, spine } from './read.js'
 import { readerState, savedPlace } from './position.js'
 import { usePosition } from './usePosition.js'
 import { metrics, restore, visiblePlace } from './layout.js'
-import { bookmarkId, bookmarkSummary, editMark, highlight, kindleEntry, marks, selectionIn, syncMarks, syncTime, textPoint } from './annotations.js'
+import { bookmarkId, bookmarkSummary, editMark, marks, syncMarks, syncTime, textPoint } from './annotations.js'
 import { preferenceKey, preferences, typography, useFonts } from './preferences.jsx'
 import { useDisplay, useReadingTime } from './platform.js'
 import Panels from './Panels.jsx'
@@ -57,16 +57,11 @@ function Pages({ book, close }) {
   const [prefs, setPrefs] = useState(preferences)
   const [panel, setPanel] = useState('')
   const [controls, setControls] = useState(true)
-  const [selection, setSelection] = useState(null)
   const [error, warn] = useState('')
   const [loading, setLoading] = useState(true)
   const [page, setPage] = useState({ page: 1, pages: 1 })
   const [target, setTarget] = useState(() => ({ index: spine(initial, total), position: initial }))
-  const clipSetting = 'crosspoint-reader-sync-clips:' + JSON.stringify([state.session?.server, state.session?.username])
-  const [append, setAppend] = useState(() => localStorage.getItem(state.key + ':append') === '1')
-  const [syncClips, setSyncClips] = useState(() => localStorage.getItem(clipSetting) === '1')
   const [bookmarks, setBookmarks] = useState(() => activeItems(state.key + ':bookmarks'))
-  const [clips, setClips] = useState(() => activeItems(state.key + ':clippings'))
   const [syncMessage, setSyncMessage] = useState('')
   const { place, fraction, status, conflict, resolve, sync, save } = usePosition(book, setTarget, warn)
   const fonts = useFonts(prefs.family, warn)
@@ -127,14 +122,6 @@ function Pages({ book, close }) {
   }, [book, target])
 
   useEffect(() => {
-    if (!loading && current.current) highlight(current.current, index, clips, prefs.focus)
-    return () => {
-      CSS.highlights?.delete('clippings')
-      CSS.highlights?.delete('focus-reading')
-    }
-  }, [loading, clips, prefs.focus, target])
-
-  useEffect(() => {
     const box = view.current
     const observer = new ResizeObserver(() => {
       if (!current.current?.readable || loading) return
@@ -157,11 +144,10 @@ function Pages({ book, close }) {
     if (!Number.isInteger(next) || next < 0 || next >= total) return warn('This passage is missing from this edition.')
     setTarget({ ...item, index: next, moved: true })
     setPanel('')
-    setSelection(null)
   }
 
   function turn(direction) {
-    if (panel || loading || document.hidden || conflict || selection) return
+    if (panel || loading || document.hidden || conflict || window.getSelection()?.isCollapsed === false) return
     const box = view.current
     const { paged, offset, size } = metrics(box)
     if (prefs.refresh && ++turns.current % prefs.refresh === 0 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -179,7 +165,7 @@ function Pages({ book, close }) {
   }
 
   function back() {
-    if (panel) { setSelection(null); setPanel('') }
+    if (panel) setPanel('')
     else if (history.current.length) go(history.current.pop(), false)
     else close()
   }
@@ -201,10 +187,10 @@ function Pages({ book, close }) {
   })
 
   useEffect(() => {
-    if (!prefs.auto || panel || loading || conflict || selection) return
+    if (!prefs.auto || panel || loading || conflict) return
     const timer = setTimeout(() => turn(1), 60000 / prefs.auto)
     return () => clearTimeout(timer)
-  }, [prefs.auto, panel, loading, page, conflict, selection])
+  }, [prefs.auto, panel, loading, page, conflict])
 
   function tap(e) {
     const link = e.target.closest('a')
@@ -239,11 +225,9 @@ function Pages({ book, close }) {
     setTarget({ index, position: place.current || target.position })
   }
 
-  async function exchange(kind) {
-    await syncMarks(state, kind)
-    const items = activeItems(state.key + ':' + kind)
-    if (kind === 'bookmarks') setBookmarks(items)
-    else setClips(items)
+  async function exchange() {
+    await syncMarks(state, 'bookmarks')
+    setBookmarks(activeItems(state.key + ':bookmarks'))
   }
 
   async function manual() {
@@ -251,58 +235,25 @@ function Pages({ book, close }) {
     window.dispatchEvent(new Event('reader-time-flush'))
     await sync()
     try {
-      await exchange('bookmarks')
+      await exchange()
       await syncTime(state)
-      if (syncClips) await exchange('clippings')
     } catch (e) { setSyncMessage('Extra data could not sync. ' + e.message) }
   }
 
-  useEffect(() => {
-    if (syncClips && state.session) exchange('clippings').catch(() => warn('Highlights could not sync. Try Sync now.'))
-  }, [syncClips])
-
-  function edit(kind, item) {
+  function edit(item) {
     try {
-      const key = state.key + ':' + kind
+      const key = state.key + ':bookmarks'
       editMark(key, item)
-      if (kind === 'bookmarks') setBookmarks(activeItems(key))
-      else {
-        setClips(activeItems(key))
-        if (state.session && syncClips) exchange(kind).catch(() => warn('Highlights are waiting to sync.'))
-      }
+      setBookmarks(activeItems(key))
     } catch { warn('Could not save. Check available storage.') }
   }
 
   async function bookmark() {
-    if (marked) return edit('bookmarks', { id: marked.id, deleted: 1 })
+    if (marked) return edit({ id: marked.id, deleted: 1 })
     const xpath = page.progress
     if (!xpath || xpath.length > 512) return warn('This passage cannot be bookmarked.')
     const summary = bookmarkSummary(current.current, page)
-    edit('bookmarks', { id: await bookmarkId(xpath), xpath, percentage: page.percentage, si: index, ...summary })
-  }
-
-  useEffect(() => {
-    function select() {
-      if (!current.current || panel) return
-      setSelection(selectionIn(current.current, index, title, window.getSelection()))
-    }
-    document.addEventListener('selectionchange', select)
-    return () => document.removeEventListener('selectionchange', select)
-  }, [panel, target])
-
-  function clip() {
-    if (new TextEncoder().encode(selection.text).length > 4096) return warn('Select a shorter passage to highlight.')
-    const item = { ...selection, id: crypto.randomUUID().replaceAll('-', ''), created_at: Math.floor(Date.now() / 1000),
-      start_page: page.page - 1, end_page: page.page - 1, pages: page.pages }
-    edit('clippings', item)
-    if (append) {
-      const text = kindleEntry(book, item)
-      const write = window.CrossPointReader ? Promise.resolve().then(() => window.CrossPointReader.appendClipping(text))
-        : invoke('append_clipping', { text })
-      write.then(ok => { if (!ok) warn('Could not append My Clippings.txt.') }, () => warn('Could not append My Clippings.txt.'))
-    }
-    window.getSelection().removeAllRanges()
-    setSelection(null)
+    edit({ id: await bookmarkId(xpath), xpath, percentage: page.percentage, si: index, ...summary })
   }
 
   return <>
@@ -337,11 +288,6 @@ function Pages({ book, close }) {
           }} onTouchEnd={swipe}
           className={`reader-text min-w-0 flex-1 ${prefs.continuous ? 'overflow-y-auto' : 'paged'}`} />
       </div>
-      {selection && <div className="flex justify-center gap-5 bg-surface text-sm font-semibold text-brand-700">
-        <button className="min-h-11" onClick={clip}>Highlight</button>
-        <button className="min-h-11" onClick={() => setPanel('Dictionary')}>Look up</button>
-        <button className="min-h-11" onClick={() => { navigator.clipboard.writeText(selection.text).catch(() => warn('Could not copy text.')); setSelection(null) }}>Copy</button>
-      </div>}
       {controls && <div className="flex min-h-7 items-center gap-3 px-4 text-xs text-stone-500 tabular-nums">
         <span className="min-w-0 flex-1 truncate">{title}</span>
         <span>{Math.round(fraction * 100)}%</span>
@@ -350,10 +296,8 @@ function Pages({ book, close }) {
         <div className="h-full bg-brand-500" style={{ width: fraction * 100 + '%' }} />
       </div>}
     </div>
-    {panel && <Panels key={panel} panel={panel} open={setPanel} close={() => { setSelection(null); setPanel('') }} index={index} links={current.current?.links ?? []}
-      book={book} go={go} prefs={prefs} fonts={fonts} change={change} bookmarks={bookmarks} clips={clips} edit={edit}
-      selected={selection?.text || ''} session={state.session} syncClips={syncClips} manual={manual} status={syncMessage || status}
-      append={append} toggleAppend={enabled => { localStorage.setItem(state.key + ':append', enabled ? '1' : '0'); setAppend(enabled) }}
-      toggleClips={enabled => { localStorage.setItem(clipSetting, enabled ? '1' : '0'); setSyncClips(enabled) }} />}
+    {panel && <Panels key={panel} panel={panel} open={setPanel} close={() => setPanel('')} index={index} links={current.current?.links ?? []}
+      book={book} go={go} prefs={prefs} fonts={fonts} change={change} bookmarks={bookmarks} edit={edit}
+      session={state.session} manual={manual} status={syncMessage || status} />}
   </>
 }

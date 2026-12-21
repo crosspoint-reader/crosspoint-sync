@@ -528,15 +528,3 @@ pub async fn read_font_file(app: AppHandle, family: String, name: String) -> Res
 pub fn delete_saved_font(app: AppHandle, family: String) -> Res<()> {
   fs::remove_dir_all(fonts_dir(&app, Some(&family))?).map_err(err)
 }
-
-// Only after opting in for this book. Android uses its MediaStore bridge.
-#[tauri::command]
-pub async fn append_clipping(app: AppHandle, text: String) -> Res<bool> {
-  use std::io::Write;
-  if text.len() > 16384 { return Err("Clipping is too long".into()); }
-  let path = app.path().document_dir().map_err(err)?.join("My Clippings.txt");
-  if path.is_symlink() { return Err("Invalid clipping file".into()); }
-  let mut file = fs::OpenOptions::new().create(true).append(true).open(path).map_err(err)?;
-  file.write_all(text.as_bytes()).map_err(err)?;
-  Ok(true)
-}

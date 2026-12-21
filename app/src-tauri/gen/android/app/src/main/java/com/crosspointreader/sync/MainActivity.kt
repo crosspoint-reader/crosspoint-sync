@@ -172,33 +172,6 @@ class MainActivity : TauriActivity() {
     fun battery(): Int = (getSystemService(BATTERY_SERVICE) as android.os.BatteryManager)
       .getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
 
-    @JavascriptInterface
-    fun appendClipping(text: String): Boolean {
-      if (!readerOpen || text.length > 8192 || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
-      val folder = "Download/CrossPoint Sync/"
-      val name = "My Clippings.txt"
-      val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-      return try {
-        val id = contentResolver.query(collection, arrayOf("_id"),
-          "relative_path=? AND _display_name=? AND owner_package_name=?", arrayOf(folder, name, packageName), null)
-          ?.use { if (it.moveToFirst()) it.getLong(0) else null }
-        val uri = if (id != null) android.content.ContentUris.withAppendedId(collection, id)
-          else contentResolver.insert(collection, ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-            put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
-            put(MediaStore.MediaColumns.RELATIVE_PATH, folder)
-          }) ?: return false
-        contentResolver.openOutputStream(uri, "wa")?.use { it.write(text.toByteArray()) } != null
-      } catch (_: Exception) { false }
-    }
-
-    @JavascriptInterface
-    fun lookup(word: String): Boolean {
-      if (!readerOpen || word.length > 200) return false
-      val intent = Intent(Intent.ACTION_PROCESS_TEXT).setType("text/plain")
-        .putExtra(Intent.EXTRA_PROCESS_TEXT, word).putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
-      return try { startActivity(intent); true } catch (_: android.content.ActivityNotFoundException) { false }
-    }
   }
 
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {

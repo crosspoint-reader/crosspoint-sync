@@ -4,7 +4,6 @@ import { JSDOM } from 'jsdom'
 import { api, loadSession, readerKey } from '../api.js'
 import { matchBook, readerState, reconcile, retryPositions, savedPlace, syncPlace } from './position.js'
 import { bookmarkId, editMark, marks, syncMarks, syncTime } from './annotations.js'
-import { lookup } from './dictionary.js'
 
 vi.mock('../api.js', async original => ({
   ...await original(), loadSession: vi.fn(),
@@ -111,13 +110,6 @@ it('only drops acknowledged reading sessions', async () => {
   api.saveReadingTime.mockResolvedValue({ accepted_session_ids: ['1'] })
   await expect(syncTime(state)).rejects.toThrow()
   expect(marks(key + ':time')).toEqual([{ session_id: '2' }])
-})
-
-it('looks up UTF-8 StarDict headwords and synonyms', () => {
-  const dictionary = { index: new TextEncoder().encode('café\0\0\0\0\0\0\0\0\x06').buffer,
-    synonyms: new TextEncoder().encode('java\0\0\0\0\0').buffer, data: new TextEncoder().encode('coffee').buffer }
-  expect(lookup(dictionary, 'Café')).toBe('coffee')
-  expect(lookup(dictionary, 'Java')).toBe('coffee')
 })
 
 it('never applies a conflict choice to another position on retry', async () => {

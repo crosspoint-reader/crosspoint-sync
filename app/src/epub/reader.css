@@ -39,7 +39,5 @@ section.reader-safe { --gutter: 1.25rem; }
 .reader-text :is(th,td) { padding: .2em; border: 1px solid var(--color-stone-300); }
 .reader-text img { margin: auto; max-height: var(--page-height, 65dvh); object-fit: contain; break-inside: avoid; }
 .reader-text a { text-decoration: underline; color: var(--color-brand-700); }
-.reader-text::highlight(clippings) { background: var(--color-brand-200); }
-.reader-text::highlight(focus-reading) { text-shadow: .04em 0 currentColor; }
 .reader-night { background: var(--color-stone-950); color: var(--color-stone-50); }
 :root[data-theme="dark"] .reader-night { background: var(--color-stone-50); color: var(--color-stone-900); }

@@ -5,17 +5,12 @@ import { marks } from './annotations.js'
 const android = window.CrossPointReader
 const orientations = ['Device', 'Portrait', 'Landscape', 'Inverted portrait', 'Reversed landscape']
 
-export async function defineWord(word) {
-  if (android) return android.lookup(word)
-  return await invoke('reader_display', { open: true, awake: false, orientation: -1, word }) === 0
-}
-
 export function useDisplay(prefs, reading) {
   useEffect(() => {
     function configure(open) {
       const orientation = orientations.indexOf(prefs.orientation)
       if (android) android.configure(open, prefs.awake, reading && prefs.keys !== 'Disabled', orientation)
-      else invoke('reader_display', { open, awake: prefs.awake, orientation, word: '' }).catch(() => {})
+      else invoke('reader_display', { open, awake: prefs.awake, orientation }).catch(() => {})
     }
     configure(true)
     return () => configure(false)
