@@ -102,6 +102,20 @@ test('turns pages on macOS by tap and swipe despite an old disabled-touch prefer
   await expect.poll(() => book.evaluate(el => el.scrollLeft)).toBeGreaterThan(afterTap)
 })
 
+test('ignores old font hinting and anti-aliasing preferences', async ({ page }) => {
+  await page.goto('/tests/reader.html')
+  await page.evaluate(() => localStorage.setItem('crosspoint-reading-preferences', JSON.stringify({ smooth: false, hint: true })))
+  await page.getByRole('button', { name: 'Read Book.epub' }).click()
+  const reader = page.getByRole('dialog')
+  const book = reader.getByRole('article', { name: 'Book text' })
+  await reader.getByRole('button', { name: 'Appearance' }).click()
+  await expect(reader.getByText('Text anti-aliasing')).toHaveCount(0)
+  await expect(reader.getByText('Font hinting')).toHaveCount(0)
+  await reader.getByRole('button', { name: 'Close panel' }).click()
+  expect(await book.evaluate(el => ({ smoothing: el.style.webkitFontSmoothing, rendering: el.style.textRendering })))
+    .toEqual({ smoothing: '', rendering: '' })
+})
+
 test('shows only chapter progress at the bottom while reader controls are visible', async ({ page }) => {
   await page.goto('/tests/reader.html')
   await page.evaluate(() => localStorage.setItem('crosspoint-reading-preferences', JSON.stringify({ status: false, bar: 'Hide', battery: true, clock: 'Right' })))

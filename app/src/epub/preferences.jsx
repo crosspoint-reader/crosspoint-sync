@@ -19,8 +19,6 @@ const groups = {
     ['hyphens', 'Hyphenation', false],
     ['embedded', 'Book’s embedded style', true],
     ['publisher', 'Publisher fonts', 'Ignore body font', ['Off', 'Ignore body font', 'All text']],
-    ['smooth', 'Text anti-aliasing', true],
-    ['hint', 'Font hinting', false],
     ['images', 'Images', 'Display', ['Display', 'Placeholder', 'Hide']],
   ],
   Display: [
@@ -78,7 +76,6 @@ export function typography(p) {
     textAlign: p.align === 'Book style' ? 'start' : p.align.toLowerCase(),
     hyphens: p.hyphens ? 'auto' : 'manual', WebkitHyphens: p.hyphens ? 'auto' : 'manual',
     '--gap': p.gap ? '0.7em' : '0', '--indent': (p.indent / 2) + 'em',
-    WebkitFontSmoothing: p.smooth ? 'antialiased' : 'none', textRendering: p.hint ? 'geometricPrecision' : 'auto',
   }
 }
 
