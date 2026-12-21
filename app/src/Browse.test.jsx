@@ -150,3 +150,25 @@ it('resends the same shelf file after leaving and reopening the book', async () 
   expect(download).toHaveBeenCalledTimes(1)
   expect(sendBook.mock.calls.map(([name]) => name)).toEqual(['Book.acsm', 'Book.acsm'])
 })
+
+it('downloads from OPDS without claiming to send when book sync is enabled', async () => {
+  const item = { ...entry('Book'), categories: [], acquisitions: [{ href: '/book.epub', mime: 'application/epub+zip' }] }
+  localStorage.setItem('crosspoint-device', JSON.stringify({ syncBooks: true, host: 'reader.local', folder: '/' }))
+  loadCatalogs.mockReturnValue(catalogs)
+  search.mockResolvedValue(feed([item]))
+  downloads.mockResolvedValue([])
+  let finish
+  download.mockReturnValue(new Promise(resolve => { finish = resolve }))
+
+  const view = render(<Browse parts={['browse', 'a', 's', 'books']} />)
+  fireEvent.click(await screen.findByRole('button', { name: /Book Author/ }))
+  view.rerender(<Browse parts={['browse', 'a', 'b', item.id]} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Download' }))
+  expect(screen.getByText('Downloading…')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Send to CrossPoint' }).querySelector('svg.lucide-send')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Download' }).querySelector('svg.lucide-loader-circle')).toBeTruthy()
+  expect(sendBook).not.toHaveBeenCalled()
+  await act(async () => finish({ name: 'Book.epub' }))
+  expect(await screen.findByText('Downloaded. Send it any time from the Send tab.')).toBeTruthy()
+  expect(sendBook).not.toHaveBeenCalled()
+})

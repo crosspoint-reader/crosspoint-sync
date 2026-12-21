@@ -263,7 +263,7 @@ function BookPage({ cat, entryKey }) {
   const formats = readable(entry)
   const chosen = formats.find((f) => f.href === format?.href) ?? formats[0]
   async function run(alsoSend) {
-    setJob({ state: 'working', progress: null, logs: [] })
+    setJob({ state: 'working', progress: null, sent: alsoSend, logs: [] })
     try {
       const retryKey = browseRetryKey(cat.id, entryKey, chosen.href)
       const kept = pendingBrowseCopy(retryKey)
@@ -332,14 +332,14 @@ function BookPage({ cat, entryKey }) {
                   onClick={() => run(true)}
                   className="flex h-14 min-w-0 items-center justify-center gap-2 rounded-2xl bg-brand-500 px-4 text-base font-semibold whitespace-nowrap text-white shadow-sm active:scale-[0.98] disabled:opacity-60"
                 >
-                  {job?.state === 'working' ? <Loader2 className="size-5 animate-spin" /> : <SendIcon className="size-5" />} Send to CrossPoint
+                  {job?.state === 'working' && job.sent ? <Loader2 className="size-5 animate-spin" /> : <SendIcon className="size-5" />} Send to CrossPoint
                 </button>
                 <button
                   disabled={job?.state === 'working'}
                   onClick={() => run(false)}
                   className="flex h-14 min-w-0 items-center justify-center gap-2 rounded-2xl bg-surface px-4 text-base font-semibold whitespace-nowrap text-stone-700 ring-1 ring-stone-950/10 active:bg-stone-100 disabled:opacity-60"
                 >
-                  <Download className="size-5" /> Download
+                  {job?.state === 'working' && !job.sent ? <Loader2 className="size-5 animate-spin" /> : <Download className="size-5" />} Download
                 </button>
               </div>
               <ConversionLog entries={job?.logs}>
@@ -347,7 +347,7 @@ function BookPage({ cat, entryKey }) {
                   <p className={`mt-3 flex items-center justify-center text-sm ${job.state === 'error' ? 'text-red-600' : 'text-stone-600'}`}>
                     <span>
                       {job.state === 'working'
-                        ? progressLabel(job.progress)
+                        ? !job.sent && !job.progress ? 'Downloading…' : progressLabel(job.progress)
                         : job.state === 'done'
                           ? job.sent
                             ? job.skipped || 'On your reader.'
