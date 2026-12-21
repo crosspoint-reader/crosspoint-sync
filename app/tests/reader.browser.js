@@ -28,6 +28,80 @@ test('keeps bookmarks but offers no reader lookup or highlights', async ({ page 
   await expect(reader.getByText('Append new highlights to My Clippings.txt')).toHaveCount(0)
 })
 
+test('hides the side-button setting on iPhone, iPad, and macOS', async ({ browser }) => {
+  for (const [userAgent, touchPoints] of [
+    ['Mozilla/5.0 (iPhone; CPU iPhone OS 26_0)', 5],
+    ['Mozilla/5.0 (Macintosh; Intel Mac OS X)', 5],
+    ['Mozilla/5.0 (Macintosh; Intel Mac OS X)', 0],
+  ]) {
+    const context = await browser.newContext({ userAgent, hasTouch: touchPoints > 0 })
+    const page = await context.newPage()
+    await page.addInitScript(points => Object.defineProperty(navigator, 'maxTouchPoints', { value: points }), touchPoints)
+    await page.goto('/tests/reader.html')
+    await page.getByRole('button', { name: 'Read Book.epub' }).click()
+    const reader = page.getByRole('dialog')
+    await reader.getByRole('button', { name: 'Appearance' }).click()
+    await reader.locator('summary').filter({ hasText: 'Controls' }).click()
+    await expect(reader.getByText('Side buttons')).toHaveCount(0)
+    await expect(reader.getByText('Touch page turns')).toHaveCount(0)
+    await context.close()
+  }
+})
+
+test('keeps Android side-button setting and page turns', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (Linux; Android 16)' })
+    window.CrossPointReader = { configure() {} }
+  })
+  await page.goto('/tests/reader.html')
+  await page.getByRole('button', { name: 'Read Book.epub' }).click()
+  const reader = page.getByRole('dialog')
+  const book = reader.getByRole('article', { name: 'Book text' })
+  await reader.getByRole('button', { name: 'Appearance' }).click()
+  await reader.locator('summary').filter({ hasText: 'Controls' }).click()
+  await expect(reader.getByText('Side buttons')).toBeVisible()
+  await reader.getByRole('switch', { name: 'Touch page turns' }).click()
+  await reader.getByRole('button', { name: 'Close panel' }).click()
+  await reader.getByRole('button', { name: 'Reading tools' }).click()
+  await reader.getByRole('button', { name: 'Contents' }).click()
+  await reader.getByRole('button', { name: 'Chapter one' }).click()
+  await expect(book.locator('p').first()).toBeVisible()
+  const { width, height } = await book.boundingBox()
+  await book.click({ position: { x: width - 10, y: height / 2 } })
+  await expect(book).toHaveJSProperty('scrollLeft', 0)
+  const before = await book.evaluate(el => el.scrollLeft)
+  await page.evaluate(() => dispatchEvent(new CustomEvent('reader-key', { detail: 'up' })))
+  await expect.poll(() => book.evaluate(el => el.scrollLeft)).toBeGreaterThan(before)
+})
+
+test('turns pages on macOS by tap and swipe despite an old disabled-touch preference', async ({ page }) => {
+  await page.goto('/tests/reader.html')
+  await page.evaluate(() => localStorage.setItem('crosspoint-reading-preferences', JSON.stringify({ touch: false })))
+  await page.getByRole('button', { name: 'Read Book.epub' }).click()
+  const reader = page.getByRole('dialog')
+  const book = reader.getByRole('article', { name: 'Book text' })
+  await reader.getByRole('button', { name: 'Appearance' }).click()
+  await reader.locator('summary').filter({ hasText: 'Controls' }).click()
+  await expect(reader.getByText('Touch page turns')).toHaveCount(0)
+  await reader.getByRole('button', { name: 'Close panel' }).click()
+  await reader.getByRole('button', { name: 'Reading tools' }).click()
+  await reader.getByRole('button', { name: 'Contents' }).click()
+  await reader.getByRole('button', { name: 'Chapter one' }).click()
+  await expect(book.locator('p').first()).toBeVisible()
+  const { width, height } = await book.boundingBox()
+  await book.click({ position: { x: width - 10, y: height / 2 } })
+  await expect.poll(() => book.evaluate(el => el.scrollLeft)).toBeGreaterThan(0)
+  const afterTap = await book.evaluate(el => el.scrollLeft)
+  await book.evaluate(el => {
+    const rect = el.getBoundingClientRect()
+    const start = new Touch({ identifier: 1, target: el, clientX: rect.right - 10, clientY: rect.top + rect.height / 2 })
+    const end = new Touch({ identifier: 1, target: el, clientX: rect.left + 10, clientY: rect.top + rect.height / 2 })
+    el.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [start] }))
+    el.dispatchEvent(new TouchEvent('touchend', { bubbles: true, changedTouches: [end] }))
+  })
+  await expect.poll(() => book.evaluate(el => el.scrollLeft)).toBeGreaterThan(afterTap)
+})
+
 test('shows only chapter progress at the bottom while reader controls are visible', async ({ page }) => {
   await page.goto('/tests/reader.html')
   await page.evaluate(() => localStorage.setItem('crosspoint-reading-preferences', JSON.stringify({ status: false, bar: 'Hide', battery: true, clock: 'Right' })))

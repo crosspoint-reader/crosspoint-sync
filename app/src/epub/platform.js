@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { marks } from './annotations.js'
 
-const android = window.CrossPointReader
+export const android = window.CrossPointReader
 const orientations = ['Device', 'Portrait', 'Landscape', 'Inverted portrait', 'Reversed landscape']
 
 export function useDisplay(prefs, reading) {

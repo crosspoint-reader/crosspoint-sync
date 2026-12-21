@@ -10,7 +10,7 @@ import { usePosition } from './usePosition.js'
 import { metrics, restore, visiblePlace } from './layout.js'
 import { bookmarkId, bookmarkSummary, editMark, marks, syncMarks, syncTime, textPoint } from './annotations.js'
 import { preferenceKey, preferences, typography, useFonts } from './preferences.jsx'
-import { useDisplay, useReadingTime } from './platform.js'
+import { android, useDisplay, useReadingTime } from './platform.js'
 import Panels from './Panels.jsx'
 import './reader.css'
 
@@ -55,6 +55,7 @@ function Pages({ book, close }) {
   const turns = useRef(0)
   const active = useRef(false)
   const [prefs, setPrefs] = useState(preferences)
+  const touchTurns = !android || prefs.touch
   const [panel, setPanel] = useState('')
   const [controls, setControls] = useState(true)
   const [error, warn] = useState('')
@@ -199,7 +200,7 @@ function Pages({ book, close }) {
     const rect = view.current.getBoundingClientRect()
     const x = (e.clientX - rect.left) / rect.width
     if (x > 1/3 && x < 2/3 && prefs.menu === 'Tap center') return setControls(!controls)
-    if (!prefs.touch) return
+    if (!touchTurns) return
     const next = (x > 0.5) !== [prefs.next, prefs.previous].includes('Inverted tap')
     if (['Tap and swipe', 'Tap only', 'Inverted tap'].includes(next ? prefs.next : prefs.previous)) turn(next ? 1 : -1)
   }
@@ -213,7 +214,7 @@ function Pages({ book, close }) {
     start.swiped = true
     if (Math.abs(dx) > Math.abs(dy) * 1.5) {
       const gesture = dx < 0 ? prefs.next : prefs.previous
-      if (prefs.touch && ['Tap and swipe', 'Swipe only'].includes(gesture)) turn(dx < 0 ? 1 : -1)
+      if (touchTurns && ['Tap and swipe', 'Swipe only'].includes(gesture)) turn(dx < 0 ? 1 : -1)
     } else if (dy < 0 && prefs.menu === 'Swipe up' && start.y > innerHeight * 0.7) setControls(!controls)
     else if (prefs.continuous && ((dy < 0 && start.bottom) || (dy > 0 && start.top))) turn(dy < 0 ? 1 : -1)
   }

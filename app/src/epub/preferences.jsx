@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Toggle } from '../ui.jsx'
 import { isPrebuilt, readFont, savedFonts } from '../fonts/saved.js'
+import { android } from './platform.js'
 
 const licenses = import.meta.glob('./fonts/*-OFL.txt', { query: '?raw', import: 'default', eager: true })
 const gestures = ['Tap and swipe', 'Tap only', 'Swipe only', 'Inverted tap', 'Disabled']
@@ -85,7 +86,7 @@ export function Preferences({ prefs, fonts, change }) {
   return <>{Object.entries(groups).map(([title, settings]) => <details key={title} open={title === 'Typography'}>
     <summary className="cursor-pointer py-3 font-display text-xl">{title}</summary>
     <div className="divide-y divide-stone-100">
-      {settings.map(([key, label, value, choices]) => {
+      {settings.filter(([key]) => android || !['keys', 'touch'].includes(key)).map(([key, label, value, choices]) => {
         const id = 'reader-option-' + key
         const set = next => change({ ...prefs, [key]: next })
         return <div key={key} className="flex min-h-12 items-center gap-3 text-sm">
