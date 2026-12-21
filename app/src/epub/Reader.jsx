@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { ArrowLeft, Bookmark, BookmarkCheck, FileText, Link, List, MonitorSmartphone, MoreHorizontal, Pointer, RefreshCw, Type, X } from 'lucide-react'
 import { cached } from '../api.js'
 import { readImport } from '../importQueue.js'
-import { useSheet } from '../tabbar.js'
+import { useNativeButton, useSheet } from '../tabbar.js'
 import { anchor, openEpub, spine } from './read.js'
 import { readerState, savedPlace } from './position.js'
 import { usePosition } from './usePosition.js'
@@ -46,6 +46,7 @@ const menus = {
   'Reading tools': [['Contents', List], ['Bookmarks', BookmarkCheck], ['Links and footnotes', Link]],
   Appearance: [['Typography', Type], ['Display', MonitorSmartphone], ['Controls', Pointer], ['Font licenses', FileText]],
 }
+const symbols = { Contents: 'list.bullet', Bookmarks: 'bookmark', 'Links and footnotes': 'link', Typography: 'textformat', Display: 'iphone', Controls: 'hand.tap', 'Font licenses': 'doc.text' }
 const item = 'flex min-h-12 w-full items-center gap-3.5 px-4 text-left active:bg-stone-950/5 disabled:opacity-60'
 const icon = 'grid size-11 shrink-0 place-items-center rounded-full active:bg-stone-950/10 disabled:opacity-50'
 const activeItems = key => marks(key).filter(item => !item.deleted)
@@ -266,16 +267,28 @@ function Pages({ book, close }) {
     edit({ id: await bookmarkId(xpath), xpath, percentage: page.percentage, si: index, ...summary })
   }
 
+  // On iOS the top buttons and their menus are the system ones, as on the book page;
+  // the HTML ones below are hidden there.
+  const nativeMenu = name => menus[name].map(([title]) => ({ id: title, title, sfSymbol: symbols[title] }))
+  const syncItem = state.session ? [{ id: 'sync', title: 'Sync now', sfSymbol: 'arrow.triangle.2.circlepath', subtitle: syncMessage || status }] : []
+  useNativeButton('reader-close', { sfSymbol: 'xmark', anchor: 'topLeading', label: 'Close reader', level: 1, hidden: !controls }, close)
+  useNativeButton('reader-back', { sfSymbol: 'arrow.uturn.backward', anchor: 'topLeading', label: 'Back to passage', level: 1, hidden: !controls || !history.current.length }, back)
+  useNativeButton('reader-tools', { sfSymbol: 'ellipsis', anchor: 'topTrailing', label: 'Reading tools', level: 1, hidden: !controls, menu: [...nativeMenu('Reading tools'), ...syncItem] },
+    () => {}, id => id === 'sync' ? manual() : setPanel(id))
+  useNativeButton('reader-appearance', { sfSymbol: 'textformat', anchor: 'topTrailing', label: 'Appearance', level: 1, hidden: !controls, menu: nativeMenu('Appearance') }, () => {}, setPanel)
+  useNativeButton('reader-bookmark', { sfSymbol: marked ? 'bookmark.fill' : 'bookmark', anchor: 'topTrailing', label: marked ? 'Remove bookmark' : 'Add bookmark', level: 1, hidden: !controls },
+    () => { if (!loading && current.current) bookmark() })
+
   return <>
     <div inert={!!panel} className="relative mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col">
       {/* The text keeps room for these controls, so showing them never moves the page. */}
       {controls && <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center gap-2 px-3 pt-1">
-        <div className="reader-glass pointer-events-auto flex rounded-full">
+        <div className="native-hide reader-glass pointer-events-auto flex rounded-full">
           <button className={icon} aria-label="Close reader" onClick={close}><X className="size-5" /></button>
           {!!history.current.length && <button className={icon} aria-label="Back to passage" onClick={back}><ArrowLeft className="size-5" /></button>}
         </div>
         <div className="flex-1" />
-        <div className="reader-glass pointer-events-auto flex rounded-full">
+        <div className="native-hide reader-glass pointer-events-auto flex rounded-full">
           <button className={icon} aria-label={marked ? 'Remove bookmark' : 'Add bookmark'} disabled={loading || !current.current} onClick={bookmark}><Bookmark className="size-5" fill={marked ? 'currentColor' : 'none'} /></button>
           <button className={icon} aria-label="Appearance" aria-expanded={menu === 'Appearance'} onClick={() => setMenu(menu === 'Appearance' ? '' : 'Appearance')}><Type className="size-5" /></button>
           <button className={icon} aria-label="Reading tools" aria-expanded={menu === 'Reading tools'} onClick={() => setMenu(menu === 'Reading tools' ? '' : 'Reading tools')}><MoreHorizontal className="size-5" /></button>
