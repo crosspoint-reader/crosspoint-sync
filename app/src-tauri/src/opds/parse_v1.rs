@@ -304,8 +304,9 @@ fn handle_feed_link(feed: &mut Feed, attrs: &[(String, String)], base: &Option<U
             // We'll re-resolve the template after fetching the OpenSearch description.
             // For inline OPDS search links with type opensearchdescription, defer; for
             // direct search hrefs containing {searchTerms}, use as-is.
-            if href.contains("{searchTerms}") {
-                feed.search_template = Some(href);
+            let template = super::restore_search_template(&href);
+            if template.contains("{searchTerms}") {
+                feed.search_template = Some(template);
             } else if mime.as_deref() == Some("application/opensearchdescription+xml") {
                 // We mark this; a real-world client would fetch and parse the OSDD.
                 feed.search_template = Some(href);
@@ -444,6 +445,15 @@ fn gutenberg_cover(id: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::parse;
+
+    #[test]
+    fn keeps_calibre_inline_search_template() {
+        let xml = br#"<feed xmlns="http://www.w3.org/2005/Atom">
+  <link rel="search" title="Search" href="/opds/search/{searchTerms}?library_id=Calibre_Library" type="application/atom+xml"/>
+</feed>"#;
+        let feed = parse(xml, "http://reader.local/opds?library_id=Calibre_Library").unwrap();
+        assert_eq!(feed.search_template.as_deref(), Some("http://reader.local/opds/search/{searchTerms}?library_id=Calibre_Library"));
+    }
 
     #[test]
     fn decodes_entities_in_text() {

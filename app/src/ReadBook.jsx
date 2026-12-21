@@ -1,10 +1,11 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { BookOpen } from 'lucide-react'
+import { BookOpen, Search } from 'lucide-react'
 import { filesOnly, notify } from './ui.jsx'
 import { downloads } from './catalogs.js'
 import { listImports } from './importQueue.js'
 
 const Reader = lazy(() => import('./epub/Reader.jsx'))
+export const catalogSearchHref = title => `#/browse/search/${encodeURIComponent(title)}`
 
 export function ReadBook({ session, file }) {
   const input = useRef(null)
@@ -28,7 +29,7 @@ export function ReadBook({ session, file }) {
 }
 
 export function LibraryReader({ session, book }) {
-  const [file, setFile] = useState(null)
+  const [file, setFile] = useState()
   useEffect(() => {
     let live = true
     async function find() {
@@ -40,5 +41,10 @@ export function LibraryReader({ session, book }) {
     find()
     return () => { live = false }
   }, [book])
-  return file && <ReadBook session={session} file={file} />
+  if (file === undefined) return null
+  if (file) return <ReadBook session={session} file={file} />
+  const title = book.title || book.filename?.replace(/\.epub$/i, '')
+  return title && <a href={catalogSearchHref(title)} className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-brand-600">
+    <Search className="size-4" /> Search in OPDS
+  </a>
 }

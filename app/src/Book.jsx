@@ -7,7 +7,7 @@ import { isPace, moodEmoji } from './moods.js'
 import ShareSheet from './ShareSheet.jsx'
 import ClippingNoteEditor, { AddNote, SavedNote } from './ClippingNoteEditor.jsx'
 import { useNativeBack, useNativeButton } from './tabbar.js'
-import { LibraryReader } from './ReadBook.jsx'
+import { LibraryReader, catalogSearchHref } from './ReadBook.jsx'
 import SpotifyCard from './SpotifyCard.jsx'
 import AbsCard from './AbsCard.jsx'
 import { Picker } from './Settings.jsx'
@@ -1167,7 +1167,7 @@ function NextInSeries({ book, data }) {
           </p>
           {isApp && (
             <a
-              href={`#/browse/search/${encodeURIComponent(query)}`}
+              href={catalogSearchHref(query)}
               className="mt-2 inline-flex h-9 items-center gap-1.5 rounded-full bg-brand-500 px-3.5 text-xs font-semibold text-white transition active:scale-[0.98]"
             >
               <Search className="size-3.5" strokeWidth={2.25} /> Find it in your catalogs
