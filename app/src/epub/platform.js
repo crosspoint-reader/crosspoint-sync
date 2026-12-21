@@ -9,12 +9,12 @@ export function useDisplay(prefs, reading) {
   useEffect(() => {
     function configure(open) {
       const orientation = orientations.indexOf(prefs.orientation)
-      if (android) android.configure(open, prefs.awake, reading && prefs.keys !== 'Disabled', orientation)
-      else invoke('reader_display', { open, awake: prefs.awake, orientation }).catch(() => {})
+      if (android) android.configure(open, reading && prefs.keys !== 'Disabled', orientation)
+      else invoke('reader_display', { open, orientation }).catch(() => {})
     }
     configure(true)
     return () => configure(false)
-  }, [prefs.orientation, prefs.awake, prefs.keys, reading])
+  }, [prefs.orientation, prefs.keys, reading])
 }
 
 export function useReadingTime(state, active) {

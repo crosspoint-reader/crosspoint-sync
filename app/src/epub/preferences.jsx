@@ -25,16 +25,12 @@ const groups = {
   ],
   Display: [
     ['continuous', 'Continuous scroll', false],
-    ['night', 'Night mode', false],
-    ['awake', 'Keep screen on', false],
     ['orientation', 'Orientation', 'Device', ['Device', 'Portrait', 'Landscape', 'Inverted portrait', 'Reversed landscape']],
-    ['refresh', 'Page flash interval', 0, [0, 1, 5, 10, 15, 30]],
   ],
   Controls: [
     ['touch', 'Touch page turns', true],
     ['next', 'Next page', gestures[0], gestures],
     ['previous', 'Previous page', gestures[0], gestures],
-    ['menu', 'Show menu', 'Tap center', ['Tap center', 'Swipe up']],
     ['keys', 'Side buttons', 'Next / Previous', ['Previous / Next', 'Next / Previous', 'Disabled', 'Next / Next', 'Previous / Previous']],
     ['auto', 'Auto turn (pages/min)', 0, [0, 1, 3, 6, 12]],
   ],
@@ -94,8 +90,8 @@ export const appearanceGroups = [...Object.keys(groups), 'Font licenses']
 const sections = {
   Typography: [['Text', ['family', 'size', 'align', 'hyphens']], ['Spacing', ['line', 'word', 'letter', 'margin']],
     ['Paragraphs', ['gap', 'indent']], ['Book style', ['embedded', 'publisher', 'images']]],
-  Display: [['Screen', ['night', 'awake', 'orientation']], ['Pages', ['continuous', 'refresh']]],
-  Controls: [['Page turns', ['touch', 'next', 'previous', 'keys', 'auto']], ['Menu', ['menu']]],
+  Display: [['Layout', ['orientation', 'continuous']]],
+  Controls: [['Page turns', ['touch', 'next', 'previous', 'keys', 'auto']]],
 }
 
 export function Preferences({ group, prefs, fonts, change }) {
@@ -117,7 +113,7 @@ export function Preferences({ group, prefs, fonts, change }) {
       {!choices ? <Toggle id={id} label={label} checked={prefs[key]} onChange={set} /> : <select id={id} value={prefs[key]} className="h-11 max-w-[55%] bg-transparent text-right" onChange={e => set(typeof value === 'number' ? +e.target.value : e.target.value)}>
           {[...new Set(key === 'family' ? choices.concat(fonts) : choices)]
             .filter(option => key !== 'orientation' || !iPhone() || option !== 'Inverted portrait')
-            .map(option => <option key={option} value={option}>{option === 0 && ['auto', 'refresh'].includes(key) ? 'Off' : option}</option>)}
+            .map(option => <option key={option} value={option}>{option === 0 && key === 'auto' ? 'Off' : option}</option>)}
         </select>}
     </div>
   }

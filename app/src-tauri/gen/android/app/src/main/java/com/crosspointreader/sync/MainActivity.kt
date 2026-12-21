@@ -158,12 +158,11 @@ class MainActivity : TauriActivity() {
 
   inner class ReaderBridge {
     @JavascriptInterface
-    fun configure(open: Boolean, awake: Boolean, keys: Boolean, orientation: Int) {
+    fun configure(open: Boolean, keys: Boolean, orientation: Int) {
       runOnUiThread {
         readerOpen = open
         if (open) webView?.let { readerInsets(it) }
         readerKeys = open && keys
-        webView?.keepScreenOn = open && awake
         requestedOrientation = if (open && orientation in 1..4) intArrayOf(-1, 1, 0, 9, 8)[orientation] else -1
       }
     }

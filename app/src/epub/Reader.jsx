@@ -59,7 +59,6 @@ function Pages({ book, close }) {
   const lastOffset = useRef(0)
   const history = useRef([])
   const touch = useRef(null)
-  const turns = useRef(0)
   const active = useRef(false)
   const [prefs, setPrefs] = useState(preferences)
   const touchTurns = !android || prefs.touch
@@ -161,9 +160,6 @@ function Pages({ book, close }) {
     setControls(false)
     const box = view.current
     const { paged, offset, size } = metrics(box)
-    if (prefs.refresh && ++turns.current % prefs.refresh === 0 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      box.animate([{ opacity: 0.3 }, { opacity: 1 }], 100)
-    }
     if (paged) box.scrollLeft = (Math.round(offset / size) + direction) * size
     else box.scrollTop += direction * Math.max(1, size - prefs.size * 2)
     if (Math.abs(metrics(box).offset - offset) > 1) return updatePage(true)
@@ -209,7 +205,7 @@ function Pages({ book, close }) {
     if (!window.getSelection().isCollapsed || touch.current?.swiped) return
     const rect = view.current.getBoundingClientRect()
     const x = (e.clientX - rect.left) / rect.width
-    if (x > 1/3 && x < 2/3 && prefs.menu === 'Tap center') return setControls(!controls)
+    if (x > 1/3 && x < 2/3) return setControls(!controls)
     if (!touchTurns) return
     const next = (x > 0.5) !== [prefs.next, prefs.previous].includes('Inverted tap')
     if (['Tap and swipe', 'Tap only', 'Inverted tap'].includes(next ? prefs.next : prefs.previous)) turn(next ? 1 : -1)
@@ -225,8 +221,7 @@ function Pages({ book, close }) {
     if (Math.abs(dx) > Math.abs(dy) * 1.5) {
       const gesture = dx < 0 ? prefs.next : prefs.previous
       if (touchTurns && ['Tap and swipe', 'Swipe only'].includes(gesture)) turn(dx < 0 ? 1 : -1)
-    } else if (dy < 0 && prefs.menu === 'Swipe up' && start.y > innerHeight * 0.7) setControls(!controls)
-    else if (prefs.continuous && ((dy < 0 && start.bottom) || (dy > 0 && start.top))) turn(dy < 0 ? 1 : -1)
+    } else if (prefs.continuous && ((dy < 0 && start.bottom) || (dy > 0 && start.top))) turn(dy < 0 ? 1 : -1)
   }
 
   function change(next) {
@@ -317,7 +312,7 @@ function Pages({ book, close }) {
       </div>}
       {error && <p role="alert" className="px-4 py-2 text-sm text-red-700">{error}</p>}
       {loading && <p role="status" className="absolute top-1/2 self-center">Loading chapter…</p>}
-      <div className={`flex min-h-0 flex-1 ${prefs.night ? 'reader-night' : ''}`} style={{ padding: prefs.margin, paddingTop: Math.max(prefs.margin, 66), paddingBottom: 4 }}>
+      <div className="flex min-h-0 flex-1" style={{ padding: prefs.margin, paddingTop: Math.max(prefs.margin, 66), paddingBottom: 4 }}>
         <article ref={view} tabIndex={0} aria-label="Book text" lang={book.language || undefined} style={typography(prefs)}
           onScroll={() => {
             const { offset, size, extent } = metrics(view.current)

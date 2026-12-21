@@ -156,14 +156,14 @@ fn set_appearance(window: tauri::WebviewWindow, pref: String, dark: bool) -> Res
 }
 
 #[tauri::command]
-fn reader_display(open: bool, awake: bool, orientation: i32) {
+fn reader_display(open: bool, orientation: i32) {
   #[cfg(target_os = "ios")]
   {
     extern "C" {
-      fn crosspoint_reader(open: bool, awake: bool, orientation: i32);
+      fn crosspoint_reader(open: bool, orientation: i32);
     }
-    unsafe { crosspoint_reader(open, awake, orientation) }
+    unsafe { crosspoint_reader(open, orientation) }
   }
   #[cfg(not(target_os = "ios"))]
-  { let _ = (open, awake, orientation); }
+  { let _ = (open, orientation); }
 }
