@@ -32,7 +32,7 @@ export default function Reader({ session, file, onClose }) {
     open().catch(e => { if (live) setError(e.message || String(e)) })
     return () => { live = false; modal.close() }
   }, [file.id, file.name, file.document, session])
-  return <dialog ref={dialog} role="dialog" aria-label="EPUB reader" onCancel={onClose} className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none bg-stone-50 reader-safe text-stone-900 open:flex open:flex-col">
+  return <dialog ref={dialog} role="dialog" aria-label="EPUB reader" onCancel={onClose} className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none bg-stone-50 reader-safe reader-dialog text-stone-900 open:flex open:flex-col">
     {!book && <header className="mx-auto flex w-full max-w-2xl items-center gap-3 border-b border-stone-200 px-4 py-1">
       <h2 className="min-w-0 flex-1 truncate text-sm font-medium">{book?.title || file.name}</h2>
       <button aria-label="Close reader" onClick={onClose} className="grid size-11 place-items-center"><X className="size-5" /></button>
@@ -41,7 +41,7 @@ export default function Reader({ session, file, onClose }) {
   </dialog>
 }
 
-const icon = 'grid size-11 shrink-0 place-items-center rounded-full active:bg-stone-200 disabled:opacity-50'
+const icon = 'grid size-11 shrink-0 place-items-center rounded-full active:bg-stone-950/10 disabled:opacity-50'
 const activeItems = key => marks(key).filter(item => !item.deleted)
 
 function Pages({ book, close }) {
@@ -149,6 +149,7 @@ function Pages({ book, close }) {
 
   function turn(direction) {
     if (panel || loading || document.hidden || conflict || window.getSelection()?.isCollapsed === false) return
+    setControls(false)
     const box = view.current
     const { paged, offset, size } = metrics(box)
     if (prefs.refresh && ++turns.current % prefs.refresh === 0 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -258,15 +259,20 @@ function Pages({ book, close }) {
   }
 
   return <>
-    <div inert={!!panel} className="mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col">
-      {controls && <header className="flex items-center border-b border-stone-200 px-2">
-        <button className={icon} aria-label="Close reader" onClick={close}><X className="size-5" /></button>
-        {!!history.current.length && <button className={icon} aria-label="Back to passage" onClick={back}><ArrowLeft className="size-5" /></button>}
-        <h2 className="mx-1 min-w-0 flex-1 truncate text-sm font-medium">{book.title || 'EPUB reader'}</h2>
-        <button className={icon} aria-label={marked ? 'Remove bookmark' : 'Add bookmark'} disabled={loading || !current.current} onClick={bookmark}><Bookmark className="size-5" fill={marked ? 'currentColor' : 'none'} /></button>
-        <button className={icon} aria-label="Appearance" onClick={() => setPanel('Appearance')}><Type className="size-5" /></button>
-        <button className={icon} aria-label="Reading tools" onClick={() => setPanel('Reading tools')}><Menu className="size-5" /></button>
-      </header>}
+    <div inert={!!panel} className="relative mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col">
+      {/* The text keeps room for these controls, so showing them never moves the page. */}
+      {controls && <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center gap-2 px-3 pt-1">
+        <div className="reader-glass pointer-events-auto flex rounded-full">
+          <button className={icon} aria-label="Close reader" onClick={close}><X className="size-5" /></button>
+          {!!history.current.length && <button className={icon} aria-label="Back to passage" onClick={back}><ArrowLeft className="size-5" /></button>}
+        </div>
+        <div className="flex-1" />
+        <div className="reader-glass pointer-events-auto flex rounded-full">
+          <button className={icon} aria-label={marked ? 'Remove bookmark' : 'Add bookmark'} disabled={loading || !current.current} onClick={bookmark}><Bookmark className="size-5" fill={marked ? 'currentColor' : 'none'} /></button>
+          <button className={icon} aria-label="Appearance" onClick={() => setPanel('Appearance')}><Type className="size-5" /></button>
+          <button className={icon} aria-label="Reading tools" onClick={() => setPanel('Reading tools')}><Menu className="size-5" /></button>
+        </div>
+      </div>}
       {conflict && <div role="alert" className="px-4 py-2 text-sm">
         {conflict.device || 'Another device'} saved a different place ({Math.round(conflict.percentage * 100)}%).
         <div className="flex gap-5 font-semibold text-brand-600">
@@ -276,7 +282,7 @@ function Pages({ book, close }) {
       </div>}
       {error && <p role="alert" className="px-4 py-2 text-sm text-red-700">{error}</p>}
       {loading && <p role="status" className="absolute top-1/2 self-center">Loading chapter…</p>}
-      <div className={`flex min-h-0 flex-1 ${prefs.night ? 'reader-night' : ''}`} style={{ padding: prefs.margin }}>
+      <div className={`flex min-h-0 flex-1 ${prefs.night ? 'reader-night' : ''}`} style={{ padding: prefs.margin, paddingTop: Math.max(prefs.margin, 66), paddingBottom: 4 }}>
         <article ref={view} tabIndex={0} aria-label="Book text" lang={book.language || undefined} style={typography(prefs)}
           onScroll={() => {
             const { offset, size, extent } = metrics(view.current)
@@ -289,14 +295,11 @@ function Pages({ book, close }) {
           }} onTouchEnd={swipe}
           className={`reader-text min-w-0 flex-1 ${prefs.continuous ? 'overflow-y-auto' : 'paged'}`} />
       </div>
-      {controls && <div className="flex min-h-7 items-center gap-3 px-4 text-xs text-stone-500 tabular-nums">
-        <span className="min-w-0 flex-1 truncate">{title}</span>
-        <span className="shrink-0">Ch {page.page}/{page.pages} · {Math.round(page.page / page.pages * 100)}% · Book {Math.round(fraction * 100)}%</span>
-      </div>}
-      {controls && <div role="progressbar" aria-label="Book progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fraction * 100)} className="h-0.5 bg-stone-200">
-        <div className="h-full bg-brand-500" style={{ width: fraction * 100 + '%' }} />
-      </div>}
     </div>
+    {controls && <div className="reader-status pointer-events-none absolute inset-x-0 bottom-0 mx-auto flex max-w-2xl items-start gap-3 text-xs text-stone-500 tabular-nums" style={{ paddingInline: prefs.margin + 12 }}>
+      <span className="min-w-0 flex-1 truncate">{title}</span>
+      <span className="shrink-0">{conflict ? 'Sync paused · ' : ''}{page.page} / {page.pages} · {Math.round(fraction * 100)}%</span>
+    </div>}
     {panel && <Panels key={panel} panel={panel} open={setPanel} close={() => setPanel('')} index={index} links={current.current?.links ?? []}
       book={book} go={go} prefs={prefs} fonts={fonts} change={change} bookmarks={bookmarks} edit={edit}
       session={state.session} manual={manual} status={syncMessage || status} />}

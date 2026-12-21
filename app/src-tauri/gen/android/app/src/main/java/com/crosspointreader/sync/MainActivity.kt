@@ -168,10 +168,6 @@ class MainActivity : TauriActivity() {
       }
     }
 
-    @JavascriptInterface
-    fun battery(): Int = (getSystemService(BATTERY_SERVICE) as android.os.BatteryManager)
-      .getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
-
   }
 
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {

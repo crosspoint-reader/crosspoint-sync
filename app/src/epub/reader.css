@@ -41,3 +41,20 @@ section.reader-safe { --gutter: 1.25rem; }
 .reader-text a { text-decoration: underline; color: var(--color-brand-700); }
 .reader-night { background: var(--color-stone-950); color: var(--color-stone-50); }
 :root[data-theme="dark"] .reader-night { background: var(--color-stone-50); color: var(--color-stone-900); }
+
+/* Floating controls: translucent glass that lets the page show through. */
+.reader-glass {
+  background: color-mix(in srgb, var(--color-surface) 62%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(180%);
+  backdrop-filter: blur(14px) saturate(180%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .55), inset 0 0 0 .5px rgb(255 255 255 / .35), 0 6px 20px rgb(0 0 0 / .12);
+}
+:root[data-theme="dark"] .reader-glass {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .12), inset 0 0 0 .5px rgb(255 255 255 / .1), 0 6px 20px rgb(0 0 0 / .4);
+}
+/* The page line sits in the home indicator area; the text ends just above it. */
+.reader-dialog {
+  --status-gap: max(6px, calc(max(env(safe-area-inset-bottom), var(--reader-bottom, 0px)) - 20px));
+  padding-bottom: calc(var(--status-gap) + 1.25rem);
+}
+.reader-status { height: calc(var(--status-gap) + 1.25rem); padding-top: .125rem; }
