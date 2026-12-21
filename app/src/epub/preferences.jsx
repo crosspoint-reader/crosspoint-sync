@@ -82,6 +82,11 @@ export function typography(p) {
   }
 }
 
+function Slider({ id, range: [min, max, step], value, set }) {
+  return <input id={id} className="reader-range" type="range" min={min} max={max} step={step} value={value}
+    style={{ '--fill': (value - min) / (max - min) * 100 + '%' }} onChange={e => set(+e.target.value)} />
+}
+
 export const appearanceGroups = [...Object.keys(groups), 'Font licenses']
 
 // One group of settings, shown in its own sheet.
@@ -92,12 +97,13 @@ export function Preferences({ group, prefs, fonts, change }) {
       {settings.filter(([key]) => (android || !['keys', 'touch'].includes(key)) && (key !== 'orientation' || !macApp())).map(([key, label, value, choices]) => {
         const id = 'reader-option-' + key
         const set = next => change({ ...prefs, [key]: next })
-        return <div key={key} className="flex min-h-12 items-center gap-3 text-sm">
+        const slider = choices?.length === 3 && typeof value === 'number'
+        return <div key={key} className={`flex min-h-12 items-center gap-3 text-sm ${slider ? 'flex-wrap pt-3' : ''}`}>
           <label className="flex-1" htmlFor={id}>{label}</label>
           {!choices ? <Toggle id={id} label={label} checked={prefs[key]} onChange={set} /> :
-            choices.length === 3 && typeof value === 'number' ? <>
-              <input id={id} className="h-11 w-1/3 accent-brand-500" type="range" min={choices[0]} max={choices[1]} step={choices[2]} value={prefs[key]} onChange={e => set(+e.target.value)} />
-              <output className="w-7 text-right tabular-nums">{prefs[key]}</output>
+            slider ? <>
+              <output className="text-stone-500 tabular-nums">{prefs[key]}</output>
+              <Slider id={id} range={choices} value={prefs[key]} set={set} />
             </> : <select id={id} value={prefs[key]} className="h-11 max-w-[55%] bg-transparent text-right" onChange={e => set(typeof value === 'number' ? +e.target.value : e.target.value)}>
               {[...new Set(key === 'family' ? choices.concat(fonts) : choices)]
                 .filter(option => key !== 'orientation' || !iPhone() || option !== 'Inverted portrait')
