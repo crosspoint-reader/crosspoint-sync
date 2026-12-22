@@ -190,6 +190,18 @@ test('keeps the reader below the status bar only where the web view has one', as
   await expect(page.getByRole('dialog', { name: 'EPUB reader' })).toHaveCSS('padding-top', '0px')
 })
 
+test('keeps reader panels clear of a side status rail', async ({ page }) => {
+  await page.setViewportSize({ width: 420, height: 800 })
+  await openReader(page)
+  await page.evaluate(() => {
+    document.documentElement.classList.add('native-adaptive')
+    document.documentElement.style.setProperty('--native-inset-right', '84px')
+  })
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  const box = await page.getByRole('dialog', { name: 'Appearance' }).boundingBox()
+  expect(box.x + box.width).toBeLessThanOrEqual(420 - 84)
+})
+
 test('shows two pages only in a wide landscape Mac window when enabled', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 1200, height: 800 }, userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X)' })
   const page = await context.newPage()
