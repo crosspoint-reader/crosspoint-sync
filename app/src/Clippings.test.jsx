@@ -419,6 +419,26 @@ it('shows a book’s clippings in reading order after they were created out of o
   expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Chapter 1', 'Chapter 3', 'Chapter 4'])
 })
 
+it('keeps reading order in search results and filtered Markdown', async () => {
+  const copy = vi.fn().mockResolvedValue()
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: copy } })
+  api.allClippings.mockResolvedValue([
+    { id: 'imported', document: 'book', text: 'Found imported', spine: 1, para: null, start_offset: 150, start_page: 0, created_at: 10 },
+    { id: 'legacy', document: 'book', text: 'Found legacy', spine: 1, para: 1, start_offset: null, start_page: 1, created_at: 20 },
+    { id: 'device', document: 'book', text: 'Device clip', spine: 1, para: 2, start_offset: 100, start_page: 2, created_at: 30 },
+  ])
+  render(<Clippings session={session} books={books} />)
+  await screen.findByText('Device clip')
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search clippings' }), { target: { value: 'Found' } })
+  const section = screen.getByRole('heading', { name: 'Test book' }).closest('section')
+  expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Found legacy', 'Found imported'])
+  fireEvent.click(screen.getByRole('button', { name: 'Copy Markdown' }))
+  await waitFor(() => expect(copy).toHaveBeenCalled())
+  const markdown = copy.mock.calls[0][0]
+  expect(markdown.indexOf('Found legacy')).toBeLessThan(markdown.indexOf('Found imported'))
+  expect(markdown).not.toContain('Device clip')
+})
+
 it('uses a shared paragraph position when only one clipping has an offset', async () => {
   api.allClippings.mockResolvedValue([
     { id: 'later', document: 'book', text: 'Later paragraph', spine: 1, para: 5, start_offset: null, created_at: 20 },
