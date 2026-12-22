@@ -187,6 +187,11 @@ export function rememberBrowseCopy(name, key) {
   } catch { /* keep retrying in this session */ }
 }
 
+// Catalogs often list authors as "Last, First".
+export const person = (n) => (/^[^,]+, [^,]+$/.test(n) ? n.split(', ').reverse().join(' ') : n)
+// The author a download is saved under, and looked up by again.
+export const downloadAuthor = (entry) => (entry.authors[0] ? person(entry.authors[0]) : null)
+
 export const download = async (cat, entry, acq, progress = () => {}) =>
   invoke('download_book', {
     url: acq.href,
@@ -194,7 +199,7 @@ export const download = async (cat, entry, acq, progress = () => {}) =>
     auth: cat.auth,
     meta: {
       title: entry.title,
-      author: entry.authors[0]?.replace(/^([^,]+), ([^,]+)$/, '$2 $1') ?? null,
+      author: downloadAuthor(entry),
       cover: await storedCover(cat, entry.cover ?? entry.thumbnail),
       source: cat.name,
     },
@@ -202,7 +207,10 @@ export const download = async (cat, entry, acq, progress = () => {}) =>
   })
 
 export const downloads = () => invoke('list_downloads')
-export const keepBook = async file => invoke('keep_book', await ipcBytes(file), { headers: { 'x-name': encodeURIComponent(file.name) } })
+// book: { title, author } of the library book the file belongs to, saved so it is found again.
+export const keepBook = async (file, book = {}) => invoke('keep_book', await ipcBytes(file), { headers: {
+  'x-name': encodeURIComponent(file.name), 'x-title': encodeURIComponent(book.title ?? ''), 'x-author': encodeURIComponent(book.author ?? ''),
+} })
 const downloadOwner = name => `download:${name}`
 const downloadGeneration = new Map()
 export const getDownloadGeneration = name => downloadGeneration.get(name) ?? 0

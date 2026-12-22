@@ -204,6 +204,21 @@ it('reads an OPDS EPUB here: downloads the chosen format, or reuses a copy on th
   expect(download).not.toHaveBeenCalled()
 })
 
+it('looks a multi-author book up by the author its download is saved under', async () => {
+  const item = { ...entry('Book'), authors: ['Doe, Jane', 'Roe, Rich'], categories: [], acquisitions: [{ href: '/book.epub', mime: 'application/epub+zip' }] }
+  loadCatalogs.mockReturnValue(catalogs)
+  search.mockResolvedValue(feed([item]))
+  const find = vi.fn(() => ({ name: 'Book.epub' }))
+  localEpubs.mockResolvedValue(find)
+  const view = render(<Browse parts={['browse', 'a', 's', 'books']} />)
+  fireEvent.click(await screen.findByRole('button', { name: /Book Jane Doe/ }))
+  view.rerender(<Browse parts={['browse', 'a', 'b', item.id]} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Read' }))
+  expect(await screen.findByText('Reading Book.epub')).toBeTruthy()
+  expect(find).toHaveBeenCalledWith({ title: 'Book', author: 'Jane Doe' })
+  expect(download).not.toHaveBeenCalled()
+})
+
 it('offers Read only for EPUB formats', async () => {
   const item = { ...entry('Book'), categories: [], acquisitions: [{ href: '/book.txt', mime: 'text/plain' }] }
   loadCatalogs.mockReturnValue(catalogs)

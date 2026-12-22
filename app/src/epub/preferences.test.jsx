@@ -1,8 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
-import { Preferences, preferenceKey, preferences } from './preferences.jsx'
+import { Preferences, preferenceKey, preferences, useFonts } from './preferences.jsx'
+vi.mock('../fonts/saved.js', () => ({
+  isPrebuilt: () => false,
+  savedFonts: async () => [{ family: 'My Font' }],
+  readFont: async () => [{ name: 'MyFont-Regular.ttf', data: new ArrayBuffer(1) }],
+}))
 
 afterEach(() => { cleanup(); localStorage.clear(); delete navigator.maxTouchPoints; vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
@@ -98,4 +103,14 @@ it('sets size, font and page layout, with the rest under More options', () => {
   expect(screen.getByRole('combobox', { name: 'Publisher fonts' })).toBeTruthy()
   expect(screen.getByRole('heading', { name: 'Page' })).toBeTruthy()
   expect(screen.getByRole('switch', { name: 'Continuous scroll' })).toBeTruthy()
+})
+
+it('reports when an imported font is in use, so the reader can place the page again', async () => {
+  const added = []
+  vi.stubGlobal('FontFace', class { constructor(family) { this.family = family } async load() {} })
+  Object.defineProperty(document, 'fonts', { configurable: true, value: { add: face => added.push(face), delete() {} } })
+  const loaded = vi.fn()
+  renderHook(() => useFonts('My Font', () => {}, loaded))
+  await waitFor(() => expect(loaded).toHaveBeenCalledTimes(1))
+  expect(added.map(face => face.family)).toEqual(['My Font'])
 })

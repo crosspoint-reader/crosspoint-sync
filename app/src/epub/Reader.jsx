@@ -4,11 +4,11 @@ import { ArrowLeft, Bookmark, BookmarkCheck, Link, List, MoreHorizontal, Refresh
 import { cached } from '../api.js'
 import { readImport } from '../importQueue.js'
 import { useNativeButton, useSheet } from '../tabbar.js'
-import { anchor, openEpub, spine } from './read.js'
+import { openEpub, spine } from './read.js'
 import { readerState, savedPlace } from './position.js'
 import { usePosition } from './usePosition.js'
 import { metrics, restore, visiblePlace } from './layout.js'
-import { bookmarkId, bookmarkSummary, editMark, marks, syncMarks, syncTime, textPoint } from './annotations.js'
+import { bookmarkId, bookmarkSummary, editMark, marks, syncMarks, syncTime } from './annotations.js'
 import { preferenceKey, preferences, twoPageSupported, typography, useFonts } from './preferences.jsx'
 import { android, useDisplay, useReadingTime } from './platform.js'
 import Panels from './Panels.jsx'
@@ -72,7 +72,9 @@ function Pages({ book, close }) {
   const [bookmarks, setBookmarks] = useState(() => activeItems(state.key + ':bookmarks'))
   const [syncMessage, setSyncMessage] = useState('')
   const { place, fraction, status, conflict, resolve, sync, save } = usePosition(book, setTarget, warn)
-  const fonts = useFonts(prefs.family, warn)
+  // An imported font can arrive after the page was placed; place it again once the text has reflowed.
+  const [fontsLoaded, setFontsLoaded] = useState(0)
+  const fonts = useFonts(prefs.family, warn, () => setFontsLoaded(n => n + 1))
   useDisplay(prefs, !panel)
   const { index } = target
   const title = toc.findLast(item => item.index <= index)?.label || 'Chapter ' + (index + 1)
@@ -118,13 +120,7 @@ function Pages({ book, close }) {
       await document.fonts.ready
       if (!live) return
       chapter.readable = chapter.nodes.filter(entry => !entry.node.parentElement.closest('[style*="display: none"]'))
-      let location = position
-      const point = textPoint(chapter, target.start_offset)
-      if (point) {
-        const entry = chapter.nodes.find(n => n.node === point.node)
-        location = { progress: anchor(entry, point.offset) }
-      }
-      restore(box, chapter, index, total, location, target.fragment, duoPages(box))
+      restore(box, chapter, index, total, position, target.fragment, duoPages(box))
       if (target.backward) {
         box.scrollTop = box.scrollHeight
         box.scrollLeft = box.scrollWidth
@@ -173,6 +169,13 @@ function Pages({ book, close }) {
     observer.observe(box)
     return () => { observer.disconnect(); cancelAnimationFrame(frame); cancelAnimationFrame(fadeFrame); box.style.opacity = '1' }
   }, [loading, target, duo])
+
+  useEffect(() => {
+    const box = view.current
+    if (!fontsLoaded || loading || !current.current?.readable) return
+    restore(box, current.current, index, total, visible.current ?? place.current ?? target.position, undefined, duoPages(box))
+    updatePage()
+  }, [fontsLoaded])
 
   function go(item, remember = true) {
     if (conflict) { setPanel(''); return }

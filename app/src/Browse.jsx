@@ -3,7 +3,7 @@ import { impactFeedback, selectionFeedback } from '@tauri-apps/plugin-haptics'
 import { ArrowLeft, BookOpen, ChevronRight, Download, GripVertical, LibraryBig, Loader2, Newspaper, Pencil, Plus, Search, Send as SendIcon, Server, Trash2 } from 'lucide-react'
 import { isApp } from './api.js'
 import { loadDevicePrefs } from './device.js'
-import { browseRetryKey, download, downloads, feed as fetchFeed, image, loadCatalogs, moveCatalog, navRows, needsAuthedImage, pendingBrowseCopy, pullCatalogs, pushCatalogs, readable, rememberBrowseCopy, saveCatalogs, search, sendBook } from './catalogs.js'
+import { browseRetryKey, download, downloadAuthor, downloads, feed as fetchFeed, image, loadCatalogs, moveCatalog, navRows, needsAuthedImage, pendingBrowseCopy, person, pullCatalogs, pushCatalogs, readable, rememberBrowseCopy, saveCatalogs, search, sendBook } from './catalogs.js'
 import { bookSentNotice, progressLabel } from './Send.jsx'
 import ConversionLog from './ConversionLog.jsx'
 import CrossPaper, { useShowCrossPaper } from './CrossPaper.jsx'
@@ -21,8 +21,6 @@ import { ReaderSheet, localEpubs, preloadReader } from './ReadBook.jsx'
 //   #/browse/<catalog>/s/<query>     search one catalog
 //   #/browse/<catalog>/b/<entry id>  a book's publication page
 const href = (cat, kind, value) => `#/browse/${cat.id}${kind ? `/${kind}/${encodeURIComponent(value)}` : ''}`
-// Catalogs often list authors as "Last, First".
-const person = (n) => (/^[^,]+, [^,]+$/.test(n) ? n.split(', ').reverse().join(' ') : n)
 // Descriptions arrive as plain text, escaped HTML or tidied XHTML; keep paragraph breaks either way.
 const text = (html) =>
   html
@@ -276,7 +274,7 @@ function BookPage({ cat, entryKey, session }) {
       // A copy already on this phone (downloaded or opened before) is read again; otherwise
       // the chosen format is downloaded to the Send shelf first.
       const find = await localEpubs()
-      const book = find({ title: entry.title, author: entry.authors.map(person).join(', ') })
+      const book = find({ title: entry.title, author: downloadAuthor(entry) })
         ?? await download(cat, entry, chosen, (progress) => setJob((j) => ({ ...j, progress })))
       setJob(null)
       setReading(book)

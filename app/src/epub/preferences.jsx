@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ChevronRight, TextAlignCenter, TextAlignEnd, TextAlignJustify, TextAlignStart } from 'lucide-react'
 import { Card, Toggle } from '../ui.jsx'
 import { isPrebuilt, readFont, savedFonts } from '../fonts/saved.js'
@@ -35,8 +35,11 @@ export function preferences() {
   return result
 }
 
-export function useFonts(family, warn) {
+// loaded: called once an imported family's faces are in use, so the page can be placed again.
+export function useFonts(family, warn, loaded = () => {}) {
   const [files, setFiles] = useState([])
+  const onLoaded = useRef(loaded)
+  onLoaded.current = loaded
   useEffect(() => { savedFonts().then(list => setFiles(list.filter(f => !isPrebuilt(f))), () => {}) }, [])
   useEffect(() => {
     const font = files.find(f => f.family === family)
@@ -53,6 +56,7 @@ export function useFonts(family, warn) {
         faces.push(face)
         document.fonts.add(face)
       }
+      if (live) onLoaded.current()
     }).catch(() => warn('Could not load this font.'))
     return () => { live = false; faces.forEach(f => document.fonts.delete(f)) }
   }, [family, files])

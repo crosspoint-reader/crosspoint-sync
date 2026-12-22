@@ -207,13 +207,22 @@ pub(crate) fn body_bytes(request: &Request<'_>) -> Res<Vec<u8>> {
 pub async fn keep_book(app: AppHandle, request: Request<'_>) -> Res<String> {
   let name = request.headers().get("x-name").and_then(|v| v.to_str().ok()).and_then(urlencoding_decode).ok_or("missing x-name")?;
   let name = safe_name(&name)?;
+  let header = |key: &str| request.headers().get(key).and_then(|v| v.to_str().ok()).and_then(urlencoding_decode).filter(|v| !v.is_empty());
   let bytes = body_bytes(&request)?;
   let dir = books_dir(&app)?;
-  if fs::metadata(dir.join(&name)).is_ok_and(|m| m.len() == bytes.len() as u64) {
-    return Ok(name);
+  let name = if fs::metadata(dir.join(&name)).is_ok_and(|m| m.len() == bytes.len() as u64) {
+    name
+  } else {
+    let name = unique_name(&dir, &name);
+    fs::write(dir.join(&name), &bytes).map_err(err)?;
+    name
+  };
+  // x-title / x-author: the library book this file belongs to, so it is found again by them.
+  if let Some(title) = header("x-title") {
+    let mut index = read_index(&dir);
+    index.insert(name.clone(), BookMeta { title, author: header("x-author"), ..BookMeta::default() });
+    write_index(&dir, &index)?;
   }
-  let name = unique_name(&dir, &name);
-  fs::write(dir.join(&name), &bytes).map_err(err)?;
   Ok(name)
 }
 

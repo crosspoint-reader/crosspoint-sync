@@ -41,7 +41,8 @@ it('keeps an EPUB added from Files and looks again', async () => {
   await screen.findByRole('button', { name: 'Get this book' })
   const file = new File(['epub'], 'some-download.epub')
   fireEvent.change(screen.getByLabelText("Choose this book's EPUB"), { target: { files: [file] } })
-  expect(keepBook).toHaveBeenCalledWith(file)
+  // Saved under the library book's title and author, so the next look finds it whatever its name.
+  expect(keepBook).toHaveBeenCalledWith(file, { title: 'Middlemarch', author: 'George Eliot' })
   expect(file.document).toBe('book-id')
   await vi.waitFor(() => expect(onAdded).toHaveBeenCalled())
 })

@@ -103,7 +103,7 @@ export function TopRead({ session, book, file, onAdded }) {
       e.target.value = ''
       if (!selected) return
       if (!/\.epub$/i.test(selected.name)) return notify({ error: true, title: 'Choose an EPUB file' })
-      keepBook(selected).then(onAdded, () => {})
+      keepBook(selected, { title: book.title, author: book.author }).then(onAdded, () => {})
       // Read and sync it as this book, whatever the file is called.
       selected.document = book.document
       setOpen(selected)

@@ -35,3 +35,14 @@ it('shows Paused books as the same cards, with Read for an EPUB on this phone', 
   expect(screen.getByText('Paused', { selector: 'p' })).toBeTruthy()
   expect(screen.getByRole('link', { name: 'Middlemarch' }).getAttribute('href')).toBe('#/book/here')
 })
+
+it('lists the EPUBs on this phone again only when the set of books changes', async () => {
+  downloads.mockResolvedValue([{ name: 'Middlemarch.epub', meta: { title: 'Middlemarch', author: 'George Eliot' } }])
+  listImports.mockResolvedValue([])
+  const view = render(<Library session={{}} books={[here, away]} activity={{ books: [] }} />)
+  await screen.findByRole('button', { name: 'Read Middlemarch.epub' })
+  // A saved position replaces a book object.
+  view.rerender(<Library session={{}} books={[{ ...here, percentage: 0.7 }, away]} activity={{ books: [] }} />)
+  await screen.findByRole('button', { name: 'Read Middlemarch.epub' })
+  expect(downloads).toHaveBeenCalledTimes(1)
+})

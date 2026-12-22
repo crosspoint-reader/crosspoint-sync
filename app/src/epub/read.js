@@ -331,7 +331,10 @@ export async function openEpub(data) {
           remaining -= blob.size
           img.src = URL.createObjectURL(blob)
           await img.decode()
-        } catch { img.removeAttribute('src') }
+        } catch {
+          if (img.src) URL.revokeObjectURL(img.src)
+          img.removeAttribute('src')
+        }
       }
       if (!prefs.continuous) fitIllustration(wrapper, illustrations, nodes.length > 0)
       fonts.forEach(font => document.fonts.add(font))

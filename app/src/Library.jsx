@@ -23,13 +23,14 @@ const CARD_TABS = ['reading', 'paused']
 // epub: the book's copy on this phone, if there is one.
 function ReadingCard({ session, book, epub }) {
   return (
-    // The title link covers the whole card; the footer sits above it so Read stays tappable.
-    <div className="relative mt-5 rounded-xl bg-surface ring-1 ring-stone-950/5">
-      <div aria-hidden="true" className="paper-grain pointer-events-none absolute inset-0 rounded-xl opacity-[0.04]" />
-      <div aria-hidden="true" className="dot-field-sm pointer-events-none absolute inset-y-0 right-0 w-1/2 rounded-r-xl text-stone-200 [mask-image:linear-gradient(to_left,black,transparent)]" />
+    // The title link covers the whole card, cover included; the footer sits above it so Read stays
+    // tappable. The texture sits behind the content, so the text column needs no positioning.
+    <div className="relative isolate mt-5 rounded-xl bg-surface ring-1 ring-stone-950/5">
+      <div aria-hidden="true" className="paper-grain pointer-events-none absolute inset-0 -z-10 rounded-xl opacity-[0.04]" />
+      <div aria-hidden="true" className="dot-field-sm pointer-events-none absolute inset-y-0 right-0 -z-10 w-1/2 rounded-r-xl text-stone-200 [mask-image:linear-gradient(to_left,black,transparent)]" />
       <div className="flex items-start gap-4 p-3.5 md:gap-8 md:p-6">
         <Cover session={session} book={book} className="w-24 sm:w-32 md:w-40" />
-        <div className="relative flex min-w-0 flex-1 flex-col self-stretch">
+        <div className="flex min-w-0 flex-1 flex-col self-stretch">
           <p className="text-xs font-medium text-brand-600">{book.history_only ? 'Reading history' : book.status === 'paused' ? 'Paused' : 'Continue reading'}</p>
           <h2 className="mt-1 line-clamp-2 font-display text-lg/snug font-semibold text-stone-900 md:text-2xl/snug">
             <a href={`#/book/${book.document}`} className="outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:underline">{book.title || book.filename || 'Untitled book'}</a>
@@ -156,14 +157,16 @@ export default function Library({ session, books, summary, activity, tab: initia
   // First book that looks like another synced copy of itself.
   // Only when the books change, not on every render.
   const dupe = useMemo(() => firstDuplicate(books), [books])
-  // Finds each reading book's EPUB on this phone; listed again when the books change.
+  // Finds each reading book's EPUB on this phone; listed again when the set of books changes,
+  // not when a saved position replaces a book.
   const [findEpub, setFindEpub] = useState(null)
+  const bookIds = books.map((b) => b.document).join()
   useEffect(() => {
     if (!isApp || !CARD_TABS.includes(tab)) return
     let live = true
     localEpubs().then((find) => live && setFindEpub(() => find))
     return () => { live = false }
-  }, [tab, books])
+  }, [tab, bookIds])
   // Totals count only books the library shows, as Stats does: metadata-less
   // syncs are hidden everywhere (unless Settings shows them), so they mustn't add a "finished" here (#18).
   const listed = new Set(books.map((b) => b.document))
