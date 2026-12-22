@@ -359,6 +359,19 @@ test('names the contents entry of the page when a chapter file has several', asy
   }
 })
 
+test('keeps the page size when a margin change is undone', async ({ page }) => {
+  const book = await openReader(page)
+  const size = () => book.evaluate(el => [el.clientWidth, el.clientHeight])
+  const before = await size()
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  await page.getByRole('button', { name: /^More options/ }).click()
+  const margins = page.getByRole('combobox', { name: 'Margins' })
+  await margins.selectOption('30')
+  await expect.poll(size).not.toEqual(before)
+  await margins.selectOption('20')
+  await expect.poll(size).toEqual(before)
+})
+
 test('keeps reader tools reachable by keyboard and dismisses the open menu first', async ({ page }) => {
   const book = await openReader(page)
   const reader = page.getByRole('dialog', { name: 'EPUB reader' })
