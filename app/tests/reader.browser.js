@@ -269,6 +269,57 @@ test('shows the chapter and page line at the bottom while reader controls are vi
   await expect(reader.getByText('Chapter 1', { exact: true })).toBeVisible()
 })
 
+test('keeps reader tools reachable by keyboard and dismisses the open menu first', async ({ page }) => {
+  await page.goto('/tests/reader.html')
+  await page.getByRole('button', { name: 'Read Book.epub' }).click()
+  const reader = page.getByRole('dialog', { name: 'EPUB reader' })
+  const book = reader.getByRole('article', { name: 'Book text' })
+  await openChapter(page)
+  await book.focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(reader.getByRole('button', { name: 'Reading tools' })).toBeVisible()
+  expect(await reader.getByRole('button', { name: 'Reading tools' }).evaluate(el => getComputedStyle(el.parentElement).backdropFilter)).toBe('none')
+  await reader.getByRole('button', { name: 'Reading tools' }).click()
+  await expect(reader.getByRole('button', { name: 'Close reading tools' })).toBeVisible()
+  const offset = await book.evaluate(el => el.scrollLeft)
+  await page.keyboard.press('ArrowRight')
+  expect(await book.evaluate(el => el.scrollLeft)).toBe(offset)
+  await page.keyboard.press('Escape')
+  await expect(reader).toBeVisible()
+  await expect(reader.getByRole('button', { name: 'Close reading tools' })).toHaveCount(0)
+})
+
+test('renders EPUB SVG illustrations and right-to-left chapter direction', async ({ page }) => {
+  await page.goto('/tests/reader.html?assets')
+  await page.getByRole('button', { name: 'Read Book.epub' }).click()
+  const book = page.getByRole('article', { name: 'Book text' })
+  await expect(book.locator('[dir="rtl"]')).toHaveCount(2)
+  await expect(book.getByRole('img', { name: 'Map' })).toHaveAttribute('src', /^blob:/)
+})
+
+test('uploads reading time when a signed-in reader closes', async ({ page }) => {
+  await page.clock.install()
+  await page.addInitScript(() => localStorage.setItem('crosspoint-sync-session', JSON.stringify({ server: 'http://127.0.0.1:9', username: 'reader', key: 'k' })))
+  await page.addInitScript(() => {
+    window.timeUploads = 0
+    const fetch = window.fetch
+    window.fetch = (url, options) => {
+      if (String(url).endsWith('/api/v1/stats/sessions')) {
+        window.timeUploads++
+        const items = JSON.parse(options.body).items
+        return Promise.resolve(new Response(JSON.stringify({ accepted_session_ids: items.map(item => item.session_id) }), { status: 200 }))
+      }
+      return fetch(url, options)
+    }
+  })
+  await page.goto('/tests/reader.html?session')
+  await page.getByRole('button', { name: 'Read Book.epub' }).click()
+  await expect(page.getByRole('article', { name: 'Book text' })).toBeVisible()
+  await page.clock.runFor(11000)
+  await page.getByRole('button', { name: 'Close reader' }).click()
+  await expect.poll(() => page.evaluate(() => window.timeUploads)).toBe(1)
+})
+
 test('reads a local EPUB, navigates, bookmarks and restores the same text after reflow', async ({ page }) => {
   const errors = []
   page.on('pageerror', error => errors.push(error.message))

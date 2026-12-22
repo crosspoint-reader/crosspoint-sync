@@ -62,6 +62,7 @@ export async function syncTime(state) {
   const items = marks(key)
   const device = localStorage.getItem('crosspoint-reader-id')
   for (let i = 0; i < items.length && device; i += 20) {
+    if (!activeSession(state.session)) return
     const batch = items.slice(i, i + 20)
     const result = await api.saveReadingTime(state.session, device, batch)
     const ids = new Set(result.accepted_session_ids)

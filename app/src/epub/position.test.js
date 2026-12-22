@@ -90,6 +90,15 @@ it('retains offline time and retries only the signed-in account on reconnect', a
   expect(savedPlace(key).pending).toBeUndefined()
 })
 
+it('publishes the identity of the reader that saved a new place', async () => {
+  localStorage.setItem('crosspoint-reader-id', 'phone')
+  save({ ...place(.5, 18), pending: true })
+  const event = vi.fn()
+  window.addEventListener('crosspoint-position-saved', event, { once: true })
+  await syncPlace(state)
+  expect(event.mock.calls[0][0].detail).toMatchObject({ device: 'CrossPoint Sync', device_id: 'phone' })
+})
+
 it('keeps edits to a bookmark made while an acknowledgement is pending', async () => {
   const k = key + ':bookmarks'
   const id = await bookmarkId('/body/DocFragment[1]/body/p[16]/text()[1].69')
@@ -110,6 +119,17 @@ it('only drops acknowledged reading sessions', async () => {
   api.saveReadingTime.mockResolvedValue({ accepted_session_ids: ['1'] })
   await expect(syncTime(state)).rejects.toThrow()
   expect(marks(key + ':time')).toEqual([{ session_id: '2' }])
+})
+
+it('stops sending reading-time batches after sign-out', async () => {
+  localStorage.setItem('crosspoint-reader-id', 'phone')
+  localStorage.setItem(key + ':time', JSON.stringify(Array.from({ length: 21 }, (_, i) => ({ session_id: String(i) }))))
+  api.saveReadingTime.mockImplementationOnce(async (_, __, batch) => {
+    loadSession.mockReturnValue(null)
+    return { accepted_session_ids: batch.map(item => item.session_id) }
+  })
+  await syncTime(state)
+  expect(api.saveReadingTime).toHaveBeenCalledTimes(1)
 })
 
 it('never applies a conflict choice to another position on retry', async () => {

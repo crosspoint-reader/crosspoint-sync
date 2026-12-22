@@ -80,7 +80,7 @@ export function syncPlace(state, override) {
       if (!activeSession(session) || localStorage.getItem(key) !== before) return
       if (response.document !== document || !response.timestamp) throw Error('Position was not acknowledged.')
       localStorage.setItem(key, JSON.stringify({ progress, percentage, timestamp: response.timestamp }))
-      const position = { document, progress, percentage, timestamp: response.timestamp }
+      const position = { document, progress, percentage, timestamp: response.timestamp, device: 'CrossPoint Sync', device_id }
       cacheSavedPosition(session, position)
       window.dispatchEvent(new CustomEvent('crosspoint-position-saved', { detail: { ...position, server: session.server, username: session.username } }))
     }

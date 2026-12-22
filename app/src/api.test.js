@@ -286,10 +286,10 @@ describe('book list paging', () => {
 
   it('patches one acknowledged EPUB place in the offline library without refetching it', async () => {
     const s = session('pager')
-    fetchMock.mockResolvedValueOnce(response({ items: [{ ...book(1), progress: 'old', percentage: 0.2, timestamp: 10 }], next: null }))
+    fetchMock.mockResolvedValueOnce(response({ items: [{ ...book(1), progress: 'old', percentage: 0.2, timestamp: 10, device: 'Old reader', device_id: 'old' }], next: null }))
     await api.books(s)
-    cacheSavedPosition(s, { document: 'd1', progress: 'new', percentage: 0.4, timestamp: 11 })
-    expect(cached.books(s)).toMatchObject([{ document: 'd1', progress: 'new', percentage: 0.4, timestamp: 11 }])
+    cacheSavedPosition(s, { document: 'd1', progress: 'new', percentage: 0.4, timestamp: 11, device: 'CrossPoint Sync', device_id: 'phone' })
+    expect(cached.books(s)).toMatchObject([{ document: 'd1', progress: 'new', percentage: 0.4, timestamp: 11, device: 'CrossPoint Sync', device_id: 'phone' }])
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
@@ -442,6 +442,34 @@ it('uploads history as multipart data and only clears cached data after a succes
   fetchMock.mockResolvedValueOnce(response({ books: 0 }))
   await api.importHistory(s, file, 'UTC', {})
   expect(localStorage.getItem(key)).toBeNull()
+})
+
+it('keeps unsynced reader work when history import clears cached responses', async () => {
+  const s = session('history-reader')
+  const reader = `${prefix(s)}/reader/book`
+  const place = JSON.stringify({ progress: '/chapter/p[3]', percentage: .4, pending: true })
+  localStorage.setItem(reader, place)
+  localStorage.setItem(reader + ':bookmarks', JSON.stringify([{ id: 'mark', pending: true }]))
+  localStorage.setItem(reader + ':time', JSON.stringify([{ session_id: 'time' }]))
+  localStorage.setItem(`${prefix(s)}${progress}`, JSON.stringify({ items: [] }))
+  fetchMock.mockResolvedValueOnce(response({ books: 0 }))
+  await api.importHistory(s, new File(['database'], 'history.sqlite'), 'UTC', {})
+  expect(localStorage.getItem(`${prefix(s)}${progress}`)).toBeNull()
+  expect(localStorage.getItem(reader)).toBe(place)
+  expect(JSON.parse(localStorage.getItem(reader + ':bookmarks'))).toHaveLength(1)
+  expect(JSON.parse(localStorage.getItem(reader + ':time'))).toHaveLength(1)
+})
+
+it('does not transfer queued reading time when merging without stats', async () => {
+  const s = session('merge-reader')
+  const source = `${prefix(s)}/reader/source:time`
+  const target = `${prefix(s)}/reader/target:time`
+  localStorage.setItem(source, JSON.stringify([{ session_id: 'source-time', document: 'source' }]))
+  localStorage.setItem(target, JSON.stringify([{ session_id: 'target-time', document: 'target' }]))
+  fetchMock.mockResolvedValueOnce(response({ document: 'target' }))
+  await api.merge(s, 'source', 'target', false)
+  expect(JSON.parse(localStorage.getItem(target))).toEqual([{ session_id: 'target-time', document: 'target' }])
+  expect(localStorage.getItem(source)).toBeNull()
 })
 
 it('invalidates a looked-up cover on metadata edits and rejects a pre-edit lookup', async () => {

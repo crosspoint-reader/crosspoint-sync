@@ -100,14 +100,14 @@ function assertReadingVersion(session, reading) {
 }
 const offlineCopies = new WeakSet()
 
-function clearOffline(session) {
+function clearOffline(session, removeReader = false) {
   latestGoalReads.clear()
   latestLibraryRead = 0
   latestClippingRead = latestHubRead = 0
   latestBookReads.clear()
   const prefix = session ? `${OFFLINE}${session.username}@${session.server}/` : OFFLINE_PREFIX
   for (const key of Object.keys(localStorage)) {
-    if (key.startsWith(prefix)) localStorage.removeItem(key)
+    if (key.startsWith(prefix) && (removeReader || !key.includes('/reader/'))) localStorage.removeItem(key)
   }
 }
 
@@ -336,7 +336,8 @@ const PROGRESS = '/api/v1/progress?limit=500'
 export const applySavedPosition = (books, position, display = false) => books.map((book) =>
   book.document === position.document
     ? { ...book, progress: position.progress, percentage: display && book.status === 'finished' ? 1 : position.percentage,
-      device_percentage: position.percentage, timestamp: position.timestamp, history_only: false }
+      device_percentage: position.percentage, timestamp: position.timestamp, device: position.device ?? book.device,
+      device_id: position.device_id ?? book.device_id, history_only: false }
     : book)
 
 export function cacheSavedPosition(session, position) {
@@ -811,12 +812,16 @@ export const api = {
     const result = await call(s, '/api/v1/account/data', { method: 'DELETE' })
     if (version === sessionVersion) {
       sessionVersion++ // Older in-flight reads must not restore pre-clear data.
-      clearOffline(s)
+      clearOffline(s, true)
       await publishShortcuts(null) // Settings reloads as soon as this resolves.
     }
     return result
   },
-  deleteAccount: (s) => call(s, '/api/v1/account', { method: 'DELETE' }),
+  deleteAccount: async (s) => {
+    const result = await call(s, '/api/v1/account', { method: 'DELETE' })
+    clearOffline(s, true)
+    return result
+  },
   async removeBook(s, doc) {
     const version = sessionVersion
     const result = await call(s, `/api/v1/progress/${doc}`, { method: 'DELETE' })
@@ -846,6 +851,10 @@ export const api = {
       readingVersion++
       invalidateClippingCaches(s, [document, into])
       for (const suffix of [':bookmarks', ':clippings', ':time']) {
+        if (suffix === ':time' && !stats) {
+          localStorage.removeItem(source + suffix)
+          continue
+        }
         const items = read(source + suffix)
         if (!items?.length) continue
         const existing = read(target + suffix) || []

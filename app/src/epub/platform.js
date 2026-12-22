@@ -1,8 +1,8 @@
 import { useEffect } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { marks } from './annotations.js'
+import { marks, syncTime } from './annotations.js'
 
-export const android = window.CrossPointReader
+export const android = typeof window === 'undefined' ? undefined : window.CrossPointReader
 export const orientations = ['Device', 'Portrait', 'Landscape', 'Inverted portrait', 'Reversed landscape']
 
 export function useDisplay(prefs, reading) {
@@ -39,6 +39,7 @@ export function useReadingTime(state, active) {
         const item = { session_id: crypto.randomUUID(), document: state.document, seconds: elapsed,
           started_at: first, ended_at: now(), utc_offset_minutes: -new Date().getTimezoneOffset() }
         localStorage.setItem(key, JSON.stringify([...marks(key), item]))
+        syncTime(state).catch(() => {}) // Keep the local queue for the next attempt on failure.
       }
       first = elapsed = 0
     }
@@ -47,6 +48,7 @@ export function useReadingTime(state, active) {
     const events = ['pointerdown', 'keydown', 'reader-key', 'reader-active']
     for (const name of events) window.addEventListener(name, interact)
     document.addEventListener('visibilitychange', visibility)
+    syncTime(state).catch(() => {})
     interact()
     return () => {
       window.removeEventListener('reader-time-flush', finish)

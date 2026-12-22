@@ -127,7 +127,7 @@ export async function copyText(text, title) {
 export function MenuList({ entries, onClose, width = 'w-64' }) {
   return (
     <>
-      <div className="fixed inset-0 z-30" onClick={onClose} />
+      <button type="button" aria-label="Close book menu" className="fixed inset-0 z-30" onClick={onClose} />
       <div role="menu" className={`native-menu absolute top-12 right-0 z-30 ${width} divide-y divide-stone-100 overflow-hidden rounded-xl bg-surface shadow-lg ring-1 ring-stone-950/10`}>
         {entries.map(({ id, title, Icon, badge, destructive, run }) => (
           <button

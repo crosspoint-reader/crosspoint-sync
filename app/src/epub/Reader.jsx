@@ -193,9 +193,9 @@ function Pages({ book, close }) {
     setPanel('')
   }
 
-  function turn(direction) {
-    if (panel || loading || document.hidden || conflict || window.getSelection()?.isCollapsed === false) return
-    setControls(false)
+  function turn(direction, keyboard = false) {
+    if (panel || menu || loading || document.hidden || conflict || window.getSelection()?.isCollapsed === false) return
+    if (!keyboard) setControls(false)
     const box = view.current
     const { paged, offset, size } = metrics(box)
     if (paged) box.scrollLeft = offset + direction * size
@@ -210,7 +210,8 @@ function Pages({ book, close }) {
   }
 
   function back() {
-    if (panel) setPanel('')
+    if (menu) setMenu(false)
+    else if (panel) setPanel('')
     else if (history.current.length) go(history.current.pop(), false)
     else close()
   }
@@ -220,10 +221,10 @@ function Pages({ book, close }) {
       if (e.detail === 'back' || e.key === 'Escape') { e.preventDefault(); return back() }
       if (panel || e.target.closest?.('input,select,textarea')) return
       const side = prefs.keys.split(' / ')[e.detail === 'up' ? 0 : 1]
-      if (e.type === 'reader-key') turn(side === 'Next' ? 1 : -1)
+      if (e.type === 'reader-key') turn(side === 'Next' ? 1 : -1, true)
       else if (['ArrowLeft', 'PageUp', 'ArrowRight', 'PageDown'].includes(e.key)) {
         e.preventDefault()
-        turn(e.key === 'ArrowLeft' || e.key === 'PageUp' ? -1 : 1)
+        turn(e.key === 'ArrowLeft' || e.key === 'PageUp' ? -1 : 1, true)
       }
     }
     window.addEventListener('reader-key', key)
@@ -318,7 +319,7 @@ function Pages({ book, close }) {
         </div>
       </div>}
       {controls && menu && <>
-        <div className="absolute inset-0 z-20" onClick={() => setMenu(false)} />
+        <button type="button" aria-label="Close reading tools" className="absolute inset-0 z-20" onClick={() => setMenu(false)} />
         <div aria-label="Reading tools" className="reader-glass absolute top-14 right-3 z-20 w-64 overflow-hidden rounded-[22px] py-1.5">
           {tools.map(([name, Icon]) =>
             <button key={name} className={item} onClick={() => { setMenu(false); setPanel(name) }}><Icon className="size-5 shrink-0" />{name}</button>)}

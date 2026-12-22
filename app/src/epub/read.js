@@ -268,6 +268,7 @@ export async function openEpub(data) {
       const fragments = new Map()
       const fonts = []
       const wrapper = document.createElement('div')
+      if (body.getAttribute('dir')) wrapper.dir = body.getAttribute('dir')
       const copies = new Map([[body, wrapper]])
       content.append(wrapper)
       let visible = 0
@@ -295,8 +296,9 @@ export async function openEpub(data) {
             img.alt = el.getAttribute('alt') || ''
             copies.set(el, img)
             target.append(img)
+            if (el.id) fragments.set(el.id, img)
             illustrations.set(address, img)
-            if (src && /\.(png|jpe?g|gif|webp)$/i.test(src)) images.push([img, src])
+            if (src && /\.(png|jpe?g|gif|webp|svg)$/i.test(src)) images.push([img, src])
           } else if (!/^(script|style|head|title|rp|iframe|object|template)$/i.test(name)) {
             const safe = /^(p|div|section|article|h[1-6]|br|hr|em|i|b|strong|cite|dfn|u|s|strike|ins|del|sup|sub|blockquote|pre|code|ol|ul|li|dl|dt|dd|ruby|rt|big|small|figure|figcaption|table|tr|th|td)$/
             const link = name === 'a' && linkTarget(chapters, source, el.getAttribute('href'))
@@ -307,6 +309,7 @@ export async function openEpub(data) {
               links.push({ ...link, label: el.textContent.trim() || 'Link' })
             }
             if (el.id || el.getAttribute('name')) fragments.set(el.id || el.getAttribute('name'), child)
+            if (el.getAttribute('dir')) child.dir = el.getAttribute('dir')
             if (name === 'td' || name === 'th') {
               child.colSpan = Math.min(100, Number(el.getAttribute('colspan')) || 1)
               child.rowSpan = Math.min(100, Number(el.getAttribute('rowspan')) || 1)
@@ -328,7 +331,7 @@ export async function openEpub(data) {
         try {
           const blob = await bytes(zip, src, remaining)
           remaining -= blob.size
-          img.src = URL.createObjectURL(blob)
+          img.src = URL.createObjectURL(src.toLowerCase().endsWith('.svg') ? new Blob([blob], { type: 'image/svg+xml' }) : blob)
           await img.decode()
         } catch {
           if (img.src) URL.revokeObjectURL(img.src)

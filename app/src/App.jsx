@@ -555,7 +555,9 @@ function Home({ session, onSession, onLogout, theme }) {
   useEffect(() => {
     const onSaved = ({ detail: position }) => {
       if (position.server !== session.server || position.username !== session.username) return
-      if (!books?.some((book) => book.document === position.document)) return reloadBooks()
+      const book = books?.find((item) => item.document === position.document)
+      if (!book || (book.status === 'reading' && position.percentage >= 1) ||
+          (book.status === 'paused' && position.percentage !== book.device_percentage && position.percentage !== book.percentage)) return reloadBooks()
       updateBooks((current) => current ? applySavedPosition(current, position, true) : current)
     }
     window.addEventListener('crosspoint-position-saved', onSaved)

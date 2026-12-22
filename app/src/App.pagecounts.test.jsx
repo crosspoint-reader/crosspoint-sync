@@ -86,3 +86,18 @@ it('updates a saved EPUB place without fetching the whole library again', async 
   expect(api.books).toHaveBeenCalledTimes(1)
   expect(screen.getByTestId('books').textContent).toBe('novel:0.3')
 })
+
+it('refreshes server-derived status when a reading book reaches its end', async () => {
+  location.hash = '#/library'
+  api.activity.mockResolvedValue(pending(0))
+  api.books.mockResolvedValueOnce([{ document: 'novel', status: 'reading', percentage: 0.2 }])
+    .mockResolvedValueOnce([{ document: 'novel', status: 'finished', percentage: 1 }])
+  render(<App />)
+  await act(async () => {})
+  await act(async () => {
+    window.dispatchEvent(new CustomEvent('crosspoint-position-saved', { detail: {
+      server: 'https://sync.test', username: 'reader', document: 'novel', progress: 'end', percentage: 1, timestamp: 11,
+    } }))
+  })
+  expect(api.books).toHaveBeenCalledTimes(2)
+})

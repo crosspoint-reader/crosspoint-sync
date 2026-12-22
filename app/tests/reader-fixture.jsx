@@ -19,6 +19,10 @@ zip.file('OPS/toc.ncx', '<ncx><navMap><navPoint><navLabel><text>Chapter one</tex
 if (location.search === '?illustration') {
   zip.file('OPS/text/cover.xhtml', '<html xmlns="http://www.w3.org/1999/xhtml"><body><p style="margin:1em 0"><img src="../images/cover.png"/></p></body></html>')
 }
+if (location.search === '?assets') {
+  zip.file('OPS/images/map.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="green"/></svg>')
+  zip.file('OPS/text/cover.xhtml', '<html xmlns="http://www.w3.org/1999/xhtml"><body dir="rtl"><section dir="rtl"><p>Right to left</p><img id="map" src="../images/map.svg" alt="Map"/></section></body></html>')
+}
 if (location.search === '?typography') {
   zip.file('OPS/styles/book.css', `
     @font-face { font-family: Missing; src: url(../fonts/missing.ttf) }
