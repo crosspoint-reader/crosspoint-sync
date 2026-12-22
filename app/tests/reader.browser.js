@@ -441,10 +441,14 @@ test('renders publisher initials, first lines and emphasis without changing the 
   const list = page.getByRole('article').locator('li')
   await expect(list.locator('cite')).toHaveCSS('font-style', 'italic')
   await expect(list.locator('s')).toHaveCSS('text-decoration-line', 'line-through')
-  // The book's white page box is dropped; a highlighted word keeps its colour.
+  // Publisher backgrounds cannot preserve text contrast in both themes.
   const daybreak = paragraphs.filter({ hasText: 'Daybreak' })
   expect(await daybreak.evaluate(p => getComputedStyle(p.parentElement).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
-  await expect(daybreak.locator('span', { hasText: 'near' })).toHaveCSS('background-color', 'rgb(255, 255, 0)')
+  await expect(daybreak.locator('span', { hasText: 'near' })).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  const inverse = daybreak.locator('span', { hasText: 'Dark words' })
+  await expect(inverse).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await page.evaluate(() => document.documentElement.dataset.theme = 'dark')
+  await expect(inverse).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   await expect(list.locator('u')).toHaveCSS('text-decoration-line', 'underline')
   expect((await list.boundingBox()).x).toBeGreaterThanOrEqual((await first.boundingBox()).x)
   await expect(paragraphs.last()).toHaveCSS('text-indent', '0px')

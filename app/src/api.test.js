@@ -464,12 +464,49 @@ it('does not transfer queued reading time when merging without stats', async () 
   const s = session('merge-reader')
   const source = `${prefix(s)}/reader/source:time`
   const target = `${prefix(s)}/reader/target:time`
+  saveSession(s)
+  localStorage.setItem('crosspoint-reader-id', 'reader-device')
   localStorage.setItem(source, JSON.stringify([{ session_id: 'source-time', document: 'source' }]))
   localStorage.setItem(target, JSON.stringify([{ session_id: 'target-time', document: 'target' }]))
-  fetchMock.mockResolvedValueOnce(response({ document: 'target' }))
+  fetchMock.mockResolvedValueOnce(response({ accepted_session_ids: ['source-time'] }))
+    .mockResolvedValueOnce(response({ document: 'target' }))
   await api.merge(s, 'source', 'target', false)
+  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+    'https://sync.test/api/v1/stats/sessions', 'https://sync.test/api/v1/documents/merge',
+  ])
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body).items).toEqual([{ session_id: 'source-time', document: 'source' }])
   expect(JSON.parse(localStorage.getItem(target))).toEqual([{ session_id: 'target-time', document: 'target' }])
-  expect(localStorage.getItem(source)).toBeNull()
+  expect(JSON.parse(localStorage.getItem(source))).toEqual([])
+})
+
+it('keeps queued reading time and does not merge when its upload fails', async () => {
+  const s = session('merge-reader')
+  const source = `${prefix(s)}/reader/source:time`
+  saveSession(s)
+  localStorage.setItem('crosspoint-reader-id', 'reader-device')
+  localStorage.setItem(source, JSON.stringify([{ session_id: 'source-time', document: 'source' }]))
+  fetchMock.mockRejectedValueOnce(new Error('offline'))
+  await expect(api.merge(s, 'source', 'target', false)).rejects.toThrow('offline')
+  expect(JSON.parse(localStorage.getItem(source))).toHaveLength(1)
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+  expect(fetchMock.mock.calls[0][0]).toBe('https://sync.test/api/v1/stats/sessions')
+})
+
+it('does not merge when a new reading session arrives during the queue upload', async () => {
+  const s = session('merge-reader')
+  const source = `${prefix(s)}/reader/source:time`
+  saveSession(s)
+  localStorage.setItem('crosspoint-reader-id', 'reader-device')
+  localStorage.setItem(source, JSON.stringify([{ session_id: 'old', document: 'source' }]))
+  fetchMock.mockImplementationOnce(async () => {
+    localStorage.setItem(source, JSON.stringify([
+      { session_id: 'old', document: 'source' }, { session_id: 'new', document: 'source' },
+    ]))
+    return response({ accepted_session_ids: ['old'] })
+  })
+  await expect(api.merge(s, 'source', 'target', false)).rejects.toThrow('Sync your reading time')
+  expect(JSON.parse(localStorage.getItem(source))).toEqual([{ session_id: 'new', document: 'source' }])
+  expect(fetchMock).toHaveBeenCalledTimes(1)
 })
 
 it('invalidates a looked-up cover on metadata edits and rejects a pre-edit lookup', async () => {

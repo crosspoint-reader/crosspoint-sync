@@ -96,7 +96,13 @@ it('refreshes server-derived status when a reading book reaches its end', async 
   await act(async () => {})
   await act(async () => {
     window.dispatchEvent(new CustomEvent('crosspoint-position-saved', { detail: {
-      server: 'https://sync.test', username: 'reader', document: 'novel', progress: 'end', percentage: 1, timestamp: 11,
+      server: 'https://sync.test', username: 'reader', document: 'novel', progress: 'near end', percentage: 0.97, timestamp: 11,
+    } }))
+  })
+  expect(api.books).toHaveBeenCalledTimes(1)
+  await act(async () => {
+    window.dispatchEvent(new CustomEvent('crosspoint-position-saved', { detail: {
+      server: 'https://sync.test', username: 'reader', document: 'novel', progress: 'end', percentage: 0.99, timestamp: 12,
     } }))
   })
   expect(api.books).toHaveBeenCalledTimes(2)

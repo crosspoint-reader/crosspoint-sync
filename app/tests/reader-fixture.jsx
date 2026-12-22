@@ -45,6 +45,7 @@ if (location.search === '?typography') {
     li { margin-left: -2em }
     body, .boxed { background-color: #fff }
     .marked { background-color: #ff0 }
+    .inverse { background-color: #000; color: #fff }
     .opening::before { content: url(https://invalid.example/secret) }
     .opening::first-letter { background-image: url(https://invalid.example/secret) }
   `)
@@ -54,7 +55,7 @@ if (location.search === '?typography') {
     <p class="lead">The light in the tower swept across the dunes. A single boat was waiting on the other side.</p>
     <p class="initial">Across the bay, a lantern flashed twice to signal the crossing.</p>
     <p><span class="cap">T</span>he old <strong><em>brass compass</em></strong> pointed out to sea.</p>
-    <div class="boxed"><p class="raised">Daybreak was <span class="marked">near</span>.</p></div>
+    <div class="boxed"><p class="raised">Daybreak was <span class="marked">near</span>. <span class="inverse">Dark words</span></p></div>
     <p class="hanging">Log entry — A steady wind, clear skies, and calm seas.</p>
     <p class="footnote">1. A footnote with a hanging first line.</p>
     <ol><li><cite>Departure</cite> <s>delayed</s> <u>confirmed</u></li></ol>

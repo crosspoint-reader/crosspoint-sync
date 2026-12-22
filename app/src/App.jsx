@@ -556,7 +556,7 @@ function Home({ session, onSession, onLogout, theme }) {
     const onSaved = ({ detail: position }) => {
       if (position.server !== session.server || position.username !== session.username) return
       const book = books?.find((item) => item.document === position.document)
-      if (!book || (book.status === 'reading' && position.percentage >= 1) ||
+      if (!book || (book.status === 'reading' && position.percentage >= 0.98) ||
           (book.status === 'paused' && position.percentage !== book.device_percentage && position.percentage !== book.percentage)) return reloadBooks()
       updateBooks((current) => current ? applySavedPosition(current, position, true) : current)
     }

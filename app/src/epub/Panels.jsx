@@ -20,7 +20,7 @@ function MarkRow({ item, edit, go }) {
         <span className="line-clamp-3">{label}</span>
         <span className="text-xs text-stone-500">{Math.round(item.percentage * 100) + '%'}</span>
       </button>
-      <button aria-label="Rename bookmark" className="grid size-11 place-items-center" onClick={() => setEditing(true)}><Pencil className="size-4" /></button>
+      <button aria-label="Rename bookmark" className="grid size-11 place-items-center" onClick={() => { setName(item.name || ''); setEditing(true) }}><Pencil className="size-4" /></button>
     </>}
     <button aria-label="Remove bookmark" className="grid size-11 place-items-center" onClick={() => edit({ id: item.id, deleted: 1 })}><Trash2 className="size-4" /></button>
   </div>

@@ -846,15 +846,18 @@ export const api = {
     const source = readerKey(s, document)
     const target = readerKey(s, into)
     if (read(source)?.pending) throw Error('Sync your reading position in the source book before merging.')
+    if (!stats && read(source + ':time')?.length) {
+      if (!localStorage.getItem('crosspoint-reader-id')) throw Error('Sync your reading time in the source book before merging.')
+      const { syncTime } = await import('./epub/annotations.js')
+      await syncTime({ key: source, session: s })
+      if (read(source + ':time')?.length) throw Error('Sync your reading time in the source book before merging.')
+    }
     const result = await call(s, '/api/v1/documents/merge', { method: 'POST', body: JSON.stringify({ document, into, stats }) })
     if (version === sessionVersion) {
       readingVersion++
       invalidateClippingCaches(s, [document, into])
       for (const suffix of [':bookmarks', ':clippings', ':time']) {
-        if (suffix === ':time' && !stats) {
-          localStorage.removeItem(source + suffix)
-          continue
-        }
+        if (suffix === ':time' && !stats) continue
         const items = read(source + suffix)
         if (!items?.length) continue
         const existing = read(target + suffix) || []

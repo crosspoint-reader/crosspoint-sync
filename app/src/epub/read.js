@@ -158,8 +158,8 @@ async function styles(zip, doc, source, prefs, fonts, copies) {
         if (!/^(::first-letter|span|img|image|b|strong|em|i)$/.test(tag)) continue
       } else if (!properties.test(prop)) continue
       if (/url|var\(|attr\(|image|\\/i.test(value)) continue
-      // A page-sized block's colour would show as a box on the reader's own paper.
-      if (prop === 'background-color' && /^(body|section|div|article|main)$/.test(tag)) continue
+      // Reader text color changes with the theme; publisher backgrounds cannot safely follow it.
+      if (prop === 'background-color') continue
       if (prop === 'margin-left' && tag === 'li' && value.startsWith('-')) continue
       if (prop === 'display' && !/^(none|block|inline|inline-block)$/.test(value)) continue
       if (prop.includes('break') && /^(always|page|left|right|recto|verso)$/.test(value)) {
