@@ -1,10 +1,17 @@
 import { anchor, locate } from './read.js'
 
+// Columns follow the fractional width; whole-pixel clientWidth drifts a pixel every few pages.
+// Under the Duo's zoom the two differ by more than rounding, and clientWidth is kept.
+function width(view, style = getComputedStyle(view)) {
+  const exact = parseFloat(style.width)
+  return Math.abs(exact - view.clientWidth) < 1 ? exact : view.clientWidth
+}
+
 export function metrics(view) {
   const paged = view.classList.contains('paged')
   const style = paged && getComputedStyle(view)
   const gap = style?.columnCount === '2' ? parseFloat(style.columnGap) || 0 : 0
-  const size = Math.max(1, paged ? view.clientWidth + gap : view.clientHeight)
+  const size = Math.max(1, paged ? width(view, style) + gap : view.clientHeight)
   const offset = paged ? view.scrollLeft : view.scrollTop
   const extent = paged ? view.scrollWidth + gap : view.scrollHeight
   const pages = Math.max(1, paged ? Math.round(extent / size) : Math.ceil(extent / size))
@@ -79,7 +86,7 @@ export function restore(view, chapter, index, total, position, fragment, right =
   const box = view.getBoundingClientRect()
   const fraction = Math.max(0, Math.min(1, (position?.percentage || 0) * total - index))
   if (paged) {
-    const x = rect ? offset + (rect.left - box.left) * view.clientWidth / box.width : fraction * extent
+    const x = rect ? offset + (rect.left - box.left) * width(view) / box.width : fraction * extent
     // Match visiblePlace's one-pixel tolerance at a column boundary.
     view.scrollLeft = right ? Math.max(0, (Math.floor((x + 1) / (size / 2)) - 1) * size / 2)
       : Math.floor((x + 1) / size) * size

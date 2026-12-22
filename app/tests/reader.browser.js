@@ -212,6 +212,19 @@ test('keeps reader panels clear of the Android gesture bar', async ({ page }) =>
   await expect(page.getByRole('dialog', { name: 'Appearance' })).toHaveCSS('padding-bottom', '40px')
 })
 
+test('keeps whole pages when the text box has a fractional width', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 600 })
+  const book = await openReader(page)
+  await openChapter(page)
+  // Android screens are often a fractional number of CSS pixels wide.
+  await book.evaluate(el => { el.parentElement.style.paddingRight = '20.4px' })
+  await expect.poll(() => book.evaluate(el => getComputedStyle(el).width)).toMatch(/^349\.6/)
+  await book.focus()
+  for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowRight')
+  const { scrollLeft, width } = await book.evaluate(el => ({ scrollLeft: el.scrollLeft, width: parseFloat(getComputedStyle(el).width) }))
+  expect(Math.abs(scrollLeft - Math.round(scrollLeft / width) * width)).toBeLessThan(1)
+})
+
 test('shows two pages only in a wide landscape Mac window when enabled', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 1200, height: 800 }, userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X)' })
   const page = await context.newPage()

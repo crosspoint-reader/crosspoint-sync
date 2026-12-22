@@ -221,7 +221,7 @@ function Pages({ book, close }) {
     if (!keyboard) setControls(false)
     const box = view.current
     const { paged, offset, size } = metrics(box)
-    if (paged) box.scrollLeft = offset + direction * size
+    if (paged) box.scrollLeft = (Math.round(offset / size) + direction) * size
     else box.scrollTop += direction * Math.max(1, size - prefs.size * 2)
     if (Math.abs(metrics(box).offset - offset) > 1) return updatePage(true)
     const next = index + direction
