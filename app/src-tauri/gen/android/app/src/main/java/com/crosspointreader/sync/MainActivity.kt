@@ -145,11 +145,10 @@ class MainActivity : TauriActivity() {
   }
 
   private var readerKeys = false
-  @Volatile private var readerOpen = false
 
   // Edge-to-edge WebViews can report a zero CSS safe area over the gesture bar,
   // and over the status bar in landscape, where the cutout is at the side.
-  private fun readerInsets(view: View) {
+  private fun systemInsets(view: View) {
     val insets = ViewCompat.getRootWindowInsets(view) ?: return
     val bars = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
     val status = insets.getInsets(WindowInsetsCompat.Type.statusBars())
@@ -157,16 +156,14 @@ class MainActivity : TauriActivity() {
     view.getLocationInWindow(location)
     val overlap = (location[1] + view.height - view.rootView.height + bars.bottom).coerceIn(0, bars.bottom)
     val top = (status.top - location[1]).coerceIn(0, status.top)
-    webView?.evaluateJavascript("document.documentElement.style.setProperty('--reader-bottom', ($overlap / devicePixelRatio) + 'px');" +
-      "document.documentElement.style.setProperty('--reader-top', ($top / devicePixelRatio) + 'px')", null)
+    webView?.evaluateJavascript("document.documentElement.style.setProperty('--android-bottom', ($overlap / devicePixelRatio) + 'px');" +
+      "document.documentElement.style.setProperty('--android-top', ($top / devicePixelRatio) + 'px')", null)
   }
 
   inner class ReaderBridge {
     @JavascriptInterface
     fun configure(open: Boolean, keys: Boolean, orientation: Int) {
       runOnUiThread {
-        readerOpen = open
-        if (open) webView?.let { readerInsets(it) }
         readerKeys = open && keys
         requestedOrientation = if (open && orientation in 1..4) intArrayOf(-1, 1, 0, 9, 8)[orientation] else -1
       }
@@ -197,9 +194,7 @@ class MainActivity : TauriActivity() {
     // fonts overflowed fixed-height buttons. The page scales its root font size
     // by CrossPointTheme.fontScale() instead, which grows every rem together.
     webView.settings.textZoom = 100
-    webView.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
-      if (readerOpen) readerInsets(view)
-    }
+    webView.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ -> systemInsets(view) }
     webView.addJavascriptInterface(ReaderBridge(), "CrossPointReader")
     webView.addJavascriptInterface(ShareBridge(), "CrossPointShare")
     webView.addJavascriptInterface(WidgetBridge(), "CrossPointWidget")
@@ -251,6 +246,7 @@ class MainActivity : TauriActivity() {
     @JavascriptInterface
     fun ready() {
       webReady = true
+      runOnUiThread { webView?.let { systemInsets(it) } }
     }
 
     @JavascriptInterface

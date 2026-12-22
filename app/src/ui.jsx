@@ -91,7 +91,7 @@ export function Sheet({ title, onClose, onBack, children }) {
           ...(visible && { maxHeight: 'calc(100% - env(safe-area-inset-top) - 0.75rem)' }),
           // Over the keyboard the last row sits close to its bar; the home-indicator inset is hidden anyway.
           ...(keyboard && { paddingBottom: '0.25rem' }),
-        }} className="relative max-h-[88dvh] w-full overflow-y-auto overscroll-contain rounded-t-[28px] bg-stone-50 [clip-path:inset(0_round_28px_28px_0_0)] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:max-w-lg md:rounded-[28px] md:[clip-path:inset(0_round_28px)] md:p-6">
+        }} className="relative max-h-[88dvh] w-full overflow-y-auto overscroll-contain rounded-t-[28px] bg-stone-50 [clip-path:inset(0_round_28px_28px_0_0)] p-5 pb-[max(1.25rem,var(--safe-bottom))] md:max-w-lg md:rounded-[28px] md:[clip-path:inset(0_round_28px)] md:p-6">
         <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-stone-300 md:hidden" />
         <button onClick={onClose} className="absolute top-3 right-3 grid size-10 place-items-center rounded-full text-stone-500 active:bg-stone-200" aria-label="Close">
           <X className="size-5" />
@@ -484,7 +484,7 @@ export function Toaster() {
   if (!toast) return null
   const Icon = toast.error ? CircleAlert : CircleCheck
   return (
-    <div className="toast-layer pointer-events-none fixed inset-x-0 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-50 flex justify-center px-4 md:bottom-6 md:pl-60 lg:pl-64">
+    <div className="toast-layer pointer-events-none fixed inset-x-0 bottom-[calc(5.5rem+var(--safe-bottom))] z-50 flex justify-center px-4 md:bottom-6 md:pl-60 lg:pl-64">
       <button
         key={toast.id}
         type="button"

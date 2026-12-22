@@ -189,7 +189,7 @@ test('keeps the reader below the status bar only where the web view has one', as
   await page.evaluate(() => document.documentElement.style.setProperty('--native-inset-top', '62px'))
   await expect(page.getByRole('dialog', { name: 'EPUB reader' })).toHaveCSS('padding-top', '0px')
   // Android reports its landscape status bar itself; the web view's safe area leaves it out.
-  await page.evaluate(() => document.documentElement.style.setProperty('--reader-top', '28px'))
+  await page.evaluate(() => document.documentElement.style.setProperty('--android-top', '28px'))
   await expect(page.getByRole('dialog', { name: 'EPUB reader' })).toHaveCSS('padding-top', '28px')
 })
 
@@ -203,6 +203,13 @@ test('keeps reader panels clear of a side status rail', async ({ page }) => {
   await page.getByRole('button', { name: 'Appearance' }).click()
   const box = await page.getByRole('dialog', { name: 'Appearance' }).boundingBox()
   expect(box.x + box.width).toBeLessThanOrEqual(420 - 84)
+})
+
+test('keeps reader panels clear of the Android gesture bar', async ({ page }) => {
+  await openReader(page)
+  await page.evaluate(() => document.documentElement.style.setProperty('--android-bottom', '40px'))
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  await expect(page.getByRole('dialog', { name: 'Appearance' })).toHaveCSS('padding-bottom', '40px')
 })
 
 test('shows two pages only in a wide landscape Mac window when enabled', async ({ browser }) => {
@@ -408,7 +415,7 @@ test('reads a local EPUB, navigates, bookmarks and restores the same text after 
   // A page turn hides the controls; a tap in the center shows them again.
   const next = () => tap(box), showControls = () => tap(box, true), place = () => guestPlace(page)
   await click('Read Book.epub')
-  await page.evaluate(() => document.documentElement.style.setProperty('--reader-bottom', '24px'))
+  await page.evaluate(() => document.documentElement.style.setProperty('--android-bottom', '24px'))
   await expect(page.getByRole('dialog')).toHaveCSS('padding-bottom', '26px')
   await expect(box.locator('img').first()).toHaveJSProperty('complete', true)
   expect(await place()).toBeNull()
