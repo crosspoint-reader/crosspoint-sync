@@ -282,7 +282,7 @@ async function readClippings(s, doc, requireOnline = false) {
   } catch (error) {
     if (requireOnline || !complete || error.status || error.stale) throw error
     offline.dispatchEvent(new Event('offline'))
-    return { items: complete.items, fromCache: true }
+    return { items: sortClippings(complete.items), fromCache: true }
   }
   const live = sortClippings(items.filter((c) => !c.deleted))
   return { items: live, fromCache }

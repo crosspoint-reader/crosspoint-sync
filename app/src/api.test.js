@@ -19,6 +19,17 @@ beforeEach(async () => {
   fetchMock.mockReset()
 })
 
+it('sorts a complete clipping snapshot when the book is opened offline', async () => {
+  const s = session('offline-clippings')
+  localStorage.setItem(`${prefix(s)}/api/v1/clippings/book`, JSON.stringify({ items: [
+    { id: 'late', spine: 1, start_page: 2, start_word: 22, created_at: 10 },
+    { id: 'early', spine: 1, start_page: 2, start_word: 5, created_at: 20 },
+  ] }))
+  fetchMock.mockRejectedValue(new TypeError('offline'))
+  const clips = await api.clippings(s, 'book', { syncShortcuts: false })
+  expect(clips.map((clip) => clip.id)).toEqual(['early', 'late'])
+})
+
 it('keeps the new recovery token when signing in after recovery fails', async () => {
   fetchMock.mockImplementation(async (url) => {
     if (String(url).endsWith('/auth/recover')) return response({ username: 'reader', token: 'xp1_new' })
