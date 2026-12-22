@@ -33,11 +33,8 @@ export default function Reader({ session, file, onClose }) {
     return () => { live = false; modal.close() }
   }, [file.id, file.name, file.document, session])
   return <dialog ref={dialog} role="dialog" aria-label="EPUB reader" onCancel={onClose} className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none bg-stone-50 reader-safe reader-dialog text-stone-900 open:flex open:flex-col">
-    {!book && <header className="mx-auto flex w-full max-w-2xl items-center gap-3 border-b border-stone-200 px-4 py-1">
-      <h2 className="min-w-0 flex-1 truncate text-sm font-medium">{book?.title || file.name}</h2>
-      <button aria-label="Close reader" onClick={onClose} className="grid size-11 place-items-center"><X className="size-5" /></button>
-    </header>}
-    {error ? <p role="alert" className="p-5 text-red-700">{error}</p> : book ? <Pages book={book} close={onClose} /> : <p role="status" className="p-5">Opening book…</p>}
+    {!book && <button aria-label="Close reader" onClick={onClose} className="grid size-11 place-items-center self-start rounded-full text-stone-500 active:bg-stone-950/5"><X className="size-5" /></button>}
+    {error ? <p role="alert" className="p-5 text-red-700">{error}</p> : book ? <Pages book={book} close={onClose} /> : <p role="status" className="m-auto pb-11 text-sm text-stone-400">Opening book…</p>}
   </dialog>
 }
 

@@ -68,6 +68,10 @@ section.reader-safe { --gutter: 1.25rem; }
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .12), inset 0 0 0 .5px rgb(255 255 255 / .1), 0 6px 20px rgb(0 0 0 / .4);
 }
 /* The page line sits in the home indicator area; the text ends just above it. */
+/* The reader fades in over the page it was opened from. */
+.reader-dialog[open] { animation: reader-in .18s ease-out; }
+@keyframes reader-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .reader-dialog[open] { animation: none; } }
 .reader-dialog {
   --status-gap: max(6px, calc(max(env(safe-area-inset-bottom), var(--reader-bottom, 0px)) - 20px));
   padding-bottom: calc(var(--status-gap) + 1.25rem);

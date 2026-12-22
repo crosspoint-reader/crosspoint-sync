@@ -5,13 +5,15 @@ import { downloads, keepBook } from './catalogs.js'
 import { listImports } from './importQueue.js'
 import { useNativeButton } from './tabbar.js'
 
-const Reader = lazy(() => import('./epub/Reader.jsx'))
+const loadReader = () => import('./epub/Reader.jsx')
+const Reader = lazy(loadReader)
 export const catalogSearchHref = title => `#/browse/search/${encodeURIComponent(title)}`
 
 // card: the Library's "Open an EPUB" card, styled like the reading cards above it.
 export function ReadBook({ session, file, card = false }) {
   const input = useRef(null)
   const [open, setOpen] = useState(null)
+  useEffect(() => { if (file) loadReader() }, [file])
   if (file && !/\.epub$/i.test(file.name)) return null
   return <>
     {!file && <input ref={input} type="file" className="hidden" accept={filesOnly('.epub')} aria-label="Choose an EPUB" onChange={e => {
@@ -26,7 +28,7 @@ export function ReadBook({ session, file, card = false }) {
     {card ? <OpenCard onClick={() => input.current.click()} /> : <button type="button" aria-label={file ? `Read ${file.name}` : 'Open EPUB'} onClick={() => file ? setOpen(file) : input.current.click()} className="inline-flex min-h-11 shrink-0 items-center gap-1 text-sm font-semibold text-brand-600">
       <BookOpen className="size-4" /> {file ? 'Read' : 'Open EPUB'}
     </button>}
-    {open && <Suspense fallback={<span role="status">Opening…</span>}>
+    {open && <Suspense fallback={null}>
       <Reader session={session} file={open} onClose={() => setOpen(null)} />
     </Suspense>}
   </>
@@ -75,6 +77,8 @@ export function TopRead({ session, book, file, onAdded }) {
   const input = useRef(null)
   const [open, setOpen] = useState(null)
   const [menu, setMenu] = useState(false)
+  // Loaded ahead, so Read opens the reader without a wait.
+  useEffect(() => { if (file) loadReader() }, [file])
   const title = book.title || book.filename?.replace(/\.epub$/i, '')
   const entries = [
     { id: 'files', title: 'Add from Files', Icon: FolderOpen, sfSymbol: 'folder', run: () => input.current.click() },
@@ -109,7 +113,7 @@ export function TopRead({ session, book, file, onAdded }) {
         ))}
       </div>
     </>}
-    {open && <Suspense fallback={<span role="status">Opening…</span>}>
+    {open && <Suspense fallback={null}>
       <Reader session={session} file={open} onClose={() => setOpen(null)} />
     </Suspense>}
   </div>
