@@ -9,7 +9,7 @@ import { readerState, savedPlace } from './position.js'
 import { usePosition } from './usePosition.js'
 import { metrics, restore, visiblePlace } from './layout.js'
 import { bookmarkId, bookmarkSummary, editMark, marks, syncMarks, syncTime, textPoint } from './annotations.js'
-import { preferenceKey, preferences, typography, useFonts } from './preferences.jsx'
+import { preferenceKey, preferences, twoPageSupported, typography, useFonts } from './preferences.jsx'
 import { android, useDisplay, useReadingTime } from './platform.js'
 import Panels from './Panels.jsx'
 import './reader.css'
@@ -56,11 +56,16 @@ function Pages({ book, close }) {
   const total = chapters.length
   const view = useRef(null)
   const current = useRef(null)
+  const visible = useRef(null)
   const lastOffset = useRef(0)
+  const lastSize = useRef(0)
+  const lastDuoPages = useRef(false)
   const history = useRef([])
   const touch = useRef(null)
   const active = useRef(false)
   const [prefs, setPrefs] = useState(preferences)
+  const [duo, setDuo] = useState(false)
+  const spread = prefs.spread && twoPageSupported(duo) && !prefs.continuous
   const touchTurns = !android || prefs.touch
   const [panel, setPanel] = useState('')
   const [menu, setMenu] = useState('')
@@ -77,9 +82,16 @@ function Pages({ book, close }) {
   useDisplay(prefs, !panel)
   const { index } = target
   const title = toc.findLast(item => item.index <= index)?.label || 'Chapter ' + (index + 1)
+  const duoPages = box => duo && getComputedStyle(box).columnCount === '2'
+  const currentPlace = (box, chapter) => visiblePlace(box, chapter, index, total, duoPages(box))
   const marked = bookmarks.find(b => b.xpath === page.progress)
   active.current = !panel && !loading && !!current.current && !conflict
   useReadingTime(state, active)
+  useEffect(() => {
+    let live = true
+    invoke('reader_is_duo').then(value => { if (live) setDuo(value) }, () => {})
+    return () => { live = false }
+  }, [])
   useEffect(() => { window.dispatchEvent(new Event('reader-active')) }, [panel, loading, conflict])
 
   function updatePage(moved = false) {
@@ -88,7 +100,9 @@ function Pages({ book, close }) {
     if (!chapter) return
     const info = metrics(box)
     lastOffset.current = info.offset
-    const position = visiblePlace(box, chapter, index, total)
+    lastSize.current = info.size
+    const position = currentPlace(box, chapter)
+    visible.current = position
     setPage({ ...info, ...position })
     if (moved) save(position)
   }
@@ -97,6 +111,7 @@ function Pages({ book, close }) {
     let live = true
     const box = view.current
     setLoading(true)
+    visible.current = null
     warn('')
     const position = target.position
     book.chapter(index, prefs).then(async chapter => {
@@ -114,7 +129,7 @@ function Pages({ book, close }) {
         const entry = chapter.nodes.find(n => n.node === point.node)
         location = { progress: anchor(entry, point.offset) }
       }
-      restore(box, chapter, index, total, location, target.fragment)
+      restore(box, chapter, index, total, location, target.fragment, duoPages(box))
       if (target.backward) {
         box.scrollTop = box.scrollHeight
         box.scrollLeft = box.scrollWidth
@@ -132,19 +147,27 @@ function Pages({ book, close }) {
 
   useEffect(() => {
     const box = view.current
+    let frame, fadeFrame
     const observer = new ResizeObserver(() => {
       if (!current.current?.readable || loading) return
-      box.style.setProperty('--page-height', box.clientHeight + 'px')
-      restore(box, current.current, index, total, place.current ?? target.position)
-      updatePage()
+      const opening = duoPages(box) && !lastDuoPages.current
+      lastDuoPages.current = duoPages(box)
+      if (opening) box.style.opacity = '0'
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        box.style.setProperty('--page-height', box.clientHeight + 'px')
+        restore(box, current.current, index, total, visible.current ?? place.current ?? target.position, undefined, duoPages(box))
+        updatePage()
+        if (opening) fadeFrame = requestAnimationFrame(() => { box.style.opacity = '1' })
+      })
     })
     observer.observe(box)
-    return () => observer.disconnect()
-  }, [loading, target])
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); cancelAnimationFrame(fadeFrame); box.style.opacity = '1' }
+  }, [loading, target, duo])
 
   function go(item, remember = true) {
     if (conflict) { setPanel(''); return }
-    if (remember && current.current?.readable) history.current.push({ index, position: visiblePlace(view.current, current.current, index, total) })
+    if (remember && current.current?.readable) history.current.push({ index, position: currentPlace(view.current, current.current) })
     if (item.xpath) {
       const position = { progress: item.xpath, percentage: item.percentage }
       item = { index: spine(position, total), position }
@@ -160,7 +183,7 @@ function Pages({ book, close }) {
     setControls(false)
     const box = view.current
     const { paged, offset, size } = metrics(box)
-    if (paged) box.scrollLeft = (Math.round(offset / size) + direction) * size
+    if (paged) box.scrollLeft = offset + direction * size
     else box.scrollTop += direction * Math.max(1, size - prefs.size * 2)
     if (Math.abs(metrics(box).offset - offset) > 1) return updatePage(true)
     const next = index + direction
@@ -275,7 +298,7 @@ function Pages({ book, close }) {
     () => { if (!loading && current.current) bookmark() })
 
   return <>
-    <div inert={!!panel} className="relative mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col">
+    <div inert={!!panel} className={`reader-page-frame relative mx-auto flex min-h-0 w-full flex-1 flex-col ${spread ? 'reader-spread' : ''} ${duo && spread ? 'reader-duo-spread' : ''}`}>
       {/* The text keeps room for these controls, so showing them never moves the page. */}
       {controls && <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center gap-2 px-3 pt-1">
         <div className="native-hide reader-glass pointer-events-auto flex rounded-full">
@@ -316,7 +339,7 @@ function Pages({ book, close }) {
         <article ref={view} tabIndex={0} aria-label="Book text" lang={book.language || undefined} style={typography(prefs)}
           onScroll={() => {
             const { offset, size, extent } = metrics(view.current)
-            if (!loading && !conflict && current.current?.readable && offset >= 0 && offset + size <= extent + 1 && offset !== lastOffset.current) updatePage(true)
+            if (!loading && !conflict && current.current?.readable && size === lastSize.current && offset >= 0 && offset + size <= extent + 1 && offset !== lastOffset.current) updatePage(true)
           }}
           onClick={tap}
           onTouchStart={e => {
@@ -326,12 +349,12 @@ function Pages({ book, close }) {
           className={`reader-text min-w-0 flex-1 ${prefs.continuous ? 'overflow-y-auto' : 'paged'}`} />
       </div>
     </div>
-    {controls && <div className="reader-status pointer-events-none absolute inset-x-0 bottom-0 mx-auto flex max-w-2xl items-start gap-3 text-xs text-stone-500 tabular-nums" style={{ paddingInline: prefs.margin + 12 }}>
+    {controls && <div className={`reader-status reader-page-frame pointer-events-none absolute inset-x-0 bottom-0 mx-auto flex items-start gap-3 text-xs text-stone-500 tabular-nums ${spread ? 'reader-spread' : ''}`} style={{ paddingInline: prefs.margin + 12 }}>
       <span className="min-w-0 flex-1 truncate">{title}</span>
       <span className="shrink-0">{conflict ? 'Sync paused · ' : ''}{page.page} / {page.pages} · {Math.round(fraction * 100)}%</span>
     </div>}
     {panel && <Panels key={panel} panel={panel} close={() => setPanel('')} index={index} links={current.current?.links ?? []}
-      book={book} go={go} prefs={prefs} fonts={fonts} change={change} bookmarks={bookmarks} edit={edit}
+      book={book} go={go} prefs={prefs} fonts={fonts} change={change} bookmarks={bookmarks} edit={edit} duo={duo}
       />}
   </>
 }

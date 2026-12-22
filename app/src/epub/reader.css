@@ -27,6 +27,15 @@ section.reader-safe { --gutter: 1.25rem; }
   -webkit-text-size-adjust: 100%;
 }
 .reader-text.paged { column-width: 100vw; column-gap: 0; column-fill: auto; overflow: hidden; }
+.reader-duo-spread .reader-text { transition: opacity .2s ease; }
+@media (prefers-reduced-motion: reduce) { .reader-duo-spread .reader-text { transition: none; } }
+.reader-page-frame { max-width: 42rem; }
+@media (min-width: 900px) and (orientation: landscape) {
+  .reader-page-frame.reader-spread { max-width: 72rem; }
+  .reader-spread .reader-text.paged { column-width: auto; column-count: 2; column-gap: 2.5rem; }
+  .reader-duo-spread .reader-text.paged::before { content: ''; display: block; height: var(--page-height); break-after: column; }
+  .reader-spread .reader-text img { max-width: 100%; }
+}
 .reader-text :is(h1,h2,h3,h4,h5,h6) { break-after: avoid; font-weight: bold; text-indent: 0; margin: 1em 0 .6em; text-align: start; }
 .reader-text h1 { font-size: 1.55em; }
 .reader-text h2 { font-size: 1.32em; }

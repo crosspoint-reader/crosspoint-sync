@@ -12,7 +12,9 @@ zip.file('OPS/text/cover.xhtml', cover.replace('</body>', '<img src="../images/c
 zip.file('OPS/text/page.xhtml', `<html xmlns="http://www.w3.org/1999/xhtml"><head><style>h1{font-variant:small-caps}</style></head>
 <body><h1>Chapter one</h1><p>Hello 🌊 world.</p>
 <script>window.leaked = true</script><img src="https://invalid.example/secret" onerror="window.leaked = true"/>
-<a href="cover.xhtml#note">Note</a>${'<p>Words to read. Here is the next sentence in a chapter long enough to read.</p>'.repeat(65)}</body></html>`)
+<a href="cover.xhtml#note">Note</a>${location.search === '?duo'
+    ? Array.from({ length: 65 }, (_, i) => `<p>Passage ${i + 1}. Words to read. Here is the next sentence in a chapter long enough to read.</p>`).join('')
+    : '<p>Words to read. Here is the next sentence in a chapter long enough to read.</p>'.repeat(65)}</body></html>`)
 zip.file('OPS/toc.ncx', '<ncx><navMap><navPoint><navLabel><text>Chapter one</text></navLabel><content src="text/page.xhtml"/></navPoint></navMap></ncx>')
 if (location.search === '?illustration') {
   zip.file('OPS/text/cover.xhtml', '<html xmlns="http://www.w3.org/1999/xhtml"><body><p style="margin:1em 0"><img src="../images/cover.png"/></p></body></html>')
@@ -58,6 +60,7 @@ window.__TAURI_INTERNALS__ = {
   invoke: async cmd => {
     if (cmd === 'read_import' || cmd === 'read_download') return data
     if (cmd === 'list_saved_fonts') return []
+    if (cmd === 'reader_is_duo') return location.search === '?duo'
     return -1
   },
 }

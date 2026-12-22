@@ -6,6 +6,7 @@ import { android } from './platform.js'
 const gestures = ['Tap and swipe', 'Tap only', 'Swipe only', 'Inverted tap', 'Disabled']
 const iPhone = () => /iPhone/.test(navigator.userAgent)
 const macApp = () => '__TAURI_INTERNALS__' in window && /Macintosh/.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1)
+export const twoPageSupported = (duo = false) => duo || macApp() || /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
 const groups = {
   Typography: [
     ['family', 'Font', 'Noto Serif', ['Noto Serif', 'Noto Sans', 'OpenDyslexic', 'Lora', 'Inter Variable']],
@@ -24,6 +25,7 @@ const groups = {
   ],
   Display: [
     ['continuous', 'Continuous scroll', false],
+    ['spread', 'Two pages in landscape', false],
     ['orientation', 'Orientation', 'Device', ['Device', 'Portrait', 'Landscape', 'Inverted portrait', 'Reversed landscape']],
   ],
   Controls: [
@@ -89,12 +91,12 @@ export const appearanceGroups = Object.keys(groups)
 const sections = {
   Typography: [['Text', ['family', 'size', 'align', 'hyphens']], ['Spacing', ['line', 'word', 'letter', 'margin']],
     ['Paragraphs', ['gap', 'indent']], ['Book style', ['embedded', 'publisher', 'images']]],
-  Display: [['Layout', ['orientation', 'continuous']]],
+  Display: [['Layout', ['orientation', 'continuous', 'spread']]],
   Controls: [['Page turns', ['touch', 'next', 'previous', 'keys', 'auto']]],
 }
 
-export function Preferences({ group, prefs, fonts, change }) {
-  const settings = groups[group].filter(([key]) => (android || !['keys', 'touch'].includes(key)) && (key !== 'orientation' || !macApp()))
+export function Preferences({ group, prefs, fonts, change, duo = false }) {
+  const settings = groups[group].filter(([key]) => (android || !['keys', 'touch'].includes(key)) && (key !== 'orientation' || !macApp()) && (key !== 'spread' || twoPageSupported(duo)))
   const row = ([key, label, value, choices]) => {
     const id = 'reader-option-' + key
     const set = next => change({ ...prefs, [key]: next })

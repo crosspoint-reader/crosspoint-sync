@@ -2,9 +2,11 @@ import { anchor, locate } from './read.js'
 
 export function metrics(view) {
   const paged = view.classList.contains('paged')
-  const size = Math.max(1, paged ? view.getBoundingClientRect().width : view.clientHeight)
+  const style = paged && getComputedStyle(view)
+  const gap = style?.columnCount === '2' ? parseFloat(style.columnGap) || 0 : 0
+  const size = Math.max(1, paged ? view.getBoundingClientRect().width + gap : view.clientHeight)
   const offset = paged ? view.scrollLeft : view.scrollTop
-  const extent = paged ? view.scrollWidth : view.scrollHeight
+  const extent = paged ? view.scrollWidth + gap : view.scrollHeight
   const pages = Math.max(1, paged ? Math.round(extent / size) : Math.ceil(extent / size))
   const page = offset + size >= extent - 1 ? pages : Math.max(1, Math.min(pages, Math.round(offset / size) + 1))
   return { paged, offset, extent, size, page, pages }
@@ -20,12 +22,13 @@ function textRect(node, offset) {
 }
 
 // Find the first visible character without scanning every line of a long chapter.
-export function visiblePlace(view, chapter, index, total) {
+export function visiblePlace(view, chapter, index, total, right = false) {
   const { paged, offset: scroll, extent, size } = metrics(view)
   const box = view.getBoundingClientRect()
+  const left = right && paged ? box.left + size / 2 : box.left
   function before(node, offset) {
     const rect = textRect(node, offset)
-    return paged ? rect.left < box.left - 1 : rect.bottom <= box.top
+    return paged ? rect.left < left - 1 : rect.bottom <= box.top
   }
   const nodes = chapter.readable
   let start = 0, end = nodes.length
@@ -41,7 +44,7 @@ export function visiblePlace(view, chapter, index, total) {
   if (!first || (paged ? first.left >= box.right : first.top >= box.bottom)) {
     for (const [progress, image] of chapter.illustrations) {
       const rect = image.getBoundingClientRect()
-      if (paged ? rect.right > box.left && rect.left < box.right : rect.bottom > box.top && rect.top < box.bottom) {
+      if (paged ? rect.right > left && rect.left < box.right : rect.bottom > box.top && rect.top < box.bottom) {
         return { progress, percentage: (index + scroll / extent) / total }
       }
     }
@@ -57,7 +60,7 @@ export function visiblePlace(view, chapter, index, total) {
   return { progress: anchor(entry, offset), percentage: (index + (entry.start + offset) / chapter.count) / total }
 }
 
-export function restore(view, chapter, index, total, position, fragment) {
+export function restore(view, chapter, index, total, position, fragment, right = false) {
   const target = position?.progress && position.progress !== chapter.root && locate(chapter, position.progress)
   const rect = fragment ? chapter.fragments.get(fragment)?.getClientRects()[0]
     : target ? textRect(target.node, target.offset) : chapter.illustrations.get(position?.progress)?.getClientRects()[0]
@@ -67,6 +70,7 @@ export function restore(view, chapter, index, total, position, fragment) {
   if (paged) {
     const x = rect ? offset + rect.left - box.left : fraction * extent
     // Match visiblePlace's one-pixel tolerance at a column boundary.
-    view.scrollLeft = Math.floor((x + 1) / size) * size
+    view.scrollLeft = right ? Math.max(0, (Math.floor((x + 1) / (size / 2)) - 1) * size / 2)
+      : Math.floor((x + 1) / size) * size
   } else view.scrollTop = rect ? offset + rect.top - box.top : fraction * (extent - size)
 }

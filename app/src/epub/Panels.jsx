@@ -40,11 +40,11 @@ function Preview({ link, book, go }) {
 }
 
 // Each reader panel opens as the app's bottom sheet.
-export default function Panels({ panel, close, book, index, links, go, prefs, fonts, change, bookmarks, edit }) {
+export default function Panels({ panel, close, book, index, links, go, prefs, fonts, change, bookmarks, edit, duo }) {
   const [percent, setPercent] = useState('')
   return <Sheet title={panel} onClose={close}>
     <div className="mt-3">
-      {appearanceGroups.includes(panel) && <Preferences group={panel} prefs={prefs} fonts={fonts} change={change} />}
+      {appearanceGroups.includes(panel) && <Preferences group={panel} prefs={prefs} fonts={fonts} change={change} duo={duo} />}
       {panel === 'Contents' && <>
         <form className="mb-4 flex gap-3" onSubmit={e => {
           e.preventDefault()

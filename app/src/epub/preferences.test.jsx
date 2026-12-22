@@ -37,3 +37,29 @@ it('keeps Orientation on an iPad with a desktop-style user agent', () => {
   render(<Preferences group="Display" prefs={preferences()} fonts={[]} change={() => {}} />)
   expect(screen.getByLabelText('Orientation')).toBeTruthy()
 })
+
+it('offers two-page landscape reading on iPad and native Mac, but not iPhone', () => {
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPad; CPU OS 26_0 like Mac OS X)')
+  render(<Preferences group="Display" prefs={preferences()} fonts={[]} change={() => {}} />)
+  expect(screen.getByRole('switch', { name: 'Two pages in landscape' }).getAttribute('aria-checked')).toBe('false')
+  cleanup()
+
+  vi.stubGlobal('__TAURI_INTERNALS__', {})
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X)')
+  render(<Preferences group="Display" prefs={preferences()} fonts={[]} change={() => {}} />)
+  expect(screen.getByRole('switch', { name: 'Two pages in landscape' })).toBeTruthy()
+  cleanup()
+
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)')
+  render(<Preferences group="Display" prefs={preferences()} fonts={[]} change={() => {}} />)
+  expect(screen.queryByRole('switch', { name: 'Two pages in landscape' })).toBeNull()
+})
+
+it('offers two pages on Duo while closed without enabling it on an ordinary iPhone', () => {
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X)')
+  render(<Preferences group="Display" prefs={preferences()} fonts={[]} change={() => {}} duo />)
+  expect(screen.getByRole('switch', { name: 'Two pages in landscape' }).getAttribute('aria-checked')).toBe('false')
+  cleanup()
+  render(<Preferences group="Display" prefs={preferences()} fonts={[]} change={() => {}} />)
+  expect(screen.queryByRole('switch', { name: 'Two pages in landscape' })).toBeNull()
+})

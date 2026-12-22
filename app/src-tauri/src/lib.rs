@@ -59,6 +59,7 @@ pub fn run() {
       set_appearance,
       supports_native_chrome,
       reader_display,
+      reader_is_duo,
       set_page_scroll,
       refresh::end_refresh,
     ])
@@ -166,4 +167,15 @@ fn reader_display(open: bool, orientation: i32) {
   }
   #[cfg(not(target_os = "ios"))]
   { let _ = (open, orientation); }
+}
+
+#[tauri::command]
+fn reader_is_duo() -> bool {
+  #[cfg(target_os = "ios")]
+  {
+    extern "C" { fn crosspoint_reader_is_duo() -> bool; }
+    unsafe { crosspoint_reader_is_duo() }
+  }
+  #[cfg(not(target_os = "ios"))]
+  { false }
 }
