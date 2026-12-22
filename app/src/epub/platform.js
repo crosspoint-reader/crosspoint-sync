@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { marks, syncTime } from './annotations.js'
 
@@ -8,11 +8,9 @@ export const orientations = ['Device', 'Portrait', 'Landscape', 'Inverted portra
 export function useDisplay(prefs, reading) {
   const orientation = orientations.indexOf(prefs.orientation)
   const keys = reading && prefs.keys !== 'Disabled'
-  const latestKeys = useRef(keys)
-  latestKeys.current = keys
   useEffect(() => {
     function configure(open) {
-      if (android) android.configure(open, open && latestKeys.current, orientation)
+      if (android) android.configure(open, open && keys, orientation)
       else invoke('reader_display', { open, orientation }).catch(() => {})
     }
     configure(true)

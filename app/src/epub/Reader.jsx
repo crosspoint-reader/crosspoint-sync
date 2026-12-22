@@ -43,6 +43,7 @@ const tools = [['Contents', List, 'list.bullet'], ['Bookmarks', BookmarkCheck, '
 const item = 'flex min-h-12 w-full items-center gap-3.5 px-4 text-left active:bg-stone-950/5 disabled:opacity-60'
 const icon = 'grid size-11 shrink-0 place-items-center rounded-full active:bg-stone-950/10 disabled:opacity-50'
 const activeItems = key => marks(key).filter(item => !item.deleted)
+const steps = { ArrowLeft: -1, PageUp: -1, ArrowRight: 1, PageDown: 1 }
 
 function Pages({ book, close }) {
   const { state, initial, chapters, toc } = book
@@ -79,7 +80,8 @@ function Pages({ book, close }) {
   const [loading, setLoading] = useState(true)
   const [page, setPage] = useState({ page: 1, pages: 1 })
   const [target, setTarget] = useState(() => ({ index: spine(initial, total), position: initial }))
-  const [bookmarks, setBookmarks] = useState(() => activeItems(state.key + ':bookmarks'))
+  const bookmarkKey = state.key + ':bookmarks'
+  const [bookmarks, setBookmarks] = useState(() => activeItems(bookmarkKey))
   const [syncMessage, setSyncMessage] = useState('')
   const { place, fraction, status, conflict, resolve, sync, save } = usePosition(book, setTarget, warn)
   // An imported font can arrive after the page was placed; place it again once the text has reflowed.
@@ -185,11 +187,7 @@ function Pages({ book, close }) {
     return () => { observer.disconnect(); cancelAnimationFrame(frame); cancelAnimationFrame(fadeFrame); box.style.opacity = '1' }
   }, [loading, target, duo])
 
-  useEffect(() => {
-    const box = view.current
-    if (!fontsLoaded || loading || !current.current?.readable) return
-    replace(box)
-  }, [fontsLoaded])
+  useEffect(() => { if (fontsLoaded && !loading && current.current?.readable) replace(view.current) }, [fontsLoaded])
 
   function go(item, remember = true) {
     if (conflict) { setPanel(''); return }
@@ -232,9 +230,9 @@ function Pages({ book, close }) {
       if (panel || e.target.closest?.('input,select,textarea')) return
       const side = prefs.keys.split(' / ')[e.detail === 'up' ? 0 : 1]
       if (e.type === 'reader-key') turn(side === 'Next' ? 1 : -1)
-      else if (['ArrowLeft', 'PageUp', 'ArrowRight', 'PageDown'].includes(e.key)) {
+      else if (steps[e.key]) {
         e.preventDefault()
-        turn(e.key === 'ArrowLeft' || e.key === 'PageUp' ? -1 : 1, true)
+        turn(steps[e.key], true)
       }
     }
     window.addEventListener('reader-key', key)
@@ -271,26 +269,21 @@ function Pages({ book, close }) {
     setTarget({ index, position: place.current || target.position })
   }
 
-  async function exchange() {
-    await syncMarks(state, 'bookmarks')
-    setBookmarks(activeItems(state.key + ':bookmarks'))
-  }
-
   async function manual() {
     setSyncMessage('')
     window.dispatchEvent(new Event('reader-time-flush'))
     await sync()
     try {
-      await exchange()
+      await syncMarks(state, 'bookmarks')
+      setBookmarks(activeItems(bookmarkKey))
       await syncTime(state)
     } catch (e) { setSyncMessage('Extra data could not sync. ' + e.message) }
   }
 
   function edit(item) {
     try {
-      const key = state.key + ':bookmarks'
-      editMark(key, item)
-      setBookmarks(activeItems(key))
+      editMark(bookmarkKey, item)
+      setBookmarks(activeItems(bookmarkKey))
     } catch { warn('Could not save. Check available storage.') }
   }
 

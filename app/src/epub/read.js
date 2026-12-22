@@ -71,7 +71,8 @@ async function contents(zip, opf, items, chapters) {
 }
 
 // Parse in an inert document. Match selectors against the XHTML, never the app.
-const properties = /^(font-(style|weight|size|variant(-[\w-]+)?|feature-settings|kerning)|text-(transform|decoration(-line)?|indent)|letter-spacing|vertical-align|margin(-[\w-]+)?|padding(-[\w-]+)?|background-color|border(-(top|bottom|left|right))?(-(color|style|width|radius))?|float|clear|white-space|list-style-type|(page-)?break-(before|after|inside)|display|(-webkit-)?initial-letter)$/
+// No background-color: the reader's text color follows the theme, and a publisher background would not.
+const properties = /^(font-(style|weight|size|variant(-[\w-]+)?|feature-settings|kerning)|text-(transform|decoration(-line)?|indent)|letter-spacing|vertical-align|margin(-[\w-]+)?|padding(-[\w-]+)?|border(-(top|bottom|left|right))?(-(color|style|width|radius))?|float|clear|white-space|list-style-type|(page-)?break-(before|after|inside)|display|(-webkit-)?initial-letter)$/
 
 let styleId = 0
 
@@ -158,8 +159,6 @@ async function styles(zip, doc, source, prefs, fonts, copies) {
         if (!/^(::first-letter|span|img|image|b|strong|em|i)$/.test(tag)) continue
       } else if (!properties.test(prop)) continue
       if (/url|var\(|attr\(|image|\\/i.test(value)) continue
-      // Reader text color changes with the theme; publisher backgrounds cannot safely follow it.
-      if (prop === 'background-color') continue
       if (prop === 'margin-left' && tag === 'li' && value.startsWith('-')) continue
       if (prop === 'display' && !/^(none|block|inline|inline-block)$/.test(value)) continue
       if (prop.includes('break') && /^(always|page|left|right|recto|verso)$/.test(value)) {

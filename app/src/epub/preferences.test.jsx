@@ -11,60 +11,56 @@ vi.mock('../fonts/saved.js', () => ({
 
 afterEach(() => { cleanup(); localStorage.clear(); delete navigator.maxTouchPoints; vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
+const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)'
+const IPAD = 'Mozilla/5.0 (iPad; CPU OS 26_0 like Mac OS X)'
+const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X)'
+// tauri: the native app rather than a browser.
+function device(userAgent, tauri = false) {
+  if (tauri) vi.stubGlobal('__TAURI_INTERNALS__', {})
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent)
+}
+const show = (props = {}) => render(<Preferences more prefs={preferences()} fonts={[]} change={() => {}} {...props} />)
+const orientations = () => [...screen.getByLabelText('Orientation').options].map(option => option.value)
+
 it('hides inverted portrait on iPhone and ignores a previously saved choice', () => {
-  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)')
+  device(IPHONE)
   localStorage.setItem(preferenceKey, JSON.stringify({ orientation: 'Inverted portrait' }))
-  const prefs = preferences()
-  expect(prefs.orientation).toBe('Device')
-  render(<Preferences more prefs={prefs} fonts={[]} change={() => {}} />)
-  expect([...screen.getByLabelText('Orientation').options].map(option => option.value)).not.toContain('Inverted portrait')
+  expect(preferences().orientation).toBe('Device')
+  show()
+  expect(orientations()).not.toContain('Inverted portrait')
 })
 
 it('keeps inverted portrait available on iPad', () => {
-  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPad; CPU OS 26_0 like Mac OS X)')
-  render(<Preferences more prefs={preferences()} fonts={[]} change={() => {}} />)
-  expect([...screen.getByLabelText('Orientation').options].map(option => option.value)).toContain('Inverted portrait')
+  device(IPAD)
+  show()
+  expect(orientations()).toContain('Inverted portrait')
 })
 
 it('locks the native macOS reader to Device and hides Orientation', () => {
-  vi.stubGlobal('__TAURI_INTERNALS__', {})
-  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X)')
+  device(MAC, true)
   localStorage.setItem(preferenceKey, JSON.stringify({ orientation: 'Landscape' }))
-  const prefs = preferences()
-  expect(prefs.orientation).toBe('Device')
-  render(<Preferences more prefs={prefs} fonts={[]} change={() => {}} />)
+  expect(preferences().orientation).toBe('Device')
+  show()
   expect(screen.queryByLabelText('Orientation')).toBeNull()
 })
 
 it('keeps Orientation on an iPad with a desktop-style user agent', () => {
-  vi.stubGlobal('__TAURI_INTERNALS__', {})
-  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X)')
+  device(MAC, true)
   Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 5 })
-  render(<Preferences more prefs={preferences()} fonts={[]} change={() => {}} />)
+  show()
   expect(screen.getByLabelText('Orientation')).toBeTruthy()
 })
 
-it('offers two-page landscape reading on iPad and native Mac, but not iPhone', () => {
-  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPad; CPU OS 26_0 like Mac OS X)')
-  render(<Preferences more prefs={preferences()} fonts={[]} change={() => {}} />)
-  expect(screen.getByRole('switch', { name: 'Two pages in landscape' }).getAttribute('aria-checked')).toBe('false')
-  cleanup()
-
-  vi.stubGlobal('__TAURI_INTERNALS__', {})
-  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X)')
-  render(<Preferences more prefs={preferences()} fonts={[]} change={() => {}} />)
-  expect(screen.getByRole('switch', { name: 'Two pages in landscape' })).toBeTruthy()
-  cleanup()
-
-  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)')
-  render(<Preferences more prefs={preferences()} fonts={[]} change={() => {}} />)
-  expect(screen.queryByRole('switch', { name: 'Two pages in landscape' })).toBeNull()
-})
-
-it('offers two pages on Duo while closed, switched off', () => {
-  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X)')
-  render(<Preferences more prefs={preferences()} fonts={[]} change={() => {}} duo />)
-  expect(screen.getByRole('switch', { name: 'Two pages in landscape' }).getAttribute('aria-checked')).toBe('false')
+// Off by default where offered; null where it is not.
+it.each([
+  ['iPad', IPAD, false, false, 'false'],
+  ['the native Mac app', MAC, true, false, 'false'],
+  ['a closed Duo', 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X)', false, true, 'false'],
+  ['iPhone', IPHONE, false, false, null],
+])('two-page landscape switch on %s', (_, userAgent, tauri, duo, checked) => {
+  device(userAgent, tauri)
+  show({ duo })
+  expect(screen.queryByRole('switch', { name: 'Two pages in landscape' })?.getAttribute('aria-checked') ?? null).toBe(checked)
 })
 
 it('sets size, font and page layout, with the rest under More options', () => {

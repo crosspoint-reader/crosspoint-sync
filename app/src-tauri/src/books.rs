@@ -64,12 +64,10 @@ fn read_index(dir: &PathBuf) -> HashMap<String, BookMeta> {
 // Downloads and kept files run as async commands at the same time; one change at a time keeps every entry.
 static INDEX_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-fn update_index(dir: &PathBuf, change: impl FnOnce(&mut HashMap<String, BookMeta>) -> bool) -> Res<()> {
+fn update_index(dir: &PathBuf, change: impl FnOnce(&mut HashMap<String, BookMeta>)) -> Res<()> {
   let _lock = INDEX_LOCK.lock().unwrap_or_else(|e| e.into_inner());
   let mut index = read_index(dir);
-  if !change(&mut index) {
-    return Ok(());
-  }
+  change(&mut index);
   fs::write(dir.join(INDEX), serde_json::to_vec_pretty(&index).map_err(err)?).map_err(err)
 }
 
@@ -129,10 +127,7 @@ pub async fn download_book(
   let dir = books_dir(&app)?;
   let name = unique_name(&dir, &name);
   fs::write(dir.join(&name), &bytes).map_err(err)?;
-  update_index(&dir, |index| {
-    index.insert(name.clone(), meta.clone());
-    true
-  })?;
+  update_index(&dir, |index| { index.insert(name.clone(), meta.clone()); })?;
   Ok(Download { name, size: bytes.len() as u64, added_ms: now_ms(), meta: Some(meta) })
 }
 
@@ -163,7 +158,7 @@ pub fn delete_download(app: AppHandle, name: String) -> Res<()> {
   let dir = books_dir(&app)?;
   let name = safe_name(&name)?;
   fs::remove_file(dir.join(&name)).map_err(err)?;
-  update_index(&dir, |index| index.remove(&name).is_some())?;
+  update_index(&dir, |index| { index.remove(&name); })?;
   Ok(())
 }
 
@@ -222,9 +217,8 @@ pub(crate) fn body_bytes(request: &Request<'_>) -> Res<Vec<u8>> {
 /// Body = raw bytes; x-name header = file name. Reopening the same file keeps one copy.
 #[tauri::command]
 pub async fn keep_book(app: AppHandle, request: Request<'_>) -> Res<String> {
-  let name = request.headers().get("x-name").and_then(|v| v.to_str().ok()).and_then(urlencoding_decode).ok_or("missing x-name")?;
-  let name = safe_name(&name)?;
   let header = |key: &str| request.headers().get(key).and_then(|v| v.to_str().ok()).and_then(urlencoding_decode).filter(|v| !v.is_empty());
+  let name = safe_name(&header("x-name").ok_or("missing x-name")?)?;
   let bytes = body_bytes(&request)?;
   let dir = books_dir(&app)?;
   let name = if fs::metadata(dir.join(&name)).is_ok_and(|m| m.len() == bytes.len() as u64) {
@@ -236,10 +230,7 @@ pub async fn keep_book(app: AppHandle, request: Request<'_>) -> Res<String> {
   };
   // x-title / x-author / x-document: the library book this file belongs to, so it is found again by them.
   if let Some(title) = header("x-title") {
-    update_index(&dir, |index| {
-      remember_book(index, &name, title, header("x-author"), header("x-document"));
-      true
-    })?;
+    update_index(&dir, |index| remember_book(index, &name, title, header("x-author"), header("x-document")))?;
   }
   Ok(name)
 }

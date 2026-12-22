@@ -70,6 +70,11 @@ it('starts a new minute when a refresh comes in after it gave up', async () => {
   expect(api.activity.mock.calls.length).toBeGreaterThan(stopped + 1)
 })
 
+// The reader saved a place for this account.
+const saved = detail => act(async () => {
+  window.dispatchEvent(new CustomEvent('crosspoint-position-saved', { detail: { server: 'https://sync.test', username: 'reader', document: 'novel', ...detail } }))
+})
+
 it('updates a saved EPUB place without fetching the whole library again', async () => {
   location.hash = '#/library'
   api.activity.mockResolvedValue(pending(0))
@@ -77,12 +82,7 @@ it('updates a saved EPUB place without fetching the whole library again', async 
   render(<App />)
   await act(async () => {})
   expect(screen.getByTestId('books').textContent).toBe('novel:0.2')
-  await act(async () => {
-    window.dispatchEvent(new CustomEvent('crosspoint-position-saved', { detail: {
-      server: 'https://sync.test', username: 'reader', document: 'novel',
-      progress: 'new', percentage: 0.3, timestamp: 11,
-    } }))
-  })
+  await saved({ progress: 'new', percentage: 0.3, timestamp: 11 })
   expect(api.books).toHaveBeenCalledTimes(1)
   expect(screen.getByTestId('books').textContent).toBe('novel:0.3')
 })
@@ -94,16 +94,8 @@ it('refreshes server-derived status when a reading book reaches its end', async 
     .mockResolvedValueOnce([{ document: 'novel', status: 'finished', percentage: 1 }])
   render(<App />)
   await act(async () => {})
-  await act(async () => {
-    window.dispatchEvent(new CustomEvent('crosspoint-position-saved', { detail: {
-      server: 'https://sync.test', username: 'reader', document: 'novel', progress: 'near end', percentage: 0.97, timestamp: 11,
-    } }))
-  })
+  await saved({ progress: 'near end', percentage: 0.97, timestamp: 11 })
   expect(api.books).toHaveBeenCalledTimes(1)
-  await act(async () => {
-    window.dispatchEvent(new CustomEvent('crosspoint-position-saved', { detail: {
-      server: 'https://sync.test', username: 'reader', document: 'novel', progress: 'end', percentage: 0.99, timestamp: 12,
-    } }))
-  })
+  await saved({ progress: 'end', percentage: 0.99, timestamp: 12 })
   expect(api.books).toHaveBeenCalledTimes(2)
 })

@@ -17,14 +17,10 @@ export async function bookmarkId(xpath) {
   return [...new Uint8Array(digest, 0, 8)].map(b => b.toString(16).padStart(2, '0')).join('')
 }
 
-export function sourceOffset(chapter, node, offset) {
-  const entry = chapter.nodes.find(n => n.node === node)
-  return entry && entry.visible + Array.from(node.data.slice(0, offset)).length
-}
-
 export function bookmarkSummary(chapter, place) {
   const point = locate(chapter, place.progress)
-  return point ? { summary: point.node.data.slice(point.offset, point.offset + 140), vo: sourceOffset(chapter, point.node, point.offset) } : {}
+  const entry = point && chapter.nodes.find(n => n.node === point.node)
+  return point ? { summary: point.node.data.slice(point.offset, point.offset + 140), vo: entry && entry.visible + Array.from(point.node.data.slice(0, point.offset)).length } : {}
 }
 
 export async function syncMarks(state, kind) {

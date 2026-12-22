@@ -454,20 +454,9 @@ it('keeps the open book\'s position read when another book\'s place is saved mea
   await expect(read).resolves.toEqual({ devices: [] })
 })
 
-it('clears cached responses but keeps reader work on a server whose address contains /reader/', async () => {
-  const s = session('reader-path', 'https://host.test/reader')
-  const cachedProgress = `${prefix(s)}${progress}`
-  const reader = `${prefix(s)}/reader/book`
-  localStorage.setItem(cachedProgress, JSON.stringify({ items: [] }))
-  localStorage.setItem(reader, JSON.stringify({ progress: '/chapter/p[3]', pending: true }))
-  fetchMock.mockResolvedValueOnce(response({ books: 0 }))
-  await api.importHistory(s, new File(['database'], 'history.sqlite'), 'UTC', {})
-  expect(localStorage.getItem(cachedProgress)).toBeNull()
-  expect(localStorage.getItem(reader)).not.toBeNull()
-})
-
 it('keeps unsynced reader work when history import clears cached responses', async () => {
-  const s = session('history-reader')
+  // A server address containing /reader/ must not make its cached responses look like reader work.
+  const s = session('history-reader', 'https://host.test/reader')
   const reader = `${prefix(s)}/reader/book`
   const place = JSON.stringify({ progress: '/chapter/p[3]', percentage: .4, pending: true })
   localStorage.setItem(reader, place)

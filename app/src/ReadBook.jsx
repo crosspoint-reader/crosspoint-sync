@@ -78,17 +78,15 @@ export async function localEpubs() {
 export function useLocalEpub(book, again = 0, books) {
   const [file, setFile] = useState()
   // A saved position replaces the book object; look again only when the book itself changes.
-  const id = book ? [book.document, book.filename, book.title, book.author].join('\n') : ''
+  const id = book ? libraryMatchKey([book]) : ''
   const libraryId = libraryMatchKey(books)
-  const latest = useRef(book)
-  latest.current = book
-  const latestBooks = useRef(books)
-  latestBooks.current = books
+  const latest = useRef()
+  latest.current = [book, books]
   useEffect(() => setFile(undefined), [id])
   useEffect(() => {
     if (!id) return
     let live = true
-    localEpubs().then(find => { if (live) setFile(find(latest.current, latestBooks.current)) })
+    localEpubs().then(find => { if (live) setFile(find(...latest.current)) })
     return () => { live = false }
   }, [id, libraryId, again])
   return file

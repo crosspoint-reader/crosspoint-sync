@@ -122,7 +122,6 @@ export async function copyText(text, title) {
   else notify({ error: true, title: "Couldn't copy", detail: 'Select the text and copy it instead.' })
 }
 
-/** A new recovery token, shown until the user confirms they saved it. */
 // A top-bar dropdown under its button; the backdrop closes it. Each entry: { id, title, Icon, run, badge?, destructive? }.
 export function MenuList({ entries, onClose, width = 'w-64' }) {
   return (
@@ -149,6 +148,7 @@ export function MenuList({ entries, onClose, width = 'w-64' }) {
   )
 }
 
+/** A new recovery token, shown until the user confirms they saved it. */
 export function SaveRecoveryToken({ token, onDone }) {
   const [saved, setSaved] = useState(false)
   // Shown in the dialog: the sign-in screen has no toasts.

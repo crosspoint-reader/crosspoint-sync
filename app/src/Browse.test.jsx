@@ -153,18 +153,23 @@ it('resends the same shelf file after leaving and reopening the book', async () 
   expect(sendBook.mock.calls.map(([name]) => name)).toEqual(['Book.acsm', 'Book.acsm'])
 })
 
+// Search the catalog for one OPDS entry and open its page.
+async function openItem(item, name = /Book Author/) {
+  loadCatalogs.mockReturnValue(catalogs)
+  search.mockResolvedValue(feed([item]))
+  const view = render(<Browse parts={['browse', 'a', 's', 'books']} />)
+  fireEvent.click(await screen.findByRole('button', { name }))
+  view.rerender(<Browse parts={['browse', 'a', 'b', item.id]} />)
+}
+
 it('downloads from OPDS without claiming to send when book sync is enabled', async () => {
   const item = { ...entry('Book'), categories: [], acquisitions: [{ href: '/book.epub', mime: 'application/epub+zip' }] }
   localStorage.setItem('crosspoint-device', JSON.stringify({ syncBooks: true, host: 'reader.local', folder: '/' }))
-  loadCatalogs.mockReturnValue(catalogs)
-  search.mockResolvedValue(feed([item]))
   downloads.mockResolvedValue([])
   let finish
   download.mockReturnValue(new Promise(resolve => { finish = resolve }))
 
-  const view = render(<Browse parts={['browse', 'a', 's', 'books']} />)
-  fireEvent.click(await screen.findByRole('button', { name: /Book Author/ }))
-  view.rerender(<Browse parts={['browse', 'a', 'b', item.id]} />)
+  await openItem(item)
   fireEvent.click(screen.getByRole('button', { name: 'Download' }))
   expect(screen.getByText('Downloading…')).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Send to CrossPoint' }).querySelector('svg.lucide-send')).toBeTruthy()
@@ -180,15 +185,11 @@ it('reads an OPDS EPUB here by downloading the chosen format', async () => {
     { href: '/book.epub', mime: 'application/epub+zip', title: 'EPUB (no images)' },
     { href: '/book3.epub', mime: 'application/epub+zip', title: 'EPUB3' },
   ] }
-  loadCatalogs.mockReturnValue(catalogs)
-  search.mockResolvedValue(feed([item]))
   downloads.mockResolvedValue([])
   localEpubs.mockResolvedValue(() => null)
   download.mockResolvedValue({ name: 'Book3.epub' })
 
-  const view = render(<Browse parts={['browse', 'a', 's', 'books']} />)
-  fireEvent.click(await screen.findByRole('button', { name: /Book Author/ }))
-  view.rerender(<Browse parts={['browse', 'a', 'b', item.id]} />)
+  await openItem(item)
   fireEvent.change(screen.getByRole('combobox', { name: 'Format' }), { target: { value: '/book3.epub' } })
   fireEvent.click(screen.getByRole('button', { name: 'Read' }))
   expect(await screen.findByText('Reading Book3.epub')).toBeTruthy()
@@ -198,13 +199,9 @@ it('reads an OPDS EPUB here by downloading the chosen format', async () => {
 
 it('looks a multi-author book up by the author its download is saved under', async () => {
   const item = { ...entry('Book'), authors: ['Doe, Jane', 'Roe, Rich'], categories: [], acquisitions: [{ href: '/book.epub', mime: 'application/epub+zip' }] }
-  loadCatalogs.mockReturnValue(catalogs)
-  search.mockResolvedValue(feed([item]))
   const find = vi.fn(() => ({ name: 'Book.epub' }))
   localEpubs.mockResolvedValue(find)
-  const view = render(<Browse parts={['browse', 'a', 's', 'books']} />)
-  fireEvent.click(await screen.findByRole('button', { name: /Book Jane Doe/ }))
-  view.rerender(<Browse parts={['browse', 'a', 'b', item.id]} />)
+  await openItem(item, /Book Jane Doe/)
   fireEvent.click(screen.getByRole('button', { name: 'Read' }))
   expect(await screen.findByText('Reading Book.epub')).toBeTruthy()
   expect(find).toHaveBeenCalledWith({ title: 'Book', author: 'Jane Doe' })
@@ -213,11 +210,7 @@ it('looks a multi-author book up by the author its download is saved under', asy
 
 it('offers Read only for EPUB formats', async () => {
   const item = { ...entry('Book'), categories: [], acquisitions: [{ href: '/book.txt', mime: 'text/plain' }] }
-  loadCatalogs.mockReturnValue(catalogs)
-  search.mockResolvedValue(feed([item]))
-  const view = render(<Browse parts={['browse', 'a', 's', 'books']} />)
-  fireEvent.click(await screen.findByRole('button', { name: /Book Author/ }))
-  view.rerender(<Browse parts={['browse', 'a', 'b', item.id]} />)
+  await openItem(item)
   expect(screen.getByRole('button', { name: 'Download' })).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Read' })).toBeNull()
 })
