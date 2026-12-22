@@ -211,10 +211,7 @@ function Pages({ book, close }) {
     if (Math.abs(metrics(box).offset - offset) > 1) return updatePage(true)
     const next = index + direction
     if (next >= 0 && next < total) go({ index: next, backward: direction < 0 }, false)
-    else if (next === total && current.current) {
-      save({ progress: page.progress, percentage: 1 })
-      setPrefs(p => ({ ...p, auto: 0 }))
-    }
+    else if (next === total && current.current) save({ progress: page.progress, percentage: 1 })
   }
 
   function back() {
@@ -263,8 +260,7 @@ function Pages({ book, close }) {
   }
 
   function change(next) {
-    const { auto, ...saved } = next
-    localStorage.setItem(preferenceKey, JSON.stringify(saved))
+    localStorage.setItem(preferenceKey, JSON.stringify(next))
     setPrefs(next)
     setTarget({ index, position: place.current || target.position })
   }

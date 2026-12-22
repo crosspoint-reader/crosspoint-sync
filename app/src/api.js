@@ -835,11 +835,9 @@ export const api = {
       if (place?.timestamp) {
         try { localStorage.setItem(root, JSON.stringify({ ...place, pending: true, removed: true })) } catch { /* Keep the place even if storage is full. */ }
       }
-      for (const kind of ['bookmarks', 'clippings']) {
-        const key = root + ':' + kind
-        const items = read(key)
-        if (!Array.isArray(items) || !items.length) continue
-        try { localStorage.setItem(key, JSON.stringify(items.map(item => ({ ...item, pending: true })))) } catch { /* Keep the marks. */ }
+      const marks = read(root + ':bookmarks')
+      if (Array.isArray(marks) && marks.length) {
+        try { localStorage.setItem(root + ':bookmarks', JSON.stringify(marks.map(item => ({ ...item, pending: true })))) } catch { /* Keep the marks. */ }
       }
       await syncShortcutsCache(s)?.catch(() => {})
     }
@@ -865,7 +863,7 @@ export const api = {
     if (version === sessionVersion) {
       readingVersion++
       invalidateClippingCaches(s, [document, into])
-      for (const suffix of [':bookmarks', ':clippings', ':time']) {
+      for (const suffix of [':bookmarks', ':time']) {
         if (suffix === ':time' && !stats) continue
         const items = read(source + suffix)
         if (!items?.length) continue
