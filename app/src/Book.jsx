@@ -7,7 +7,7 @@ import { isPace, moodEmoji } from './moods.js'
 import ShareSheet from './ShareSheet.jsx'
 import ClippingNoteEditor, { AddNote, SavedNote } from './ClippingNoteEditor.jsx'
 import { useNativeBack, useNativeButton } from './tabbar.js'
-import { LibraryReader, catalogSearchHref } from './ReadBook.jsx'
+import { OpdsSearch, TopRead, catalogSearchHref, useLocalEpub } from './ReadBook.jsx'
 import SpotifyCard from './SpotifyCard.jsx'
 import AbsCard from './AbsCard.jsx'
 import { Picker } from './Settings.jsx'
@@ -1204,6 +1204,7 @@ export default function Book({ session, book, books, activity, back = { href: '#
   const [naming, setNaming] = useState(false)
   const synced = () => { setRevision((n) => n + 1); onChange() }
   useNativeBack(back.href)
+  const epub = useLocalEpub(isApp ? book : null)
   if (!book) return <p className="py-16 text-center text-sm text-stone-500">Book not found.</p>
   const title = book.title || book.filename || 'Untitled book'
   return (
@@ -1215,7 +1216,10 @@ export default function Book({ session, book, books, activity, back = { href: '#
         >
           <ArrowLeft className="size-6" strokeWidth={2} /> {back.label}
         </a>
-        <BookMenu key={book.document} session={session} book={book} books={books} activity={activity} onChange={synced} />
+        <div className="ml-auto flex items-center">
+          {epub && <TopRead key={book.document} session={session} file={epub} />}
+          <BookMenu key={book.document} session={session} book={book} books={books} activity={activity} onChange={synced} />
+        </div>
       </div>
       {/* One column at every size: the book up top, its cards two-up on wide screens, clippings below. */}
       <div className="md:mt-4">
@@ -1228,7 +1232,7 @@ export default function Book({ session, book, books, activity, back = { href: '#
                 {title}
               </h1>
               <p className="mt-1 text-sm text-stone-500">{book.author}</p>
-              {isApp && <LibraryReader key={book.document} session={session} book={book} />}
+              {epub === null && <OpdsSearch book={book} />}
               {untitled(book) && (
                 <div className="mt-2">
                   <p className="text-xs text-stone-500">

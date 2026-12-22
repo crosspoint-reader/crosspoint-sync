@@ -3,6 +3,7 @@ import { BookOpen, ChevronRight, Search } from 'lucide-react'
 import { filesOnly, notify } from './ui.jsx'
 import { downloads, keepBook } from './catalogs.js'
 import { listImports } from './importQueue.js'
+import { useNativeButton } from './tabbar.js'
 
 const Reader = lazy(() => import('./epub/Reader.jsx'))
 export const catalogSearchHref = title => `#/browse/search/${encodeURIComponent(title)}`
@@ -52,15 +53,34 @@ export async function localEpubs() {
   }
 }
 
-export function LibraryReader({ session, book }) {
+// The book's EPUB on this phone: undefined while looking (or without a book), null when there is none.
+export function useLocalEpub(book) {
   const [file, setFile] = useState()
   useEffect(() => {
+    setFile(undefined)
+    if (!book) return
     let live = true
     localEpubs().then(find => { if (live) setFile(find(book)) })
     return () => { live = false }
   }, [book])
-  if (file === undefined) return null
-  if (file) return <ReadBook session={session} file={file} />
+  return file
+}
+
+// The book page's Read button, in the top bar beside the menu (a system button on iOS).
+export function TopRead({ session, file }) {
+  const [open, setOpen] = useState(null)
+  useNativeButton('read', { sfSymbol: 'book', anchor: 'topTrailing', label: 'Read' }, () => setOpen(file))
+  return <>
+    <button type="button" aria-label={`Read ${file.name}`} onClick={() => setOpen(file)} className="native-hide inline-flex h-11 items-center gap-1.5 rounded-full px-3 text-base font-semibold text-brand-600 transition active:bg-stone-200/70 md:hover:bg-stone-100">
+      <BookOpen className="size-5" /> Read
+    </button>
+    {open && <Suspense fallback={<span role="status">Opening…</span>}>
+      <Reader session={session} file={open} onClose={() => setOpen(null)} />
+    </Suspense>}
+  </>
+}
+
+export function OpdsSearch({ book }) {
   const title = book.title || book.filename?.replace(/\.epub$/i, '')
   return title && <a href={catalogSearchHref(title)} className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-brand-600">
     <Search className="size-4" /> Search in OPDS
