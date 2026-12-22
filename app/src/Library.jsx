@@ -225,7 +225,6 @@ export default function Library({ session, books, summary, activity, tab: initia
       </div>
 
       {CARD_TABS.includes(tab) && shown.map((book) => <ReadingCard key={book.document} session={session} book={book} epub={findEpub?.(book)} />)}
-      {tab === 'reading' && isApp && shown.length > 0 && <OpenEpub session={session} />}
 
       <div className="mt-4">
         {!CARD_TABS.includes(tab) && shown.length > 0 && (
@@ -236,7 +235,7 @@ export default function Library({ session, books, summary, activity, tab: initia
           </div>
         )}
         {shown.length === 0 && <LibraryEmpty tab={tab} hasBooks={books.length > 0} />}
-        {tab === 'reading' && isApp && shown.length === 0 && <OpenEpub session={session} />}
+        {tab === 'reading' && isApp && <OpenEpub session={session} />}
       </div>
 
     </div>

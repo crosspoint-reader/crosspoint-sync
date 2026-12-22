@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen } from '@testing-library/react'
 
 vi.mock('./api.js', () => ({ isApp: true, api: { cover: vi.fn(() => new Promise(() => {})), setRating: vi.fn() } }))
 vi.mock('./catalogs.js', async (original) => ({ ...await original(), downloads: vi.fn(), keepBook: vi.fn() }))
@@ -44,4 +44,14 @@ it('lists the EPUBs on this phone again only when the set of books changes', asy
   view.rerender(<Library session={{}} books={[{ ...here, percentage: 0.7 }, away]} activity={{ books: [] }} />)
   await screen.findByRole('button', { name: 'Read Middlemarch.epub' })
   expect(downloads).toHaveBeenCalledTimes(1)
+})
+
+it('keeps the EPUB opener mounted when the first reading book appears', async () => {
+  downloads.mockResolvedValue([])
+  listImports.mockResolvedValue([])
+  const view = render(<Library session={{}} books={[]} activity={{ books: [] }} />)
+  const input = screen.getByLabelText('Choose an EPUB')
+  view.rerender(<Library session={{}} books={[here]} activity={{ books: [] }} />)
+  await act(async () => {})
+  expect(screen.getByLabelText('Choose an EPUB')).toBe(input)
 })
