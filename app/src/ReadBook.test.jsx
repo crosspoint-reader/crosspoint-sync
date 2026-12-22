@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
+import { useState } from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 
 vi.mock('./catalogs.js', async (original) => ({ ...await original(), downloads: vi.fn(), keepBook: vi.fn() }))
@@ -61,6 +62,25 @@ it('keeps an EPUB added from Files and looks again', async () => {
   expect(keepBook).toHaveBeenCalledWith(file, { title: 'Middlemarch', author: 'George Eliot' })
   expect(file.document).toBe('book-id')
   await vi.waitFor(() => expect(onAdded).toHaveBeenCalled())
+})
+
+it('finds a book without an author again after adding it from Files', async () => {
+  const untitled = { document: 'no-author', title: 'Anonymous Tales' }
+  downloads.mockResolvedValue([])
+  listImports.mockResolvedValue([])
+  keepBook.mockImplementation(async (file, meta) => {
+    downloads.mockResolvedValue([{ name: file.name, meta }])
+    return file.name
+  })
+  function Page() {
+    const [again, setAgain] = useState(0)
+    const epub = useLocalEpub(untitled, again)
+    return epub !== undefined && <TopRead session={{}} book={untitled} file={epub} onAdded={() => setAgain(a => a + 1)} />
+  }
+  render(<Page />)
+  await screen.findByRole('button', { name: 'Get this book' })
+  fireEvent.change(screen.getByLabelText("Choose this book's EPUB"), { target: { files: [new File(['epub'], 'tales-1923.epub')] } })
+  expect(await screen.findByRole('button', { name: 'Read tales-1923.epub' })).toBeTruthy()
 })
 
 it('puts Read in the top bar when the library book has a local EPUB', async () => {

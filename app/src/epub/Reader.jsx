@@ -53,6 +53,8 @@ function Pages({ book, close }) {
   const duoPage = useRef(null)
   const lastOffset = useRef(0)
   const lastSize = useRef(0)
+  const scrolling = useRef(0)
+  useEffect(() => () => clearTimeout(scrolling.current), [])
   const lastDuoPages = useRef(false)
   const history = useRef([])
   const touch = useRef(null)
@@ -63,6 +65,13 @@ function Pages({ book, close }) {
   const touchTurns = !android || prefs.touch
   const [panel, setPanel] = useState('')
   const [menu, setMenu] = useState(false)
+  // Focus returns to the tools button when its menu or a sheet opened from it closes.
+  const toolsButton = useRef(null)
+  const wasOpen = useRef(false)
+  useEffect(() => {
+    if (wasOpen.current && !menu && !panel && document.activeElement === document.body) toolsButton.current?.focus({ preventScroll: true })
+    wasOpen.current = menu || !!panel
+  }, [menu, panel])
   const [syncing, setSyncing] = useState(false)
   const [controls, setControls] = useState(true)
   const [error, warn] = useState('')
@@ -221,7 +230,7 @@ function Pages({ book, close }) {
       if (e.detail === 'back' || e.key === 'Escape') { e.preventDefault(); return back() }
       if (panel || e.target.closest?.('input,select,textarea')) return
       const side = prefs.keys.split(' / ')[e.detail === 'up' ? 0 : 1]
-      if (e.type === 'reader-key') turn(side === 'Next' ? 1 : -1, true)
+      if (e.type === 'reader-key') turn(side === 'Next' ? 1 : -1)
       else if (['ArrowLeft', 'PageUp', 'ArrowRight', 'PageDown'].includes(e.key)) {
         e.preventDefault()
         turn(e.key === 'ArrowLeft' || e.key === 'PageUp' ? -1 : 1, true)
@@ -315,12 +324,12 @@ function Pages({ book, close }) {
         <div className="native-hide reader-glass pointer-events-auto flex rounded-full">
           <button className={icon} aria-label={marked ? 'Remove bookmark' : 'Add bookmark'} disabled={loading || !current.current} onClick={bookmark}><Bookmark className="size-5" fill={marked ? 'currentColor' : 'none'} /></button>
           <button className={icon} aria-label="Appearance" onClick={() => { setMenu(false); setPanel('Appearance') }}><Type className="size-5" /></button>
-          <button className={icon} aria-label="Reading tools" aria-expanded={menu} onClick={() => setMenu(!menu)}><MoreHorizontal className="size-5" /></button>
+          <button ref={toolsButton} className={icon} aria-label="Reading tools" aria-expanded={menu} onClick={() => setMenu(!menu)}><MoreHorizontal className="size-5" /></button>
         </div>
       </div>}
       {controls && menu && <>
         <button type="button" aria-label="Close reading tools" className="absolute inset-0 z-20" onClick={() => setMenu(false)} />
-        <div aria-label="Reading tools" className="reader-glass absolute top-14 right-3 z-20 w-64 overflow-hidden rounded-[22px] py-1.5">
+        <div role="group" aria-label="Reading tools" className="reader-glass absolute top-14 right-3 z-20 w-64 overflow-hidden rounded-[22px] py-1.5">
           {tools.map(([name, Icon]) =>
             <button key={name} className={item} onClick={() => { setMenu(false); setPanel(name) }}><Icon className="size-5 shrink-0" />{name}</button>)}
           {state.session && <>
@@ -347,8 +356,14 @@ function Pages({ book, close }) {
       <div className="reader-page-holder flex min-h-0 flex-1" style={{ padding: prefs.margin, paddingTop: Math.max(prefs.margin, 66), paddingBottom: 4 }}>
         <article ref={view} tabIndex={0} aria-label="Book text" lang={book.language || undefined} style={typography(prefs)}
           onScroll={() => {
-            const { offset, size, extent } = metrics(view.current)
-            if (!loading && !conflict && current.current?.readable && size === lastSize.current && offset >= 0 && offset + size <= extent + 1 && offset !== lastOffset.current) updatePage(true)
+            const scrolled = () => {
+              const { offset, size, extent } = metrics(view.current)
+              if (!loading && !conflict && current.current?.readable && size === lastSize.current && offset >= 0 && offset + size <= extent + 1 && offset !== lastOffset.current) updatePage(true)
+            }
+            // Continuous scroll saves once the scrolling pauses, not on every frame.
+            clearTimeout(scrolling.current)
+            if (metrics(view.current).paged) scrolled()
+            else scrolling.current = setTimeout(scrolled, 200)
           }}
           onClick={tap}
           onTouchStart={e => {

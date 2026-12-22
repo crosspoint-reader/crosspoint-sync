@@ -62,8 +62,10 @@ export function visiblePlace(view, chapter, index, total, right = false) {
 
 export function restore(view, chapter, index, total, position, fragment, right = false) {
   const target = position?.progress && position.progress !== chapter.root && locate(chapter, position.progress)
-  const rect = fragment ? chapter.fragments.get(fragment)?.getClientRects()[0]
+  const found = fragment ? chapter.fragments.get(fragment)?.getClientRects()[0]
     : target ? textRect(target.node, target.offset) : chapter.illustrations.get(position?.progress)?.getClientRects()[0]
+  // Hidden text has an empty box; its percentage places it instead.
+  const rect = found?.width || found?.height ? found : null
   const { paged, size, extent, offset } = metrics(view)
   const box = view.getBoundingClientRect()
   const fraction = Math.max(0, Math.min(1, (position?.percentage || 0) * total - index))

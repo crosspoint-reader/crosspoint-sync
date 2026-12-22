@@ -1,12 +1,13 @@
 import SparkMD5 from 'spark-md5'
 import { api, readerKey, loadSession, cacheSavedPosition } from '../api.js'
 
-const normalize = value => value?.trim().normalize().toLowerCase()
+const normalize = value => value?.trim().normalize().toLowerCase() || ''
 export function matchBook(books, { name, title, author }) {
   const id = SparkMD5.hash(name)
   const exact = books.filter(b => b.filename === name || b.document === id)
   if (exact.length) return exact.length === 1 ? exact[0] : null
-  if (!title || !author) return null
+  // A book without an author matches only a file without one.
+  if (!normalize(title)) return null
   const matches = books.filter(b => normalize(b.title) === normalize(title) && normalize(b.author) === normalize(author))
   return matches.length === 1 ? matches[0] : null
 }

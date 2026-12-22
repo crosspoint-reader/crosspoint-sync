@@ -444,6 +444,28 @@ it('uploads history as multipart data and only clears cached data after a succes
   expect(localStorage.getItem(key)).toBeNull()
 })
 
+it('keeps the open book\'s position read when another book\'s place is saved meanwhile', async () => {
+  const s = session('reader-race')
+  let answer
+  fetchMock.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+  const read = api.readerPositions(s, 'open-book')
+  cacheSavedPosition(s, { document: 'other-book', progress: '/body/p[1]', percentage: .5 })
+  answer(response({ devices: [] }))
+  await expect(read).resolves.toEqual({ devices: [] })
+})
+
+it('clears cached responses but keeps reader work on a server whose address contains /reader/', async () => {
+  const s = session('reader-path', 'https://host.test/reader')
+  const cachedProgress = `${prefix(s)}${progress}`
+  const reader = `${prefix(s)}/reader/book`
+  localStorage.setItem(cachedProgress, JSON.stringify({ items: [] }))
+  localStorage.setItem(reader, JSON.stringify({ progress: '/chapter/p[3]', pending: true }))
+  fetchMock.mockResolvedValueOnce(response({ books: 0 }))
+  await api.importHistory(s, new File(['database'], 'history.sqlite'), 'UTC', {})
+  expect(localStorage.getItem(cachedProgress)).toBeNull()
+  expect(localStorage.getItem(reader)).not.toBeNull()
+})
+
 it('keeps unsynced reader work when history import clears cached responses', async () => {
   const s = session('history-reader')
   const reader = `${prefix(s)}/reader/book`

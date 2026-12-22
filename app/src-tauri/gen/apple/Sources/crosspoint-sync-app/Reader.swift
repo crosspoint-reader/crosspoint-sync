@@ -33,12 +33,13 @@ private func followReaderOrientations(_ controller: UIViewController) {
 @_cdecl("crosspoint_reader")
 public func readerDisplay(_ open: Bool, _ orientation: Int32) {
   func update() {
-    guard orientation >= 0,
-          let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive })
-    else { return }
+    guard orientation >= 0 else { return }
     // Index 0 is Device: no lock.
     let modes: [UIInterfaceOrientationMask] = [[], .portrait, .landscapeRight, .portraitUpsideDown, .landscapeLeft]
+    // Set even without an active scene, so a reader closed in the background unlocks the app.
     readerOrientations = open && (1...4).contains(orientation) ? modes[Int(orientation)] : nil
+    guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive })
+    else { return }
     if let root = scene.keyWindow?.rootViewController {
       followReaderOrientations(root)
       root.setNeedsUpdateOfSupportedInterfaceOrientations()

@@ -29,6 +29,9 @@ it('uses firmware filename hashes and only unambiguous library matches', () => {
   expect(matchBook([book], file)).toEqual(book)
   expect(matchBook([book, book], file)).toBeNull()
   expect(matchBook([{ ...book, author: 'Other' }], file)).toBeNull()
+  expect(matchBook([{ ...book, author: null }], { ...file, author: undefined })).toEqual({ ...book, author: null })
+  expect(matchBook([{ ...book, author: null }], file)).toBeNull()
+  expect(matchBook([{ ...book, title: '', author: null }], { name: 'x.epub' })).toBeNull()
   expect(readerKey({ ...session, username: 'other' }, document)).not.toBe(key)
 })
 

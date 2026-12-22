@@ -58,8 +58,23 @@ fn read_index(dir: &PathBuf) -> HashMap<String, BookMeta> {
   fs::read(dir.join(INDEX)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
-fn write_index(dir: &PathBuf, index: &HashMap<String, BookMeta>) -> Res<()> {
-  fs::write(dir.join(INDEX), serde_json::to_vec_pretty(index).map_err(err)?).map_err(err)
+// Downloads and kept files run as async commands at the same time; one change at a time keeps every entry.
+static INDEX_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn update_index(dir: &PathBuf, change: impl FnOnce(&mut HashMap<String, BookMeta>) -> bool) -> Res<()> {
+  let _lock = INDEX_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+  let mut index = read_index(dir);
+  if !change(&mut index) {
+    return Ok(());
+  }
+  fs::write(dir.join(INDEX), serde_json::to_vec_pretty(&index).map_err(err)?).map_err(err)
+}
+
+/// Name the library book a kept file belongs to, keeping its catalog cover and source.
+fn remember_book(index: &mut HashMap<String, BookMeta>, name: &str, title: String, author: Option<String>) {
+  let meta = index.entry(name.to_string()).or_default();
+  meta.title = title;
+  meta.author = author;
 }
 
 /// Keep a name inside the books folder (no separators or `..`).
@@ -110,9 +125,10 @@ pub async fn download_book(
   let dir = books_dir(&app)?;
   let name = unique_name(&dir, &name);
   fs::write(dir.join(&name), &bytes).map_err(err)?;
-  let mut index = read_index(&dir);
-  index.insert(name.clone(), meta.clone());
-  write_index(&dir, &index)?;
+  update_index(&dir, |index| {
+    index.insert(name.clone(), meta.clone());
+    true
+  })?;
   Ok(Download { name, size: bytes.len() as u64, added_ms: now_ms(), meta: Some(meta) })
 }
 
@@ -143,10 +159,7 @@ pub fn delete_download(app: AppHandle, name: String) -> Res<()> {
   let dir = books_dir(&app)?;
   let name = safe_name(&name)?;
   fs::remove_file(dir.join(&name)).map_err(err)?;
-  let mut index = read_index(&dir);
-  if index.remove(&name).is_some() {
-    write_index(&dir, &index)?;
-  }
+  update_index(&dir, |index| index.remove(&name).is_some())?;
   Ok(())
 }
 
@@ -219,9 +232,10 @@ pub async fn keep_book(app: AppHandle, request: Request<'_>) -> Res<String> {
   };
   // x-title / x-author: the library book this file belongs to, so it is found again by them.
   if let Some(title) = header("x-title") {
-    let mut index = read_index(&dir);
-    index.insert(name.clone(), BookMeta { title, author: header("x-author"), ..BookMeta::default() });
-    write_index(&dir, &index)?;
+    update_index(&dir, |index| {
+      remember_book(index, &name, title, header("x-author"));
+      true
+    })?;
   }
   Ok(name)
 }
@@ -477,6 +491,15 @@ mod tests {
         assert_eq!(upload_filename(input, &[], rename), expected);
       }
     }
+  }
+
+  #[test]
+  fn keeping_a_downloaded_file_again_keeps_its_cover_and_source() {
+    let mut index = HashMap::new();
+    index.insert("Dune.epub".to_string(), BookMeta { title: "Dune".into(), author: None, cover: Some("c".into()), source: Some("s".into()) });
+    remember_book(&mut index, "Dune.epub", "Dune".into(), Some("Frank Herbert".into()));
+    let meta = &index["Dune.epub"];
+    assert_eq!((meta.cover.as_deref(), meta.source.as_deref(), meta.author.as_deref()), (Some("c"), Some("s"), Some("Frank Herbert")));
   }
 
   #[test]

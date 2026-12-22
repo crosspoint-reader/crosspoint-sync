@@ -10,7 +10,7 @@ zip.file('OPS/content.opf', opf.replace('Test book', 'An exceptionally long book
 const cover = await zip.file('OPS/text/cover.xhtml').async('string')
 zip.file('OPS/text/cover.xhtml', cover.replace('</body>', '<img src="../images/cover.png"/></body>'))
 zip.file('OPS/text/page.xhtml', `<html xmlns="http://www.w3.org/1999/xhtml"><head><style>h1{font-variant:small-caps}</style></head>
-<body><h1>Chapter one</h1><p>Hello 🌊 world.</p>
+<body><h1>Chapter one</h1>${location.search === '?hidden' ? '<p style="display:none">Page 7</p>' : ''}<p>Hello 🌊 world.</p>
 <script>window.leaked = true</script><img src="https://invalid.example/secret" onerror="window.leaked = true"/>
 <a href="cover.xhtml#note">Note</a>${location.search === '?duo'
     ? Array.from({ length: 65 }, (_, i) => `<p>Passage ${i + 1}. Words to read. Here is the next sentence in a chapter long enough to read.</p>`).join('')

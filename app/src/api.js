@@ -107,7 +107,7 @@ function clearOffline(session, removeReader = false) {
   latestBookReads.clear()
   const prefix = session ? `${OFFLINE}${session.username}@${session.server}/` : OFFLINE_PREFIX
   for (const key of Object.keys(localStorage)) {
-    if (key.startsWith(prefix) && (removeReader || !key.includes('/reader/'))) localStorage.removeItem(key)
+    if (key.startsWith(prefix) && (removeReader || !/\/reader\/[^/]*$/.test(key))) localStorage.removeItem(key)
   }
 }
 
@@ -132,7 +132,8 @@ export function withServerCovers(session, data) {
 async function call(session, path, init = {}, keepOffline = true, { offlineFallback = true, timestampSaved = false, store = true, cachePath = path } = {}) {
   const version = sessionVersion
   const reading = readingVersion
-  const readingGet = (!init.method || init.method === 'GET') && (/^\/api\/v1\/(clippings|progress)([/?]|$)/.test(path) || /^\/api\/v1\/documents\/[^/]+\/cover$/.test(path))
+  // The reader's own reads (keepOffline false) are not library reads a saved position can outdate.
+  const readingGet = keepOffline && (!init.method || init.method === 'GET') && (/^\/api\/v1\/(clippings|progress)([/?]|$)/.test(path) || /^\/api\/v1\/documents\/[^/]+\/cover$/.test(path))
   const key = `${OFFLINE}${session.username}@${session.server}${cachePath}`
   const isGet = keepOffline && (!init.method || init.method === 'GET')
   let res

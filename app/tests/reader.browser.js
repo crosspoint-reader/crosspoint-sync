@@ -158,6 +158,25 @@ test('puts the current Duo passage on the right after opening in landscape', asy
   await context.close()
 })
 
+test('opens a place saved inside hidden text at its percentage', async ({ page }) => {
+  await page.goto('/tests/reader.html?hidden')
+  await page.getByRole('button', { name: 'Read Book.epub' }).click()
+  await openChapter(page)
+  const book = page.getByRole('article', { name: 'Book text' })
+  const { width, height } = await book.boundingBox()
+  await book.click({ position: { x: width - 10, y: height / 2 } })
+  await expect.poll(() => page.evaluate(() => Object.keys(localStorage).some(key => key.startsWith('crosspoint-guest-reader:')))).toBe(true)
+  const key = await page.evaluate(() => Object.keys(localStorage).find(key => key.startsWith('crosspoint-guest-reader:') && key.split(':').length === 2))
+  await page.evaluate(key => {
+    const place = JSON.parse(localStorage.getItem(key))
+    localStorage.setItem(key, JSON.stringify({ ...place, progress: '/body/DocFragment[2]/body/p[1]/text()[1].2', percentage: .75 }))
+  }, key)
+  await page.reload()
+  await page.getByRole('button', { name: 'Read Book.epub' }).click()
+  await expect(book.locator('h1')).toHaveCount(1)
+  await expect.poll(() => book.evaluate(el => el.scrollLeft / (el.scrollWidth - el.clientWidth))).toBeGreaterThan(.3)
+})
+
 test('shows two pages only in a wide landscape Mac window when enabled', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 1200, height: 800 }, userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X)' })
   const page = await context.newPage()
@@ -224,8 +243,11 @@ test('keeps Android side-button setting and page turns', async ({ page }) => {
   await book.click({ position: { x: width - 10, y: height / 2 } })
   await expect(book).toHaveJSProperty('scrollLeft', 0)
   const before = await book.evaluate(el => el.scrollLeft)
+  await expect(reader.getByRole('button', { name: 'Reading tools' })).toBeVisible()
   await page.evaluate(() => dispatchEvent(new CustomEvent('reader-key', { detail: 'up' })))
   await expect.poll(() => book.evaluate(el => el.scrollLeft)).toBeGreaterThan(before)
+  // A side-button turn hides the controls like a tap does.
+  await expect(reader.getByRole('button', { name: 'Reading tools' })).toHaveCount(0)
 })
 
 test('turns pages on macOS by tap and swipe despite an old disabled-touch preference', async ({ page }) => {
@@ -284,9 +306,17 @@ test('keeps reader tools reachable by keyboard and dismisses the open menu first
   const offset = await book.evaluate(el => el.scrollLeft)
   await page.keyboard.press('ArrowRight')
   expect(await book.evaluate(el => el.scrollLeft)).toBe(offset)
+  await reader.getByRole('group', { name: 'Reading tools' }).getByRole('button', { name: 'Contents' }).focus()
   await page.keyboard.press('Escape')
   await expect(reader).toBeVisible()
   await expect(reader.getByRole('button', { name: 'Close reading tools' })).toHaveCount(0)
+  const tools = reader.getByRole('button', { name: 'Reading tools' })
+  await expect(tools).toBeFocused()
+  // A sheet opened from the menu also gives focus back to the tools button.
+  await page.keyboard.press('Enter')
+  await reader.getByRole('group', { name: 'Reading tools' }).getByRole('button', { name: 'Bookmarks' }).press('Enter')
+  await page.keyboard.press('Escape')
+  await expect(tools).toBeFocused()
 })
 
 test('renders EPUB SVG illustrations and right-to-left chapter direction', async ({ page }) => {
@@ -372,7 +402,38 @@ test('reads a local EPUB, navigates, bookmarks and restores the same text after 
   await click('Close')
   await expect.poll(() => box.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
   expect(await place()).toEqual(saved)
+  // The saved passage sits at the top of the scrolled view.
+  const top = await box.evaluate((el, progress) => {
+    const match = progress.match(/\/p\[(\d+)\]\/text\(\)\[1\]\.(\d+)$/)
+    const node = el.querySelectorAll('p')[Number(match[1]) - 1].firstChild
+    const range = document.createRange()
+    range.setStart(node, Number(match[2]))
+    range.setEnd(node, Number(match[2]) + 1)
+    return range.getBoundingClientRect().top - el.getBoundingClientRect().top
+  }, saved.progress)
+  expect(Math.abs(top)).toBeLessThan(40)
   expect(errors).toEqual([])
+})
+
+test('saves a continuous-scroll place once scrolling pauses', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('crosspoint-reading-preferences', JSON.stringify({ continuous: true })))
+  await page.goto('/tests/reader.html')
+  await page.getByRole('button', { name: 'Read Book.epub' }).click()
+  await openChapter(page)
+  const book = page.getByRole('article', { name: 'Book text' })
+  await expect(book).not.toHaveClass(/paged/)
+  await page.evaluate(() => {
+    window.saves = 0
+    const set = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('crosspoint-guest-reader:')) window.saves++
+      return set.call(this, key, value)
+    }
+  })
+  for (let i = 0; i < 20; i++) await book.evaluate(el => { el.scrollTop += 40 })
+  await expect.poll(() => page.evaluate(() => window.saves)).toBeGreaterThan(0)
+  await page.waitForTimeout(400)
+  expect(await page.evaluate(() => window.saves)).toBeLessThan(3)
 })
 
 test('saves the first place of a book new to the library on opening', async ({ page }) => {
