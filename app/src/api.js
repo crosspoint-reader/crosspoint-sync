@@ -239,19 +239,30 @@ export function sortClippings(items) {
     const remaining = group.sort((a, b) =>
       (hasPage ? a.start_page - b.start_page : 0) ||
       (hasWord ? a.start_word - b.start_word : 0) || byCreation(a, b))
+    if (remaining.every((clip) => clip.start_offset != null && clip.para != null)) {
+      const byOffset = [...remaining].sort((a, b) => a.start_offset - b.start_offset || a.para - b.para)
+      if (byOffset.every((clip, index) => !index || clip.para >= byOffset[index - 1].para)) return byOffset
+    }
+    const paraAtOffset = new Map()
+    for (const clip of remaining) {
+      if (clip.start_offset != null && clip.para != null) {
+        paraAtOffset.set(clip.start_offset, Math.max(paraAtOffset.get(clip.start_offset) ?? -Infinity, clip.para))
+      }
+    }
+    const paragraph = (clip) => clip.para ?? paraAtOffset.get(clip.start_offset)
     const ordered = []
     while (remaining.length) {
       let minOffset = Infinity
       let minPara = Infinity
       for (const clip of remaining) {
         if (clip.start_offset != null) minOffset = Math.min(minOffset, clip.start_offset)
-        if (clip.para != null) minPara = Math.min(minPara, clip.para)
+        if (paragraph(clip) != null) minPara = Math.min(minPara, paragraph(clip))
       }
       // Page 0 is a placeholder for imported highlights, so known offsets and
       // paragraphs take precedence over page and word hints.
       let next = remaining.findIndex((clip) =>
         (clip.start_offset == null || clip.start_offset === minOffset) &&
-        (clip.para == null || clip.para === minPara))
+        (paragraph(clip) == null || paragraph(clip) === minPara))
       if (next < 0) next = remaining.findIndex((clip) => clip.start_offset === minOffset)
       ordered.push(remaining.splice(next, 1)[0])
     }

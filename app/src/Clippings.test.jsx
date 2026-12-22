@@ -462,6 +462,17 @@ it('keeps known paragraphs in order alongside imported offset clips', async () =
   expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Paragraph 1', 'Paragraph 2', 'Imported clip'])
 })
 
+it('places equal-offset imports after an earlier known paragraph', async () => {
+  api.allClippings.mockResolvedValue([
+    { id: 'imported', document: 'book', text: 'Imported clip', spine: 1, para: null, start_offset: 100, start_page: 0, created_at: 10 },
+    { id: 'legacy', document: 'book', text: 'Paragraph 1', spine: 1, para: 1, start_offset: null, start_page: 1, created_at: 20 },
+    { id: 'device', document: 'book', text: 'Paragraph 2', spine: 1, para: 2, start_offset: 100, start_page: 2, created_at: 30 },
+  ])
+  render(<Clippings session={session} books={books} />)
+  const section = (await screen.findByRole('heading', { name: 'Test book' })).closest('section')
+  expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Paragraph 1', 'Imported clip', 'Paragraph 2'])
+})
+
 it('keeps word order when legacy clips share a paragraph', async () => {
   api.allClippings.mockResolvedValue([
     { id: 'later', document: 'book', text: 'Word 22', spine: 1, para: 1, start_offset: null, start_page: 2, start_word: 22, created_at: 10 },
