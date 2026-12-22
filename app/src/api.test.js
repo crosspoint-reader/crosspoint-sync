@@ -460,6 +460,38 @@ it('keeps unsynced reader work when history import clears cached responses', asy
   expect(JSON.parse(localStorage.getItem(reader + ':time'))).toHaveLength(1)
 })
 
+it('keeps the phone reader place and marks for the next sync after removing a book', async () => {
+  const s = session('remove-reader')
+  const reader = `${prefix(s)}/reader/book`
+  const other = `${prefix(s)}/reader/other`
+  const place = { progress: '/chapter/p[3]', percentage: .4, timestamp: 12 }
+  localStorage.setItem(reader, JSON.stringify(place))
+  localStorage.setItem(reader + ':bookmarks', JSON.stringify([{ id: 'mark' }]))
+  localStorage.setItem(reader + ':clippings', JSON.stringify([{ id: 'clip', pending: true }]))
+  localStorage.setItem(reader + ':time', JSON.stringify([{ session_id: 'time', document: 'book' }]))
+  localStorage.setItem(other, JSON.stringify(place))
+  fetchMock.mockResolvedValueOnce(response({ deleted: true }))
+  await api.removeBook(s, 'book')
+  expect(JSON.parse(localStorage.getItem(reader))).toEqual({ ...place, pending: true })
+  expect(JSON.parse(localStorage.getItem(reader + ':bookmarks'))).toEqual([{ id: 'mark', pending: true }])
+  expect(JSON.parse(localStorage.getItem(reader + ':clippings'))).toEqual([{ id: 'clip', pending: true }])
+  expect(JSON.parse(localStorage.getItem(reader + ':time'))).toEqual([{ session_id: 'time', document: 'book' }])
+  expect(JSON.parse(localStorage.getItem(other))).toEqual(place)
+})
+
+it('leaves phone reader data unchanged when removing the book fails', async () => {
+  const s = session('remove-reader')
+  const reader = `${prefix(s)}/reader/book`
+  const place = JSON.stringify({ progress: '/chapter/p[3]', percentage: .4, timestamp: 12 })
+  const marks = JSON.stringify([{ id: 'mark' }])
+  localStorage.setItem(reader, place)
+  localStorage.setItem(reader + ':bookmarks', marks)
+  fetchMock.mockRejectedValueOnce(new Error('offline'))
+  await expect(api.removeBook(s, 'book')).rejects.toThrow('offline')
+  expect(localStorage.getItem(reader)).toBe(place)
+  expect(localStorage.getItem(reader + ':bookmarks')).toBe(marks)
+})
+
 it('does not transfer queued reading time when merging without stats', async () => {
   const s = session('merge-reader')
   const source = `${prefix(s)}/reader/source:time`

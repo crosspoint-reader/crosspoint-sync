@@ -829,8 +829,15 @@ export const api = {
       readingVersion++
       removeCachedBook(s, doc)
       const root = readerKey(s, doc)
-      for (const key of Object.keys(localStorage)) {
-        if (key === root || key.startsWith(root + ':')) localStorage.removeItem(key)
+      const place = read(root)
+      if (place?.timestamp) {
+        try { localStorage.setItem(root, JSON.stringify({ ...place, pending: true })) } catch { /* Keep the place even if storage is full. */ }
+      }
+      for (const kind of ['bookmarks', 'clippings']) {
+        const key = root + ':' + kind
+        const items = read(key)
+        if (!Array.isArray(items) || !items.length) continue
+        try { localStorage.setItem(key, JSON.stringify(items.map(item => ({ ...item, pending: true })))) } catch { /* Keep the marks. */ }
       }
       await syncShortcutsCache(s)?.catch(() => {})
     }
