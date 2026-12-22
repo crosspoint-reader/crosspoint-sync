@@ -58,10 +58,10 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
     const rows = db
       .prepare(
         `${mergedClippingsCte()}
-         SELECT document, id, revision, spine_index, paragraph_index, start_offset, chapter_title, text, note, created_at, source_json
+         SELECT document, id, revision, spine_index, start_page, start_word, paragraph_index, start_offset, chapter_title, text, note, created_at, source_json
          FROM merged WHERE deleted = 0 ORDER BY created_at DESC, id LIMIT 5000`
       )
-      .all(user.id) as unknown as (Pick<ClippingRow, 'id' | 'revision' | 'spine_index' | 'paragraph_index' | 'start_offset' | 'chapter_title' | 'text' | 'note' | 'created_at' | 'source_json'> & { document: string })[];
+      .all(user.id) as unknown as (Pick<ClippingRow, 'id' | 'revision' | 'spine_index' | 'start_page' | 'start_word' | 'paragraph_index' | 'start_offset' | 'chapter_title' | 'text' | 'note' | 'created_at' | 'source_json'> & { document: string })[];
     return c.json({
       items: rows.map((r) => {
         const source = sourceFromClipping(r);
@@ -70,6 +70,8 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
         id: r.id,
         revision: r.revision,
         spine: r.spine_index,
+        start_page: r.start_page,
+        start_word: r.start_word,
         para: r.paragraph_index,
         start_offset: r.start_offset,
         chapter: r.chapter_title,

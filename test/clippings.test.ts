@@ -27,6 +27,17 @@ const CLIP = {
 };
 
 describe('v1 clippings sync', () => {
+  it('includes page and word positions in the all-book clipping response', async () => {
+    const { app } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const upload = await app.request(`/api/v1/clippings/${DOC}`, {
+      method: 'PUT', headers, body: JSON.stringify({ items: [{ ...CLIP, para: null, start_page: 2 }] }),
+    });
+    expect(upload.status).toBe(200);
+    const all = await (await app.request('/api/v1/clippings', { headers })).json();
+    expect(all.items[0]).toMatchObject({ id: CLIP.id, spine: CLIP.spine, start_page: 2, start_word: CLIP.start_word, para: null });
+  });
+
   it('keeps a web note when the reader retries or edits an older copy', async () => {
     const { app } = makeTestApp();
     const { headers } = await registerUser(app);

@@ -231,7 +231,52 @@ function patchCachedClippingNote(session, document, id, result) {
   }
 }
 
-const clippingOrder = (a, b) => a.spine - b.spine || (a.start_offset ?? a.para ?? a.start_page) - (b.start_offset ?? b.para ?? b.start_page)
+export function sortClippings(items) {
+  const byCreation = (a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id)
+  function sortSpine(group) {
+    const hasPage = group.every((clip) => clip.start_page != null)
+    const hasWord = hasPage && group.every((clip) => clip.start_word != null)
+    const remaining = group.sort((a, b) =>
+      (hasPage ? a.start_page - b.start_page : 0) ||
+      (hasWord ? a.start_word - b.start_word : 0) || byCreation(a, b))
+    if (remaining.every((clip) => clip.start_offset != null && clip.para != null)) {
+      const byOffset = [...remaining].sort((a, b) => a.start_offset - b.start_offset || a.para - b.para)
+      if (byOffset.every((clip, index) => !index || clip.para >= byOffset[index - 1].para)) return byOffset
+    }
+    const paraAtOffset = new Map()
+    for (const clip of remaining) {
+      if (clip.start_offset != null && clip.para != null) {
+        paraAtOffset.set(clip.start_offset, Math.max(paraAtOffset.get(clip.start_offset) ?? -Infinity, clip.para))
+      }
+    }
+    const paragraph = (clip) => clip.para ?? paraAtOffset.get(clip.start_offset)
+    const ordered = []
+    while (remaining.length) {
+      let minOffset = Infinity
+      let minPara = Infinity
+      for (const clip of remaining) {
+        if (clip.start_offset != null) minOffset = Math.min(minOffset, clip.start_offset)
+        if (paragraph(clip) != null) minPara = Math.min(minPara, paragraph(clip))
+      }
+      // Page 0 is a placeholder for imported highlights, so known offsets and
+      // paragraphs take precedence over page and word hints.
+      let next = remaining.findIndex((clip) =>
+        (clip.start_offset == null || clip.start_offset === minOffset) &&
+        (paragraph(clip) == null || paragraph(clip) === minPara))
+      if (next < 0) next = remaining.findIndex((clip) => clip.start_offset === minOffset)
+      ordered.push(remaining.splice(next, 1)[0])
+    }
+    return ordered
+  }
+  items.sort((a, b) => a.spine - b.spine)
+  for (let start = 0; start < items.length;) {
+    let end = start + 1
+    while (end < items.length && items[end].spine === items[start].spine) end++
+    items.splice(start, end - start, ...sortSpine(items.slice(start, end)))
+    start = end
+  }
+  return items
+}
 
 // Stage complete clipping reads so a failed legacy batch cannot alter later snapshots.
 async function readClippings(s, doc, requireOnline = false) {
@@ -250,9 +295,9 @@ async function readClippings(s, doc, requireOnline = false) {
   } catch (error) {
     if (requireOnline || !complete || error.status || error.stale) throw error
     offline.dispatchEvent(new Event('offline'))
-    return { items: complete.items, fromCache: true }
+    return { items: sortClippings(complete.items), fromCache: true }
   }
-  const live = items.filter((c) => !c.deleted).sort(clippingOrder)
+  const live = sortClippings(items.filter((c) => !c.deleted))
   return { items: live, fromCache }
 }
 
@@ -301,7 +346,7 @@ function cacheClippingsHub(s, data) {
     const at = per && Object.hasOwn(per, 'savedAt') ? per.savedAt : read(`${bookKey}:saved-at`)
     if ((at ?? 0) > savedAt || (offlineCopies.has(data) && at === savedAt)) continue
     const previous = new Map(per?.items.map((c) => [c.id, c]) ?? [])
-    const items = (byDocument.get(doc) ?? []).map(({ document, ...c }) => ({ ...previous.get(c.id), ...c })).sort(clippingOrder)
+    const items = sortClippings((byDocument.get(doc) ?? []).map(({ document, ...c }) => ({ ...previous.get(c.id), ...c })))
     if (!cacheClippings(s, doc, { items, fromCache: false }, savedAt)) {
       // Failed replacement must not leave a disproven copy available to revive.
       for (const k of Object.keys(localStorage)) {
