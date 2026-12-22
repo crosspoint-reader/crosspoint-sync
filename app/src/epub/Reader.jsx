@@ -92,7 +92,9 @@ function Pages({ book, close }) {
   const fonts = useFonts(prefs.family, warn, () => setFontsLoaded(n => n + 1))
   useDisplay(prefs, !panel)
   const { index } = target
-  const title = toc.findLast(item => item.index <= index)?.label || 'Chapter ' + (index + 1)
+  // Several contents entries can share a chapter file; the current one is set with each page.
+  const entry = page.entry?.index === index ? page.entry : toc.findLast(item => item.index <= index)
+  const title = entry?.label || 'Chapter ' + (index + 1)
   const duoPages = box => duo && getComputedStyle(box).columnCount === '2'
   const currentPlace = (box, chapter) => visiblePlace(box, chapter, index, total, duoPages(box))
   const marked = bookmarks.find(b => b.xpath === page.progress)
@@ -120,7 +122,14 @@ function Pages({ book, close }) {
     lastSize.current = info.size
     const position = currentPlace(box, chapter)
     visible.current = position
-    setPage({ ...info, ...position })
+    // The last contents entry that starts on this page or before it.
+    const { right, bottom } = box.getBoundingClientRect()
+    const entry = toc.findLast(item => {
+      if (item.index !== index) return item.index < index
+      const rect = item.fragment && chapter.fragments.get(item.fragment)?.getClientRects()[0]
+      return !rect || (info.paged ? rect.left < right : rect.top < bottom)
+    })
+    setPage({ ...info, ...position, entry })
     // A book new to the library is saved on opening, so it shows in the Library before a page turn.
     if (moved || (!place.current && state.session && state.metadata)) save(position)
   }
@@ -376,7 +385,7 @@ function Pages({ book, close }) {
       <span className="min-w-0 flex-1 truncate">{title}</span>
       <span className="shrink-0">{conflict ? 'Sync paused · ' : ''}{page.page} / {page.pages} · {Math.round(fraction * 100)}%</span>
     </div>}
-    {panel && <Panels key={panel} panel={panel} close={() => setPanel('')} index={index} links={current.current?.links ?? []}
+    {panel && <Panels key={panel} panel={panel} close={() => setPanel('')} entry={entry} links={current.current?.links ?? []}
       book={book} go={go} prefs={prefs} fonts={fonts} change={change} bookmarks={bookmarks} edit={edit} duo={duo}
       />}
   </>

@@ -41,7 +41,7 @@ function Preview({ link, book, go }) {
 }
 
 // Each reader panel opens as the app's bottom sheet.
-export default function Panels({ panel, close, book, index, links, go, prefs, fonts, change, bookmarks, edit, duo }) {
+export default function Panels({ panel, close, book, entry: current, links, go, prefs, fonts, change, bookmarks, edit, duo }) {
   const [percent, setPercent] = useState('')
   const [more, setMore] = useState(false)
   return <Sheet title={panel} onClose={close} onBack={more ? () => setMore(false) : undefined}>
@@ -56,7 +56,7 @@ export default function Panels({ panel, close, book, index, links, go, prefs, fo
           <input className={field} aria-label="Book percentage" placeholder="Book percentage" type="number" min="0" max="100" required value={percent} onChange={e => setPercent(e.target.value)} />
           <button className={action}>Go to %</button>
         </form>
-        {book.toc.map((entry, i) => <button key={i} className={`block min-h-12 w-full border-b border-stone-200 py-2 text-left text-sm ${index === entry.index ? 'font-bold text-brand-700' : ''}`} onClick={() => go(entry)}>{entry.label}</button>)}
+        {book.toc.map((entry, i) => <button key={i} className={`block min-h-12 w-full border-b border-stone-200 py-2 text-left text-sm ${entry === current ? 'font-bold text-brand-700' : ''}`} aria-current={entry === current} onClick={() => go(entry)}>{entry.label}</button>)}
       </>}
       {panel === 'Links and footnotes' && (links.length ? links.map((link, i) => <Preview key={i} link={link} book={book} go={go} />) : <p>No links in this chapter.</p>)}
       {panel === 'Bookmarks' && <>

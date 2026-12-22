@@ -343,6 +343,22 @@ test('shows the chapter and page line at the bottom while reader controls are vi
   await expect(reader.getByText('Chapter 1', { exact: true })).toBeVisible()
 })
 
+test('names the contents entry of the page when a chapter file has several', async ({ page }) => {
+  await openReader(page, { query: '?sections' })
+  const reader = page.getByRole('dialog')
+  for (const [name, other] of [['Chapter two', 'Chapter one'], ['Chapter one', 'Chapter two']]) {
+    await reader.getByRole('button', { name: 'Reading tools' }).click()
+    await reader.getByRole('button', { name: 'Contents' }).click()
+    await reader.getByRole('button', { name, exact: true }).click()
+    await expect(page.locator('.reader-status > span').first()).toHaveText(name)
+    await reader.getByRole('button', { name: 'Reading tools' }).click()
+    await reader.getByRole('button', { name: 'Contents' }).click()
+    await expect(reader.getByRole('button', { name, exact: true })).toHaveAttribute('aria-current', 'true')
+    await expect(reader.getByRole('button', { name: other, exact: true })).toHaveAttribute('aria-current', 'false')
+    await reader.getByRole('button', { name: 'Close', exact: true }).click()
+  }
+})
+
 test('keeps reader tools reachable by keyboard and dismisses the open menu first', async ({ page }) => {
   const book = await openReader(page)
   const reader = page.getByRole('dialog', { name: 'EPUB reader' })

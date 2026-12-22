@@ -8,7 +8,7 @@ import Panels from './Panels.jsx'
 afterEach(cleanup)
 
 it('uses the latest synced bookmark name when Rename opens', () => {
-  const props = { panel: 'Bookmarks', close: vi.fn(), book: {}, index: 0, links: [], go: vi.fn(),
+  const props = { panel: 'Bookmarks', close: vi.fn(), book: {}, links: [], go: vi.fn(),
     prefs: {}, fonts: [], change: vi.fn(), edit: vi.fn(), duo: false }
   const mark = { id: 'bookmark', name: 'Old name', percentage: 0.4 }
   const view = render(<Panels {...props} bookmarks={[mark]} />)
