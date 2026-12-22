@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { BookOpen, ChevronRight, Search } from 'lucide-react'
+import { BookOpen, ChevronRight, FolderOpen, Search } from 'lucide-react'
 import { filesOnly, notify } from './ui.jsx'
 import { downloads, keepBook } from './catalogs.js'
 import { listImports } from './importQueue.js'
@@ -54,35 +54,63 @@ export async function localEpubs() {
 }
 
 // The book's EPUB on this phone: undefined while looking (or without a book), null when there is none.
-export function useLocalEpub(book) {
+// again: change it to look again, e.g. after a copy was added.
+export function useLocalEpub(book, again = 0) {
   const [file, setFile] = useState()
+  // Looking again keeps the last answer on screen, so an open reader stays open.
+  useEffect(() => setFile(undefined), [book])
   useEffect(() => {
-    setFile(undefined)
     if (!book) return
     let live = true
     localEpubs().then(find => { if (live) setFile(find(book)) })
     return () => { live = false }
-  }, [book])
+  }, [book, again])
   return file
 }
 
-// The book page's Read button, in the top bar beside the menu (a system button on iOS).
-export function TopRead({ session, file }) {
+// The book page's book button, in the top bar beside the menu (a system button on iOS).
+// With the EPUB on this phone it opens the reader; without, it offers to add the
+// file from Files or to search the OPDS catalogs for the title.
+export function TopRead({ session, book, file, onAdded }) {
+  const input = useRef(null)
   const [open, setOpen] = useState(null)
-  useNativeButton('read', { sfSymbol: 'book', anchor: 'topTrailing', label: 'Read' }, () => setOpen(file))
-  return <>
-    <button type="button" aria-label={`Read ${file.name}`} onClick={() => setOpen(file)} className="native-hide inline-flex h-11 items-center gap-1.5 rounded-full px-3 text-base font-semibold text-brand-600 transition active:bg-stone-200/70 md:hover:bg-stone-100">
-      <BookOpen className="size-5" /> Read
+  const [menu, setMenu] = useState(false)
+  const title = book.title || book.filename?.replace(/\.epub$/i, '')
+  const entries = [
+    { id: 'files', title: 'Add from Files', Icon: FolderOpen, sfSymbol: 'folder', run: () => input.current.click() },
+    title && { id: 'opds', title: 'Search in OPDS', Icon: Search, sfSymbol: 'magnifyingglass', run: () => { location.hash = catalogSearchHref(title) } },
+  ].filter(Boolean)
+  const tap = () => file ? setOpen(file) : setMenu(m => !m)
+  useNativeButton('read', {
+    sfSymbol: 'book', anchor: 'topTrailing', label: file ? 'Read' : 'Get this book',
+    menu: file ? [] : entries.map(({ id, title, sfSymbol }) => ({ id, title, sfSymbol })),
+  }, tap, id => entries.find(e => e.id === id)?.run())
+  return <div className="relative">
+    <input ref={input} type="file" className="hidden" accept={filesOnly('.epub')} aria-label="Choose this book's EPUB" onChange={e => {
+      const selected = e.target.files[0]
+      e.target.value = ''
+      if (!selected) return
+      if (!/\.epub$/i.test(selected.name)) return notify({ error: true, title: 'Choose an EPUB file' })
+      keepBook(selected).then(onAdded, () => {})
+      // Read and sync it as this book, whatever the file is called.
+      selected.document = book.document
+      setOpen(selected)
+    }} />
+    <button type="button" aria-label={file ? `Read ${file.name}` : 'Get this book'} aria-haspopup={file ? undefined : 'menu'} aria-expanded={file ? undefined : menu} onClick={tap} className="native-hide inline-flex h-11 items-center gap-1.5 rounded-full px-3 text-base font-semibold text-brand-600 transition active:bg-stone-200/70 md:hover:bg-stone-100">
+      <BookOpen className="size-5" /> {file ? 'Read' : 'Get'}
     </button>
+    {menu && <>
+      <div className="fixed inset-0 z-30" onClick={() => setMenu(false)} />
+      <div role="menu" className="native-menu absolute top-12 right-0 z-30 w-56 divide-y divide-stone-100 overflow-hidden rounded-xl bg-surface shadow-lg ring-1 ring-stone-950/10">
+        {entries.map(({ id, title, Icon, run }) => (
+          <button key={id} type="button" role="menuitem" onClick={() => { setMenu(false); run() }} className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-medium text-stone-800 active:bg-stone-50 md:hover:bg-stone-50">
+            <Icon className="size-4 text-stone-400" /> {title}
+          </button>
+        ))}
+      </div>
+    </>}
     {open && <Suspense fallback={<span role="status">Opening…</span>}>
       <Reader session={session} file={open} onClose={() => setOpen(null)} />
     </Suspense>}
-  </>
-}
-
-export function OpdsSearch({ book }) {
-  const title = book.title || book.filename?.replace(/\.epub$/i, '')
-  return title && <a href={catalogSearchHref(title)} className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-brand-600">
-    <Search className="size-4" /> Search in OPDS
-  </a>
+  </div>
 }

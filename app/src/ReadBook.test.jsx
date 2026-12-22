@@ -6,26 +6,44 @@ vi.mock('./catalogs.js', async (original) => ({ ...await original(), downloads: 
 vi.mock('./importQueue.js', async (original) => ({ ...await original(), listImports: vi.fn() }))
 import { downloads, keepBook } from './catalogs.js'
 import { listImports } from './importQueue.js'
-vi.mock('./tabbar.js', () => ({ useNativeButton: vi.fn() }))
+vi.mock('./epub/Reader.jsx', () => ({ default: () => null }))
+vi.mock('./tabbar.js', () => ({ useNativeButton: vi.fn(), useSheet() {}, useNativeBack() {} }))
 import { useNativeButton } from './tabbar.js'
-import { OpdsSearch, ReadBook, TopRead, useLocalEpub } from './ReadBook.jsx'
+import { ReadBook, TopRead, useLocalEpub } from './ReadBook.jsx'
 
-// The book page's use: Read in the top bar with an EPUB, Search in OPDS without one.
-function BookPage({ book }) {
+// The book page's use: the top bar book button once the lookup is done.
+function BookPage({ book, onAdded = () => {} }) {
   const epub = useLocalEpub(book)
-  return <>{epub && <TopRead session={{}} file={epub} />}{epub === null && <OpdsSearch book={book} />}</>
+  return epub !== undefined && <TopRead session={{}} book={book} file={epub} onAdded={onAdded} />
 }
 
 const book = { document: 'book-id', title: 'Middlemarch', author: 'George Eliot' }
-afterEach(() => { cleanup(); vi.clearAllMocks() })
+afterEach(() => { cleanup(); vi.clearAllMocks(); location.hash = '' })
 
-it('offers an OPDS title search when the library book has no local EPUB', async () => {
+it('offers Files and an OPDS title search when the library book has no local EPUB', async () => {
   downloads.mockResolvedValue([])
   listImports.mockResolvedValue([])
   render(<BookPage book={book} />)
-  const link = await screen.findByRole('link', { name: 'Search in OPDS' })
-  expect(link.getAttribute('href')).toBe('#/browse/search/Middlemarch')
-  expect(screen.queryByRole('button', { name: /^Read / })).toBeNull()
+  fireEvent.click(await screen.findByRole('button', { name: 'Get this book' }))
+  expect(screen.getByRole('menuitem', { name: 'Add from Files' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Search in OPDS' }))
+  expect(location.hash).toBe('#/browse/search/Middlemarch')
+  const [, options] = useNativeButton.mock.calls.at(-1)
+  expect(options).toMatchObject({ label: 'Get this book', menu: [{ id: 'files' }, { id: 'opds' }] })
+})
+
+it('keeps an EPUB added from Files and looks again', async () => {
+  downloads.mockResolvedValue([])
+  listImports.mockResolvedValue([])
+  keepBook.mockResolvedValue('Middlemarch.epub')
+  const onAdded = vi.fn()
+  render(<BookPage book={book} onAdded={onAdded} />)
+  await screen.findByRole('button', { name: 'Get this book' })
+  const file = new File(['epub'], 'some-download.epub')
+  fireEvent.change(screen.getByLabelText("Choose this book's EPUB"), { target: { files: [file] } })
+  expect(keepBook).toHaveBeenCalledWith(file)
+  expect(file.document).toBe('book-id')
+  await vi.waitFor(() => expect(onAdded).toHaveBeenCalled())
 })
 
 it('puts Read in the top bar when the library book has a local EPUB', async () => {
@@ -33,8 +51,7 @@ it('puts Read in the top bar when the library book has a local EPUB', async () =
   listImports.mockResolvedValue([])
   render(<BookPage book={book} />)
   expect(await screen.findByRole('button', { name: 'Read Middlemarch.epub' })).toBeTruthy()
-  expect(screen.queryByRole('link', { name: 'Search in OPDS' })).toBeNull()
-  expect(useNativeButton).toHaveBeenCalledWith('read', expect.objectContaining({ anchor: 'topTrailing', label: 'Read' }), expect.any(Function))
+  expect(useNativeButton).toHaveBeenCalledWith('read', expect.objectContaining({ anchor: 'topTrailing', label: 'Read', menu: [] }), expect.any(Function), expect.any(Function))
 })
 
 it('keeps a copy of an EPUB opened from the Library card', () => {
