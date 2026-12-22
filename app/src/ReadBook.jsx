@@ -59,14 +59,17 @@ export async function localEpubs() {
 // again: change it to look again, e.g. after a copy was added.
 export function useLocalEpub(book, again = 0) {
   const [file, setFile] = useState()
-  // Looking again keeps the last answer on screen, so an open reader stays open.
-  useEffect(() => setFile(undefined), [book])
+  // A saved position replaces the book object; look again only when the book itself changes.
+  const id = book ? [book.document, book.filename, book.title, book.author].join('\n') : ''
+  const latest = useRef(book)
+  latest.current = book
+  useEffect(() => setFile(undefined), [id])
   useEffect(() => {
-    if (!book) return
+    if (!id) return
     let live = true
-    localEpubs().then(find => { if (live) setFile(find(book)) })
+    localEpubs().then(find => { if (live) setFile(find(latest.current)) })
     return () => { live = false }
-  }, [book, again])
+  }, [id, again])
   return file
 }
 

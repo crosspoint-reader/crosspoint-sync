@@ -54,6 +54,16 @@ it('puts Read in the top bar when the library book has a local EPUB', async () =
   expect(useNativeButton).toHaveBeenCalledWith('read', expect.objectContaining({ anchor: 'topTrailing', label: 'Read', menu: [] }), expect.any(Function), expect.any(Function))
 })
 
+it('keeps the book button (and an open reader) when a saved position replaces the book', async () => {
+  downloads.mockResolvedValue([{ name: 'Middlemarch.epub', meta: { title: 'Middlemarch', author: 'George Eliot' } }])
+  listImports.mockResolvedValue([])
+  const { rerender } = render(<BookPage book={book} />)
+  const button = await screen.findByRole('button', { name: 'Read Middlemarch.epub' })
+  rerender(<BookPage book={{ ...book, percentage: 0.4 }} />)
+  expect(screen.getByRole('button', { name: 'Read Middlemarch.epub' })).toBe(button)
+  expect(downloads).toHaveBeenCalledTimes(1)
+})
+
 it('keeps a copy of an EPUB opened from the Library card', () => {
   keepBook.mockResolvedValue('Middlemarch.epub')
   render(<ReadBook session={{}} card />)
