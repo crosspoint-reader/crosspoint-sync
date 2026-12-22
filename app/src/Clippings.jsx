@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { ChevronsUpDown, Copy, FileDown, MessageSquareQuote, Search } from 'lucide-react'
-import { api, cached, isApp } from './api.js'
+import { api, cached, isApp, sortClippings } from './api.js'
 import { saveFile } from './shareCard.js'
 import { crossPaperCredit } from './crossPaperAttribution.js'
 import { ClipMenu, ClipShare, DeleteClip, hold, textWidth } from './Book.jsx'
@@ -95,7 +95,16 @@ export default function Clippings({ session, books }) {
   const missingPosts = microblog ? (postData?.items || []).filter((post) => post.missing && byDoc.has(post.document)) : []
 
   // Only clippings of books the library shows (metadata-less ones are hidden everywhere unless Settings shows them).
-  const all = (items ?? []).filter((c) => byDoc.has(c.document))
+  const all = useMemo(() => (items ?? []).filter((c) => byDoc.has(c.document)), [items, byDoc])
+  const ordered = useMemo(() => {
+    const byBook = new Map()
+    for (const clip of all) {
+      if (!byBook.has(clip.document)) byBook.set(clip.document, [])
+      byBook.get(clip.document).push(clip)
+    }
+    for (const clips of byBook.values()) sortClippings(clips)
+    return byBook
+  }, [all])
   const counts = all.reduce((m, c) => m.set(c.document, (m.get(c.document) ?? 0) + 1), new Map())
   // The filter ends with the book's last clipping.
   const only = counts.has(picked) ? picked : null
@@ -105,7 +114,11 @@ export default function Clippings({ session, books }) {
     // Search the clipped text only; the picker filters by book.
     return !q || [c.text, c.note].some((s) => s?.toLowerCase().includes(q))
   })
-  const groups = [...new Set(matches.map((c) => c.document))].map((doc) => ({ book: byDoc.get(doc), clips: matches.filter((c) => c.document === doc) }))
+  const matching = new Set(matches)
+  const groups = [...new Set(matches.map((c) => c.document))].map((doc) => ({
+    book: byDoc.get(doc),
+    clips: ordered.get(doc).filter((c) => matching.has(c)),
+  }))
   const daily = all.length ? ofTheDay(all) : null
 
   async function addToMicroblog(clip) {

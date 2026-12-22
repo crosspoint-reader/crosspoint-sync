@@ -1,10 +1,10 @@
 import { hasReadingTime, readingStreak } from './readingHistory.js'
 import { useEffect, useMemo, useState } from 'react'
-import { BookOpen, ChevronRight, Merge, Smartphone, Star } from 'lucide-react'
+import { BookOpen, ChevronRight, Merge, Search, Smartphone, Star } from 'lucide-react'
 import { OpenEpub, ReadBook, ReaderSheet, libraryMatchKey, localEpubs } from './ReadBook.jsx'
 import { isApp } from './api.js'
 import { countFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
-import { StarRating, firstDuplicate } from './Book.jsx'
+import { StarRating, firstDuplicate, norm } from './Book.jsx'
 import { STATUS, Sheet, Cover, EmptyAction, EmptyState, ProgressBar, ago, duration, pct, useSwipeTabs } from './ui.jsx'
 
 function greeting() {
@@ -136,6 +136,7 @@ export default function Library({ session, books, summary, activity, tab: initia
   const includeCrossPaper = useIncludeCrossPaperInFinishedBooks(session)
   const [reading, setReading] = useState(null)
   const [tab, setTabState] = useState(STATUS.some((s) => s.id === initialTab) ? initialTab : 'reading')
+  const [query, setQuery] = useState('')
   // The Library nav link (#/) keeps this page mounted: follow the URL back to Reading.
   useEffect(() => {
     const on = () => {
@@ -151,10 +152,13 @@ export default function Library({ session, books, summary, activity, tab: initia
     setTabState(id)
     history.replaceState(history.state, '', id === 'reading' ? '#/' : `#/library/${id}`)
   }
-  useSwipeTabs(STATUS.map((s) => s.id), tab, setTab)
+  const q = norm(query)
+  useSwipeTabs(q ? [] : STATUS.map((s) => s.id), tab, setTab)
   const counts = Object.fromEntries(STATUS.map((s) => [s.id, books.filter((b) => b.status === s.id).length]))
   const finishedCount = countFinishedBooks(books, includeCrossPaper)
-  const shown = sortForTab(books.filter((b) => b.status === tab), tab, activity)
+  const shown = q
+    ? books.filter((b) => [b.title || b.filename, b.author].some((value) => norm(value).includes(q)))
+    : sortForTab(books.filter((b) => b.status === tab), tab, activity)
   // First book that looks like another synced copy of itself.
   // Only when the books change, not on every render.
   const dupe = useMemo(() => firstDuplicate(books), [books])
@@ -211,7 +215,23 @@ export default function Library({ session, books, summary, activity, tab: initia
         </a>
       )}
 
-      <div className="-mx-4 mt-5 md:mx-0 md:mt-8 md:px-0 flex gap-5 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
+      <div className="relative mt-6 md:max-w-md">
+        <Search className="pointer-events-none absolute top-3.5 left-4 size-5 text-stone-400" />
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-label="Search books"
+          placeholder="Search title or author"
+          autoCapitalize="none"
+          autoCorrect="off"
+          enterKeyHint="search"
+          className="h-12 w-full rounded-xl bg-surface pr-4 pl-12 text-base text-stone-900 ring-1 ring-stone-950/10 outline-none placeholder:text-stone-500 focus:ring-2 focus:ring-brand-500/60"
+        />
+      </div>
+      {q && <p role="status" className="mt-2 text-sm text-stone-500">{shown.length} book{shown.length === 1 ? '' : 's'} found</p>}
+
+      {!q && <div className="-mx-4 mt-5 md:mx-0 md:mt-8 md:px-0 flex gap-5 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
         {STATUS.map((s) => (
           <button
             key={s.id}
@@ -224,20 +244,22 @@ export default function Library({ session, books, summary, activity, tab: initia
             {s.label} <span className="ml-0.5 text-xs tabular-nums">{counts[s.id]}</span>
           </button>
         ))}
-      </div>
+      </div>}
 
-      {CARD_TABS.includes(tab) && shown.map((book) => <ReadingCard key={book.document} session={session} book={book} epub={findEpub?.(book, books)} onRead={setReading} />)}
+      {!q && CARD_TABS.includes(tab) && shown.map((book) => <ReadingCard key={book.document} session={session} book={book} epub={findEpub?.(book, books)} onRead={setReading} />)}
 
       <div className="mt-4">
-        {!CARD_TABS.includes(tab) && shown.length > 0 && (
+        {(q || !CARD_TABS.includes(tab)) && shown.length > 0 && (
           <div className="divide-y divide-stone-200 md:mt-8 md:grid md:grid-cols-4 md:gap-x-6 md:gap-y-8 md:divide-y-0 lg:grid-cols-5 xl:grid-cols-6">
             {shown.map((b) => (
               <Row key={b.document} session={session} book={b} onChange={onChange} />
             ))}
           </div>
         )}
-        {shown.length === 0 && <LibraryEmpty tab={tab} hasBooks={books.length > 0} />}
-        {tab === 'reading' && isApp && <OpenEpub session={session} />}
+        {shown.length === 0 && (q
+          ? <EmptyState compact icon={Search} title="No books match">Try another title or author.</EmptyState>
+          : <LibraryEmpty tab={tab} hasBooks={books.length > 0} />)}
+        {!q && tab === 'reading' && isApp && <OpenEpub session={session} />}
       </div>
 
     </div>

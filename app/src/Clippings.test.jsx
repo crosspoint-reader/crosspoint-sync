@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 vi.hoisted(() => { window.scrollTo = vi.fn(); window.matchMedia = vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) })
-vi.mock('./api.js', () => ({ isApp: false, cached: { clippings: () => null }, api: { allClippings: vi.fn(), clippings: vi.fn(), connectors: vi.fn(), addMicroblogClipping: vi.fn(), microblogClippingPosts: vi.fn(), recreateMicroblogPost: vi.fn(), microblogDestinations: vi.fn(), saveClippingNote: vi.fn() } }))
+vi.mock('./api.js', async (original) => ({ ...await original(), isApp: false, cached: { clippings: () => null }, api: { allClippings: vi.fn(), clippings: vi.fn(), connectors: vi.fn(), addMicroblogClipping: vi.fn(), microblogClippingPosts: vi.fn(), recreateMicroblogPost: vi.fn(), microblogDestinations: vi.fn(), saveClippingNote: vi.fn() } }))
 vi.mock('./tabbar.js', () => ({ useSheet() {}, useNativeBack() {}, useNativeButton() {} }))
 vi.mock('./ui.jsx', async (original) => ({ ...await original(), Cover: () => null }))
 import Clippings from './Clippings.jsx'
@@ -406,6 +406,145 @@ it('filters clippings by book with the picker and restores all books', async () 
   fireEvent.change(screen.getByRole('textbox', { name: 'Search clippings' }), { target: { value: '' } })
   expect(screen.getAllByText('A passage').length).toBeGreaterThan(0)
   expect(screen.getAllByText('Another passage').length).toBeGreaterThan(0)
+})
+
+it('shows a book’s clippings in reading order after they were created out of order', async () => {
+  api.allClippings.mockResolvedValue([
+    { id: 'three', document: 'book', text: 'Chapter 3', spine: 3, para: 1, created_at: 30 },
+    { id: 'one', document: 'book', text: 'Chapter 1', spine: 1, para: 1, created_at: 20 },
+    { id: 'four', document: 'book', text: 'Chapter 4', spine: 4, para: 1, created_at: 10 },
+  ])
+  render(<Clippings session={session} books={books} />)
+  const section = (await screen.findByRole('heading', { name: 'Test book' })).closest('section')
+  expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Chapter 1', 'Chapter 3', 'Chapter 4'])
+})
+
+it('keeps reading order in search results and filtered Markdown', async () => {
+  const copy = vi.fn().mockResolvedValue()
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: copy } })
+  api.allClippings.mockResolvedValue([
+    { id: 'imported', document: 'book', text: 'Found imported', spine: 1, para: null, start_offset: 150, start_page: 0, created_at: 10 },
+    { id: 'legacy', document: 'book', text: 'Found legacy', spine: 1, para: 1, start_offset: null, start_page: 1, created_at: 20 },
+    { id: 'device', document: 'book', text: 'Device clip', spine: 1, para: 2, start_offset: 100, start_page: 2, created_at: 30 },
+  ])
+  render(<Clippings session={session} books={books} />)
+  await screen.findByText('Device clip')
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search clippings' }), { target: { value: 'Found' } })
+  const section = screen.getByRole('heading', { name: 'Test book' }).closest('section')
+  expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Found legacy', 'Found imported'])
+  fireEvent.click(screen.getByRole('button', { name: 'Copy Markdown' }))
+  await waitFor(() => expect(copy).toHaveBeenCalled())
+  const markdown = copy.mock.calls[0][0]
+  expect(markdown.indexOf('Found legacy')).toBeLessThan(markdown.indexOf('Found imported'))
+  expect(markdown).not.toContain('Device clip')
+})
+
+it('uses a shared paragraph position when only one clipping has an offset', async () => {
+  api.allClippings.mockResolvedValue([
+    { id: 'later', document: 'book', text: 'Later paragraph', spine: 1, para: 5, start_offset: null, created_at: 20 },
+    { id: 'earlier', document: 'book', text: 'Earlier paragraph', spine: 1, para: 2, start_offset: 1000, created_at: 10 },
+  ])
+  render(<Clippings session={session} books={books} />)
+  const section = (await screen.findByRole('heading', { name: 'Test book' })).closest('section')
+  expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Earlier paragraph', 'Later paragraph'])
+})
+
+it('keeps offset order within clips tied at a shared paragraph', async () => {
+  api.allClippings.mockResolvedValue([
+    { id: 'later', document: 'book', text: 'Later offset', spine: 1, para: 1, start_offset: 20, start_page: 0, created_at: 10 },
+    { id: 'earlier', document: 'book', text: 'Earlier offset', spine: 1, para: 1, start_offset: 10, start_page: 0, created_at: 20 },
+    { id: 'next', document: 'book', text: 'Next paragraph', spine: 1, para: 2, start_offset: null, start_page: 0, created_at: 30 },
+  ])
+  render(<Clippings session={session} books={books} />)
+  const section = (await screen.findByRole('heading', { name: 'Test book' })).closest('section')
+  expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Earlier offset', 'Later offset', 'Next paragraph'])
+})
+
+it('keeps known offsets in order when an imported clip has a placeholder page', async () => {
+  api.allClippings.mockResolvedValue([
+    { id: 'imported', document: 'book', text: 'Imported offset 1000', spine: 1, para: null, start_offset: 1000, start_page: 0, created_at: 10 },
+    { id: 'device', document: 'book', text: 'Device offset 100', spine: 1, para: null, start_offset: 100, start_page: 1, created_at: 20 },
+    { id: 'legacy', document: 'book', text: 'Legacy clip', spine: 1, para: null, start_offset: null, start_page: 2, created_at: 30 },
+  ])
+  render(<Clippings session={session} books={books} />)
+  const section = (await screen.findByRole('heading', { name: 'Test book' })).closest('section')
+  expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Device offset 100', 'Imported offset 1000', 'Legacy clip'])
+})
+
+it('keeps known paragraphs in order alongside imported offset clips', async () => {
+  api.allClippings.mockResolvedValue([
+    { id: 'imported', document: 'book', text: 'Imported clip', spine: 1, para: null, start_offset: 1000, start_page: 0, start_word: 0, created_at: 10 },
+    { id: 'legacy', document: 'book', text: 'Paragraph 1', spine: 1, para: 1, start_offset: null, start_page: 0, start_word: 5, created_at: 20 },
+    { id: 'device', document: 'book', text: 'Paragraph 2', spine: 1, para: 2, start_offset: 100, start_page: 1, start_word: 0, created_at: 30 },
+  ])
+  render(<Clippings session={session} books={books} />)
+  const section = (await screen.findByRole('heading', { name: 'Test book' })).closest('section')
+  expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Paragraph 1', 'Paragraph 2', 'Imported clip'])
+})
+
+it('places equal-offset imports after an earlier known paragraph', async () => {
+  api.allClippings.mockResolvedValue([
+    { id: 'imported', document: 'book', text: 'Imported clip', spine: 1, para: null, start_offset: 100, start_page: 0, created_at: 10 },
+    { id: 'legacy', document: 'book', text: 'Paragraph 1', spine: 1, para: 1, start_offset: null, start_page: 1, created_at: 20 },
+    { id: 'device', document: 'book', text: 'Paragraph 2', spine: 1, para: 2, start_offset: 100, start_page: 2, created_at: 30 },
+  ])
+  render(<Clippings session={session} books={books} />)
+  const section = (await screen.findByRole('heading', { name: 'Test book' })).closest('section')
+  expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Paragraph 1', 'Imported clip', 'Paragraph 2'])
+})
+
+it('keeps word order when legacy clips share a paragraph', async () => {
+  api.allClippings.mockResolvedValue([
+    { id: 'later', document: 'book', text: 'Word 22', spine: 1, para: 1, start_offset: null, start_page: 2, start_word: 22, created_at: 10 },
+    { id: 'earlier', document: 'book', text: 'Word 5', spine: 1, para: 1, start_offset: null, start_page: 2, start_word: 5, created_at: 20 },
+  ])
+  render(<Clippings session={session} books={books} />)
+  const section = (await screen.findByRole('heading', { name: 'Test book' })).closest('section')
+  expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Word 5', 'Word 22'])
+})
+
+it('keeps offset and paragraph constraints when imports span device clips', async () => {
+  api.allClippings.mockResolvedValue([
+    { id: 'import150', document: 'book', text: 'Imported 150', spine: 1, para: null, start_offset: 150, start_page: 0, start_word: 0, created_at: 10 },
+    { id: 'import250', document: 'book', text: 'Imported 250', spine: 1, para: null, start_offset: 250, start_page: 0, start_word: 0, created_at: 20 },
+    { id: 'legacy', document: 'book', text: 'Paragraph 1', spine: 1, para: 1, start_offset: null, start_page: 1, start_word: 0, created_at: 30 },
+    { id: 'device100', document: 'book', text: 'Device 100', spine: 1, para: 2, start_offset: 100, start_page: 2, start_word: 0, created_at: 40 },
+    { id: 'device200', document: 'book', text: 'Device 200', spine: 1, para: 3, start_offset: 200, start_page: 3, start_word: 0, created_at: 50 },
+  ])
+  render(<Clippings session={session} books={books} />)
+  const section = (await screen.findByRole('heading', { name: 'Test book' })).closest('section')
+  expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Paragraph 1', 'Device 100', 'Imported 150', 'Device 200', 'Imported 250'])
+})
+
+it('keeps known offsets in order in an old offline snapshot without pages', async () => {
+  api.allClippings.mockResolvedValue([
+    { id: 'later', document: 'book', text: 'Later offset', spine: 1, para: null, start_offset: 20, created_at: 10 },
+    { id: 'earlier', document: 'book', text: 'Earlier offset', spine: 1, para: null, start_offset: 10, created_at: 20 },
+    { id: 'unplaced', document: 'book', text: 'Unplaced clip', spine: 1, para: null, start_offset: null, created_at: 30 },
+  ])
+  render(<Clippings session={session} books={books} />)
+  const section = (await screen.findByRole('heading', { name: 'Test book' })).closest('section')
+  expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Earlier offset', 'Later offset', 'Unplaced clip'])
+})
+
+it('uses word positions for clips on the same page', async () => {
+  api.allClippings.mockResolvedValue([
+    { id: 'later', document: 'book', text: 'Word 22', spine: 1, para: null, start_offset: null, start_page: 2, start_word: 22, created_at: 10 },
+    { id: 'earlier', document: 'book', text: 'Word 5', spine: 1, para: null, start_offset: null, start_page: 2, start_word: 5, created_at: 20 },
+  ])
+  render(<Clippings session={session} books={books} />)
+  const section = (await screen.findByRole('heading', { name: 'Test book' })).closest('section')
+  expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Word 5', 'Word 22'])
+})
+
+it('breaks identical-position ties by creation time', async () => {
+  api.allClippings.mockResolvedValue([
+    { id: 'newer', document: 'book', text: 'Newer clip', spine: 1, para: 1, start_offset: 10, start_page: 2, created_at: 20 },
+    { id: 'older', document: 'book', text: 'Older clip', spine: 1, para: 1, start_offset: 10, start_page: 2, created_at: 10 },
+  ])
+  render(<Clippings session={session} books={books} />)
+  const section = (await screen.findByRole('heading', { name: 'Test book' })).closest('section')
+  expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Older clip', 'Newer clip'])
 })
 
 it('shows clippings of a book without a title or file name', async () => {
