@@ -429,6 +429,37 @@ it('uses a shared paragraph position when only one clipping has an offset', asyn
   expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Earlier paragraph', 'Later paragraph'])
 })
 
+it('keeps offset order within clips tied at a shared paragraph', async () => {
+  api.allClippings.mockResolvedValue([
+    { id: 'later', document: 'book', text: 'Later offset', spine: 1, para: 1, start_offset: 20, start_page: 0, created_at: 10 },
+    { id: 'earlier', document: 'book', text: 'Earlier offset', spine: 1, para: 1, start_offset: 10, start_page: 0, created_at: 20 },
+    { id: 'next', document: 'book', text: 'Next paragraph', spine: 1, para: 2, start_offset: null, start_page: 0, created_at: 30 },
+  ])
+  render(<Clippings session={session} books={books} />)
+  const section = (await screen.findByRole('heading', { name: 'Test book' })).closest('section')
+  expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Earlier offset', 'Later offset', 'Next paragraph'])
+})
+
+it('uses word positions for clips on the same page', async () => {
+  api.allClippings.mockResolvedValue([
+    { id: 'later', document: 'book', text: 'Word 22', spine: 1, para: null, start_offset: null, start_page: 2, start_word: 22, created_at: 10 },
+    { id: 'earlier', document: 'book', text: 'Word 5', spine: 1, para: null, start_offset: null, start_page: 2, start_word: 5, created_at: 20 },
+  ])
+  render(<Clippings session={session} books={books} />)
+  const section = (await screen.findByRole('heading', { name: 'Test book' })).closest('section')
+  expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Word 5', 'Word 22'])
+})
+
+it('breaks identical-position ties by creation time', async () => {
+  api.allClippings.mockResolvedValue([
+    { id: 'newer', document: 'book', text: 'Newer clip', spine: 1, para: 1, start_offset: 10, start_page: 2, created_at: 20 },
+    { id: 'older', document: 'book', text: 'Older clip', spine: 1, para: 1, start_offset: 10, start_page: 2, created_at: 10 },
+  ])
+  render(<Clippings session={session} books={books} />)
+  const section = (await screen.findByRole('heading', { name: 'Test book' })).closest('section')
+  expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Older clip', 'Newer clip'])
+})
+
 it('shows clippings of a book without a title or file name', async () => {
   render(<Clippings session={session} books={[{ document: 'book' }]} />)
   expect(await screen.findByRole('heading', { name: 'Untitled book' })).toBeTruthy()

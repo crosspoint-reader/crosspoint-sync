@@ -232,20 +232,29 @@ function patchCachedClippingNote(session, document, id, result) {
 }
 
 export function sortClippings(items) {
-  const coordinates = ['start_offset', 'para', 'start_page']
-  const common = new Map()
-  for (const clip of items) {
-    common.set(clip.spine, (common.get(clip.spine) ?? coordinates).filter((key) => clip[key] != null))
-  }
-  return items.sort((a, b) => {
-    const spine = a.spine - b.spine
-    if (spine) return spine
-    for (const key of common.get(a.spine) ?? []) {
-      const difference = a[key] - b[key]
-      if (difference) return difference
+  const coordinates = ['start_offset', 'para', 'start_page', 'start_word']
+  function sortGroup(group, keys) {
+    if (group.length < 2) return group
+    const key = keys.find((field) => group.every((clip) => clip[field] != null))
+    if (!key) return group.sort((a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id))
+    group.sort((a, b) => a[key] - b[key])
+    const remaining = keys.filter((field) => field !== key)
+    for (let start = 0; start < group.length;) {
+      let end = start + 1
+      while (end < group.length && group[end][key] === group[start][key]) end++
+      group.splice(start, end - start, ...sortGroup(group.slice(start, end), remaining))
+      start = end
     }
-    return 0
-  })
+    return group
+  }
+  items.sort((a, b) => a.spine - b.spine)
+  for (let start = 0; start < items.length;) {
+    let end = start + 1
+    while (end < items.length && items[end].spine === items[start].spine) end++
+    items.splice(start, end - start, ...sortGroup(items.slice(start, end), coordinates))
+    start = end
+  }
+  return items
 }
 
 // Stage complete clipping reads so a failed legacy batch cannot alter later snapshots.

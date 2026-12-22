@@ -137,10 +137,10 @@ export default function Library({ session, books, summary, activity, tab: initia
     setTabState(id)
     history.replaceState(history.state, '', id === 'reading' ? '#/' : `#/library/${id}`)
   }
-  useSwipeTabs(STATUS.map((s) => s.id), tab, setTab)
+  const q = norm(query)
+  useSwipeTabs(q ? [] : STATUS.map((s) => s.id), tab, setTab)
   const counts = Object.fromEntries(STATUS.map((s) => [s.id, books.filter((b) => b.status === s.id).length]))
   const finishedCount = countFinishedBooks(books, includeCrossPaper)
-  const q = norm(query)
   const shown = q
     ? books.filter((b) => [b.title || b.filename, b.author].some((value) => norm(value).includes(q)))
     : sortForTab(books.filter((b) => b.status === tab), tab, activity)
@@ -200,7 +200,7 @@ export default function Library({ session, books, summary, activity, tab: initia
           autoCapitalize="none"
           autoCorrect="off"
           enterKeyHint="search"
-          className="h-12 w-full rounded-xl bg-surface pr-4 pl-12 text-base text-stone-900 ring-1 ring-stone-950/10 outline-none placeholder:text-stone-400 focus:ring-2 focus:ring-brand-500/60"
+          className="h-12 w-full rounded-xl bg-surface pr-4 pl-12 text-base text-stone-900 ring-1 ring-stone-950/10 outline-none placeholder:text-stone-500 focus:ring-2 focus:ring-brand-500/60"
         />
       </div>
       {q && <p role="status" className="mt-2 text-sm text-stone-500">{shown.length} book{shown.length === 1 ? '' : 's'} found</p>}

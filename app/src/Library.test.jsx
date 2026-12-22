@@ -95,6 +95,18 @@ it('filters all library shelves by title or author as the search text changes', 
   expect(queryByText('Between Starfalls')).toBeNull()
 })
 
+it('keeps the selected shelf when a search result is swiped', () => {
+  history.replaceState(null, '', '#/')
+  const { getByRole, getByText } = render(<Library session={session} books={[reading, finished]} />)
+  fireEvent.change(getByRole('searchbox', { name: 'Search books' }), { target: { value: 'Finished' } })
+  const result = getByText('Finished on CrossInk')
+  fireEvent.touchStart(result, { touches: [{ clientX: 300, clientY: 100 }] })
+  fireEvent.touchEnd(result, { changedTouches: [{ clientX: 100, clientY: 100 }] })
+  fireEvent.change(getByRole('searchbox', { name: 'Search books' }), { target: { value: '' } })
+  expect(getByRole('button', { name: /Reading 1/ }).getAttribute('aria-pressed')).toBe('true')
+  expect(location.hash).toBe('#/')
+})
+
 describe('duplicate notice', () => {
   const book = (document, title) => ({ document, title, author: 'Unknown Author', status: 'finished', percentage: 1 })
 
