@@ -17,7 +17,7 @@ const groups = {
     ['align', 'Alignment', 'Justify', ['Justify', 'Left', 'Center', 'Right', 'Book style']],
     ['gap', 'Extra paragraph spacing', true],
     ['indent', 'Paragraph indent', 2, [0, 5, 1]],
-    ['hyphens', 'Hyphenation', false],
+    ['hyphens', 'Hyphenation', true],
     ['publisher', 'Publisher fonts', 'Ignore body font', ['Off', 'Ignore body font', 'All text']],
   ],
   Display: [
