@@ -462,6 +462,29 @@ it('keeps known paragraphs in order alongside imported offset clips', async () =
   expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Paragraph 1', 'Paragraph 2', 'Imported clip'])
 })
 
+it('keeps word order when legacy clips share a paragraph', async () => {
+  api.allClippings.mockResolvedValue([
+    { id: 'later', document: 'book', text: 'Word 22', spine: 1, para: 1, start_offset: null, start_page: 2, start_word: 22, created_at: 10 },
+    { id: 'earlier', document: 'book', text: 'Word 5', spine: 1, para: 1, start_offset: null, start_page: 2, start_word: 5, created_at: 20 },
+  ])
+  render(<Clippings session={session} books={books} />)
+  const section = (await screen.findByRole('heading', { name: 'Test book' })).closest('section')
+  expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Word 5', 'Word 22'])
+})
+
+it('keeps offset and paragraph constraints when imports span device clips', async () => {
+  api.allClippings.mockResolvedValue([
+    { id: 'import150', document: 'book', text: 'Imported 150', spine: 1, para: null, start_offset: 150, start_page: 0, start_word: 0, created_at: 10 },
+    { id: 'import250', document: 'book', text: 'Imported 250', spine: 1, para: null, start_offset: 250, start_page: 0, start_word: 0, created_at: 20 },
+    { id: 'legacy', document: 'book', text: 'Paragraph 1', spine: 1, para: 1, start_offset: null, start_page: 1, start_word: 0, created_at: 30 },
+    { id: 'device100', document: 'book', text: 'Device 100', spine: 1, para: 2, start_offset: 100, start_page: 2, start_word: 0, created_at: 40 },
+    { id: 'device200', document: 'book', text: 'Device 200', spine: 1, para: 3, start_offset: 200, start_page: 3, start_word: 0, created_at: 50 },
+  ])
+  render(<Clippings session={session} books={books} />)
+  const section = (await screen.findByRole('heading', { name: 'Test book' })).closest('section')
+  expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Paragraph 1', 'Device 100', 'Imported 150', 'Device 200', 'Imported 250'])
+})
+
 it('keeps known offsets in order in an old offline snapshot without pages', async () => {
   api.allClippings.mockResolvedValue([
     { id: 'later', document: 'book', text: 'Later offset', spine: 1, para: null, start_offset: 20, created_at: 10 },

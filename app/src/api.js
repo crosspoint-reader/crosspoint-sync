@@ -232,35 +232,36 @@ function patchCachedClippingNote(session, document, id, result) {
 }
 
 export function sortClippings(items) {
-  const coordinates = ['start_offset', 'para', 'start_page', 'start_word']
   const byCreation = (a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id)
-  // Imported highlights can have a placeholder page; keep known positions ordered.
-  function preserveCoordinate(group, field) {
-    const slots = group.flatMap((clip, index) => clip[field] == null ? [] : [index])
-    const ordered = slots.map((index) => group[index]).sort((a, b) => a[field] - b[field] || byCreation(a, b))
-    slots.forEach((slot, index) => { group[slot] = ordered[index] })
-    return group
-  }
-  const preserveKnown = (group) => preserveCoordinate(preserveCoordinate(group, 'start_offset'), 'para')
-  function sortGroup(group, keys) {
-    if (group.length < 2) return group
-    const key = keys.find((field) => group.every((clip) => clip[field] != null))
-    if (!key) return preserveKnown(group.sort(byCreation))
-    group.sort((a, b) => a[key] - b[key])
-    const remaining = keys.filter((field) => field !== key)
-    for (let start = 0; start < group.length;) {
-      let end = start + 1
-      while (end < group.length && group[end][key] === group[start][key]) end++
-      group.splice(start, end - start, ...sortGroup(group.slice(start, end), remaining))
-      start = end
+  function sortSpine(group) {
+    const hasPage = group.every((clip) => clip.start_page != null)
+    const hasWord = hasPage && group.every((clip) => clip.start_word != null)
+    const remaining = group.sort((a, b) =>
+      (hasPage ? a.start_page - b.start_page : 0) ||
+      (hasWord ? a.start_word - b.start_word : 0) || byCreation(a, b))
+    const ordered = []
+    while (remaining.length) {
+      let minOffset = Infinity
+      let minPara = Infinity
+      for (const clip of remaining) {
+        if (clip.start_offset != null) minOffset = Math.min(minOffset, clip.start_offset)
+        if (clip.para != null) minPara = Math.min(minPara, clip.para)
+      }
+      // Page 0 is a placeholder for imported highlights, so known offsets and
+      // paragraphs take precedence over page and word hints.
+      let next = remaining.findIndex((clip) =>
+        (clip.start_offset == null || clip.start_offset === minOffset) &&
+        (clip.para == null || clip.para === minPara))
+      if (next < 0) next = remaining.findIndex((clip) => clip.start_offset === minOffset)
+      ordered.push(remaining.splice(next, 1)[0])
     }
-    return key === 'start_page' ? preserveKnown(group) : group
+    return ordered
   }
   items.sort((a, b) => a.spine - b.spine)
   for (let start = 0; start < items.length;) {
     let end = start + 1
     while (end < items.length && items[end].spine === items[start].spine) end++
-    items.splice(start, end - start, ...sortGroup(items.slice(start, end), coordinates))
+    items.splice(start, end - start, ...sortSpine(items.slice(start, end)))
     start = end
   }
   return items
