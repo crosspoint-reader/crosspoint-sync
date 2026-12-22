@@ -331,11 +331,14 @@ function Pages({ book, close }) {
           </>}
         </div>
       </>}
-      {conflict && <div role="alert" className="px-4 py-2 text-sm">
-        {conflict.device || 'Another device'} saved a different place ({Math.round(conflict.percentage * 100)}%).
-        <div className="flex gap-5 font-semibold text-brand-600">
-          <button className="min-h-11" onClick={() => resolve(true)}>Resume there</button>
-          <button className="min-h-11" onClick={() => resolve(false)}>Keep my place</button>
+      {/* Floats over the page, clear of the top buttons, like a system banner. */}
+      {conflict && <div className="pointer-events-none absolute inset-x-0 bottom-10 z-30 flex justify-center px-3">
+        <div role="alert" className="reader-glass pointer-events-auto w-full max-w-sm rounded-3xl p-4 text-sm">
+          <p className="text-center">{conflict.device || 'Another device'} saved a different place ({Math.round(conflict.percentage * 100)}%).</p>
+          <div className="mt-3 grid grid-cols-2 gap-2 font-semibold">
+            <button className="min-h-11 rounded-full bg-stone-950/5 active:bg-stone-950/10" onClick={() => resolve(false)}>Keep my place</button>
+            <button className="min-h-11 rounded-full bg-brand-500 text-white active:bg-brand-600" onClick={() => resolve(true)}>Resume there</button>
+          </div>
         </div>
       </div>}
       {error && <p role="alert" className="px-4 py-2 text-sm text-red-700">{error}</p>}
