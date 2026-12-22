@@ -51,11 +51,11 @@ it('keeps Orientation on an iPad with a desktop-style user agent', () => {
   expect(screen.getByLabelText('Orientation')).toBeTruthy()
 })
 
-// Off by default where offered; null where it is not.
+// On by default where offered; null where it is not.
 it.each([
-  ['iPad', IPAD, false, false, 'false'],
-  ['the native Mac app', MAC, true, false, 'false'],
-  ['a closed Duo', 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X)', false, true, 'false'],
+  ['iPad', IPAD, false, false, 'true'],
+  ['the native Mac app', MAC, true, false, 'true'],
+  ['a closed Duo', 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X)', false, true, 'true'],
   ['iPhone', IPHONE, false, false, null],
 ])('two-page landscape switch on %s', (_, userAgent, tauri, duo, checked) => {
   device(userAgent, tauri)

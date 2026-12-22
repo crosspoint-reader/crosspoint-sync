@@ -21,7 +21,7 @@ const settings = [
   ['hyphens', true],
   ['publisher', 'Ignore body font', ['Off', 'Ignore body font', 'All text']],
   ['continuous', false],
-  ['spread', false],
+  ['spread', true],
   ['orientation', 'Device', orientations],
   ['touch', true],
   ['keys', 'Next / Previous', ['Previous / Next', 'Next / Previous', 'Disabled', 'Next / Next', 'Previous / Previous']],
