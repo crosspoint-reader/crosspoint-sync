@@ -133,6 +133,17 @@ it('only drops acknowledged reading sessions', async () => {
   expect(marks(key + ':time')).toEqual([{ session_id: '2' }])
 })
 
+it('notifies the signed-in account after reading time is uploaded', async () => {
+  localStorage.setItem('crosspoint-reader-id', 'phone')
+  localStorage.setItem(key + ':time', JSON.stringify([{ session_id: '1' }]))
+  api.saveReadingTime.mockResolvedValue({ accepted_session_ids: ['1'] })
+  const saved = vi.fn()
+  window.addEventListener('crosspoint-reading-time-saved', saved, { once: true })
+  await syncTime(state)
+  expect(saved).toHaveBeenCalledOnce()
+  expect(saved.mock.calls[0][0].detail).toEqual({ server: session.server, username: session.username })
+})
+
 it('stops sending reading-time batches after sign-out', async () => {
   localStorage.setItem('crosspoint-reader-id', 'phone')
   localStorage.setItem(key + ':time', JSON.stringify(Array.from({ length: 21 }, (_, i) => ({ session_id: String(i) }))))

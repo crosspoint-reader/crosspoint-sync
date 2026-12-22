@@ -63,6 +63,9 @@ export async function syncTime(state) {
     const result = await api.saveReadingTime(state.session, device, batch)
     const ids = new Set(result.accepted_session_ids)
     if (activeSession(state.session) && localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(marks(key).filter(item => !ids.has(item.session_id))))
+    if (ids.size && activeSession(state.session)) window.dispatchEvent(new CustomEvent('crosspoint-reading-time-saved', {
+      detail: { server: state.session.server, username: state.session.username },
+    }))
     if (!batch.every(item => ids.has(item.session_id))) throw Error('Reading time is waiting to sync.')
   }
 }

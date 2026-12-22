@@ -1,7 +1,7 @@
 import { hasReadingTime, readingStreak } from './readingHistory.js'
 import { useEffect, useMemo, useState } from 'react'
 import { BookOpen, ChevronRight, Merge, Smartphone, Star } from 'lucide-react'
-import { OpenEpub, ReadBook, libraryMatchKey, localEpubs } from './ReadBook.jsx'
+import { OpenEpub, ReadBook, ReaderSheet, libraryMatchKey, localEpubs } from './ReadBook.jsx'
 import { isApp } from './api.js'
 import { countFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
 import { StarRating, firstDuplicate } from './Book.jsx'
@@ -21,7 +21,7 @@ function greeting() {
 const CARD_TABS = ['reading', 'paused']
 
 // epub: the book's copy on this phone, if there is one.
-function ReadingCard({ session, book, epub }) {
+function ReadingCard({ session, book, epub, onRead }) {
   return (
     // The title link covers the whole card, cover included; the footer sits above it so Read stays
     // tappable. The texture sits behind the content, so the text column needs no positioning.
@@ -47,7 +47,7 @@ function ReadingCard({ session, book, epub }) {
       </div>
       {epub && !book.history_only && (
         <div className="relative z-10 flex min-h-11 items-center gap-2 border-t border-stone-100 px-4 text-sm text-stone-500 md:px-6">
-          <Smartphone className="size-4" /><span className="flex-1">On this phone</span><ReadBook session={session} file={epub} />
+          <Smartphone className="size-4" /><span className="flex-1">On this phone</span><ReadBook session={session} file={epub} onRead={onRead} />
         </div>
       )}
     </div>
@@ -134,6 +134,7 @@ function sortForTab(list, tab, activity) {
 
 export default function Library({ session, books, summary, activity, tab: initialTab, onChange }) {
   const includeCrossPaper = useIncludeCrossPaperInFinishedBooks(session)
+  const [reading, setReading] = useState(null)
   const [tab, setTabState] = useState(STATUS.some((s) => s.id === initialTab) ? initialTab : 'reading')
   // The Library nav link (#/) keeps this page mounted: follow the URL back to Reading.
   useEffect(() => {
@@ -174,6 +175,7 @@ export default function Library({ session, books, summary, activity, tab: initia
 
   return (
     <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
+      {reading && <ReaderSheet session={session} file={reading} onClose={() => setReading(null)} />}
       <p className="mb-1 inline-block -rotate-1 pr-12 font-hand text-2xl/7 text-brand-600">{greeting()}</p>
       <h1 className="pr-12 font-display text-3xl font-semibold tracking-tight text-stone-900 md:text-4xl">Your library</h1>
 
@@ -224,7 +226,7 @@ export default function Library({ session, books, summary, activity, tab: initia
         ))}
       </div>
 
-      {CARD_TABS.includes(tab) && shown.map((book) => <ReadingCard key={book.document} session={session} book={book} epub={findEpub?.(book, books)} />)}
+      {CARD_TABS.includes(tab) && shown.map((book) => <ReadingCard key={book.document} session={session} book={book} epub={findEpub?.(book, books)} onRead={setReading} />)}
 
       <div className="mt-4">
         {!CARD_TABS.includes(tab) && shown.length > 0 && (

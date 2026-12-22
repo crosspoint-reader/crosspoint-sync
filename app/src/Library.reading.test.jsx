@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 
 vi.mock('./api.js', () => ({ isApp: true, api: { cover: vi.fn(() => new Promise(() => {})), setRating: vi.fn() } }))
 vi.mock('./catalogs.js', async (original) => ({ ...await original(), downloads: vi.fn(), keepBook: vi.fn() }))
 vi.mock('./importQueue.js', async (original) => ({ ...await original(), listImports: vi.fn() }))
+vi.mock('./epub/Reader.jsx', () => ({ default: ({ file }) => <div role="dialog" aria-label="EPUB reader">Reading {file.name}</div> }))
 vi.hoisted(() => {
   window.matchMedia = vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
 })
@@ -37,6 +38,16 @@ it('shows Paused books as the same cards, with Read for an EPUB on this phone', 
   expect(await screen.findByRole('button', { name: 'Read Middlemarch.epub' })).toBeTruthy()
   expect(screen.getByText('Paused', { selector: 'p' })).toBeTruthy()
   expect(screen.getByRole('link', { name: 'Middlemarch' }).getAttribute('href')).toBe('#/book/here')
+})
+
+it('keeps the EPUB reader open when a paused book resumes reading', async () => {
+  const paused = { ...here, status: 'paused' }
+  const session = {}
+  const view = render(<Library session={session} books={[paused]} activity={{ books: [] }} tab="paused" />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Read Middlemarch.epub' }))
+  expect(await screen.findByRole('dialog', { name: 'EPUB reader' })).toBeTruthy()
+  view.rerender(<Library session={session} books={[{ ...paused, status: 'reading', percentage: 0.61 }]} activity={{ books: [] }} tab="paused" />)
+  expect(screen.getByRole('dialog', { name: 'EPUB reader' })).toBeTruthy()
 })
 
 it('keeps the EPUB opener mounted when the first reading book appears', async () => {

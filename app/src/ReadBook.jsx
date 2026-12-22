@@ -26,15 +26,15 @@ const pickEpub = pick => e => {
 }
 
 // Read for an EPUB on this phone; nothing for other files.
-export function ReadBook({ session, file }) {
+export function ReadBook({ session, file, onRead }) {
   const [open, setOpen] = useState(null)
   useEffect(() => { loadReader() }, [])
   if (!isEpub(file)) return null
   return <>
-    <button type="button" aria-label={`Read ${file.name}`} onClick={() => setOpen(file)} className="inline-flex min-h-11 shrink-0 items-center gap-1 text-sm font-semibold text-brand-600">
+    <button type="button" aria-label={`Read ${file.name}`} onClick={() => onRead ? onRead(file) : setOpen(file)} className="inline-flex min-h-11 shrink-0 items-center gap-1 text-sm font-semibold text-brand-600">
       <BookOpen className="size-4" /> Read
     </button>
-    {open && <ReaderSheet session={session} file={open} onClose={() => setOpen(null)} />}
+    {!onRead && open && <ReaderSheet session={session} file={open} onClose={() => setOpen(null)} />}
   </>
 }
 

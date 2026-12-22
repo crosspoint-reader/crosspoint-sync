@@ -563,6 +563,16 @@ function Home({ session, onSession, onLogout, theme }) {
     window.addEventListener('crosspoint-position-saved', onSaved)
     return () => window.removeEventListener('crosspoint-position-saved', onSaved)
   })
+  useEffect(() => {
+    const onSaved = ({ detail }) => {
+      if (detail.server !== session.server || detail.username !== session.username) return
+      reloadSummary()
+      reloadActivity()
+      reloadGoals()
+    }
+    window.addEventListener('crosspoint-reading-time-saved', onSaved)
+    return () => window.removeEventListener('crosspoint-reading-time-saved', onSaved)
+  })
   // Settings > Show books without metadata changes which books the list keeps.
   useEffect(() => {
     addEventListener('crosspoint-books-filter', reloadBooks)

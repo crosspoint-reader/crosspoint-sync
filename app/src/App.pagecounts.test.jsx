@@ -99,3 +99,21 @@ it('refreshes server-derived status when a reading book reaches its end', async 
   await saved({ progress: 'end', percentage: 0.99, timestamp: 12 })
   expect(api.books).toHaveBeenCalledTimes(2)
 })
+
+it('refreshes statistics after this account uploads EPUB reading time', async () => {
+  api.activity.mockResolvedValue(pending(0))
+  render(<App />)
+  await act(async () => {})
+  expect(api.summary).toHaveBeenCalledTimes(1)
+  await act(async () => {
+    window.dispatchEvent(new CustomEvent('crosspoint-reading-time-saved', { detail: { server: 'https://sync.test', username: 'other' } }))
+  })
+  expect(api.summary).toHaveBeenCalledTimes(1)
+  await act(async () => {
+    window.dispatchEvent(new CustomEvent('crosspoint-reading-time-saved', { detail: { server: 'https://sync.test', username: 'reader' } }))
+  })
+  expect(api.summary).toHaveBeenCalledTimes(2)
+  expect(api.activity).toHaveBeenCalledTimes(2)
+  expect(api.readingGoals).toHaveBeenCalledTimes(2)
+  expect(api.books).toHaveBeenCalledTimes(1)
+})
