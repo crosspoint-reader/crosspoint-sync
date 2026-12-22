@@ -7,7 +7,11 @@ vi.mock('./catalogs.js', async (original) => ({ ...await original(), downloads: 
 vi.mock('./importQueue.js', async (original) => ({ ...await original(), listImports: vi.fn() }))
 import { downloads, keepBook } from './catalogs.js'
 import { listImports } from './importQueue.js'
-vi.mock('./epub/Reader.jsx', () => ({ default: () => null }))
+vi.mock('./epub/Reader.jsx', async () => {
+  const { useEffect } = await import('react')
+  // Opens as the library's Middlemarch.
+  return { default: ({ onOpen }) => { useEffect(() => { onOpen?.({ title: 'Middlemarch', author: 'George Eliot', document: 'book-id' }) }, []); return null } }
+})
 vi.mock('./tabbar.js', () => ({ useNativeButton: vi.fn(), useSheet() {}, useNativeBack() {} }))
 import { useNativeButton } from './tabbar.js'
 import { OpenEpub, TopRead, localEpubs, useLocalEpub } from './ReadBook.jsx'
@@ -102,13 +106,13 @@ it('keeps the book button (and an open reader) when a saved position replaces th
   expect(downloads).toHaveBeenCalledTimes(1)
 })
 
-it('keeps a copy of an EPUB opened from the Library card', () => {
-  keepBook.mockResolvedValue('Middlemarch.epub')
+it('keeps an EPUB opened from the Library card with the library book it opened as', async () => {
+  keepBook.mockResolvedValue('mm-1871.epub')
   render(<OpenEpub session={{}} />)
   expect(screen.getByRole('button', { name: /Open an EPUB/ })).toBeTruthy()
-  const file = new File(['epub'], 'Middlemarch.epub')
+  const file = new File(['epub'], 'mm-1871.epub')
   fireEvent.change(screen.getByLabelText('Choose an EPUB'), { target: { files: [file] } })
-  expect(keepBook).toHaveBeenCalledWith(file)
+  await vi.waitFor(() => expect(keepBook).toHaveBeenCalledWith(file, { title: 'Middlemarch', author: 'George Eliot', document: 'book-id' }))
 })
 
 it('keeps nothing when the picked file is not an EPUB', () => {

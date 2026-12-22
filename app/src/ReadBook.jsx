@@ -9,8 +9,8 @@ const loadReader = () => import('./epub/Reader.jsx')
 const Reader = lazy(loadReader)
 // The reader over the current page, for pages that open it themselves.
 export const preloadReader = loadReader
-export function ReaderSheet({ session, file, onClose }) {
-  return <Suspense fallback={null}><Reader session={session} file={file} onClose={onClose} /></Suspense>
+export function ReaderSheet({ session, file, onClose, onOpen }) {
+  return <Suspense fallback={null}><Reader session={session} file={file} onClose={onClose} onOpen={onOpen} /></Suspense>
 }
 export const catalogSearchHref = title => `#/browse/search/${encodeURIComponent(title)}`
 
@@ -44,8 +44,6 @@ export function OpenEpub({ session }) {
   const [open, setOpen] = useState(null)
   return <>
     <input ref={input} type="file" className="hidden" accept={filesOnly('.epub')} aria-label="Choose an EPUB" onChange={pickEpub(selected => {
-      // A kept copy lets the library find it again; reading works without one.
-      keepBook(selected).catch(() => {})
       setOpen(selected)
     })} />
     <button type="button" onClick={() => input.current.click()} className="mt-5 flex min-h-12 w-full items-center gap-3 rounded-xl border-2 border-dashed border-brand-200 bg-brand-50 px-4 py-3 text-left text-sm font-medium text-stone-800 active:bg-brand-100">
@@ -53,7 +51,8 @@ export function OpenEpub({ session }) {
       <span className="flex-1">Open an EPUB</span>
       <ChevronRight className="size-4 text-brand-600" />
     </button>
-    {open && <ReaderSheet session={session} file={open} onClose={() => setOpen(null)} />}
+    {/* A copy kept with the book it opened as lets that book's page find it again; reading works without one. */}
+    {open && <ReaderSheet session={session} file={open} onClose={() => setOpen(null)} onOpen={book => keepBook(open, book).catch(() => {})} />}
   </>
 }
 

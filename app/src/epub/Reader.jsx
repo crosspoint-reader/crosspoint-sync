@@ -14,7 +14,8 @@ import { android, useDisplay, useReadingTime } from './platform.js'
 import Panels from './Panels.jsx'
 import './reader.css'
 
-export default function Reader({ session, file, onClose }) {
+// onOpen gets the opened book as { title, author, document }; document only when it is a library book.
+export default function Reader({ session, file, onClose, onOpen }) {
   useSheet()
   const dialog = useRef(null)
   const [book, setBook] = useState(null)
@@ -27,14 +28,16 @@ export default function Reader({ session, file, onClose }) {
       const data = file instanceof File ? await file.arrayBuffer() : file.id ? await (await readImport(file)).arrayBuffer() : await invoke('read_download', { name: file.name })
       const epub = await openEpub(data)
       const state = readerState(session, file.name, epub, session ? cached.books(session) ?? [] : [], file.document)
-      if (live) setBook({ ...epub, title: epub.title || file.name, state, initial: savedPlace(state.key) ?? state.fallback })
+      if (!live) return
+      setBook({ ...epub, title: epub.title || file.name, state, initial: savedPlace(state.key) ?? state.fallback })
+      onOpen?.({ title: epub.title, author: epub.authors, document: state.metadata ? undefined : state.document })
     }
     open().catch(e => { if (live) setError(e.message || String(e)) })
     return () => { live = false; modal.close() }
   }, [file.id, file.name, file.document, session])
   return <dialog ref={dialog} role="dialog" aria-label="EPUB reader" onCancel={onClose} className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none bg-stone-50 reader-dialog text-stone-900 open:flex open:flex-col">
     {!book && <button aria-label="Close reader" onClick={onClose} className="grid size-11 place-items-center self-start rounded-full text-stone-500 active:bg-stone-950/5"><X className="size-5" /></button>}
-    {error ? <p role="alert" className="p-5 text-red-700">{error}</p> : book ? <Pages book={book} close={onClose} /> : <p role="status" className="m-auto pb-11 text-sm text-stone-400">Opening book…</p>}
+    {error ? <p role="alert" className="p-5 text-red-700">{error}</p> : book ? <Pages book={book} close={onClose} /> : <p role="status" className="m-auto pb-11 text-sm text-stone-500">Opening book…</p>}
   </dialog>
 }
 
