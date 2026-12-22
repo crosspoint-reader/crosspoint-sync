@@ -23,6 +23,9 @@ pub struct BookMeta {
   pub author: Option<String>,
   pub cover: Option<String>,
   pub source: Option<String>,
+  /// The library book a file kept from Files belongs to.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub document: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -71,10 +74,11 @@ fn update_index(dir: &PathBuf, change: impl FnOnce(&mut HashMap<String, BookMeta
 }
 
 /// Name the library book a kept file belongs to, keeping its catalog cover and source.
-fn remember_book(index: &mut HashMap<String, BookMeta>, name: &str, title: String, author: Option<String>) {
+fn remember_book(index: &mut HashMap<String, BookMeta>, name: &str, title: String, author: Option<String>, document: Option<String>) {
   let meta = index.entry(name.to_string()).or_default();
   meta.title = title;
   meta.author = author;
+  meta.document = document;
 }
 
 /// Keep a name inside the books folder (no separators or `..`).
@@ -230,10 +234,10 @@ pub async fn keep_book(app: AppHandle, request: Request<'_>) -> Res<String> {
     fs::write(dir.join(&name), &bytes).map_err(err)?;
     name
   };
-  // x-title / x-author: the library book this file belongs to, so it is found again by them.
+  // x-title / x-author / x-document: the library book this file belongs to, so it is found again by them.
   if let Some(title) = header("x-title") {
     update_index(&dir, |index| {
-      remember_book(index, &name, title, header("x-author"));
+      remember_book(index, &name, title, header("x-author"), header("x-document"));
       true
     })?;
   }
@@ -496,10 +500,11 @@ mod tests {
   #[test]
   fn keeping_a_downloaded_file_again_keeps_its_cover_and_source() {
     let mut index = HashMap::new();
-    index.insert("Dune.epub".to_string(), BookMeta { title: "Dune".into(), author: None, cover: Some("c".into()), source: Some("s".into()) });
-    remember_book(&mut index, "Dune.epub", "Dune".into(), Some("Frank Herbert".into()));
+    index.insert("Dune.epub".to_string(), BookMeta { title: "Dune".into(), cover: Some("c".into()), source: Some("s".into()), ..BookMeta::default() });
+    remember_book(&mut index, "Dune.epub", "Dune".into(), Some("Frank Herbert".into()), Some("dune-id".into()));
     let meta = &index["Dune.epub"];
     assert_eq!((meta.cover.as_deref(), meta.source.as_deref(), meta.author.as_deref()), (Some("c"), Some("s"), Some("Frank Herbert")));
+    assert_eq!(meta.document.as_deref(), Some("dune-id"));
   }
 
   #[test]

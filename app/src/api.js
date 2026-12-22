@@ -831,8 +831,9 @@ export const api = {
       removeCachedBook(s, doc)
       const root = readerKey(s, doc)
       const place = read(root)
+      // `removed` keeps the place off the server until the book is opened again.
       if (place?.timestamp) {
-        try { localStorage.setItem(root, JSON.stringify({ ...place, pending: true })) } catch { /* Keep the place even if storage is full. */ }
+        try { localStorage.setItem(root, JSON.stringify({ ...place, pending: true, removed: true })) } catch { /* Keep the place even if storage is full. */ }
       }
       for (const kind of ['bookmarks', 'clippings']) {
         const key = root + ':' + kind
@@ -868,9 +869,12 @@ export const api = {
         if (suffix === ':time' && !stats) continue
         const items = read(source + suffix)
         if (!items?.length) continue
-        const existing = read(target + suffix) || []
-        const ids = new Set(existing.map(item => item.id ?? item.session_id))
-        const additions = items.filter(item => !ids.has(item.id ?? item.session_id))
+        const id = item => item.id ?? item.session_id
+        // An unsynced edit or deletion in the source wins over the target's copy of the same mark.
+        const edited = new Set(items.filter(item => item.pending).map(id))
+        const existing = (read(target + suffix) || []).filter(item => !edited.has(id(item)))
+        const ids = new Set(existing.map(id))
+        const additions = items.filter(item => !ids.has(id(item)))
         const moved = suffix === ':time' ? additions.map(item => ({ ...item, document: into })) : additions
         if (keep(target + suffix, [...existing, ...moved])) localStorage.removeItem(source + suffix)
       }

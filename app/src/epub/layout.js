@@ -12,6 +12,14 @@ export function metrics(view) {
   return { paged, offset, extent, size, page, pages }
 }
 
+// Spreads turn two columns at a time; an odd last column gets an empty partner so the end is a whole spread.
+function evenColumns(view) {
+  view.classList.remove('reader-odd')
+  if (!view.classList.contains('paged') || getComputedStyle(view).columnCount !== '2') return
+  const { extent, size } = metrics(view)
+  if (Math.round(extent * 2 / size) % 2) view.classList.add('reader-odd')
+}
+
 function textRect(node, offset) {
   const range = document.createRange()
   // WebKit reports an empty caret inside text styled with ::first-letter.
@@ -61,6 +69,7 @@ export function visiblePlace(view, chapter, index, total, right = false) {
 }
 
 export function restore(view, chapter, index, total, position, fragment, right = false) {
+  evenColumns(view)
   const target = position?.progress && position.progress !== chapter.root && locate(chapter, position.progress)
   const found = fragment ? chapter.fragments.get(fragment)?.getClientRects()[0]
     : target ? textRect(target.node, target.offset) : chapter.illustrations.get(position?.progress)?.getClientRects()[0]

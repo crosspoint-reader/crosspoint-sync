@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { ArrowLeft, Bookmark, BookmarkCheck, Link, List, MoreHorizontal, RefreshCw, Type, X } from 'lucide-react'
 import { cached } from '../api.js'
@@ -53,8 +53,9 @@ function Pages({ book, close }) {
   const duoPage = useRef(null)
   const lastOffset = useRef(0)
   const lastSize = useRef(0)
-  const scrolling = useRef(0)
-  useEffect(() => () => clearTimeout(scrolling.current), [])
+  // A continuous-scroll save waiting for the scrolling to pause; closing saves it at once, while the text is still there.
+  const scrolling = useRef(null)
+  useLayoutEffect(() => () => { clearTimeout(scrolling.current?.timer); scrolling.current?.run() }, [])
   const lastDuoPages = useRef(false)
   const history = useRef([])
   const touch = useRef(null)
@@ -361,9 +362,11 @@ function Pages({ book, close }) {
               if (!loading && !conflict && current.current?.readable && size === lastSize.current && offset >= 0 && offset + size <= extent + 1 && offset !== lastOffset.current) updatePage(true)
             }
             // Continuous scroll saves once the scrolling pauses, not on every frame.
-            clearTimeout(scrolling.current)
-            if (metrics(view.current).paged) scrolled()
-            else scrolling.current = setTimeout(scrolled, 200)
+            clearTimeout(scrolling.current?.timer)
+            scrolling.current = null
+            if (metrics(view.current).paged) return scrolled()
+            const run = () => { scrolling.current = null; scrolled() }
+            scrolling.current = { run, timer: setTimeout(run, 200) }
           }}
           onClick={tap}
           onTouchStart={e => {

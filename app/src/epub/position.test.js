@@ -93,6 +93,15 @@ it('retains offline time and retries only the signed-in account on reconnect', a
   expect(savedPlace(key).pending).toBeUndefined()
 })
 
+it('leaves the place of a removed book for when it is opened again', async () => {
+  save({ ...place(.5, 18), pending: true, removed: true })
+  await retryPositions(session)
+  expect(api.savePosition).not.toHaveBeenCalled()
+  await syncPlace(state)
+  expect(api.savePosition).toHaveBeenCalledWith(session, expect.objectContaining({ timestamp: 18, metadata: state.metadata }))
+  expect(savedPlace(key)).toEqual({ progress: 'p0.5', percentage: .5, timestamp: 20 })
+})
+
 it('publishes the identity of the reader that saved a new place', async () => {
   localStorage.setItem('crosspoint-reader-id', 'phone')
   save({ ...place(.5, 18), pending: true })

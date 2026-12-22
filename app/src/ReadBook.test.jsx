@@ -58,8 +58,8 @@ it('keeps an EPUB added from Files and looks again', async () => {
   await screen.findByRole('button', { name: 'Get this book' })
   const file = new File(['epub'], 'some-download.epub')
   fireEvent.change(screen.getByLabelText("Choose this book's EPUB"), { target: { files: [file] } })
-  // Saved under the library book's title and author, so the next look finds it whatever its name.
-  expect(keepBook).toHaveBeenCalledWith(file, { title: 'Middlemarch', author: 'George Eliot' })
+  // Saved under the library book, so the next look finds it whatever its name.
+  expect(keepBook).toHaveBeenCalledWith(file, { title: 'Middlemarch', author: 'George Eliot', document: 'book-id' })
   expect(file.document).toBe('book-id')
   await vi.waitFor(() => expect(onAdded).toHaveBeenCalled())
 })
@@ -81,6 +81,27 @@ it('finds a book without an author again after adding it from Files', async () =
   await screen.findByRole('button', { name: 'Get this book' })
   fireEvent.change(screen.getByLabelText("Choose this book's EPUB"), { target: { files: [new File(['epub'], 'tales-1923.epub')] } })
   expect(await screen.findByRole('button', { name: 'Read tales-1923.epub' })).toBeTruthy()
+})
+
+it('finds a file added from Files for one of two editions with the same title', async () => {
+  const editions = [{ document: 'first', title: 'Middlemarch', author: 'George Eliot' }, { document: 'second', title: 'Middlemarch', author: 'George Eliot' }]
+  downloads.mockResolvedValue([])
+  listImports.mockResolvedValue([])
+  keepBook.mockImplementation(async (file, meta) => {
+    downloads.mockResolvedValue([{ name: file.name, meta }])
+    return file.name
+  })
+  function Page({ book }) {
+    const [again, setAgain] = useState(0)
+    const epub = useLocalEpub(book, again, editions)
+    return epub !== undefined && <TopRead session={{}} book={book} file={epub} onAdded={() => setAgain(a => a + 1)} />
+  }
+  const { rerender } = render(<Page book={editions[0]} />)
+  await screen.findByRole('button', { name: 'Get this book' })
+  fireEvent.change(screen.getByLabelText("Choose this book's EPUB"), { target: { files: [new File(['epub'], 'mm.epub')] } })
+  expect(await screen.findByRole('button', { name: 'Read mm.epub' })).toBeTruthy()
+  rerender(<Page book={editions[1]} />)
+  expect(await screen.findByRole('button', { name: 'Get this book' })).toBeTruthy()
 })
 
 it('puts Read in the top bar when the library book has a local EPUB', async () => {

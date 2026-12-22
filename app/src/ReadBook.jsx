@@ -64,6 +64,8 @@ export async function localEpubs() {
   const epubs = files.filter(isEpub)
   return (book, library) => {
     const matches = epubs.filter(f => {
+      // A file kept from Files for a library book is that book, even beside another edition.
+      if (f.meta?.document) return f.meta.document === book.document
       const match = matchBook(library ?? [book], { name: f.name, ...f.meta })
       return match && (!library || match.document === book.document)
     })
@@ -113,7 +115,7 @@ export function TopRead({ session, book, file, onAdded }) {
   }, tap, id => entries.find(e => e.id === id)?.run())
   return <div className="relative">
     <input ref={input} type="file" className="hidden" accept={filesOnly('.epub')} aria-label="Choose this book's EPUB" onChange={pickEpub(selected => {
-      keepBook(selected, { title: book.title, author: book.author }).then(onAdded, () => {})
+      keepBook(selected, { title: book.title, author: book.author, document: book.document }).then(onAdded, () => {})
       // Read and sync it as this book, whatever the file is called.
       selected.document = book.document
       setOpen(selected)

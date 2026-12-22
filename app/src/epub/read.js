@@ -300,7 +300,7 @@ export async function openEpub(data) {
             illustrations.set(address, img)
             if (src && /\.(png|jpe?g|gif|webp|svg)$/i.test(src)) images.push([img, src])
           } else if (!/^(script|style|head|title|rp|iframe|object|template)$/i.test(name)) {
-            const safe = /^(p|div|section|article|h[1-6]|br|hr|em|i|b|strong|cite|dfn|u|s|strike|ins|del|sup|sub|blockquote|pre|code|ol|ul|li|dl|dt|dd|ruby|rt|big|small|figure|figcaption|table|tr|th|td)$/
+            const safe = /^(p|div|section|article|h[1-6]|br|hr|em|i|b|strong|cite|dfn|u|s|strike|ins|del|sup|sub|blockquote|pre|code|ol|ul|li|dl|dt|dd|ruby|rt|big|small|figure|figcaption|table|caption|thead|tbody|tfoot|tr|th|td)$/
             const link = name === 'a' && linkTarget(chapters, source, el.getAttribute('href'))
             const child = document.createElement(link ? 'a' : safe.test(name) ? name : 'span')
             if (link) {

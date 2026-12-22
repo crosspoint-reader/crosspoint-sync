@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { marks, syncTime } from './annotations.js'
 
@@ -6,15 +6,20 @@ export const android = typeof window === 'undefined' ? undefined : window.CrossP
 export const orientations = ['Device', 'Portrait', 'Landscape', 'Inverted portrait', 'Reversed landscape']
 
 export function useDisplay(prefs, reading) {
+  const orientation = orientations.indexOf(prefs.orientation)
+  const keys = reading && prefs.keys !== 'Disabled'
+  const latestKeys = useRef(keys)
+  latestKeys.current = keys
   useEffect(() => {
     function configure(open) {
-      const orientation = orientations.indexOf(prefs.orientation)
-      if (android) android.configure(open, reading && prefs.keys !== 'Disabled', orientation)
+      if (android) android.configure(open, open && latestKeys.current, orientation)
       else invoke('reader_display', { open, orientation }).catch(() => {})
     }
     configure(true)
     return () => configure(false)
-  }, [prefs.orientation, prefs.keys, reading])
+  }, [orientation])
+  // Side buttons turn on and off with the panels without releasing the orientation lock.
+  useEffect(() => { android?.configure(true, keys, orientation) }, [keys, orientation])
 }
 
 export function useReadingTime(state, active) {

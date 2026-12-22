@@ -99,6 +99,6 @@ export async function retryPositions(session) {
     const document = key.slice(prefix.length)
     if (!/^[a-zA-Z0-9._-]{1,64}$/.test(document)) continue
     const record = savedPlace(key)
-    if (record?.pending) await syncPlace({ key, session, document, metadata: record.metadata })
+    if (record?.pending && !record.removed) await syncPlace({ key, session, document, metadata: record.metadata })
   }
 }

@@ -494,7 +494,7 @@ it('keeps the phone reader place and marks for the next sync after removing a bo
   localStorage.setItem(other, JSON.stringify(place))
   fetchMock.mockResolvedValueOnce(response({ deleted: true }))
   await api.removeBook(s, 'book')
-  expect(JSON.parse(localStorage.getItem(reader))).toEqual({ ...place, pending: true })
+  expect(JSON.parse(localStorage.getItem(reader))).toEqual({ ...place, pending: true, removed: true })
   expect(JSON.parse(localStorage.getItem(reader + ':bookmarks'))).toEqual([{ id: 'mark', pending: true }])
   expect(JSON.parse(localStorage.getItem(reader + ':clippings'))).toEqual([{ id: 'clip', pending: true }])
   expect(JSON.parse(localStorage.getItem(reader + ':time'))).toEqual([{ session_id: 'time', document: 'book' }])
@@ -512,6 +512,18 @@ it('leaves phone reader data unchanged when removing the book fails', async () =
   await expect(api.removeBook(s, 'book')).rejects.toThrow('offline')
   expect(localStorage.getItem(reader)).toBe(place)
   expect(localStorage.getItem(reader + ':bookmarks')).toBe(marks)
+})
+
+it('keeps an unsynced bookmark edit from the merged book over the same bookmark in the target', async () => {
+  const s = session('merge-reader')
+  const source = `${prefix(s)}/reader/source:bookmarks`
+  const target = `${prefix(s)}/reader/target:bookmarks`
+  saveSession(s)
+  localStorage.setItem(source, JSON.stringify([{ id: 'mark', name: 'Renamed', pending: true }, { id: 'same', name: 'Old' }]))
+  localStorage.setItem(target, JSON.stringify([{ id: 'mark', name: 'First' }, { id: 'same', name: 'Kept' }]))
+  fetchMock.mockResolvedValueOnce(response({ document: 'target' }))
+  await api.merge(s, 'source', 'target')
+  expect(JSON.parse(localStorage.getItem(target))).toEqual([{ id: 'same', name: 'Kept' }, { id: 'mark', name: 'Renamed', pending: true }])
 })
 
 it('does not transfer queued reading time when merging without stats', async () => {

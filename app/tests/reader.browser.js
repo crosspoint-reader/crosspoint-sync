@@ -207,6 +207,20 @@ test('shows two pages only in a wide landscape Mac window when enabled', async (
       .map(r => ({ left: Math.round(r.left - box.left), right: Math.round(r.right - box.right) }))
   })
   expect(clipped).toEqual([])
+  // A chapter with an odd number of columns still ends on a whole spread.
+  let odd = 0
+  for (let height = 800; height >= 560 && !odd; height -= 20) {
+    await page.setViewportSize({ width: 1200, height })
+    await page.waitForTimeout(150)
+    const layout = await book.evaluate(el => {
+      const size = el.clientWidth + (parseFloat(getComputedStyle(el).columnGap) || 0)
+      const columns = Math.round((el.scrollWidth + size - el.clientWidth) * 2 / size) - (el.classList.contains('reader-odd') ? 1 : 0)
+      return { odd: columns % 2, rest: (el.scrollWidth + size - el.clientWidth) % size, size }
+    })
+    if (layout.odd) expect(Math.min(layout.rest, layout.size - layout.rest), `height ${height}`).toBeLessThan(2)
+    odd = layout.odd
+  }
+  expect(odd).toBe(1)
   await page.setViewportSize({ width: 800, height: 1200 })
   await expect(book).toHaveCSS('column-count', 'auto')
   expect(await book.evaluate(el => el.clientWidth)).toBeLessThan(700)
@@ -226,7 +240,7 @@ test('hides the page-turn controls outside Android', async ({ page }) => {
 test('keeps Android side-button setting and page turns', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (Linux; Android 16)' })
-    window.CrossPointReader = { configure() {} }
+    window.CrossPointReader = { configure: (...args) => (window.configured ??= []).push(args) }
   })
   await page.goto('/tests/reader.html')
   await page.getByRole('button', { name: 'Read Book.epub' }).click()
@@ -237,6 +251,11 @@ test('keeps Android side-button setting and page turns', async ({ page }) => {
   await expect(reader.getByText('Side buttons')).toBeVisible()
   await reader.getByRole('switch', { name: 'Touch page turns' }).click()
   await reader.getByRole('button', { name: 'Close', exact: true }).click()
+  // Opening and closing the panel keeps the reader's orientation lock and turns the side buttons off and on.
+  const calls = await page.evaluate(() => window.configured)
+  expect(calls.every(([open]) => open)).toBe(true)
+  expect(calls.at(-1)[1]).toBe(true)
+  expect(calls.some(([, keys]) => !keys)).toBe(true)
   await openChapter(page)
   await expect(book.locator('p').first()).toBeVisible()
   const { width, height } = await book.boundingBox()
@@ -325,6 +344,17 @@ test('renders EPUB SVG illustrations and right-to-left chapter direction', async
   const book = page.getByRole('article', { name: 'Book text' })
   await expect(book.locator('[dir="rtl"]')).toHaveCount(2)
   await expect(book.getByRole('img', { name: 'Map' })).toHaveAttribute('src', /^blob:/)
+})
+
+test('keeps table rows, headers and captions as a table', async ({ page }) => {
+  await page.goto('/tests/reader.html?table')
+  await page.getByRole('button', { name: 'Read Book.epub' }).click()
+  const book = page.getByRole('article', { name: 'Book text' })
+  await expect(book.locator('table > caption')).toHaveText('Tides')
+  await expect(book.locator('table > thead > tr > th')).toHaveCount(2)
+  await expect(book.getByRole('cell', { name: 'Monday' })).toBeVisible()
+  const [day, time] = await book.locator('td').evaluateAll(cells => cells.map(c => c.getBoundingClientRect().top))
+  expect(day).toBe(time)
 })
 
 test('uploads reading time when a signed-in reader closes', async ({ page }) => {
@@ -434,6 +464,14 @@ test('saves a continuous-scroll place once scrolling pauses', async ({ page }) =
   await expect.poll(() => page.evaluate(() => window.saves)).toBeGreaterThan(0)
   await page.waitForTimeout(400)
   expect(await page.evaluate(() => window.saves)).toBeLessThan(3)
+  // Closing before the scrolling pauses still saves the place.
+  const saves = await page.evaluate(() => window.saves)
+  await book.evaluate(el => {
+    el.scrollTop += 400
+    el.dispatchEvent(new Event('scroll'))
+    document.querySelector('[aria-label="Close reader"]').click()
+  })
+  expect(await page.evaluate(() => window.saves)).toBeGreaterThan(saves)
 })
 
 test('saves the first place of a book new to the library on opening', async ({ page }) => {
