@@ -24,11 +24,11 @@ function ReadingCard({ session, book, epub }) {
     <div className="relative mt-5 rounded-xl bg-surface ring-1 ring-stone-950/5">
       <div aria-hidden="true" className="paper-grain pointer-events-none absolute inset-0 rounded-xl opacity-[0.04]" />
       <div aria-hidden="true" className="dot-field-sm pointer-events-none absolute inset-y-0 right-0 w-1/2 rounded-r-xl text-stone-200 [mask-image:linear-gradient(to_left,black,transparent)]" />
-      <div className="flex items-start gap-4 p-4 md:gap-8 md:p-6">
-        <Cover session={session} book={book} className="w-28 sm:w-36 md:w-40" />
+      <div className="flex items-start gap-4 p-3.5 md:gap-8 md:p-6">
+        <Cover session={session} book={book} className="w-24 sm:w-32 md:w-40" />
         <div className="relative flex min-w-0 flex-1 flex-col self-stretch">
           <p className="text-xs font-medium text-brand-600">{book.history_only ? 'Reading history' : 'Continue reading'}</p>
-          <h2 className="mt-2 line-clamp-3 font-display text-xl/snug font-semibold text-stone-900 md:text-2xl/snug">
+          <h2 className="mt-1 line-clamp-2 font-display text-lg/snug font-semibold text-stone-900 md:text-2xl/snug">
             <a href={`#/book/${book.document}`} className="outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:underline">{book.title || book.filename || 'Untitled book'}</a>
           </h2>
           <p className="truncate text-sm text-stone-500 md:text-base">{book.author}</p>
