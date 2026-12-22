@@ -21,7 +21,6 @@ it('reading cards offer Read only for a book with an EPUB on this phone', async 
   listImports.mockResolvedValue([])
   render(<Library session={{}} books={[here, away]} activity={{ books: [] }} />)
   expect(await screen.findByRole('button', { name: 'Read Middlemarch.epub' })).toBeTruthy()
-  expect(screen.getByText('On this phone')).toBeTruthy()
   expect(screen.getAllByText('On this phone')).toHaveLength(1)
   expect(screen.getAllByRole('button', { name: /^Read / })).toHaveLength(1)
   expect(screen.getByRole('link', { name: 'Kokoro' }).getAttribute('href')).toBe('#/book/away')

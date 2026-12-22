@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ChevronDown, Pencil, Trash2 } from 'lucide-react'
 import { Sheet } from '../ui.jsx'
 import { Preferences } from './preferences.jsx'
+import { spine } from './read.js'
 
 const action = 'min-h-11 text-sm font-semibold text-brand-700 disabled:opacity-50'
 const field = 'h-11 min-w-0 flex-1 rounded-xl bg-surface px-3 text-base ring-1 ring-stone-950/10'
@@ -17,9 +18,9 @@ function MarkRow({ item, edit, go }) {
     </form> : <>
       <button className="min-h-11 min-w-0 flex-1 text-left text-sm wrap-anywhere" onClick={() => go(item)}>
         <span className="line-clamp-3">{label}</span>
-        <span className="text-xs text-stone-500">{item.xpath ? Math.round(item.percentage * 100) + '%' : item.chapter}</span>
+        <span className="text-xs text-stone-500">{Math.round(item.percentage * 100) + '%'}</span>
       </button>
-      {item.xpath && <button aria-label="Rename bookmark" className="grid size-11 place-items-center" onClick={() => setEditing(true)}><Pencil className="size-4" /></button>}
+      <button aria-label="Rename bookmark" className="grid size-11 place-items-center" onClick={() => setEditing(true)}><Pencil className="size-4" /></button>
     </>}
     <button aria-label="Remove bookmark" className="grid size-11 place-items-center" onClick={() => edit({ id: item.id, deleted: 1 })}><Trash2 className="size-4" /></button>
   </div>
@@ -50,7 +51,7 @@ export default function Panels({ panel, close, book, index, links, go, prefs, fo
         <form className="mb-4 flex gap-3" onSubmit={e => {
           e.preventDefault()
           const percentage = +percent / 100
-          go({ index: Math.min(book.chapters.length - 1, Math.floor(percentage * book.chapters.length)), position: { percentage } })
+          go({ index: spine({ percentage }, book.chapters.length), position: { percentage } })
         }}>
           <input className={field} aria-label="Book percentage" placeholder="Book percentage" type="number" min="0" max="100" required value={percent} onChange={e => setPercent(e.target.value)} />
           <button className={action}>Go to %</button>

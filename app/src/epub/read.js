@@ -9,7 +9,7 @@ function resolve(base, href) {
   } catch { return null }
 }
 
-export function bytes(zip, path, limit) {
+function bytes(zip, path, limit) {
   const file = path && zip.file(path)
   if (!file) throw Error('Missing EPUB file: ' + path)
   return new Promise((accept, reject) => {
@@ -71,7 +71,7 @@ async function contents(zip, opf, items, chapters) {
 }
 
 // Parse in an inert document. Match selectors against the XHTML, never the app.
-const properties = /^(font-(style|weight|size|variant(-[\w-]+)?|feature-settings|kerning)|text-(align|transform|decoration(-line)?|indent)|letter-spacing|vertical-align|margin(-[\w-]+)?|padding(-[\w-]+)?|background-color|border(-(top|bottom|left|right))?(-(color|style|width|radius))?|float|clear|white-space|list-style-type|(page-)?break-(before|after|inside)|display|(-webkit-)?initial-letter)$/
+const properties = /^(font-(style|weight|size|variant(-[\w-]+)?|feature-settings|kerning)|text-(transform|decoration(-line)?|indent)|letter-spacing|vertical-align|margin(-[\w-]+)?|padding(-[\w-]+)?|background-color|border(-(top|bottom|left|right))?(-(color|style|width|radius))?|float|clear|white-space|list-style-type|(page-)?break-(before|after|inside)|display|(-webkit-)?initial-letter)$/
 
 let styleId = 0
 
@@ -158,7 +158,6 @@ async function styles(zip, doc, source, prefs, fonts, copies) {
         if (!/^(::first-letter|span|img|image|b|strong|em|i)$/.test(tag)) continue
       } else if (!properties.test(prop)) continue
       if (/url|var\(|attr\(|image|\\/i.test(value)) continue
-      if (prop === 'text-align') continue
       // A page-sized block's colour would show as a box on the reader's own paper.
       if (prop === 'background-color' && /^(body|section|div|article|main)$/.test(tag)) continue
       if (prop === 'margin-left' && tag === 'li' && value.startsWith('-')) continue

@@ -166,7 +166,6 @@ class MainActivity : TauriActivity() {
         requestedOrientation = if (open && orientation in 1..4) intArrayOf(-1, 1, 0, 9, 8)[orientation] else -1
       }
     }
-
   }
 
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {

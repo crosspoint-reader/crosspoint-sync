@@ -1,7 +1,7 @@
 import { hasReadingTime, readingStreak } from './readingHistory.js'
 import { useEffect, useMemo, useState } from 'react'
 import { BookOpen, ChevronRight, Merge, Smartphone, Star } from 'lucide-react'
-import { ReadBook, localEpubs } from './ReadBook.jsx'
+import { OpenEpub, ReadBook, localEpubs } from './ReadBook.jsx'
 import { isApp } from './api.js'
 import { countFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
 import { StarRating, firstDuplicate } from './Book.jsx'
@@ -175,9 +175,7 @@ export default function Library({ session, books, summary, activity, tab: initia
   return (
     <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
       <p className="mb-1 inline-block -rotate-1 pr-12 font-hand text-2xl/7 text-brand-600">{greeting()}</p>
-      <div className="flex flex-wrap items-center justify-between gap-x-3">
-        <h1 className="font-display text-3xl font-semibold tracking-tight text-stone-900 md:text-4xl">Your library</h1>
-      </div>
+      <h1 className="pr-12 font-display text-3xl font-semibold tracking-tight text-stone-900 md:text-4xl">Your library</h1>
 
       {(hasReadingTime(summary) || activity) && (
         <div className="mt-4 grid grid-cols-3 divide-x divide-stone-200 rounded-xl bg-surface py-3 text-center ring-1 ring-stone-950/5">
@@ -227,7 +225,7 @@ export default function Library({ session, books, summary, activity, tab: initia
       </div>
 
       {CARD_TABS.includes(tab) && shown.map((book) => <ReadingCard key={book.document} session={session} book={book} epub={findEpub?.(book)} />)}
-      {tab === 'reading' && isApp && shown.length > 0 && <ReadBook session={session} card />}
+      {tab === 'reading' && isApp && shown.length > 0 && <OpenEpub session={session} />}
 
       <div className="mt-4">
         {!CARD_TABS.includes(tab) && shown.length > 0 && (
@@ -238,7 +236,7 @@ export default function Library({ session, books, summary, activity, tab: initia
           </div>
         )}
         {shown.length === 0 && <LibraryEmpty tab={tab} hasBooks={books.length > 0} />}
-        {tab === 'reading' && isApp && shown.length === 0 && <ReadBook session={session} card />}
+        {tab === 'reading' && isApp && shown.length === 0 && <OpenEpub session={session} />}
       </div>
 
     </div>

@@ -11,7 +11,7 @@ import { TopRead, catalogSearchHref, useLocalEpub } from './ReadBook.jsx'
 import SpotifyCard from './SpotifyCard.jsx'
 import AbsCard from './AbsCard.jsx'
 import { Picker } from './Settings.jsx'
-import { STATUS, ActionSheet, Card, Cover, EmptyState, ErrorNote, ProgressBar, ShareIcon, Sheet, Spinner, ViaHardcover, ago, duration, notify, pct, useLoad } from './ui.jsx'
+import { STATUS, ActionSheet, Card, Cover, EmptyState, ErrorNote, MenuList, ProgressBar, ShareIcon, Sheet, Spinner, ViaHardcover, ago, duration, notify, pct, useLoad } from './ui.jsx'
 
 const date = (unix, opts) =>
   unix ? new Date(unix * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric', ...opts }) : null
@@ -917,28 +917,7 @@ function BookMenu({ session, book, books, activity, onChange }) {
       >
         <MoreHorizontal className="size-6" />
       </button>
-      {menu && (
-        <>
-          <div className="fixed inset-0 z-30" onClick={() => setMenu(false)} />
-          <div role="menu" className="native-menu absolute top-12 right-0 z-30 w-64 divide-y divide-stone-100 overflow-hidden rounded-xl bg-surface shadow-lg ring-1 ring-stone-950/10">
-            {entries.map(({ id, title, Icon, badge, destructive, run }) => (
-              <button
-                key={id}
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setMenu(false)
-                  run()
-                }}
-                className={`flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-medium active:bg-stone-50 md:hover:bg-stone-50 ${destructive ? 'text-red-600' : 'text-stone-800'}`}
-              >
-                <Icon className={`size-4 ${destructive ? '' : 'text-stone-400'}`} /> {title}
-                {badge && <span className="ml-auto rounded-full bg-brand-50 px-2 py-0.5 text-[0.65rem] font-semibold text-brand-700">{badge}</span>}
-              </button>
-            ))}
-          </div>
-        </>
-      )}
+      {menu && <MenuList entries={entries} onClose={() => setMenu(false)} />}
       {action && (
         <ActionSheet
           title={action.kind === 'separate' ? 'Separate merged copies?' : `Remove "${action.title || 'this book'}" from your library?`}

@@ -1,6 +1,4 @@
 import UIKit
-import Darwin
-import ObjectiveC
 
 @_cdecl("crosspoint_reader_is_duo")
 public func readerIsDuo() -> Bool {

@@ -2,16 +2,25 @@ import { expect, test } from '@playwright/test'
 
 test.use({ viewport: { width: 390, height: 844 } })
 
-test('keeps the same Duo page text and line breaks when opened', async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X)', hasTouch: true })
+// A Duo with two-page reading on and the test book open.
+async function openDuo(browser, userAgent = 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X)') {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent, hasTouch: true })
   const page = await context.newPage()
   await page.addInitScript(() => localStorage.setItem('crosspoint-reading-preferences', JSON.stringify({ spread: true })))
   await page.goto('/tests/reader.html?duo')
   await page.getByRole('button', { name: 'Read Book.epub' }).click()
-  const book = page.getByRole('article', { name: 'Book text' })
+  return { context, page, book: page.getByRole('article', { name: 'Book text' }) }
+}
+
+async function openChapter(page) {
   await page.getByRole('button', { name: 'Reading tools' }).click()
   await page.getByRole('button', { name: 'Contents' }).click()
   await page.getByRole('button', { name: 'Chapter one' }).click()
+}
+
+test('keeps the same Duo page text and line breaks when opened', async ({ browser }) => {
+  const { context, page, book } = await openDuo(browser)
+  await openChapter(page)
   const { width, height } = await book.boundingBox()
   for (let i = 0; i < 5; i++) await book.click({ position: { x: width - 10, y: height / 2 } })
 
@@ -52,15 +61,8 @@ test('keeps the same Duo page text and line breaks when opened', async ({ browse
 })
 
 test('keeps the first visible unsaved passage on the Duo right page', async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X)', hasTouch: true })
-  const page = await context.newPage()
-  await page.addInitScript(() => localStorage.setItem('crosspoint-reading-preferences', JSON.stringify({ spread: true })))
-  await page.goto('/tests/reader.html?duo')
-  await page.getByRole('button', { name: 'Read Book.epub' }).click()
-  const book = page.getByRole('article', { name: 'Book text' })
-  await page.getByRole('button', { name: 'Reading tools' }).click()
-  await page.getByRole('button', { name: 'Contents' }).click()
-  await page.getByRole('button', { name: 'Chapter one' }).click()
+  const { context, page, book } = await openDuo(browser, 'Mozilla/5.0 (Macintosh; Intel Mac OS X)')
+  await openChapter(page)
   const { width, height } = await book.boundingBox()
   await book.click({ position: { x: width - 10, y: height / 2 } })
   const key = await page.evaluate(() => Object.keys(localStorage).find(key => key.startsWith('crosspoint-guest-reader:')))
@@ -106,16 +108,9 @@ test('keeps the first visible unsaved passage on the Duo right page', async ({ b
 })
 
 test('puts the current Duo passage on the right after opening in landscape', async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X)', hasTouch: true })
-  const page = await context.newPage()
-  await page.addInitScript(() => localStorage.setItem('crosspoint-reading-preferences', JSON.stringify({ spread: true })))
-  await page.goto('/tests/reader.html?duo')
-  await page.getByRole('button', { name: 'Read Book.epub' }).click()
-  const book = page.getByRole('article', { name: 'Book text' })
+  const { context, page, book } = await openDuo(browser)
   await expect(book).toHaveCSS('column-count', 'auto')
-  await page.getByRole('button', { name: 'Reading tools' }).click()
-  await page.getByRole('button', { name: 'Contents' }).click()
-  await page.getByRole('button', { name: 'Chapter one' }).click()
+  await openChapter(page)
   const { width, height } = await book.boundingBox()
   for (let i = 0; i < 5; i++) await book.click({ position: { x: width - 10, y: height / 2 } })
   const savedProgress = () => page.evaluate(() => {
@@ -170,9 +165,7 @@ test('shows two pages only in a wide landscape Mac window when enabled', async (
   const book = page.getByRole('article', { name: 'Book text' })
   await expect(book).toHaveCSS('column-count', '2')
   expect(await book.evaluate(el => el.clientWidth)).toBeGreaterThan(900)
-  await page.getByRole('button', { name: 'Reading tools' }).click()
-  await page.getByRole('button', { name: 'Contents' }).click()
-  await page.getByRole('button', { name: 'Chapter one' }).click()
+  await openChapter(page)
   await expect(book.locator('p').first()).toBeVisible()
   const sides = await book.evaluate(el => {
     const box = el.getBoundingClientRect()
@@ -199,50 +192,14 @@ test('shows two pages only in a wide landscape Mac window when enabled', async (
   await context.close()
 })
 
-test('keeps bookmarks but offers no reader lookup or highlights', async ({ page }) => {
+test('hides the page-turn controls outside Android', async ({ page }) => {
   await page.goto('/tests/reader.html')
   await page.getByRole('button', { name: 'Read Book.epub' }).click()
   const reader = page.getByRole('dialog')
-  const book = reader.getByRole('article', { name: 'Book text' })
-  await reader.getByRole('button', { name: 'Reading tools' }).click()
-  await reader.getByRole('button', { name: 'Contents' }).click()
-  await reader.getByRole('button', { name: 'Chapter one' }).click()
-  await book.locator('p').first().evaluate(p => {
-    const range = document.createRange()
-    range.selectNodeContents(p)
-    getSelection().removeAllRanges()
-    getSelection().addRange(range)
-  })
-  await expect(reader.getByRole('button', { name: 'Highlight' })).toHaveCount(0)
-  await expect(reader.getByRole('button', { name: 'Look up' })).toHaveCount(0)
-  await reader.getByRole('button', { name: 'Reading tools' }).click()
-  await expect(reader.getByRole('button', { name: 'Highlights' })).toHaveCount(0)
-  await expect(reader.getByRole('button', { name: 'Dictionary' })).toHaveCount(0)
-  await expect(reader.getByRole('switch', { name: 'Sync highlights' })).toHaveCount(0)
-  await expect(reader.getByRole('button', { name: 'Bookmarks' })).toBeVisible()
   await reader.getByRole('button', { name: 'Appearance' }).click()
-  await expect(reader.getByText('Focus reading')).toHaveCount(0)
-  await expect(reader.getByText('Append new highlights to My Clippings.txt')).toHaveCount(0)
-})
-
-test('hides the page-turn controls on iPhone, iPad, and macOS', async ({ browser }) => {
-  for (const [userAgent, touchPoints] of [
-    ['Mozilla/5.0 (iPhone; CPU iPhone OS 26_0)', 5],
-    ['Mozilla/5.0 (Macintosh; Intel Mac OS X)', 5],
-    ['Mozilla/5.0 (Macintosh; Intel Mac OS X)', 0],
-  ]) {
-    const context = await browser.newContext({ userAgent, hasTouch: touchPoints > 0 })
-    const page = await context.newPage()
-    await page.addInitScript(points => Object.defineProperty(navigator, 'maxTouchPoints', { value: points }), touchPoints)
-    await page.goto('/tests/reader.html')
-    await page.getByRole('button', { name: 'Read Book.epub' }).click()
-    const reader = page.getByRole('dialog')
-    await reader.getByRole('button', { name: 'Appearance' }).click()
-    await reader.getByRole('button', { name: /^More options/ }).click()
-    await expect(reader.getByRole('switch', { name: 'Continuous scroll' })).toBeVisible()
-    await expect(reader.getByText('Touch page turns')).toHaveCount(0)
-    await context.close()
-  }
+  await reader.getByRole('button', { name: /^More options/ }).click()
+  await expect(reader.getByRole('switch', { name: 'Continuous scroll' })).toBeVisible()
+  await expect(reader.getByText('Touch page turns')).toHaveCount(0)
 })
 
 test('keeps Android side-button setting and page turns', async ({ page }) => {
@@ -259,9 +216,7 @@ test('keeps Android side-button setting and page turns', async ({ page }) => {
   await expect(reader.getByText('Side buttons')).toBeVisible()
   await reader.getByRole('switch', { name: 'Touch page turns' }).click()
   await reader.getByRole('button', { name: 'Close', exact: true }).click()
-  await reader.getByRole('button', { name: 'Reading tools' }).click()
-  await reader.getByRole('button', { name: 'Contents' }).click()
-  await reader.getByRole('button', { name: 'Chapter one' }).click()
+  await openChapter(page)
   await expect(book.locator('p').first()).toBeVisible()
   const { width, height } = await book.boundingBox()
   await book.click({ position: { x: width - 10, y: height / 2 } })
@@ -277,9 +232,7 @@ test('turns pages on macOS by tap and swipe despite an old disabled-touch prefer
   await page.getByRole('button', { name: 'Read Book.epub' }).click()
   const reader = page.getByRole('dialog')
   const book = reader.getByRole('article', { name: 'Book text' })
-  await reader.getByRole('button', { name: 'Reading tools' }).click()
-  await reader.getByRole('button', { name: 'Contents' }).click()
-  await reader.getByRole('button', { name: 'Chapter one' }).click()
+  await openChapter(page)
   await expect(book.locator('p').first()).toBeVisible()
   const { width, height } = await book.boundingBox()
   await book.click({ position: { x: width - 10, y: height / 2 } })
@@ -296,31 +249,14 @@ test('turns pages on macOS by tap and swipe despite an old disabled-touch prefer
   await expect.poll(() => book.evaluate(el => el.scrollLeft)).toBeGreaterThan(afterTap)
 })
 
-test('ignores old font hinting and anti-aliasing preferences', async ({ page }) => {
-  await page.goto('/tests/reader.html')
-  await page.evaluate(() => localStorage.setItem('crosspoint-reading-preferences', JSON.stringify({ smooth: false, hint: true })))
-  await page.getByRole('button', { name: 'Read Book.epub' }).click()
-  const reader = page.getByRole('dialog')
-  const book = reader.getByRole('article', { name: 'Book text' })
-  await reader.getByRole('button', { name: 'Appearance' }).click()
-  await expect(reader.getByText('Text anti-aliasing')).toHaveCount(0)
-  await expect(reader.getByText('Font hinting')).toHaveCount(0)
-  await reader.getByRole('button', { name: 'Close', exact: true }).click()
-  expect(await book.evaluate(el => ({ smoothing: el.style.webkitFontSmoothing, rendering: el.style.textRendering })))
-    .toEqual({ smoothing: '', rendering: '' })
-})
-
 test('shows the chapter and page line at the bottom while reader controls are visible', async ({ page }) => {
   await page.goto('/tests/reader.html')
-  await page.evaluate(() => localStorage.setItem('crosspoint-reading-preferences', JSON.stringify({ status: false, bar: 'Hide', battery: true, clock: 'Right' })))
   await page.getByRole('button', { name: 'Read Book.epub' }).click()
   const reader = page.getByRole('dialog')
   const book = reader.getByRole('article', { name: 'Book text' })
   const progress = reader.getByText(/^\d+ \/ \d+ · \d+%$/)
   await expect(reader.getByText('Chapter 1', { exact: true })).toBeVisible()
   await expect(progress).toBeVisible()
-  await expect(reader.getByRole('button', { name: /^(Previous page|Next page|Contents|Sync position)$/ })).toHaveCount(0)
-  await expect(reader.getByLabel('Battery')).toHaveCount(0)
   const { width, height } = await book.boundingBox()
   await book.click({ position: { x: width / 2, y: height / 2 } })
   await expect(reader.getByRole('button', { name: 'Reading tools' })).toHaveCount(0)

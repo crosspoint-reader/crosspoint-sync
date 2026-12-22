@@ -123,6 +123,32 @@ export async function copyText(text, title) {
 }
 
 /** A new recovery token, shown until the user confirms they saved it. */
+// A top-bar dropdown under its button; the backdrop closes it. Each entry: { id, title, Icon, run, badge?, destructive? }.
+export function MenuList({ entries, onClose, width = 'w-64' }) {
+  return (
+    <>
+      <div className="fixed inset-0 z-30" onClick={onClose} />
+      <div role="menu" className={`native-menu absolute top-12 right-0 z-30 ${width} divide-y divide-stone-100 overflow-hidden rounded-xl bg-surface shadow-lg ring-1 ring-stone-950/10`}>
+        {entries.map(({ id, title, Icon, badge, destructive, run }) => (
+          <button
+            key={id}
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onClose()
+              run()
+            }}
+            className={`flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-medium active:bg-stone-50 md:hover:bg-stone-50 ${destructive ? 'text-red-600' : 'text-stone-800'}`}
+          >
+            <Icon className={`size-4 ${destructive ? '' : 'text-stone-400'}`} /> {title}
+            {badge && <span className="ml-auto rounded-full bg-brand-50 px-2 py-0.5 text-[0.65rem] font-semibold text-brand-700">{badge}</span>}
+          </button>
+        ))}
+      </div>
+    </>
+  )
+}
+
 export function SaveRecoveryToken({ token, onDone }) {
   const [saved, setSaved] = useState(false)
   // Shown in the dialog: the sign-in screen has no toasts.

@@ -22,15 +22,6 @@ export function sourceOffset(chapter, node, offset) {
   return entry && entry.visible + Array.from(node.data.slice(0, offset)).length
 }
 
-export function textPoint(chapter, offset) {
-  if (offset == null) return
-  const entry = chapter.nodes.findLast(n => n.visible <= offset)
-  if (!entry) return
-  const raw = Array.from(entry.node.data)
-  if (offset - entry.visible > raw.length) return
-  return { node: entry.node, offset: raw.slice(0, offset - entry.visible).join('').length }
-}
-
 export function bookmarkSummary(chapter, place) {
   const point = locate(chapter, place.progress)
   return point ? { summary: point.node.data.slice(point.offset, point.offset + 140), vo: sourceOffset(chapter, point.node, point.offset) } : {}

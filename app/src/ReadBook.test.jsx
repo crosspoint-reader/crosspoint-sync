@@ -9,7 +9,7 @@ import { listImports } from './importQueue.js'
 vi.mock('./epub/Reader.jsx', () => ({ default: () => null }))
 vi.mock('./tabbar.js', () => ({ useNativeButton: vi.fn(), useSheet() {}, useNativeBack() {} }))
 import { useNativeButton } from './tabbar.js'
-import { ReadBook, TopRead, useLocalEpub } from './ReadBook.jsx'
+import { OpenEpub, TopRead, useLocalEpub } from './ReadBook.jsx'
 
 // The book page's use: the top bar book button once the lookup is done.
 function BookPage({ book, onAdded = () => {} }) {
@@ -67,7 +67,7 @@ it('keeps the book button (and an open reader) when a saved position replaces th
 
 it('keeps a copy of an EPUB opened from the Library card', () => {
   keepBook.mockResolvedValue('Middlemarch.epub')
-  render(<ReadBook session={{}} card />)
+  render(<OpenEpub session={{}} />)
   expect(screen.getByRole('button', { name: /Open an EPUB/ })).toBeTruthy()
   const file = new File(['epub'], 'Middlemarch.epub')
   fireEvent.change(screen.getByLabelText('Choose an EPUB'), { target: { files: [file] } })
@@ -75,7 +75,7 @@ it('keeps a copy of an EPUB opened from the Library card', () => {
 })
 
 it('keeps nothing when the picked file is not an EPUB', () => {
-  render(<ReadBook session={{}} card />)
+  render(<OpenEpub session={{}} />)
   fireEvent.change(screen.getByLabelText('Choose an EPUB'), { target: { files: [new File(['x'], 'notes.pdf')] } })
   expect(keepBook).not.toHaveBeenCalled()
 })

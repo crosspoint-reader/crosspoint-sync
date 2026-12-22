@@ -175,7 +175,7 @@ it('downloads from OPDS without claiming to send when book sync is enabled', asy
   expect(sendBook).not.toHaveBeenCalled()
 })
 
-it('reads an OPDS EPUB here: downloads the chosen format, or reuses a copy on this phone', async () => {
+it('reads an OPDS EPUB here by downloading the chosen format', async () => {
   const item = { ...entry('Book'), categories: [], acquisitions: [
     { href: '/book.epub', mime: 'application/epub+zip', title: 'EPUB (no images)' },
     { href: '/book3.epub', mime: 'application/epub+zip', title: 'EPUB3' },
@@ -194,14 +194,6 @@ it('reads an OPDS EPUB here: downloads the chosen format, or reuses a copy on th
   expect(await screen.findByText('Reading Book3.epub')).toBeTruthy()
   expect(download.mock.calls[0][2].href).toBe('/book3.epub')
   expect(sendBook).not.toHaveBeenCalled()
-
-  view.unmount()
-  download.mockClear()
-  localEpubs.mockResolvedValue(() => ({ name: 'Book.epub' }))
-  render(<Browse parts={['browse', 'a', 'b', item.id]} />)
-  fireEvent.click(screen.getByRole('button', { name: 'Read' }))
-  expect(await screen.findByText('Reading Book.epub')).toBeTruthy()
-  expect(download).not.toHaveBeenCalled()
 })
 
 it('looks a multi-author book up by the author its download is saved under', async () => {

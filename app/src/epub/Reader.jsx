@@ -32,7 +32,7 @@ export default function Reader({ session, file, onClose }) {
     open().catch(e => { if (live) setError(e.message || String(e)) })
     return () => { live = false; modal.close() }
   }, [file.id, file.name, file.document, session])
-  return <dialog ref={dialog} role="dialog" aria-label="EPUB reader" onCancel={onClose} className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none bg-stone-50 reader-safe reader-dialog text-stone-900 open:flex open:flex-col">
+  return <dialog ref={dialog} role="dialog" aria-label="EPUB reader" onCancel={onClose} className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none bg-stone-50 reader-dialog text-stone-900 open:flex open:flex-col">
     {!book && <button aria-label="Close reader" onClick={onClose} className="grid size-11 place-items-center self-start rounded-full text-stone-500 active:bg-stone-950/5"><X className="size-5" /></button>}
     {error ? <p role="alert" className="p-5 text-red-700">{error}</p> : book ? <Pages book={book} close={onClose} /> : <p role="status" className="m-auto pb-11 text-sm text-stone-400">Opening book…</p>}
   </dialog>
@@ -89,6 +89,12 @@ function Pages({ book, close }) {
     return () => { live = false }
   }, [])
   useEffect(() => { window.dispatchEvent(new Event('reader-active')) }, [panel, loading, conflict])
+
+  // Place the current chapter again at the place being read, e.g. after its layout changed.
+  function replace(box) {
+    restore(box, current.current, index, total, visible.current ?? place.current ?? target.position, undefined, duoPages(box))
+    updatePage()
+  }
 
   function updatePage(moved = false) {
     const box = view.current
@@ -161,8 +167,7 @@ function Pages({ book, close }) {
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
         box.style.setProperty('--page-height', box.clientHeight + 'px')
-        restore(box, current.current, index, total, visible.current ?? place.current ?? target.position, undefined, duoPages(box))
-        updatePage()
+        replace(box)
         if (opening) fadeFrame = requestAnimationFrame(() => { box.style.opacity = '1' })
       })
     })
@@ -173,8 +178,7 @@ function Pages({ book, close }) {
   useEffect(() => {
     const box = view.current
     if (!fontsLoaded || loading || !current.current?.readable) return
-    restore(box, current.current, index, total, visible.current ?? place.current ?? target.position, undefined, duoPages(box))
-    updatePage()
+    replace(box)
   }, [fontsLoaded])
 
   function go(item, remember = true) {
@@ -184,9 +188,8 @@ function Pages({ book, close }) {
       const position = { progress: item.xpath, percentage: item.percentage }
       item = { index: spine(position, total), position }
     }
-    const next = item.index ?? item.spine
-    if (!Number.isInteger(next) || next < 0 || next >= total) return warn('This passage is missing from this edition.')
-    setTarget({ ...item, index: next, moved: true })
+    if (!Number.isInteger(item.index) || item.index < 0 || item.index >= total) return warn('This passage is missing from this edition.')
+    setTarget({ ...item, moved: true })
     setPanel('')
   }
 

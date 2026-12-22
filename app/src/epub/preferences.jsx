@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ChevronRight, TextAlignCenter, TextAlignEnd, TextAlignJustify, TextAlignStart } from 'lucide-react'
 import { Card, Toggle } from '../ui.jsx'
 import { isPrebuilt, readFont, savedFonts } from '../fonts/saved.js'
-import { android } from './platform.js'
+import { android, orientations } from './platform.js'
 
 const iPhone = () => /iPhone/.test(navigator.userAgent)
 const macApp = () => '__TAURI_INTERNALS__' in window && /Macintosh/.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1)
@@ -22,7 +22,7 @@ const settings = [
   ['publisher', 'Ignore body font', ['Off', 'Ignore body font', 'All text']],
   ['continuous', false],
   ['spread', false],
-  ['orientation', 'Device', ['Device', 'Portrait', 'Landscape', 'Inverted portrait', 'Reversed landscape']],
+  ['orientation', 'Device', orientations],
   ['touch', true],
   ['keys', 'Next / Previous', ['Previous / Next', 'Next / Previous', 'Disabled', 'Next / Next', 'Previous / Previous']],
 ]
@@ -84,24 +84,18 @@ const tiles = {
 }
 const nearest = (options, value) => typeof value !== 'number' ? value
   : options.reduce((best, [option]) => Math.abs(option - value) < Math.abs(best - value) ? option : best, options[0][0])
-const choice = on => `bg-surface ${on ? 'text-stone-900 ring-2 ring-brand-500' : 'text-stone-400 ring-1 ring-stone-950/10'}`
+const range = ([min, max, step]) => Array.from({ length: (max - min) / step + 1 }, (_, i) => min + i * step)
 
-// Small icon buttons inside a list row; the name is read out, the icon shows it.
-function Segments({ label, options, value, set }) {
+// Icon buttons for one setting; the name is read out, the icon shows it.
+// row: small buttons inside a list row; otherwise full-width tiles.
+function Choices({ label, options, value, set, row = false }) {
   const on = nearest(options, value)
-  return <div role="group" aria-label={label} className="flex gap-1">
+  const look = selected => row
+    ? `size-10 rounded-xl ${selected ? 'bg-brand-50 text-brand-700 ring-1 ring-brand-500' : 'text-stone-400'}`
+    : `h-11 flex-1 rounded-2xl bg-surface ${selected ? 'text-stone-900 ring-2 ring-brand-500' : 'text-stone-400 ring-1 ring-stone-950/10'}`
+  return <div role="group" aria-label={label} className={row ? 'flex gap-1' : 'mt-7 flex gap-2'}>
     {options.map(([option, name, icon]) => <button key={option} type="button" aria-label={name} aria-pressed={option === on} onClick={() => set(option)}
-      className={`grid size-10 place-items-center rounded-xl ${option === on ? 'bg-brand-50 text-brand-700 ring-1 ring-brand-500' : 'text-stone-400'}`}>{icon}</button>)}
-  </div>
-}
-
-function Tiles({ label, options, value, set }) {
-  const on = nearest(options, value)
-  return <div role="group" aria-label={label} className="mt-7">
-    <div className="flex gap-2">
-      {options.map(([option, name, icon]) => <button key={option} type="button" aria-label={name} aria-pressed={option === on} onClick={() => set(option)}
-        className={`grid h-11 flex-1 place-items-center rounded-2xl ${choice(option === on)}`}>{icon}</button>)}
-    </div>
+      className={`grid place-items-center ${look(option === on)}`}>{icon}</button>)}
   </div>
 }
 
@@ -121,7 +115,7 @@ export function Preferences({ prefs, fonts, change, duo = false, more = false, s
     const menu = (name, key, format = String, skip = []) => {
       const [, , choices] = setting(key)
       const values = (typeof choices[0] === 'number' && choices.length === 3
-        ? Array.from({ length: (choices[1] - choices[0]) / choices[2] + 1 }, (_, i) => choices[0] + i * choices[2]) : choices).filter(v => !skip.includes(v))
+        ? range(choices) : choices).filter(v => !skip.includes(v))
       return line(name, <select aria-label={name} value={prefs[key]} onChange={e => set(key, typeof values[0] === 'number' ? +e.target.value : e.target.value)}
         className="h-11 max-w-[55%] bg-transparent text-right text-stone-500">
         {values.map(v => <option key={v} value={v}>{format(v)}</option>)}
@@ -133,7 +127,7 @@ export function Preferences({ prefs, fonts, change, duo = false, more = false, s
     </section>
     return <>
       {group('Spacing', <>
-        {line('Line spacing', <Segments label="Line spacing" options={tiles.line} value={prefs.line} set={v => set('line', v)} />)}
+        {line('Line spacing', <Choices row label="Line spacing" options={tiles.line} value={prefs.line} set={v => set('line', v)} />)}
         {menu('Margins', 'margin', v => v + ' px')}
         {menu('Word spacing', 'word', v => v + '%')}
         {menu('Letter spacing', 'letter', v => (v > 0 ? '+' : '') + v)}
@@ -170,11 +164,11 @@ export function Preferences({ prefs, fonts, change, duo = false, more = false, s
       {/* The number opens the system picker, for a size several steps away. */}
       <select aria-label="Font size" value={prefs.size} onChange={e => set('size', +e.target.value)}
         className="h-12 w-20 shrink-0 appearance-none rounded-2xl bg-stone-200/70 text-center text-base font-semibold text-stone-800 tabular-nums [text-align-last:center]">
-        {Array.from({ length: (max - min) / step + 1 }, (_, i) => min + i * step).map(size => <option key={size} value={size}>{size}</option>)}
+        {range([min, max, step]).map(size => <option key={size} value={size}>{size}</option>)}
       </select>
       <button type="button" aria-label={`Larger text, now ${prefs.size}`} disabled={prefs.size >= max} onClick={() => set('size', Math.min(max, prefs.size + step))} className={`${sizeButton} text-2xl`}>A</button>
     </div>
-    <Tiles label="Alignment" options={tiles.align} value={prefs.align} set={v => set('align', v)} />
+    <Choices label="Alignment" options={tiles.align} value={prefs.align} set={v => set('align', v)} />
     <Card className="mt-7">
       <button type="button" onClick={() => setMore(true)} className="flex min-h-12 w-full items-center px-4 text-sm">
         <span className="flex-1 text-left">More options</span>

@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { marks } from './annotations.js'
 
 export const android = window.CrossPointReader
-const orientations = ['Device', 'Portrait', 'Landscape', 'Inverted portrait', 'Reversed landscape']
+export const orientations = ['Device', 'Portrait', 'Landscape', 'Inverted portrait', 'Reversed landscape']
 
 export function useDisplay(prefs, reading) {
   useEffect(() => {

@@ -11,13 +11,6 @@
 @font-face { font-family: "OpenDyslexic"; src: url('./fonts/open_dyslexic_italic.otf'); font-weight: 400; font-style: italic; }
 @font-face { font-family: "OpenDyslexic"; src: url('./fonts/open_dyslexic_regular.otf'); font-weight: 400; font-style: normal; }
 
-.reader-safe {
-  padding-top: max(env(safe-area-inset-top), var(--native-inset-top, 0px));
-  padding-bottom: max(env(safe-area-inset-bottom), var(--native-inset-bottom, 0px), var(--reader-bottom, 0px));
-  padding-left: max(var(--gutter, 0px), env(safe-area-inset-left), var(--native-inset-left, 0px));
-  padding-right: max(var(--gutter, 0px), env(safe-area-inset-right), var(--native-inset-right, 0px));
-}
-section.reader-safe { --gutter: 1.25rem; }
 .reader-text {
   overflow-anchor: none;
   overflow-wrap: anywhere;
@@ -67,12 +60,15 @@ section.reader-safe { --gutter: 1.25rem; }
 :root[data-theme="dark"] .reader-glass {
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .12), inset 0 0 0 .5px rgb(255 255 255 / .1), 0 6px 20px rgb(0 0 0 / .4);
 }
-/* The page line sits in the home indicator area; the text ends just above it. */
 /* The reader fades in over the page it was opened from. */
 .reader-dialog[open] { animation: reader-in .18s ease-out; }
 @keyframes reader-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .reader-dialog[open] { animation: none; } }
 .reader-dialog {
+  padding-top: max(env(safe-area-inset-top), var(--native-inset-top, 0px));
+  padding-left: max(env(safe-area-inset-left), var(--native-inset-left, 0px));
+  padding-right: max(env(safe-area-inset-right), var(--native-inset-right, 0px));
+  /* The page line sits in the home indicator area; the text ends just above it. */
   --status-gap: max(6px, calc(max(env(safe-area-inset-bottom), var(--reader-bottom, 0px)) - 20px));
   padding-bottom: calc(var(--status-gap) + 1.25rem);
 }

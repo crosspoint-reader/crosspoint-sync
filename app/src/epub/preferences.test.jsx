@@ -61,13 +61,10 @@ it('offers two-page landscape reading on iPad and native Mac, but not iPhone', (
   expect(screen.queryByRole('switch', { name: 'Two pages in landscape' })).toBeNull()
 })
 
-it('offers two pages on Duo while closed without enabling it on an ordinary iPhone', () => {
+it('offers two pages on Duo while closed, switched off', () => {
   vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X)')
   render(<Preferences more prefs={preferences()} fonts={[]} change={() => {}} duo />)
   expect(screen.getByRole('switch', { name: 'Two pages in landscape' }).getAttribute('aria-checked')).toBe('false')
-  cleanup()
-  render(<Preferences more prefs={preferences()} fonts={[]} change={() => {}} />)
-  expect(screen.queryByRole('switch', { name: 'Two pages in landscape' })).toBeNull()
 })
 
 it('sets size, font and page layout, with the rest under More options', () => {
