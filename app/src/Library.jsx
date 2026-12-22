@@ -154,7 +154,6 @@ export default function Library({ session, books, summary, activity, tab: initia
       <p className="mb-1 inline-block -rotate-1 pr-12 font-hand text-2xl/7 text-brand-600">{greeting()}</p>
       <div className="flex flex-wrap items-center justify-between gap-x-3">
         <h1 className="font-display text-3xl font-semibold tracking-tight text-stone-900 md:text-4xl">Your library</h1>
-        {isApp && <ReadBook session={session} />}
       </div>
 
       {(hasReadingTime(summary) || activity) && (
@@ -205,6 +204,7 @@ export default function Library({ session, books, summary, activity, tab: initia
       </div>
 
       {tab === 'reading' && shown.map((book) => <ReadingCard key={book.document} session={session} book={book} />)}
+      {tab === 'reading' && isApp && shown.length > 0 && <ReadBook session={session} card />}
 
       <div className="mt-4">
         {tab !== 'reading' && shown.length > 0 && (
@@ -215,6 +215,7 @@ export default function Library({ session, books, summary, activity, tab: initia
           </div>
         )}
         {shown.length === 0 && <LibraryEmpty tab={tab} hasBooks={books.length > 0} />}
+        {tab === 'reading' && isApp && shown.length === 0 && <ReadBook session={session} card />}
       </div>
 
     </div>

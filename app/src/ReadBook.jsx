@@ -1,13 +1,14 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { BookOpen, Search } from 'lucide-react'
+import { BookOpen, ChevronRight, Search } from 'lucide-react'
 import { filesOnly, notify } from './ui.jsx'
-import { downloads } from './catalogs.js'
+import { downloads, keepBook } from './catalogs.js'
 import { listImports } from './importQueue.js'
 
 const Reader = lazy(() => import('./epub/Reader.jsx'))
 export const catalogSearchHref = title => `#/browse/search/${encodeURIComponent(title)}`
 
-export function ReadBook({ session, file }) {
+// card: the Library's "Open an EPUB" card, styled like the reading cards above it.
+export function ReadBook({ session, file, card = false }) {
   const input = useRef(null)
   const [open, setOpen] = useState(null)
   if (file && !/\.epub$/i.test(file.name)) return null
@@ -16,16 +17,28 @@ export function ReadBook({ session, file }) {
       const selected = e.target.files[0]
       e.target.value = ''
       if (!selected) return
-      if (/\.epub$/i.test(selected.name)) setOpen(selected)
-      else notify({ error: true, title: 'Choose an EPUB file' })
+      if (!/\.epub$/i.test(selected.name)) return notify({ error: true, title: 'Choose an EPUB file' })
+      // A kept copy lets the book page open it again; reading works without one.
+      keepBook(selected).catch(() => {})
+      setOpen(selected)
     }} />}
-    <button type="button" aria-label={file ? `Read ${file.name}` : 'Open EPUB'} onClick={() => file ? setOpen(file) : input.current.click()} className="inline-flex min-h-11 shrink-0 items-center gap-1 text-sm font-semibold text-brand-600">
+    {card ? <OpenCard onClick={() => input.current.click()} /> : <button type="button" aria-label={file ? `Read ${file.name}` : 'Open EPUB'} onClick={() => file ? setOpen(file) : input.current.click()} className="inline-flex min-h-11 shrink-0 items-center gap-1 text-sm font-semibold text-brand-600">
       <BookOpen className="size-4" /> {file ? 'Read' : 'Open EPUB'}
-    </button>
+    </button>}
     {open && <Suspense fallback={<span role="status">Opening…</span>}>
       <Reader session={session} file={open} onClose={() => setOpen(null)} />
     </Suspense>}
   </>
+}
+
+function OpenCard({ onClick }) {
+  return (
+    <button type="button" onClick={onClick} className="mt-5 flex min-h-12 w-full items-center gap-3 rounded-xl border-2 border-dashed border-brand-200 bg-brand-50 px-4 py-3 text-left text-sm font-medium text-stone-800 active:bg-brand-100">
+      <BookOpen className="size-5 text-brand-600" />
+      <span className="flex-1">Open an EPUB</span>
+      <ChevronRight className="size-4 text-brand-600" />
+    </button>
+  )
 }
 
 export function LibraryReader({ session, book }) {

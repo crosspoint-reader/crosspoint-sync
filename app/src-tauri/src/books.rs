@@ -201,6 +201,22 @@ pub(crate) fn body_bytes(request: &Request<'_>) -> Res<Vec<u8>> {
   }
 }
 
+/// Keep a copy of an EPUB opened from the file picker, so its book page can open it again.
+/// Body = raw bytes; x-name header = file name. Reopening the same file keeps one copy.
+#[tauri::command]
+pub async fn keep_book(app: AppHandle, request: Request<'_>) -> Res<String> {
+  let name = request.headers().get("x-name").and_then(|v| v.to_str().ok()).and_then(urlencoding_decode).ok_or("missing x-name")?;
+  let name = safe_name(&name)?;
+  let bytes = body_bytes(&request)?;
+  let dir = books_dir(&app)?;
+  if fs::metadata(dir.join(&name)).is_ok_and(|m| m.len() == bytes.len() as u64) {
+    return Ok(name);
+  }
+  let name = unique_name(&dir, &name);
+  fs::write(dir.join(&name), &bytes).map_err(err)?;
+  Ok(name)
+}
+
 /// Send a file picked in the webview. Body = raw bytes; x-name / x-base /
 /// x-folder / x-rename headers carry the rest (raw IPC avoids JSON-encoding MBs).
 #[tauri::command]

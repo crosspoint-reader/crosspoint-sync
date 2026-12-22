@@ -48,6 +48,7 @@ pub fn run() {
       books::planned_download_name,
       books::send_download,
       books::send_bytes,
+      books::keep_book,
       books::save_file,
       books::open_microblog,
       books::list_saved_fonts,

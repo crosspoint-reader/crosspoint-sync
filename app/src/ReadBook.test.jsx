@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 
-vi.mock('./catalogs.js', async (original) => ({ ...await original(), downloads: vi.fn() }))
+vi.mock('./catalogs.js', async (original) => ({ ...await original(), downloads: vi.fn(), keepBook: vi.fn() }))
 vi.mock('./importQueue.js', async (original) => ({ ...await original(), listImports: vi.fn() }))
-import { downloads } from './catalogs.js'
+import { downloads, keepBook } from './catalogs.js'
 import { listImports } from './importQueue.js'
-import { LibraryReader } from './ReadBook.jsx'
+import { LibraryReader, ReadBook } from './ReadBook.jsx'
 
 const book = { document: 'book-id', title: 'Middlemarch', author: 'George Eliot' }
 afterEach(() => { cleanup(); vi.clearAllMocks() })
@@ -26,4 +26,19 @@ it('keeps Read when the library book has a local EPUB', async () => {
   render(<LibraryReader session={{}} book={book} />)
   expect(await screen.findByRole('button', { name: 'Read Middlemarch.epub' })).toBeTruthy()
   expect(screen.queryByRole('link', { name: 'Search in OPDS' })).toBeNull()
+})
+
+it('keeps a copy of an EPUB opened from the Library card', () => {
+  keepBook.mockResolvedValue('Middlemarch.epub')
+  render(<ReadBook session={{}} card />)
+  expect(screen.getByRole('button', { name: /Open an EPUB/ })).toBeTruthy()
+  const file = new File(['epub'], 'Middlemarch.epub')
+  fireEvent.change(screen.getByLabelText('Choose an EPUB'), { target: { files: [file] } })
+  expect(keepBook).toHaveBeenCalledWith(file)
+})
+
+it('keeps nothing when the picked file is not an EPUB', () => {
+  render(<ReadBook session={{}} card />)
+  fireEvent.change(screen.getByLabelText('Choose an EPUB'), { target: { files: [new File(['x'], 'notes.pdf')] } })
+  expect(keepBook).not.toHaveBeenCalled()
 })

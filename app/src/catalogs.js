@@ -202,6 +202,7 @@ export const download = async (cat, entry, acq, progress = () => {}) =>
   })
 
 export const downloads = () => invoke('list_downloads')
+export const keepBook = async file => invoke('keep_book', await ipcBytes(file), { headers: { 'x-name': encodeURIComponent(file.name) } })
 const downloadOwner = name => `download:${name}`
 const downloadGeneration = new Map()
 export const getDownloadGeneration = name => downloadGeneration.get(name) ?? 0
