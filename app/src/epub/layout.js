@@ -4,7 +4,7 @@ export function metrics(view) {
   const paged = view.classList.contains('paged')
   const style = paged && getComputedStyle(view)
   const gap = style?.columnCount === '2' ? parseFloat(style.columnGap) || 0 : 0
-  const size = Math.max(1, paged ? view.getBoundingClientRect().width + gap : view.clientHeight)
+  const size = Math.max(1, paged ? view.clientWidth + gap : view.clientHeight)
   const offset = paged ? view.scrollLeft : view.scrollTop
   const extent = paged ? view.scrollWidth + gap : view.scrollHeight
   const pages = Math.max(1, paged ? Math.round(extent / size) : Math.ceil(extent / size))
@@ -25,7 +25,7 @@ function textRect(node, offset) {
 export function visiblePlace(view, chapter, index, total, right = false) {
   const { paged, offset: scroll, extent, size } = metrics(view)
   const box = view.getBoundingClientRect()
-  const left = right && paged ? box.left + size / 2 : box.left
+  const left = right && paged ? box.left + box.width / 2 : box.left
   function before(node, offset) {
     const rect = textRect(node, offset)
     return paged ? rect.left < left - 1 : rect.bottom <= box.top
@@ -68,7 +68,7 @@ export function restore(view, chapter, index, total, position, fragment, right =
   const box = view.getBoundingClientRect()
   const fraction = Math.max(0, Math.min(1, (position?.percentage || 0) * total - index))
   if (paged) {
-    const x = rect ? offset + rect.left - box.left : fraction * extent
+    const x = rect ? offset + (rect.left - box.left) * view.clientWidth / box.width : fraction * extent
     // Match visiblePlace's one-pixel tolerance at a column boundary.
     view.scrollLeft = right ? Math.max(0, (Math.floor((x + 1) / (size / 2)) - 1) * size / 2)
       : Math.floor((x + 1) / size) * size

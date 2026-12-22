@@ -57,6 +57,7 @@ function Pages({ book, close }) {
   const view = useRef(null)
   const current = useRef(null)
   const visible = useRef(null)
+  const duoPage = useRef(null)
   const lastOffset = useRef(0)
   const lastSize = useRef(0)
   const lastDuoPages = useRef(false)
@@ -152,6 +153,20 @@ function Pages({ book, close }) {
       if (!current.current?.readable || loading) return
       const opening = duoPages(box) && !lastDuoPages.current
       lastDuoPages.current = duoPages(box)
+      if (duo && !duoPages(box) && (!duoPage.current || box.clientWidth <= duoPage.current.width)) {
+        duoPage.current = { width: box.clientWidth, height: box.clientHeight }
+        box.style.setProperty('--duo-page-width', box.clientWidth + 'px')
+        box.style.setProperty('--duo-page-height', box.clientHeight + 'px')
+      }
+      if (duoPages(box) && duoPage.current) {
+        const { width, height } = duoPage.current
+        const holder = box.parentElement
+        const holderStyle = getComputedStyle(holder)
+        const gap = parseFloat(getComputedStyle(box).columnGap) || 0
+        const availableWidth = holder.clientWidth - parseFloat(holderStyle.paddingLeft) - parseFloat(holderStyle.paddingRight)
+        const availableHeight = holder.clientHeight - parseFloat(holderStyle.paddingTop) - parseFloat(holderStyle.paddingBottom)
+        box.style.setProperty('--duo-scale', Math.min(1, availableWidth / (width * 2 + gap), availableHeight / height))
+      }
       if (opening) box.style.opacity = '0'
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
@@ -335,7 +350,7 @@ function Pages({ book, close }) {
       </div>}
       {error && <p role="alert" className="px-4 py-2 text-sm text-red-700">{error}</p>}
       {loading && <p role="status" className="absolute top-1/2 self-center">Loading chapter…</p>}
-      <div className="flex min-h-0 flex-1" style={{ padding: prefs.margin, paddingTop: Math.max(prefs.margin, 66), paddingBottom: 4 }}>
+      <div className="reader-page-holder flex min-h-0 flex-1" style={{ padding: prefs.margin, paddingTop: Math.max(prefs.margin, 66), paddingBottom: 4 }}>
         <article ref={view} tabIndex={0} aria-label="Book text" lang={book.language || undefined} style={typography(prefs)}
           onScroll={() => {
             const { offset, size, extent } = metrics(view.current)

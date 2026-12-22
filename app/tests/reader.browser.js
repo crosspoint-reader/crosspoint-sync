@@ -2,6 +2,55 @@ import { expect, test } from '@playwright/test'
 
 test.use({ viewport: { width: 390, height: 844 } })
 
+test('keeps the same Duo page text and line breaks when opened', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X)', hasTouch: true })
+  const page = await context.newPage()
+  await page.addInitScript(() => localStorage.setItem('crosspoint-reading-preferences', JSON.stringify({ spread: true })))
+  await page.goto('/tests/reader.html?duo')
+  await page.getByRole('button', { name: 'Read Book.epub' }).click()
+  const book = page.getByRole('article', { name: 'Book text' })
+  await page.getByRole('button', { name: 'Reading tools' }).click()
+  await page.getByRole('button', { name: 'Contents' }).click()
+  await page.getByRole('button', { name: 'Chapter one' }).click()
+  const { width, height } = await book.boundingBox()
+  for (let i = 0; i < 5; i++) await book.click({ position: { x: width - 10, y: height / 2 } })
+
+  const visibleLines = () => book.evaluate(el => {
+    const box = el.getBoundingClientRect()
+    const right = getComputedStyle(el).columnCount === '2'
+    const left = right ? box.left + box.width / 2 : box.left
+    const lines = []
+    for (const [index, p] of [...el.querySelectorAll('p')].entries()) {
+      const node = p.firstChild
+      if (!node || node.nodeType !== Node.TEXT_NODE) continue
+      for (let offset = 0; offset < node.length; offset++) {
+        const range = document.createRange()
+        range.setStart(node, offset)
+        range.setEnd(node, offset + 1)
+        const rect = range.getBoundingClientRect()
+        if (!rect.width || !rect.height || rect.left < left - 2 || rect.right > box.right + 2 || rect.top < box.top - 2 || rect.bottom > box.bottom + 2) continue
+        const line = lines.at(-1)
+        if (line?.index === index && Math.abs(line.top - rect.top) < 1) line.text += node.data[offset]
+        else lines.push({ index, top: rect.top, text: node.data[offset] })
+      }
+    }
+    return lines.map(({ index, text }) => `${index}:${text}`)
+  })
+  const closed = await visibleLines()
+  expect(closed.length).toBeGreaterThan(5)
+  await page.setViewportSize({ width: 1200, height: 800 })
+  await expect(book).toHaveCSS('column-count', '2')
+  await expect.poll(visibleLines).toEqual(closed)
+  const fitted = await book.evaluate(el => {
+    const page = el.getBoundingClientRect()
+    const holder = el.parentElement.getBoundingClientRect()
+    return { fits: page.left >= holder.left && page.right <= holder.right && page.top >= holder.top && page.bottom <= holder.bottom,
+      page: [page.left, page.top, page.right, page.bottom], holder: [holder.left, holder.top, holder.right, holder.bottom], zoom: getComputedStyle(el).zoom }
+  })
+  expect(fitted.fits, JSON.stringify(fitted)).toBe(true)
+  await context.close()
+})
+
 test('keeps the first visible unsaved passage on the Duo right page', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X)', hasTouch: true })
   const page = await context.newPage()
@@ -47,8 +96,12 @@ test('keeps the first visible unsaved passage on the Duo right page', async ({ b
   }, current)
   await page.setViewportSize({ width: 1200, height: 800 })
   await expect(book).toHaveCSS('column-count', '2')
-  await expect.poll(async () => (await passageX()).x).toBeGreaterThan(556)
-  expect((await passageX()).x).toBeLessThan(1112)
+  await expect.poll(async () => {
+    const { x, width } = await passageX()
+    return x - width / 2
+  }).toBeGreaterThan(0)
+  const position = await passageX()
+  expect(position.x).toBeLessThan(position.width)
   await context.close()
 })
 
