@@ -29,7 +29,7 @@ if (location.search === '?table') {
 if (location.search === '?typography') {
   zip.file('OPS/styles/book.css', `
     @font-face { font-family: Missing; src: url(../fonts/missing.ttf) }
-    .opening { page-break-before: always }
+    .opening { page-break-before: always; margin-top: 1em }
     p.raised:first-letter, p[class="opening"]::first-letter { font-size: 3em; font-weight: bold }
     .opening::first-letter { float: left; line-height: .75; margin-right: .05em }
     p.lead:first-line { font-variant: small-caps; letter-spacing: .04em }
@@ -54,7 +54,7 @@ if (location.search === '?typography') {
   `)
   zip.file('OPS/text/cover.xhtml', `<html xmlns="http://www.w3.org/1999/xhtml">
     <head><link rel="stylesheet" href="../styles/book.css"/></head><body>
-    <p class="opening">“Where <span class="emphasis">is the harbour</span>?” asked the captain. The water was still.</p>
+    <div><p class="opening">“Where <span class="emphasis">is the harbour</span>?” asked the captain. The water was still.</p></div>
     <p class="lead">The light in the tower swept across the dunes. A single boat was waiting on the other side.</p>
     <p class="initial">Across the bay, a lantern flashed twice to signal the crossing.</p>
     <p><span class="cap">T</span>he old <strong><em>brass compass</em></strong> pointed out to sea.</p>

@@ -504,7 +504,7 @@ test('renders publisher initials, first lines and emphasis without changing the 
   await click('Add bookmark')
   await expect(page.getByRole('button', { name: 'Remove bookmark' })).toBeVisible()
   const xpath = await page.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k => k.endsWith(':bookmarks'))))[0].xpath)
-  expect(xpath).toBe('/body/DocFragment[1]/body/p[1]/text()[1].0')
+  expect(xpath).toBe('/body/DocFragment[1]/body/div[1]/p[1]/text()[1].0')
   expect(external).toEqual([])
 })
 

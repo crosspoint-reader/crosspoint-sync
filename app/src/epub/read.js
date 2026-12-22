@@ -322,9 +322,8 @@ export async function openEpub(data) {
       const root = '/body/DocFragment[' + (index + 1) + ']/body'
       copy(body, wrapper, root, 0)
       const generated = await styles(zip, body.ownerDocument, source, prefs, fonts, copies)
-      // A chapter already starts on a new page. WebKit would insert an empty column.
-      const first = wrapper.firstElementChild
-      if (first?.style.breakBefore === 'column') first.style.removeProperty('break-before')
+      // A chapter already starts on a new page. WebKit would insert an empty column for a break on its opening element, however deeply nested.
+      for (let el = wrapper.firstElementChild; el && !el.previousSibling?.textContent.trim(); el = el.firstElementChild) el.style.removeProperty('break-before')
       let remaining = 16 * 1024 * 1024
       for (const [img, src] of images) {
         try {
