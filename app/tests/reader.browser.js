@@ -226,7 +226,7 @@ test('keeps bookmarks but offers no reader lookup or highlights', async ({ page 
   await expect(reader.getByText('Append new highlights to My Clippings.txt')).toHaveCount(0)
 })
 
-test('hides the side-button setting on iPhone, iPad, and macOS', async ({ browser }) => {
+test('hides the Controls sheet on iPhone, iPad, and macOS', async ({ browser }) => {
   for (const [userAgent, touchPoints] of [
     ['Mozilla/5.0 (iPhone; CPU iPhone OS 26_0)', 5],
     ['Mozilla/5.0 (Macintosh; Intel Mac OS X)', 5],
@@ -239,9 +239,8 @@ test('hides the side-button setting on iPhone, iPad, and macOS', async ({ browse
     await page.getByRole('button', { name: 'Read Book.epub' }).click()
     const reader = page.getByRole('dialog')
     await reader.getByRole('button', { name: 'Appearance' }).click()
-    await reader.getByRole('button', { name: 'Controls' }).click()
-    await expect(reader.getByText('Side buttons')).toHaveCount(0)
-    await expect(reader.getByText('Touch page turns')).toHaveCount(0)
+    await expect(reader.getByRole('button', { name: 'Typography' })).toBeVisible()
+    await expect(reader.getByRole('button', { name: 'Controls' })).toHaveCount(0)
     await context.close()
   }
 })
@@ -278,10 +277,6 @@ test('turns pages on macOS by tap and swipe despite an old disabled-touch prefer
   await page.getByRole('button', { name: 'Read Book.epub' }).click()
   const reader = page.getByRole('dialog')
   const book = reader.getByRole('article', { name: 'Book text' })
-  await reader.getByRole('button', { name: 'Appearance' }).click()
-  await reader.getByRole('button', { name: 'Controls' }).click()
-  await expect(reader.getByText('Touch page turns')).toHaveCount(0)
-  await reader.getByRole('button', { name: 'Close', exact: true }).click()
   await reader.getByRole('button', { name: 'Reading tools' }).click()
   await reader.getByRole('button', { name: 'Contents' }).click()
   await reader.getByRole('button', { name: 'Chapter one' }).click()
@@ -459,14 +454,6 @@ test('renders publisher initials, first lines and emphasis without changing the 
   const xpath = await page.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k => k.endsWith(':bookmarks'))))[0].xpath)
   expect(xpath).toBe('/body/DocFragment[1]/body/p[1]/text()[1].0')
   expect(external).toEqual([])
-  await click('Appearance')
-  await click('Typography')
-  await page.getByRole('switch', { name: 'Book’s embedded style' }).click()
-  await click('Close')
-  await expect(first).toHaveText('“Where is the harbour?” asked the captain. The water was still.')
-  expect(await pseudo(0, 'letter', 'float')).toBe('none')
-  await expect(emphasis).toHaveCSS('font-style', 'normal')
-  await expect(boldItalic).toHaveCSS('font-style', 'italic')
 })
 
 test('a space wrapping before italic text on the next page cannot move a bookmark forward', async ({ page }) => {

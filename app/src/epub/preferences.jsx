@@ -3,7 +3,6 @@ import { Card, Toggle } from '../ui.jsx'
 import { isPrebuilt, readFont, savedFonts } from '../fonts/saved.js'
 import { android } from './platform.js'
 
-const gestures = ['Tap and swipe', 'Tap only', 'Swipe only', 'Inverted tap', 'Disabled']
 const iPhone = () => /iPhone/.test(navigator.userAgent)
 const macApp = () => '__TAURI_INTERNALS__' in window && /Macintosh/.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1)
 export const twoPageSupported = (duo = false) => duo || macApp() || /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
@@ -19,9 +18,7 @@ const groups = {
     ['gap', 'Extra paragraph spacing', true],
     ['indent', 'Paragraph indent', 2, [0, 5, 1]],
     ['hyphens', 'Hyphenation', false],
-    ['embedded', 'Book’s embedded style', true],
     ['publisher', 'Publisher fonts', 'Ignore body font', ['Off', 'Ignore body font', 'All text']],
-    ['images', 'Images', 'Display', ['Display', 'Placeholder', 'Hide']],
   ],
   Display: [
     ['continuous', 'Continuous scroll', false],
@@ -30,10 +27,7 @@ const groups = {
   ],
   Controls: [
     ['touch', 'Touch page turns', true],
-    ['next', 'Next page', gestures[0], gestures],
-    ['previous', 'Previous page', gestures[0], gestures],
     ['keys', 'Side buttons', 'Next / Previous', ['Previous / Next', 'Next / Previous', 'Disabled', 'Next / Next', 'Previous / Previous']],
-    ['auto', 'Auto turn (pages/min)', 0, [0, 1, 3, 6, 12]],
   ],
 }
 
@@ -42,7 +36,7 @@ export function preferences() {
   const result = Object.fromEntries(Object.values(groups).flat().map(([key,,value]) => [key, value]))
   try { Object.assign(result, JSON.parse(localStorage.getItem(preferenceKey))) } catch { /* Use defaults. */ }
   if (macApp() || (iPhone() && result.orientation === 'Inverted portrait')) result.orientation = 'Device'
-  return { ...result, auto: 0 }
+  return result
 }
 
 export function useFonts(family, warn) {
@@ -90,9 +84,9 @@ export const appearanceGroups = Object.keys(groups)
 // Each sheet's settings in titled cards, in this order.
 const sections = {
   Typography: [['Text', ['family', 'size', 'align', 'hyphens']], ['Spacing', ['line', 'word', 'letter', 'margin']],
-    ['Paragraphs', ['gap', 'indent']], ['Book style', ['embedded', 'publisher', 'images']]],
+    ['Paragraphs', ['gap', 'indent']], ['Book style', ['publisher']]],
   Display: [['Layout', ['orientation', 'continuous', 'spread']]],
-  Controls: [['Page turns', ['touch', 'next', 'previous', 'keys', 'auto']]],
+  Controls: [['Page turns', ['touch', 'keys']]],
 }
 
 export function Preferences({ group, prefs, fonts, change, duo = false }) {
@@ -113,7 +107,7 @@ export function Preferences({ group, prefs, fonts, change, duo = false }) {
       {!choices ? <Toggle id={id} label={label} checked={prefs[key]} onChange={set} /> : <select id={id} value={prefs[key]} className="h-11 max-w-[55%] bg-transparent text-right" onChange={e => set(typeof value === 'number' ? +e.target.value : e.target.value)}>
           {[...new Set(key === 'family' ? choices.concat(fonts) : choices)]
             .filter(option => key !== 'orientation' || !iPhone() || option !== 'Inverted portrait')
-            .map(option => <option key={option} value={option}>{option === 0 && key === 'auto' ? 'Off' : option}</option>)}
+            .map(option => <option key={option} value={option}>{option}</option>)}
         </select>}
     </div>
   }

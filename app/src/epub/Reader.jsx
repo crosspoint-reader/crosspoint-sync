@@ -44,7 +44,8 @@ export default function Reader({ session, file, onClose }) {
 // The ⋯ and Aa menus; each item opens its own sheet.
 const menus = {
   'Reading tools': [['Contents', List], ['Bookmarks', BookmarkCheck], ['Links and footnotes', Link]],
-  Appearance: [['Typography', Type], ['Display', MonitorSmartphone], ['Controls', Pointer]],
+  // Controls holds only Android's touch and side-button settings.
+  Appearance: [['Typography', Type], ['Display', MonitorSmartphone], ...android ? [['Controls', Pointer]] : []],
 }
 const symbols = { Contents: 'list.bullet', Bookmarks: 'bookmark', 'Links and footnotes': 'link', Typography: 'textformat', Display: 'iphone', Controls: 'hand.tap' }
 const item = 'flex min-h-12 w-full items-center gap-3.5 px-4 text-left active:bg-stone-950/5 disabled:opacity-60'
@@ -231,12 +232,6 @@ function Pages({ book, close }) {
     return () => { window.removeEventListener('reader-key', key); window.removeEventListener('keydown', key) }
   })
 
-  useEffect(() => {
-    if (!prefs.auto || panel || loading || conflict) return
-    const timer = setTimeout(() => turn(1), 60000 / prefs.auto)
-    return () => clearTimeout(timer)
-  }, [prefs.auto, panel, loading, page, conflict])
-
   function tap(e) {
     const link = e.target.closest('a')
     if (link) { e.preventDefault(); return go(current.current.links[link.dataset.link]) }
@@ -244,9 +239,7 @@ function Pages({ book, close }) {
     const rect = view.current.getBoundingClientRect()
     const x = (e.clientX - rect.left) / rect.width
     if (x > 1/3 && x < 2/3) return setControls(!controls)
-    if (!touchTurns) return
-    const next = (x > 0.5) !== [prefs.next, prefs.previous].includes('Inverted tap')
-    if (['Tap and swipe', 'Tap only', 'Inverted tap'].includes(next ? prefs.next : prefs.previous)) turn(next ? 1 : -1)
+    if (touchTurns) turn(x > 0.5 ? 1 : -1)
   }
 
   function swipe(e) {
@@ -257,8 +250,7 @@ function Pages({ book, close }) {
     if (Math.max(Math.abs(dx), Math.abs(dy)) < 48) return
     start.swiped = true
     if (Math.abs(dx) > Math.abs(dy) * 1.5) {
-      const gesture = dx < 0 ? prefs.next : prefs.previous
-      if (touchTurns && ['Tap and swipe', 'Swipe only'].includes(gesture)) turn(dx < 0 ? 1 : -1)
+      if (touchTurns) turn(dx < 0 ? 1 : -1)
     } else if (prefs.continuous && ((dy < 0 && start.bottom) || (dy > 0 && start.top))) turn(dy < 0 ? 1 : -1)
   }
 

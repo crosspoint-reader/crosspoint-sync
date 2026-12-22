@@ -106,7 +106,6 @@ function* activeRules(rules) {
 }
 
 async function styles(zip, doc, source, prefs, fonts, copies) {
-  if (!prefs.embedded) return
   const sheet = document.implementation.createHTMLDocument('').createElement('style')
   sheet.ownerDocument.head.append(sheet)
   const rules = []
@@ -290,11 +289,6 @@ export async function openEpub(data) {
             visible += Array.from(el.data).length
             count += el.data.length
           } else if (name === 'img' || name === 'image') {
-            if (prefs.images === 'Hide') continue
-            if (prefs.images === 'Placeholder') {
-              target.append('[' + (el.getAttribute('alt') || 'Image') + ']')
-              continue
-            }
             const src = resolve(source, el.getAttribute('src') || el.getAttribute('href') || el.getAttribute('xlink:href'))
             const img = document.createElement('img')
             img.alt = el.getAttribute('alt') || ''
