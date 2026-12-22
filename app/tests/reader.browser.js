@@ -183,6 +183,13 @@ test('opens a place saved inside hidden text at its percentage', async ({ page }
   await expect.poll(() => book.evaluate(el => el.scrollLeft / (el.scrollWidth - el.clientWidth))).toBeGreaterThan(.3)
 })
 
+test('keeps the reader below the status bar only where the web view has one', async ({ page }) => {
+  // iOS keeps the tab bar's portrait insets while the reader covers it.
+  await openReader(page)
+  await page.evaluate(() => document.documentElement.style.setProperty('--native-inset-top', '62px'))
+  await expect(page.getByRole('dialog', { name: 'EPUB reader' })).toHaveCSS('padding-top', '0px')
+})
+
 test('shows two pages only in a wide landscape Mac window when enabled', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 1200, height: 800 }, userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X)' })
   const page = await context.newPage()

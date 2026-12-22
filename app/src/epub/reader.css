@@ -59,7 +59,8 @@
 @media (prefers-reduced-motion: no-preference) { .reader-dialog[open] { animation: reader-in .18s ease-out; } }
 @keyframes reader-in { from { opacity: 0; } }
 .reader-dialog {
-  padding-top: max(env(safe-area-inset-top), var(--native-inset-top, 0px));
+  /* Not --native-inset-top: the hidden tab bar keeps reporting its portrait inset after rotating. */
+  padding-top: env(safe-area-inset-top);
   padding-left: max(env(safe-area-inset-left), var(--native-inset-left, 0px));
   padding-right: max(env(safe-area-inset-right), var(--native-inset-right, 0px));
   /* The page line sits in the home indicator area; the text ends just above it. */
