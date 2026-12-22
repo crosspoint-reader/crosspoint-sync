@@ -15,7 +15,7 @@ const groups = {
     ['word', 'Word spacing (%)', 100, [50, 200, 25]],
     ['letter', 'Letter spacing', 0, [-2, 2, 1]],
     ['margin', 'Margins', 20, [5, 40, 5]],
-    ['align', 'Alignment', 'Justify', ['Justify', 'Left', 'Center', 'Right', 'Book style']],
+    ['align', 'Alignment', 'Justify', ['Justify', 'Left', 'Center', 'Right']],
     ['gap', 'Extra paragraph spacing', true],
     ['indent', 'Paragraph indent', 2, [0, 5, 1]],
     ['hyphens', 'Hyphenation', true],
@@ -68,7 +68,7 @@ export function typography(p) {
   return {
     fontFamily: '"' + p.family + '", serif', fontSize: p.size, lineHeight: 1.15 + p.line / 100,
     wordSpacing: ((p.word - 100) / 400) + 'em', letterSpacing: p.letter,
-    textAlign: p.align === 'Book style' ? 'start' : p.align.toLowerCase(),
+    textAlign: p.align.toLowerCase(),
     hyphens: p.hyphens ? 'auto' : 'manual', WebkitHyphens: p.hyphens ? 'auto' : 'manual',
     '--gap': p.gap ? '0.7em' : '0', '--indent': (p.indent / 2) + 'em',
   }

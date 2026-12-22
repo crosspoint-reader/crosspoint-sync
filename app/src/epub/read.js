@@ -158,7 +158,7 @@ async function styles(zip, doc, source, prefs, fonts, copies) {
         if (!/^(::first-letter|span|img|image|b|strong|em|i)$/.test(tag)) continue
       } else if (!properties.test(prop)) continue
       if (/url|var\(|attr\(|image|\\/i.test(value)) continue
-      if (prop === 'text-align' && prefs.align !== 'Book style') continue
+      if (prop === 'text-align') continue
       // A page-sized block's colour would show as a box on the reader's own paper.
       if (prop === 'background-color' && /^(body|section|div|article|main)$/.test(tag)) continue
       if (prop === 'margin-left' && tag === 'li' && value.startsWith('-')) continue
