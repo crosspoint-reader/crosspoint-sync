@@ -5,7 +5,7 @@ import MicroblogPosting from './MicroblogPosting.jsx'
 import ReadingGoals from './ReadingGoals.jsx'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { onOpenUrl } from '@tauri-apps/plugin-deep-link'
-import { ArrowLeft, ChevronRight, Copy, KeyRound, ListChecks, Loader2, LogOut, Monitor, Moon, RefreshCw, Search, Server, ShieldCheck, Sun, Trash2, UserX } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Copy, FileText, KeyRound, ListChecks, Loader2, LogOut, Monitor, Moon, RefreshCw, Search, Server, ShieldCheck, Sun, Trash2, UserX } from 'lucide-react'
 import SparkMD5 from 'spark-md5'
 import { api, isApp, setShowUntitled, showUntitled } from './api.js'
 import { pullCatalogs } from './catalogs.js'
@@ -1317,6 +1317,9 @@ export default function Settings({ session, theme, onSession, onLogout, onSignIn
           <Fold title="Import reading history"><HistoryImport session={session} /></Fold>
           <Fold title="Reading history on your reader"><ReaderStats session={session} /></Fold>
 
+          <h2 className={section}>Legal</h2>
+          <LegalLinks />
+
           <button
             type="button"
             onClick={onLogout}
@@ -1414,6 +1417,10 @@ function Fold({ title, children }) {
   )
 }
 
+function LegalLinks() {
+  return <Card className="mt-3"><a href="#/settings/licenses" className="flex items-center gap-3 px-4 py-3 text-sm font-medium text-stone-800 active:bg-stone-50"><FileText className="size-5 text-stone-500" strokeWidth={1.75} /><span className="flex-1">Font licenses</span><ChevronRight className="size-4 text-stone-400" /></a></Card>
+}
+
 function CatalogsLink() {
   return (
     <a href="#/browse/manage" className="flex items-center gap-3 px-4 py-3 text-sm font-medium text-stone-800 active:bg-stone-50">
@@ -1453,6 +1460,9 @@ function GuestSettings({ theme, onSignIn }) {
       <div className="mt-3">
         <Appearance theme={theme} />
       </div>
+
+      <h2 className={section}>Legal</h2>
+      <LegalLinks />
     </div>
   )
 }

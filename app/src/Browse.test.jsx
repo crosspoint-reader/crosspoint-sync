@@ -8,6 +8,8 @@ vi.hoisted(() => {
 vi.mock('./api.js', () => ({ isApp: true, api: {} }))
 vi.mock('./tabbar.js', () => ({ useNativeBack() {}, useNativeButton() {}, useSheet() {} }))
 vi.mock('./catalogs.js', async (orig) => ({ ...await orig(), loadCatalogs: vi.fn(), feed: vi.fn(), search: vi.fn(), download: vi.fn(), downloads: vi.fn(), sendBook: vi.fn() }))
+vi.mock('./ReadBook.jsx', () => ({ preloadReader() {}, localEpubs: vi.fn(), ReaderSheet: ({ file }) => <p>Reading {file.name}</p> }))
+import { localEpubs } from './ReadBook.jsx'
 import Browse from './Browse.jsx'
 import { download, downloads, feed as fetchFeed, loadCatalogs, search, sendBook } from './catalogs.js'
 // Node's experimental storage can shadow jsdom's localStorage.
@@ -149,4 +151,66 @@ it('resends the same shelf file after leaving and reopening the book', async () 
   await screen.findByText('On your reader.')
   expect(download).toHaveBeenCalledTimes(1)
   expect(sendBook.mock.calls.map(([name]) => name)).toEqual(['Book.acsm', 'Book.acsm'])
+})
+
+// Search the catalog for one OPDS entry and open its page.
+async function openItem(item, name = /Book Author/) {
+  loadCatalogs.mockReturnValue(catalogs)
+  search.mockResolvedValue(feed([item]))
+  const view = render(<Browse parts={['browse', 'a', 's', 'books']} />)
+  fireEvent.click(await screen.findByRole('button', { name }))
+  view.rerender(<Browse parts={['browse', 'a', 'b', item.id]} />)
+}
+
+it('downloads from OPDS without claiming to send when book sync is enabled', async () => {
+  const item = { ...entry('Book'), categories: [], acquisitions: [{ href: '/book.epub', mime: 'application/epub+zip' }] }
+  localStorage.setItem('crosspoint-device', JSON.stringify({ syncBooks: true, host: 'reader.local', folder: '/' }))
+  downloads.mockResolvedValue([])
+  let finish
+  download.mockReturnValue(new Promise(resolve => { finish = resolve }))
+
+  await openItem(item)
+  fireEvent.click(screen.getByRole('button', { name: 'Download' }))
+  expect(screen.getByText('Downloading…')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Send to CrossPoint' }).querySelector('svg.lucide-send')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Download' }).querySelector('svg.lucide-loader-circle')).toBeTruthy()
+  expect(sendBook).not.toHaveBeenCalled()
+  await act(async () => finish({ name: 'Book.epub' }))
+  expect(await screen.findByText('Downloaded. Send it any time from the Send tab.')).toBeTruthy()
+  expect(sendBook).not.toHaveBeenCalled()
+})
+
+it('reads an OPDS EPUB here by downloading the chosen format', async () => {
+  const item = { ...entry('Book'), categories: [], acquisitions: [
+    { href: '/book.epub', mime: 'application/epub+zip', title: 'EPUB (no images)' },
+    { href: '/book3.epub', mime: 'application/epub+zip', title: 'EPUB3' },
+  ] }
+  downloads.mockResolvedValue([])
+  localEpubs.mockResolvedValue(() => null)
+  download.mockResolvedValue({ name: 'Book3.epub' })
+
+  await openItem(item)
+  fireEvent.change(screen.getByRole('combobox', { name: 'Format' }), { target: { value: '/book3.epub' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Read' }))
+  expect(await screen.findByText('Reading Book3.epub')).toBeTruthy()
+  expect(download.mock.calls[0][2].href).toBe('/book3.epub')
+  expect(sendBook).not.toHaveBeenCalled()
+})
+
+it('looks a multi-author book up by the author its download is saved under', async () => {
+  const item = { ...entry('Book'), authors: ['Doe, Jane', 'Roe, Rich'], categories: [], acquisitions: [{ href: '/book.epub', mime: 'application/epub+zip' }] }
+  const find = vi.fn(() => ({ name: 'Book.epub' }))
+  localEpubs.mockResolvedValue(find)
+  await openItem(item, /Book Jane Doe/)
+  fireEvent.click(screen.getByRole('button', { name: 'Read' }))
+  expect(await screen.findByText('Reading Book.epub')).toBeTruthy()
+  expect(find).toHaveBeenCalledWith({ title: 'Book', author: 'Jane Doe' })
+  expect(download).not.toHaveBeenCalled()
+})
+
+it('offers Read only for EPUB formats', async () => {
+  const item = { ...entry('Book'), categories: [], acquisitions: [{ href: '/book.txt', mime: 'text/plain' }] }
+  await openItem(item)
+  expect(screen.getByRole('button', { name: 'Download' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Read' })).toBeNull()
 })

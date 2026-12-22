@@ -1,0 +1,94 @@
+import { createRoot } from 'react-dom/client'
+import JSZip from 'jszip'
+import { ReadBook } from '../src/ReadBook.jsx'
+import '../src/index.css'
+import { fixture } from './optimizer-fixture.js'
+
+const zip = await JSZip.loadAsync(await fixture())
+const opf = await zip.file('OPS/content.opf').async('string')
+zip.file('OPS/content.opf', opf.replace('Test book', 'An exceptionally long book title '.repeat(6)))
+const cover = await zip.file('OPS/text/cover.xhtml').async('string')
+zip.file('OPS/text/cover.xhtml', cover.replace('</body>', '<img src="../images/cover.png"/></body>'))
+zip.file('OPS/text/page.xhtml', `<html xmlns="http://www.w3.org/1999/xhtml"><head><style>h1{font-variant:small-caps}</style></head>
+<body><h1>Chapter one</h1>${location.search === '?hidden' ? '<p style="display:none">Page 7</p>' : ''}<p>Hello 🌊 world.</p>
+<script>window.leaked = true</script><img src="https://invalid.example/secret" onerror="window.leaked = true"/>
+<a href="cover.xhtml#note">Note</a>${location.search === '?duo'
+    ? Array.from({ length: 65 }, (_, i) => `<p>Passage ${i + 1}. Words to read. Here is the next sentence in a chapter long enough to read.</p>`).join('')
+    : '<p>Words to read. Here is the next sentence in a chapter long enough to read.</p>'.repeat(65)}</body></html>`)
+zip.file('OPS/toc.ncx', '<ncx><navMap><navPoint><navLabel><text>Chapter one</text></navLabel><content src="text/page.xhtml"/></navPoint></navMap></ncx>')
+if (location.search === '?sections') {
+  const text = await zip.file('OPS/text/page.xhtml').async('string')
+  zip.file('OPS/text/page.xhtml', text.replace(/(<p>Words to read[^<]*<\/p>){40}/, '$&<h2 id="two">Chapter two</h2>'))
+  zip.file('OPS/toc.ncx', '<ncx><navMap><navPoint><navLabel><text>Chapter one</text></navLabel><content src="text/page.xhtml"/></navPoint>' +
+    '<navPoint><navLabel><text>Chapter two</text></navLabel><content src="text/page.xhtml#two"/></navPoint></navMap></ncx>')
+}
+if (location.search === '?illustration') {
+  zip.file('OPS/text/cover.xhtml', '<html xmlns="http://www.w3.org/1999/xhtml"><body><p style="margin:1em 0"><img src="../images/cover.png"/></p></body></html>')
+}
+if (location.search === '?assets') {
+  zip.file('OPS/images/map.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="green"/></svg>')
+  zip.file('OPS/text/cover.xhtml', '<html xmlns="http://www.w3.org/1999/xhtml"><body dir="rtl"><section dir="rtl"><p>Right to left</p><img id="map" src="../images/map.svg" alt="Map"/></section></body></html>')
+}
+if (location.search === '?table') {
+  zip.file('OPS/text/cover.xhtml', '<html xmlns="http://www.w3.org/1999/xhtml"><body><table><caption>Tides</caption><thead><tr><th>Day</th><th>High</th></tr></thead><tbody><tr><td>Monday</td><td>6:12</td></tr></tbody></table></body></html>')
+}
+if (location.search === '?typography') {
+  zip.file('OPS/styles/book.css', `
+    @font-face { font-family: Missing; src: url(../fonts/missing.ttf) }
+    .opening { page-break-before: always; margin-top: 1em }
+    p.raised:first-letter, p[class="opening"]::first-letter { font-size: 3em; font-weight: bold }
+    .opening::first-letter { float: left; line-height: .75; margin-right: .05em }
+    p.lead:first-line { font-variant: small-caps; letter-spacing: .04em }
+    .initial::first-letter { initial-letter: 2 }
+    .cap { float: left; font-size: 300%; line-height: .75em; height: .75em }
+    .opening > .emphasis { font: italic small-caps bold 1em serif }
+    span { font-weight: normal; font-style: normal }
+    .hanging { text-indent: -1em; margin-left: 1em }
+    p { text-indent: 1.5em }
+    .plain { text-indent: 0 !important }
+    @media screen {
+      .decorated { text-decoration: underline }
+      .footnote { text-indent: -1em }
+    }
+    @media print { .opening { display: none } }
+    li { margin-left: -2em }
+    body, .boxed { background-color: #fff }
+    .marked { background-color: #ff0 }
+    .inverse { background-color: #000; color: #fff }
+    .opening::before { content: url(https://invalid.example/secret) }
+    .opening::first-letter { background-image: url(https://invalid.example/secret) }
+  `)
+  zip.file('OPS/text/cover.xhtml', `<html xmlns="http://www.w3.org/1999/xhtml">
+    <head><link rel="stylesheet" href="../styles/book.css"/></head><body>
+    <div><p class="opening">“Where <span class="emphasis">is the harbour</span>?” asked the captain. The water was still.</p></div>
+    <p class="lead">The light in the tower swept across the dunes. A single boat was waiting on the other side.</p>
+    <p class="initial">Across the bay, a lantern flashed twice to signal the crossing.</p>
+    <p><span class="cap">T</span>he old <strong><em>brass compass</em></strong> pointed out to sea.</p>
+    <div class="boxed"><p class="raised">Daybreak was <span class="marked">near</span>. <span class="inverse">Dark words</span></p></div>
+    <p class="hanging">Log entry — A steady wind, clear skies, and calm seas.</p>
+    <p class="footnote">1. A footnote with a hanging first line.</p>
+    <ol><li><cite>Departure</cite> <s>delayed</s> <u>confirmed</u></li></ol>
+    <p class="plain" style="text-indent: 2em"><span class="decorated">Home at last.</span></p>
+    </body></html>`)
+}
+const data = await zip.generateAsync({ type: 'arraybuffer' })
+// Channels of plugin listeners; window.pressBack() sends Tauri's Android back event.
+const channels = []
+window.__TAURI_INTERNALS__ = {
+  transformCallback: callback => channels.push(callback),
+  unregisterCallback() {},
+  invoke: async (cmd, args) => {
+    if (cmd === 'plugin:app|register_listener') {
+      let index = 0
+      window.pressBack = () => channels[args.handler.id - 1]({ index: index++, message: {} })
+      return
+    }
+    if (cmd === 'read_import' || cmd === 'read_download') return data
+    if (cmd === 'list_saved_fonts') return []
+    if (cmd === 'reader_is_duo') return location.search === '?duo'
+    return -1
+  },
+}
+// ?session: signed in, with a server that never answers.
+const session = location.search === '?session' ? { server: 'http://127.0.0.1:9', username: 'reader', key: 'k' } : undefined
+createRoot(document.getElementById('root')).render(<ReadBook session={session} file={{ name: 'Book.epub', id: 'test' }} />)

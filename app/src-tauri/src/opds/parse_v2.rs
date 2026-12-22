@@ -25,7 +25,7 @@ pub fn parse(bytes: &[u8], base_url: &str) -> Result<Feed> {
                 "self" => feed.self_link = Some(href),
                 "next" => feed.next = Some(href),
                 "previous" | "prev" => feed.prev = Some(href),
-                "search" => feed.search_template = Some(href),
+                "search" => feed.search_template = Some(super::restore_search_template(&href)),
                 _ => feed.navigation.push(Link { href, rel, title, mime }),
             }
         }
@@ -243,6 +243,13 @@ fn resolve(base: &Option<Url>, href: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn keeps_relative_search_template() {
+        let json = br#"{"links":[{"rel":"search","href":"/search{?query,per-page}"}]}"#;
+        let feed = super::parse(json, "https://reader.local/opds").unwrap();
+        assert_eq!(feed.search_template.as_deref(), Some("https://reader.local/search{?query,per-page}"));
+    }
+
     #[test]
     fn standalone_publication_document_is_one_entry() {
         let json = br#"{"metadata":{"title":"Dune","author":"Frank Herbert","description":"Full blurb"},

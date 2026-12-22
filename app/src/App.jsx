@@ -7,7 +7,7 @@ import { importRoute } from './importTypes.js'
 import { listen } from '@tauri-apps/api/event'
 import { ChartColumn, CloudOff, Compass, MessageSquareQuote, Eye, EyeOff, LibraryBig, Loader2, Lock, Newspaper, Send as SendIcon, Server, Settings as SettingsIcon, ShieldCheck, User } from 'lucide-react'
 import { useTheme } from './theme.js'
-import { DEFAULT_SERVER, syncShortcutsCache, api, hostedServer, isApp, lastServer, loadSession, login, logout, offline, cached, recover, register, saveSession } from './api.js'
+import { DEFAULT_SERVER, syncShortcutsCache, api, hostedServer, isApp, lastServer, loadSession, login, logout, offline, cached, recover, register, saveSession, applySavedPosition } from './api.js'
 import { ErrorNote, LoadCacheProvider, PageSkeleton, RefreshPill, SaveRecoveryToken, Toaster, useLoad, notify } from './ui.jsx'
 import Library from './Library.jsx'
 import Book from './Book.jsx'
@@ -16,6 +16,7 @@ import Send from './Send.jsx'
 import CrossPaper, { useShowCrossPaper } from './CrossPaper.jsx'
 import { syncCrossPaperFinishedPreference, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
 import Settings, { Matches } from './Settings.jsx'
+import FontLicenses from './FontLicenses.jsx'
 import Browse from './Browse.jsx'
 import Clippings from './Clippings.jsx'
 import { clearWidget, updateWidget } from './widget.js'
@@ -353,7 +354,7 @@ function TabBar({ route, nav = NAV }) {
   const cls = (active) =>
     `flex flex-1 flex-col items-center gap-0.5 pt-2 pb-1.5 text-[0.7rem] font-semibold ${active ? 'text-brand-600' : 'text-stone-500'}`
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-stone-200 bg-surface/90 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+    <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-stone-200 bg-surface/90 pb-[var(--safe-bottom)] backdrop-blur md:hidden">
       <div className="mx-auto flex max-w-xl">
         {nav.map((n) => (
           <a key={n.href} href={n.href} className={cls(n.active(route))}>
@@ -385,7 +386,7 @@ function SettingsLink() {
 function Sidebar({ route, session, nav = NAV }) {
   nav = useVisibleNav(nav)
   return (
-    <aside className="app-sidebar fixed top-[env(safe-area-inset-top)] bottom-0 left-0 hidden w-[calc(15rem+env(safe-area-inset-left))] flex-col border-r border-stone-200 bg-surface/60 pt-6 pr-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[calc(1rem+env(safe-area-inset-left))] md:flex lg:w-[calc(16rem+env(safe-area-inset-left))]">
+    <aside className="app-sidebar fixed top-[env(safe-area-inset-top)] bottom-0 left-0 hidden w-[calc(15rem+env(safe-area-inset-left))] flex-col border-r border-stone-200 bg-surface/60 pt-6 pr-4 pb-[max(1.5rem,var(--safe-bottom))] pl-[calc(1rem+env(safe-area-inset-left))] md:flex lg:w-[calc(16rem+env(safe-area-inset-left))]">
       {/* 44px band at the top, matching each page's first row (back button / title). */}
       <div className="flex h-11 items-center gap-2.5 px-2">
         <img src={`${import.meta.env.BASE_URL}logo.png`} alt="" className="size-8 rounded-lg" />
@@ -473,7 +474,7 @@ function Home({ session, onSession, onLogout, theme }) {
   }, [])
   const [route, id] = parts
   // Start from the saved copies so launch paints the library at once, then refresh.
-  const [books, error, reloadBooks, booksLoading] = useLoad(() => api.books(session), [session], undefined, () => cached.books(session))
+  const [books, error, reloadBooks, booksLoading, , updateBooks] = useLoad(() => api.books(session), [session], undefined, () => cached.books(session))
   const [summary, , reloadSummary] = useLoad(() => api.summary(session), [session], undefined, () => cached.summary(session))
   const [goals, , reloadGoals] = useLoad(() => api.readingGoals(session), [session], undefined, () => cached.readingGoals(session))
   useEffect(() => {
@@ -544,6 +545,34 @@ function Home({ session, onSession, onLogout, theme }) {
     addEventListener('crosspoint-refresh', on)
     return () => removeEventListener('crosspoint-refresh', on)
   })
+  useEffect(() => {
+    if (!isApp) return
+    const retry = () => import('./epub/position.js').then(({ retryPositions }) => retryPositions(session)).catch(() => {})
+    retry()
+    window.addEventListener('online', retry)
+    return () => window.removeEventListener('online', retry)
+  }, [session])
+  useEffect(() => {
+    const onSaved = ({ detail: position }) => {
+      if (position.server !== session.server || position.username !== session.username) return
+      const book = books?.find((item) => item.document === position.document)
+      if (!book || (book.status === 'reading' && position.percentage >= 0.98) ||
+          (book.status === 'paused' && position.percentage !== book.device_percentage && position.percentage !== book.percentage)) return reloadBooks()
+      updateBooks((current) => current ? applySavedPosition(current, position, true) : current)
+    }
+    window.addEventListener('crosspoint-position-saved', onSaved)
+    return () => window.removeEventListener('crosspoint-position-saved', onSaved)
+  })
+  useEffect(() => {
+    const onSaved = ({ detail }) => {
+      if (detail.server !== session.server || detail.username !== session.username) return
+      reloadSummary()
+      reloadActivity()
+      reloadGoals()
+    }
+    window.addEventListener('crosspoint-reading-time-saved', onSaved)
+    return () => window.removeEventListener('crosspoint-reading-time-saved', onSaved)
+  })
   // Settings > Show books without metadata changes which books the list keeps.
   useEffect(() => {
     addEventListener('crosspoint-books-filter', reloadBooks)
@@ -561,7 +590,8 @@ function Home({ session, onSession, onLogout, theme }) {
   }, [pulling])
 
   let page
-  if (route === 'settings') page = id && id !== 'goals' ? <Matches key={id} session={session} id={id} /> : <Settings session={session} theme={theme} onSession={onSession} onLogout={onLogout} focusGoals={id === 'goals'} />
+  if (route === 'settings' && id === 'licenses') page = <FontLicenses />
+  else if (route === 'settings') page = id && id !== 'goals' ? <Matches key={id} session={session} id={id} /> : <Settings session={session} theme={theme} onSession={onSession} onLogout={onLogout} focusGoals={id === 'goals'} />
   else if (route === 'send' && isApp) page = <Send tab={id ?? ''} session={session} />
   else if (route === 'crosspaper' && !isApp) page = (
     <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
@@ -617,7 +647,7 @@ function Guest({ theme, onSignIn }) {
   const [parts] = useHash()
   const [route, id] = parts
   const page = route === 'send' ? <Send tab={id ?? ''} />
-    : route === 'settings' ? <Settings theme={theme} onSignIn={onSignIn} />
+    : route === 'settings' ? (id === 'licenses' ? <FontLicenses /> : <Settings theme={theme} onSignIn={onSignIn} />)
     : <Browse parts={route === 'browse' ? parts : ['browse']} />
   return (
     <LoadCacheProvider>

@@ -21,6 +21,7 @@ import { ActionSheet, Card, EmptyState, filesOnly, folderLabel, notify, Tabs, To
 import ConversionLog from './ConversionLog.jsx'
 import { importKind } from './importTypes.js'
 import { listImports, addImport, readImport, removeImport, clearQueuedCrossPaper } from './importQueue.js'
+import { ReadBook } from './ReadBook.jsx'
 import Plugins from './Plugins.jsx'
 import ReaderFonts from './ReaderFonts.jsx'
 import ReaderSettings from './ReaderSettings.jsx'
@@ -245,7 +246,7 @@ function StatusIcon({ state }) {
 }
 
 // Books downloaded from catalogs (Browse), ready to send.
-function Shelf({ prefs, ready }) {
+function Shelf({ prefs, ready, session }) {
   const [books, setBooks] = useState(null)
   const [jobs, setJobs] = useState({}) // name -> { state, error, progress }
   const reload = () => listDownloads().then(setBooks, () => setBooks([]))
@@ -292,6 +293,7 @@ function Shelf({ prefs, ready }) {
                         {details}
                       </p>
                     </div>
+                    <ReadBook session={session} file={b} />
                     {job.state && job.state !== 'error' ? (
                       <StatusIcon state={job.state} />
                     ) : (
@@ -751,6 +753,7 @@ export default function Send({ tab = '', session = null }) {
                                     {details}
                                   </p>
                                 </div>
+                                {(state === 'queued' || state === 'error') && <ReadBook session={session} file={file} />}
                                 {state === 'queued' || state === 'error' ? (
                                   !busy && (
                                     <button
@@ -782,7 +785,7 @@ export default function Send({ tab = '', session = null }) {
                     </button>
                   )}
 
-                  <Shelf prefs={prefs} ready={device.state === 'ok'} />
+                  <Shelf session={session} prefs={prefs} ready={device.state === 'ok'} />
                   {device.state === 'ok' && <ReaderFiles base={device.base} onFoldersChanged={() => folders(device.base).then((dirs) => setDevice((d) => ({ ...d, dirs })), () => {})} />}
                 </div>
               )}

@@ -1,0 +1,126 @@
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { BookOpen, ChevronRight, FolderOpen, Search } from 'lucide-react'
+import { MenuList, filesOnly, notify } from './ui.jsx'
+import { downloads, keepBook } from './catalogs.js'
+import { listImports } from './importQueue.js'
+import { useNativeButton } from './tabbar.js'
+
+const loadReader = () => import('./epub/Reader.jsx')
+const Reader = lazy(loadReader)
+// The reader over the current page, for pages that open it themselves.
+export const preloadReader = loadReader
+export function ReaderSheet({ session, file, onClose, onOpen }) {
+  return <Suspense fallback={null}><Reader session={session} file={file} onClose={onClose} onOpen={onOpen} /></Suspense>
+}
+export const catalogSearchHref = title => `#/browse/search/${encodeURIComponent(title)}`
+
+const isEpub = file => /\.epub$/i.test(file.name)
+export const libraryMatchKey = books => books?.map((b) => [b.document, b.filename, b.title, b.author].join('\n')).join('\n')
+// A file input's change handler: an EPUB goes to pick, any other file gets a notice.
+const pickEpub = pick => e => {
+  const selected = e.target.files[0]
+  e.target.value = ''
+  if (!selected) return
+  if (!isEpub(selected)) return notify({ error: true, title: 'Choose an EPUB file' })
+  pick(selected)
+}
+
+// Read for an EPUB on this phone; nothing for other files.
+export function ReadBook({ session, file, onRead }) {
+  const [open, setOpen] = useState(null)
+  useEffect(() => { loadReader() }, [])
+  if (!isEpub(file)) return null
+  return <>
+    <button type="button" aria-label={`Read ${file.name}`} onClick={() => onRead ? onRead(file) : setOpen(file)} className="inline-flex min-h-11 shrink-0 items-center gap-1 text-sm font-semibold text-brand-600">
+      <BookOpen className="size-4" /> Read
+    </button>
+    {!onRead && open && <ReaderSheet session={session} file={open} onClose={() => setOpen(null)} />}
+  </>
+}
+
+// The Library's "Open an EPUB" card, styled like the reading cards above it.
+export function OpenEpub({ session }) {
+  const input = useRef(null)
+  const [open, setOpen] = useState(null)
+  return <>
+    <input ref={input} type="file" className="hidden" accept={filesOnly('.epub')} aria-label="Choose an EPUB" onChange={pickEpub(selected => {
+      setOpen(selected)
+    })} />
+    <button type="button" onClick={() => input.current.click()} className="mt-5 flex min-h-12 w-full items-center gap-3 rounded-xl border-2 border-dashed border-brand-200 bg-brand-50 px-4 py-3 text-left text-sm font-medium text-stone-800 active:bg-brand-100">
+      <BookOpen className="size-5 text-brand-600" />
+      <span className="flex-1">Open an EPUB</span>
+      <ChevronRight className="size-4 text-brand-600" />
+    </button>
+    {/* A copy kept with the book it opened as lets that book's page find it again; reading works without one. */}
+    {open && <ReaderSheet session={session} file={open} onClose={() => setOpen(null)} onOpen={book => keepBook(open, book).catch(() => {})} />}
+  </>
+}
+
+// Lists the EPUBs on this phone once; the result finds a book's copy, or null when there is none or more than one.
+export async function localEpubs() {
+  const { matchBook } = await import('./epub/position.js')
+  const files = [...await downloads().catch(() => []), ...await listImports().catch(() => [])]
+  const epubs = files.filter(isEpub)
+  return (book, library) => {
+    const matches = epubs.filter(f => {
+      // A file kept from Files for a library book is that book, even beside another edition.
+      if (f.meta?.document) return f.meta.document === book.document
+      const match = matchBook(library ?? [book], { name: f.name, ...f.meta })
+      return match && (!library || match.document === book.document)
+    })
+    return matches.length === 1 ? { ...matches[0], document: book.document } : null
+  }
+}
+
+// The book's EPUB on this phone: undefined while looking (or without a book), null when there is none.
+// again: change it to look again, e.g. after a copy was added.
+export function useLocalEpub(book, again = 0, books) {
+  const [file, setFile] = useState()
+  // A saved position replaces the book object; look again only when the book itself changes.
+  const id = book ? libraryMatchKey([book]) : ''
+  const libraryId = libraryMatchKey(books)
+  const latest = useRef()
+  latest.current = [book, books]
+  useEffect(() => setFile(undefined), [id])
+  useEffect(() => {
+    if (!id) return
+    let live = true
+    localEpubs().then(find => { if (live) setFile(find(...latest.current)) })
+    return () => { live = false }
+  }, [id, libraryId, again])
+  return file
+}
+
+// The book page's book button, in the top bar beside the menu (a system button on iOS).
+// With the EPUB on this phone it opens the reader; without, it offers to add the
+// file from Files or to search the OPDS catalogs for the title.
+export function TopRead({ session, book, file, onAdded }) {
+  const input = useRef(null)
+  const [open, setOpen] = useState(null)
+  const [menu, setMenu] = useState(false)
+  // Loaded ahead, so Read opens the reader without a wait.
+  useEffect(() => { if (file) loadReader() }, [file])
+  const title = book.title || book.filename?.replace(/\.epub$/i, '')
+  const entries = [
+    { id: 'files', title: 'Add from Files', Icon: FolderOpen, sfSymbol: 'folder', run: () => input.current.click() },
+    title && { id: 'opds', title: 'Search in OPDS', Icon: Search, sfSymbol: 'magnifyingglass', run: () => { location.hash = catalogSearchHref(title) } },
+  ].filter(Boolean)
+  const tap = () => file ? setOpen(file) : setMenu(m => !m)
+  useNativeButton('read', {
+    sfSymbol: 'book', anchor: 'topTrailing', label: file ? 'Read' : 'Get this book',
+    menu: file ? [] : entries.map(({ id, title, sfSymbol }) => ({ id, title, sfSymbol })),
+  }, tap, id => entries.find(e => e.id === id)?.run())
+  return <div className="relative">
+    <input ref={input} type="file" className="hidden" accept={filesOnly('.epub')} aria-label="Choose this book's EPUB" onChange={pickEpub(selected => {
+      keepBook(selected, { title: book.title, author: book.author, document: book.document }).then(onAdded, () => {})
+      // Read and sync it as this book, whatever the file is called.
+      selected.document = book.document
+      setOpen(selected)
+    })} />
+    <button type="button" aria-label={file ? `Read ${file.name}` : 'Get this book'} aria-haspopup={file ? undefined : 'menu'} aria-expanded={file ? undefined : menu} onClick={tap} className="native-hide inline-flex h-11 items-center gap-1.5 rounded-full px-3 text-base font-semibold text-brand-600 transition active:bg-stone-200/70 md:hover:bg-stone-100">
+      <BookOpen className="size-5" /> {file ? 'Read' : 'Get'}
+    </button>
+    {menu && <MenuList entries={entries} onClose={() => setMenu(false)} width="w-56" />}
+    {open && <ReaderSheet session={session} file={open} onClose={() => setOpen(null)} />}
+  </div>
+}

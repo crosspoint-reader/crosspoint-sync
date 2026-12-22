@@ -7,7 +7,7 @@ const fetchMock = vi.fn()
 vi.stubGlobal('fetch', fetchMock)
 // Node's experimental localStorage can shadow jsdom's storage in Vitest.
 vi.stubGlobal('localStorage', new JSDOM('', { url: 'https://app.test' }).window.localStorage)
-const { api, cached, loadSession, login, recover, logout, saveSession, hostedServerUrl, setShowUntitled, showUntitled, withServerCovers } = await import('./api.js')
+const { api, cached, cacheSavedPosition, loadSession, login, recover, logout, saveSession, hostedServerUrl, setShowUntitled, showUntitled, withServerCovers } = await import('./api.js')
 const session = (username, server = 'https://sync.test') => ({ server, username, key: 'key' })
 const prefix = (s) => `crosspoint-offline:v2:${s.username}@${s.server}`
 const progress = '/api/v1/progress?limit=500'
@@ -295,6 +295,24 @@ describe('book list paging', () => {
   const page = (ns, next) => response({ items: ns.map(book), next })
   const titles = (r) => r.map((b) => b.title)
 
+  it('patches one acknowledged EPUB place in the offline library without refetching it', async () => {
+    const s = session('pager')
+    fetchMock.mockResolvedValueOnce(response({ items: [{ ...book(1), progress: 'old', percentage: 0.2, timestamp: 10, device: 'Old reader', device_id: 'old' }], next: null }))
+    await api.books(s)
+    cacheSavedPosition(s, { document: 'd1', progress: 'new', percentage: 0.4, timestamp: 11, device: 'CrossPoint Sync', device_id: 'phone' })
+    expect(cached.books(s)).toMatchObject([{ document: 'd1', progress: 'new', percentage: 0.4, timestamp: 11, device: 'CrossPoint Sync', device_id: 'phone' }])
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a finished book displayed at 100% while retaining its actual reader place', async () => {
+    const s = session('pager')
+    fetchMock.mockResolvedValueOnce(response({ items: [{ ...book(1), status: 'finished', progress: 'old', percentage: 0.6, timestamp: 10 }], next: null }))
+    await api.books(s)
+    cacheSavedPosition(s, { document: 'd1', progress: 'new', percentage: 0.7, timestamp: 11 })
+    expect(cached.books(s)[0]).toMatchObject({ percentage: 1, device_percentage: 0.7, progress: 'new' })
+    expect(JSON.parse(localStorage.getItem(`${prefix(s)}${progress}`)).items[0].percentage).toBe(0.7)
+  })
+
   it('follows every page and saves the whole list for offline use', async () => {
     const s = session('pager')
     fetchMock.mockResolvedValueOnce(page([1, 2], '100:d2')).mockResolvedValueOnce(page([3], '99:d3')).mockResolvedValueOnce(page([4], null))
@@ -435,6 +453,124 @@ it('uploads history as multipart data and only clears cached data after a succes
   fetchMock.mockResolvedValueOnce(response({ books: 0 }))
   await api.importHistory(s, file, 'UTC', {})
   expect(localStorage.getItem(key)).toBeNull()
+})
+
+it('keeps the open book\'s position read when another book\'s place is saved meanwhile', async () => {
+  const s = session('reader-race')
+  let answer
+  fetchMock.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+  const read = api.readerPositions(s, 'open-book')
+  cacheSavedPosition(s, { document: 'other-book', progress: '/body/p[1]', percentage: .5 })
+  answer(response({ devices: [] }))
+  await expect(read).resolves.toEqual({ devices: [] })
+})
+
+it('keeps unsynced reader work when history import clears cached responses', async () => {
+  // A server address containing /reader/ must not make its cached responses look like reader work.
+  const s = session('history-reader', 'https://host.test/reader')
+  const reader = `${prefix(s)}/reader/book`
+  const place = JSON.stringify({ progress: '/chapter/p[3]', percentage: .4, pending: true })
+  localStorage.setItem(reader, place)
+  localStorage.setItem(reader + ':bookmarks', JSON.stringify([{ id: 'mark', pending: true }]))
+  localStorage.setItem(reader + ':time', JSON.stringify([{ session_id: 'time' }]))
+  localStorage.setItem(`${prefix(s)}${progress}`, JSON.stringify({ items: [] }))
+  fetchMock.mockResolvedValueOnce(response({ books: 0 }))
+  await api.importHistory(s, new File(['database'], 'history.sqlite'), 'UTC', {})
+  expect(localStorage.getItem(`${prefix(s)}${progress}`)).toBeNull()
+  expect(localStorage.getItem(reader)).toBe(place)
+  expect(JSON.parse(localStorage.getItem(reader + ':bookmarks'))).toHaveLength(1)
+  expect(JSON.parse(localStorage.getItem(reader + ':time'))).toHaveLength(1)
+})
+
+it('keeps the phone reader place and marks for the next sync after removing a book', async () => {
+  const s = session('remove-reader')
+  const reader = `${prefix(s)}/reader/book`
+  const other = `${prefix(s)}/reader/other`
+  const place = { progress: '/chapter/p[3]', percentage: .4, timestamp: 12 }
+  localStorage.setItem(reader, JSON.stringify(place))
+  localStorage.setItem(reader + ':bookmarks', JSON.stringify([{ id: 'mark' }]))
+  localStorage.setItem(reader + ':time', JSON.stringify([{ session_id: 'time', document: 'book' }]))
+  localStorage.setItem(other, JSON.stringify(place))
+  fetchMock.mockResolvedValueOnce(response({ deleted: true }))
+  await api.removeBook(s, 'book')
+  expect(JSON.parse(localStorage.getItem(reader))).toEqual({ ...place, pending: true, removed: true })
+  expect(JSON.parse(localStorage.getItem(reader + ':bookmarks'))).toEqual([{ id: 'mark', pending: true }])
+  expect(JSON.parse(localStorage.getItem(reader + ':time'))).toEqual([{ session_id: 'time', document: 'book' }])
+  expect(JSON.parse(localStorage.getItem(other))).toEqual(place)
+})
+
+it('leaves phone reader data unchanged when removing the book fails', async () => {
+  const s = session('remove-reader')
+  const reader = `${prefix(s)}/reader/book`
+  const place = JSON.stringify({ progress: '/chapter/p[3]', percentage: .4, timestamp: 12 })
+  const marks = JSON.stringify([{ id: 'mark' }])
+  localStorage.setItem(reader, place)
+  localStorage.setItem(reader + ':bookmarks', marks)
+  fetchMock.mockRejectedValueOnce(new Error('offline'))
+  await expect(api.removeBook(s, 'book')).rejects.toThrow('offline')
+  expect(localStorage.getItem(reader)).toBe(place)
+  expect(localStorage.getItem(reader + ':bookmarks')).toBe(marks)
+})
+
+it('keeps an unsynced bookmark edit from the merged book over the same bookmark in the target', async () => {
+  const s = session('merge-reader')
+  const source = `${prefix(s)}/reader/source:bookmarks`
+  const target = `${prefix(s)}/reader/target:bookmarks`
+  saveSession(s)
+  localStorage.setItem(source, JSON.stringify([{ id: 'mark', name: 'Renamed', pending: true }, { id: 'same', name: 'Old' }]))
+  localStorage.setItem(target, JSON.stringify([{ id: 'mark', name: 'First' }, { id: 'same', name: 'Kept' }]))
+  fetchMock.mockResolvedValueOnce(response({ document: 'target' }))
+  await api.merge(s, 'source', 'target')
+  expect(JSON.parse(localStorage.getItem(target))).toEqual([{ id: 'same', name: 'Kept' }, { id: 'mark', name: 'Renamed', pending: true }])
+})
+
+it('does not transfer queued reading time when merging without stats', async () => {
+  const s = session('merge-reader')
+  const source = `${prefix(s)}/reader/source:time`
+  const target = `${prefix(s)}/reader/target:time`
+  saveSession(s)
+  localStorage.setItem('crosspoint-reader-id', 'reader-device')
+  localStorage.setItem(source, JSON.stringify([{ session_id: 'source-time', document: 'source' }]))
+  localStorage.setItem(target, JSON.stringify([{ session_id: 'target-time', document: 'target' }]))
+  fetchMock.mockResolvedValueOnce(response({ accepted_session_ids: ['source-time'] }))
+    .mockResolvedValueOnce(response({ document: 'target' }))
+  await api.merge(s, 'source', 'target', false)
+  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+    'https://sync.test/api/v1/stats/sessions', 'https://sync.test/api/v1/documents/merge',
+  ])
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body).items).toEqual([{ session_id: 'source-time', document: 'source' }])
+  expect(JSON.parse(localStorage.getItem(target))).toEqual([{ session_id: 'target-time', document: 'target' }])
+  expect(JSON.parse(localStorage.getItem(source))).toEqual([])
+})
+
+it('keeps queued reading time and does not merge when its upload fails', async () => {
+  const s = session('merge-reader')
+  const source = `${prefix(s)}/reader/source:time`
+  saveSession(s)
+  localStorage.setItem('crosspoint-reader-id', 'reader-device')
+  localStorage.setItem(source, JSON.stringify([{ session_id: 'source-time', document: 'source' }]))
+  fetchMock.mockRejectedValueOnce(new Error('offline'))
+  await expect(api.merge(s, 'source', 'target', false)).rejects.toThrow('offline')
+  expect(JSON.parse(localStorage.getItem(source))).toHaveLength(1)
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+  expect(fetchMock.mock.calls[0][0]).toBe('https://sync.test/api/v1/stats/sessions')
+})
+
+it('does not merge when a new reading session arrives during the queue upload', async () => {
+  const s = session('merge-reader')
+  const source = `${prefix(s)}/reader/source:time`
+  saveSession(s)
+  localStorage.setItem('crosspoint-reader-id', 'reader-device')
+  localStorage.setItem(source, JSON.stringify([{ session_id: 'old', document: 'source' }]))
+  fetchMock.mockImplementationOnce(async () => {
+    localStorage.setItem(source, JSON.stringify([
+      { session_id: 'old', document: 'source' }, { session_id: 'new', document: 'source' },
+    ]))
+    return response({ accepted_session_ids: ['old'] })
+  })
+  await expect(api.merge(s, 'source', 'target', false)).rejects.toThrow('Sync your reading time')
+  expect(JSON.parse(localStorage.getItem(source))).toEqual([{ session_id: 'new', document: 'source' }])
+  expect(fetchMock).toHaveBeenCalledTimes(1)
 })
 
 it('invalidates a looked-up cover on metadata edits and rejects a pre-edit lookup', async () => {

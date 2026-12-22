@@ -4175,7 +4175,7 @@ dependencies = [
 [[package]]
 name = "tauri-plugin-system-components"
 version = "0.1.8"
-source = "git+https://github.com/itsthisjustin/tauri-plugin-system-components?rev=6cb6956da5e6471f4e23dd3356e8286305eb0e32#6cb6956da5e6471f4e23dd3356e8286305eb0e32"
+source = "git+https://github.com/itsthisjustin/tauri-plugin-system-components?rev=7e85aaf2963b618910d13a3d92838bfdd4d06073#7e85aaf2963b618910d13a3d92838bfdd4d06073"
 dependencies = [
  "objc2",
  "objc2-app-kit",

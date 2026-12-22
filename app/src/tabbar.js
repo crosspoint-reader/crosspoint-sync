@@ -35,22 +35,23 @@ const sync = () => {
   if (isApp) invoke('set_page_scroll', { enabled: !open }).catch(() => {})
   window.CrossPointRefresh?.setEnabled(!open)
   if (!nativeTabBar) return
-  const hidden = sheets > 0
-  ;(hidden ? hideTabBar() : showTabBar()).catch(() => {})
-  syncButtons(!hidden)
+  ;(sheets > 0 ? hideTabBar() : showTabBar()).catch(() => {})
+  syncButtons()
 }
 
 // UIKit places actions in the top navigation bar or Duo’s vertical rail.
 // Components have no hide, so they are removed and recreated around sheets.
-const buttons = new Map() // id -> { sfSymbol, anchor, click, select, menu, shown }
+// A button shows only while exactly `level` sheets are open (0: the page itself).
+const buttons = new Map() // id -> { sfSymbol, anchor, level, click, select, menu, shown }
 let listening = false
 // One at a time: the plugin runs calls in parallel, and buttons on the same side are
 // placed in the order they arrive (trailing ones from the right edge inwards).
 let queue = Promise.resolve()
 const inOrder = (call) => { queue = queue.then(call).catch(() => {}) }
-function syncButtons(show) {
+function syncButtons() {
   if (!ready) return
   for (const [id, b] of buttons) {
+    const show = b.level === sheets
     if (show && !b.shown) {
       b.shown = true
       const props = { sfSymbol: b.sfSymbol, label: b.label, ...(b.menu?.length ? { menu: b.menu } : {}) }
@@ -65,14 +66,14 @@ function syncButtons(show) {
 // `menu`: [{ id, title, sfSymbol?, subtitle?, destructive? }] makes a tap open the
 // system menu from the glass button; the chosen id goes to `onSelect`. A plugin
 // without menu support ignores it and reports a click, so keep an HTML fallback.
-export function useNativeButton(id, { sfSymbol, anchor, label = id, menu }, onClick, onSelect) {
+export function useNativeButton(id, { sfSymbol, anchor, label = id, menu, level = 0, hidden = false }, onClick, onSelect) {
   const click = useRef(onClick)
   click.current = onClick
   const select = useRef(onSelect)
   select.current = onSelect
   const menuKey = JSON.stringify(menu ?? [])
   useEffect(() => {
-    if (!nativeTabBar) return
+    if (!nativeTabBar || hidden) return
     if (!listening) {
       listening = true
       onComponentEvent((e) => {
@@ -80,15 +81,15 @@ export function useNativeButton(id, { sfSymbol, anchor, label = id, menu }, onCl
         else if (e.event === 'select' && e.detail) buttons.get(e.id)?.select(e.detail)
       }).catch(() => {})
     }
-    buttons.set(id, { sfSymbol, anchor, label, menu: JSON.parse(menuKey), click: () => click.current(), select: (item) => select.current?.(item), shown: false })
-    syncButtons(sheets === 0)
+    buttons.set(id, { sfSymbol, anchor, label, level, menu: JSON.parse(menuKey), click: () => click.current(), select: (item) => select.current?.(item), shown: false })
+    syncButtons()
     return () => {
       if (buttons.get(id)?.shown) inOrder(() => removeComponent(id))
       buttons.delete(id)
     }
     // The menu is updated in place below, not by recreating the button.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, sfSymbol, anchor, label])
+  }, [id, sfSymbol, anchor, label, level, hidden])
   useEffect(() => {
     const b = nativeTabBar && buttons.get(id)
     if (!b || JSON.stringify(b.menu ?? []) === menuKey) return

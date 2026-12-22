@@ -19,6 +19,11 @@ use std::time::Duration;
 const OPDS_ACCEPT: &str = "application/opds+json, application/atom+xml;profile=opds-catalog;q=0.8, application/atom+xml;q=0.7, application/xml;q=0.6, */*;q=0.5";
 const UA: &str = "CrossPoint Sync (+https://github.com/crosspoint-reader/crosspoint-sync)";
 
+// Url::join escapes the braces in OPDS search templates before they can be expanded.
+fn restore_search_template(url: &str) -> String {
+  url.replace("%7B", "{").replace("%7D", "}")
+}
+
 #[derive(Debug, Clone, Deserialize, Default)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Auth {

@@ -1,0 +1,651 @@
+import { expect, test } from '@playwright/test'
+
+test.use({ viewport: { width: 390, height: 844 } })
+
+// Open the test book; query picks a fixture variant, prefs are saved reading preferences.
+async function openReader(page, { query = '', prefs } = {}) {
+  if (prefs) await page.addInitScript(prefs => localStorage.setItem('crosspoint-reading-preferences', JSON.stringify(prefs)), prefs)
+  await page.goto('/tests/reader.html' + query)
+  await page.getByRole('button', { name: 'Read Book.epub', exact: true }).click()
+  return page.getByRole('article', { name: 'Book text' })
+}
+
+// A Duo with two-page reading on and the test book open.
+async function openDuo(browser, userAgent = 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X)') {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent, hasTouch: true })
+  const page = await context.newPage()
+  return { context, page, book: await openReader(page, { query: '?duo', prefs: { spread: true } }) }
+}
+
+// Tap the right edge to turn a page, or the center to show or hide the controls.
+async function tap(book, center = false) {
+  const { width, height } = await book.boundingBox()
+  await book.click({ position: { x: center ? width / 2 : width - 10, y: height / 2 } })
+}
+
+const guestKey = page => page.evaluate(() => Object.keys(localStorage).find(k => k.startsWith('crosspoint-guest-reader:') && k.split(':').length === 2))
+const guestPlace = async page => page.evaluate(key => JSON.parse(localStorage.getItem(key)), await guestKey(page))
+
+// Change the saved place, then open the book again.
+async function reopenAt(page, change) {
+  await expect.poll(() => guestKey(page)).toBeTruthy()
+  await page.evaluate(([key, change]) => localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)), ...change })), [await guestKey(page), change])
+  await page.reload()
+  await page.getByRole('button', { name: 'Read Book.epub' }).click()
+}
+
+// Where a saved place's character is, relative to the book text box.
+const placeBox = (book, progress) => book.evaluate((el, progress) => {
+  const [, p, offset] = progress.match(/\/p\[(\d+)\]\/text\(\)\[1\]\.(\d+)$/)
+  const node = el.querySelectorAll('p')[p - 1].firstChild
+  const range = document.createRange()
+  range.setStart(node, +offset)
+  range.setEnd(node, +offset + 1)
+  const rect = range.getBoundingClientRect(), box = el.getBoundingClientRect()
+  return { x: rect.left - box.left, top: rect.top - box.top, width: box.width }
+}, progress)
+
+async function openChapter(page) {
+  await page.getByRole('button', { name: 'Reading tools' }).click()
+  await page.getByRole('button', { name: 'Contents' }).click()
+  await page.getByRole('button', { name: 'Chapter one' }).click()
+}
+
+test('keeps the same Duo page text and line breaks when opened', async ({ browser }) => {
+  const { context, page, book } = await openDuo(browser)
+  await openChapter(page)
+  for (let i = 0; i < 5; i++) await tap(book)
+
+  const visibleLines = () => book.evaluate(el => {
+    const box = el.getBoundingClientRect()
+    const right = getComputedStyle(el).columnCount === '2'
+    const left = right ? box.left + box.width / 2 : box.left
+    const lines = []
+    for (const [index, p] of [...el.querySelectorAll('p')].entries()) {
+      const node = p.firstChild
+      if (!node || node.nodeType !== Node.TEXT_NODE) continue
+      for (let offset = 0; offset < node.length; offset++) {
+        const range = document.createRange()
+        range.setStart(node, offset)
+        range.setEnd(node, offset + 1)
+        const rect = range.getBoundingClientRect()
+        if (!rect.width || !rect.height || rect.left < left - 2 || rect.right > box.right + 2 || rect.top < box.top - 2 || rect.bottom > box.bottom + 2) continue
+        const line = lines.at(-1)
+        if (line?.index === index && Math.abs(line.top - rect.top) < 1) line.text += node.data[offset]
+        else lines.push({ index, top: rect.top, text: node.data[offset] })
+      }
+    }
+    return lines.map(({ index, text }) => `${index}:${text}`)
+  })
+  const closed = await visibleLines()
+  expect(closed.length).toBeGreaterThan(5)
+  await page.setViewportSize({ width: 1200, height: 800 })
+  await expect(book).toHaveCSS('column-count', '2')
+  await expect.poll(visibleLines).toEqual(closed)
+  const fitted = await book.evaluate(el => {
+    const page = el.getBoundingClientRect()
+    const holder = el.parentElement.getBoundingClientRect()
+    return { fits: page.left >= holder.left && page.right <= holder.right && page.top >= holder.top && page.bottom <= holder.bottom,
+      page: [page.left, page.top, page.right, page.bottom], holder: [holder.left, holder.top, holder.right, holder.bottom], zoom: getComputedStyle(el).zoom }
+  })
+  expect(fitted.fits, JSON.stringify(fitted)).toBe(true)
+  await context.close()
+})
+
+test('keeps the first visible unsaved passage on the Duo right page', async ({ browser }) => {
+  const { context, page, book } = await openDuo(browser, 'Mozilla/5.0 (Macintosh; Intel Mac OS X)')
+  await openChapter(page)
+  await tap(book)
+  await reopenAt(page, { progress: '/body/DocFragment[2]/body/p[999]/text()[1].20', percentage: .25 })
+  await expect(book.locator('p')).toHaveCount(66)
+  const firstVisible = () => book.evaluate(el => {
+    const box = el.getBoundingClientRect()
+    for (const [index, p] of [...el.querySelectorAll('p')].entries()) {
+      const node = p.firstChild
+      for (let offset = 0; offset < node.length; offset++) {
+        const range = document.createRange()
+        range.setStart(node, offset)
+        range.setEnd(node, offset + 1)
+        const rect = range.getBoundingClientRect()
+        if (rect.left >= box.left && rect.left < box.right && rect.top >= box.top && rect.bottom <= box.bottom) return `/p[${index + 1}]/text()[1].${offset}`
+      }
+    }
+  })
+  const current = await firstVisible()
+  expect(current).toBeTruthy()
+  await page.setViewportSize({ width: 1200, height: 800 })
+  await expect(book).toHaveCSS('column-count', '2')
+  await expect.poll(async () => {
+    const { x, width } = await placeBox(book, current)
+    return x - width / 2
+  }).toBeGreaterThan(0)
+  const position = await placeBox(book, current)
+  expect(position.x).toBeLessThan(position.width)
+  await context.close()
+})
+
+test('puts the current Duo passage on the right after opening in landscape', async ({ browser }) => {
+  const { context, page, book } = await openDuo(browser)
+  await expect(book).toHaveCSS('column-count', 'auto')
+  await openChapter(page)
+  for (let i = 0; i < 5; i++) await tap(book)
+  const savedProgress = () => page.evaluate(() => {
+    const values = Object.values(localStorage).map(value => { try { return JSON.parse(value) } catch { return null } })
+    return values.find(value => value?.progress?.startsWith('/body/'))?.progress
+  })
+  await expect.poll(savedProgress).toMatch(/\/p\[\d+\]\/text\(\)\[1\]\.\d+$/)
+  const progress = await savedProgress()
+  expect(Number(progress.match(/\/p\[(\d+)\]/)[1])).toBeGreaterThan(10)
+  const passageX = path => placeBox(book, path)
+  await page.setViewportSize({ width: 1200, height: 800 })
+  await expect(book).toHaveCSS('column-count', '2')
+  await expect.poll(async () => (await passageX(progress)).x).toBeLessThan(1112)
+  const position = await passageX(progress)
+  expect(position.x).toBeGreaterThan(position.width / 2)
+  expect(position.x).toBeLessThan(position.width)
+  // The spread is scaled to fit; tap measures its landscape box.
+  await tap(book)
+  await expect.poll(savedProgress).not.toBe(progress)
+  await page.waitForTimeout(100)
+  const turned = await passageX(await savedProgress())
+  expect(turned.x).toBeGreaterThan(turned.width / 2)
+  expect(turned.x).toBeLessThan(turned.width)
+  const turnedProgress = await savedProgress()
+  for (const [width, height] of [[800, 1200], [390, 844]]) {
+    await page.setViewportSize({ width, height })
+    await expect(book).toHaveCSS('column-count', 'auto')
+    await expect.poll(async () => (await passageX(turnedProgress)).x).toBeGreaterThanOrEqual(0)
+    await expect.poll(async () => (await passageX(turnedProgress)).x).toBeLessThan(width)
+    expect(await savedProgress()).toBe(turnedProgress)
+  }
+  await context.close()
+})
+
+test('shows two Duo pages when a book is opened unfolded', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1200, height: 800 }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X)', hasTouch: true })
+  const book = await openReader(await context.newPage(), { query: '?duo', prefs: { spread: true } })
+  await openChapter(book.page())
+  await expect(book).toHaveCSS('column-count', '2')
+  const box = await book.boundingBox()
+  expect(box.width).toBeGreaterThan(800)
+  await expect(book.locator('p').first()).toBeInViewport()
+  const text = await book.locator('p').first().boundingBox()
+  expect(text.x + text.width).toBeLessThanOrEqual(box.x + box.width)
+  await context.close()
+})
+
+test('opens a place saved inside hidden text at its percentage', async ({ page }) => {
+  const book = await openReader(page, { query: '?hidden' })
+  await openChapter(page)
+  await tap(book)
+  await reopenAt(page, { progress: '/body/DocFragment[2]/body/p[1]/text()[1].2', percentage: .75 })
+  await expect(book.locator('h1')).toHaveCount(1)
+  await expect.poll(() => book.evaluate(el => el.scrollLeft / (el.scrollWidth - el.clientWidth))).toBeGreaterThan(.3)
+})
+
+test('keeps the reader below the status bar only where the web view has one', async ({ page }) => {
+  // iOS keeps the tab bar's portrait insets while the reader covers it.
+  await openReader(page)
+  await page.evaluate(() => document.documentElement.style.setProperty('--native-inset-top', '62px'))
+  await expect(page.getByRole('dialog', { name: 'EPUB reader' })).toHaveCSS('padding-top', '0px')
+  // Android reports its landscape status bar itself; the web view's safe area leaves it out.
+  await page.evaluate(() => document.documentElement.style.setProperty('--android-top', '28px'))
+  await expect(page.getByRole('dialog', { name: 'EPUB reader' })).toHaveCSS('padding-top', '28px')
+})
+
+test('keeps reader panels clear of a side status rail', async ({ page }) => {
+  await page.setViewportSize({ width: 420, height: 800 })
+  await openReader(page)
+  await page.evaluate(() => {
+    document.documentElement.classList.add('native-adaptive')
+    document.documentElement.style.setProperty('--native-inset-right', '84px')
+  })
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  const box = await page.getByRole('dialog', { name: 'Appearance' }).boundingBox()
+  expect(box.x + box.width).toBeLessThanOrEqual(420 - 84)
+})
+
+test('keeps reader panels clear of the Android gesture bar', async ({ page }) => {
+  await openReader(page)
+  await page.evaluate(() => document.documentElement.style.setProperty('--android-bottom', '40px'))
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  await expect(page.getByRole('dialog', { name: 'Appearance' })).toHaveCSS('padding-bottom', '40px')
+})
+
+test('keeps whole pages when the text box has a fractional width', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 600 })
+  const book = await openReader(page)
+  await openChapter(page)
+  // Android screens are often a fractional number of CSS pixels wide.
+  await book.evaluate(el => { el.parentElement.style.paddingRight = '20.4px' })
+  await expect.poll(() => book.evaluate(el => getComputedStyle(el).width)).toMatch(/^349\.6/)
+  await book.focus()
+  for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowRight')
+  const { scrollLeft, width } = await book.evaluate(el => ({ scrollLeft: el.scrollLeft, width: parseFloat(getComputedStyle(el).width) }))
+  expect(Math.abs(scrollLeft - Math.round(scrollLeft / width) * width)).toBeLessThan(1)
+})
+
+test('shows two pages only in a wide landscape Mac window when enabled', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1200, height: 800 }, userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X)' })
+  const page = await context.newPage()
+  const book = await openReader(page, { prefs: { spread: true } })
+  await expect(book).toHaveCSS('column-count', '2')
+  expect(await book.evaluate(el => el.clientWidth)).toBeGreaterThan(900)
+  await openChapter(page)
+  await expect(book.locator('p').first()).toBeVisible()
+  const sides = await book.evaluate(el => {
+    const box = el.getBoundingClientRect()
+    return [...el.querySelectorAll('p')].flatMap(p => [...p.getClientRects()])
+      .filter(r => r.right > box.left && r.left < box.right && r.bottom > box.top && r.top < box.bottom)
+      .map(r => r.left < box.left + box.width / 2 ? 'left' : 'right')
+  })
+  expect(sides).toContain('left')
+  expect(sides).toContain('right')
+  await tap(book)
+  const { width } = await book.boundingBox()
+  await expect.poll(() => book.evaluate(el => el.scrollLeft)).toBeGreaterThan(width - 1)
+  const clipped = await book.evaluate(el => {
+    const box = el.getBoundingClientRect()
+    return [...el.querySelectorAll('p')].flatMap(p => [...p.getClientRects()])
+      .filter(r => r.right > box.left && r.left < box.right && r.bottom > box.top && r.top < box.bottom)
+      .filter(r => r.left < box.left - 1 || r.right > box.right + 1)
+      .map(r => ({ left: Math.round(r.left - box.left), right: Math.round(r.right - box.right) }))
+  })
+  expect(clipped).toEqual([])
+  // A chapter with an odd number of columns still ends on a whole spread.
+  let odd = 0
+  for (let height = 800; height >= 560 && !odd; height -= 20) {
+    await page.setViewportSize({ width: 1200, height })
+    await page.waitForTimeout(150)
+    const layout = await book.evaluate(el => {
+      const size = el.clientWidth + (parseFloat(getComputedStyle(el).columnGap) || 0)
+      const columns = Math.round((el.scrollWidth + size - el.clientWidth) * 2 / size) - (el.classList.contains('reader-odd') ? 1 : 0)
+      return { odd: columns % 2, rest: (el.scrollWidth + size - el.clientWidth) % size, size }
+    })
+    if (layout.odd) expect(Math.min(layout.rest, layout.size - layout.rest), `height ${height}`).toBeLessThan(2)
+    odd = layout.odd
+  }
+  expect(odd).toBe(1)
+  await page.setViewportSize({ width: 800, height: 1200 })
+  await expect(book).toHaveCSS('column-count', 'auto')
+  expect(await book.evaluate(el => el.clientWidth)).toBeLessThan(700)
+  await context.close()
+})
+
+test('hides the page-turn controls outside Android', async ({ page }) => {
+  await openReader(page)
+  const reader = page.getByRole('dialog')
+  await reader.getByRole('button', { name: 'Appearance' }).click()
+  await reader.getByRole('button', { name: /^More options/ }).click()
+  await expect(reader.getByRole('switch', { name: 'Continuous scroll' })).toBeVisible()
+  await expect(reader.getByText('Touch page turns')).toHaveCount(0)
+})
+
+test('keeps Android side-button setting and page turns', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (Linux; Android 16)' })
+    window.CrossPointReader = { configure: (...args) => (window.configured ??= []).push(args) }
+  })
+  const book = await openReader(page)
+  const reader = page.getByRole('dialog')
+  await reader.getByRole('button', { name: 'Appearance' }).click()
+  await reader.getByRole('button', { name: /^More options/ }).click()
+  await expect(reader.getByText('Side buttons')).toBeVisible()
+  await reader.getByRole('switch', { name: 'Touch page turns' }).click()
+  await reader.getByRole('button', { name: 'Close', exact: true }).click()
+  // Opening and closing the panel keeps the reader's orientation lock and turns the side buttons off and on.
+  const calls = await page.evaluate(() => window.configured)
+  expect(calls.every(([open]) => open)).toBe(true)
+  expect(calls.at(-1)[1]).toBe(true)
+  expect(calls.some(([, keys]) => !keys)).toBe(true)
+  await openChapter(page)
+  await expect(book.locator('p').first()).toBeVisible()
+  await tap(book)
+  await expect(book).toHaveJSProperty('scrollLeft', 0)
+  const before = await book.evaluate(el => el.scrollLeft)
+  await expect(reader.getByRole('button', { name: 'Reading tools' })).toBeVisible()
+  await page.evaluate(() => dispatchEvent(new CustomEvent('reader-key', { detail: 'up' })))
+  await expect.poll(() => book.evaluate(el => el.scrollLeft)).toBeGreaterThan(before)
+  // A side-button turn hides the controls like a tap does.
+  await expect(reader.getByRole('button', { name: 'Reading tools' })).toHaveCount(0)
+})
+
+test('closes the open panel first, then the reader, with Android back', async ({ page }) => {
+  await page.addInitScript(() => { window.CrossPointReader = { configure() {} } })
+  await openReader(page)
+  const reader = page.getByRole('dialog', { name: 'EPUB reader' })
+  await reader.getByRole('button', { name: 'Appearance' }).click()
+  await expect(reader.getByRole('dialog', { name: 'Appearance' })).toBeVisible()
+  await page.evaluate(() => window.pressBack())
+  await expect(reader.getByRole('dialog', { name: 'Appearance' })).toHaveCount(0)
+  await expect(reader).toBeVisible()
+  await page.evaluate(() => window.pressBack())
+  await expect(reader).toHaveCount(0)
+})
+
+test('turns pages on macOS by tap and swipe despite an old disabled-touch preference', async ({ page }) => {
+  const book = await openReader(page, { prefs: { touch: false } })
+  await openChapter(page)
+  await expect(book.locator('p').first()).toBeVisible()
+  await tap(book)
+  await expect.poll(() => book.evaluate(el => el.scrollLeft)).toBeGreaterThan(0)
+  const afterTap = await book.evaluate(el => el.scrollLeft)
+  await book.evaluate(el => {
+    const rect = el.getBoundingClientRect()
+    const y = rect.top + rect.height / 2
+    // Desktop WebKit has no Touch or TouchEvent constructor, so send plain events with the touch lists.
+    const touch = (type, list, clientX) => el.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { [list]: [{ clientX, clientY: y }] }))
+    touch('touchstart', 'touches', rect.right - 10)
+    touch('touchend', 'changedTouches', rect.left + 10)
+  })
+  await expect.poll(() => book.evaluate(el => el.scrollLeft)).toBeGreaterThan(afterTap)
+})
+
+test('shows the chapter and page line at the bottom while reader controls are visible', async ({ page }) => {
+  const book = await openReader(page)
+  const reader = page.getByRole('dialog')
+  const progress = reader.getByText(/^\d+ \/ \d+ · \d+%$/)
+  await expect(reader.getByText('Chapter 1', { exact: true })).toBeVisible()
+  await expect(progress).toBeVisible()
+  await tap(book, true)
+  await expect(reader.getByRole('button', { name: 'Reading tools' })).toHaveCount(0)
+  await expect(progress).toHaveCount(0)
+  await expect(reader.getByText('Chapter 1', { exact: true })).toHaveCount(0)
+  await tap(book, true)
+  await expect(progress).toBeVisible()
+  await expect(reader.getByText('Chapter 1', { exact: true })).toBeVisible()
+})
+
+test('names the contents entry of the page when a chapter file has several', async ({ page }) => {
+  await openReader(page, { query: '?sections' })
+  const reader = page.getByRole('dialog')
+  for (const [name, other] of [['Chapter two', 'Chapter one'], ['Chapter one', 'Chapter two']]) {
+    await reader.getByRole('button', { name: 'Reading tools' }).click()
+    await reader.getByRole('button', { name: 'Contents' }).click()
+    await reader.getByRole('button', { name, exact: true }).click()
+    await expect(page.locator('.reader-status > span').first()).toHaveText(name)
+    await reader.getByRole('button', { name: 'Reading tools' }).click()
+    await reader.getByRole('button', { name: 'Contents' }).click()
+    await expect(reader.getByRole('button', { name, exact: true })).toHaveAttribute('aria-current', 'true')
+    await expect(reader.getByRole('button', { name: other, exact: true })).toHaveAttribute('aria-current', 'false')
+    await reader.getByRole('button', { name: 'Close', exact: true }).click()
+  }
+})
+
+test('keeps the page size when a margin change is undone', async ({ page }) => {
+  const book = await openReader(page)
+  const size = () => book.evaluate(el => [el.clientWidth, el.clientHeight])
+  const before = await size()
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  await page.getByRole('button', { name: /^More options/ }).click()
+  const margins = page.getByRole('combobox', { name: 'Margins' })
+  await margins.selectOption('30')
+  await expect.poll(size).not.toEqual(before)
+  await margins.selectOption('20')
+  await expect.poll(size).toEqual(before)
+})
+
+test('keeps reader tools reachable by keyboard and dismisses the open menu first', async ({ page }) => {
+  const book = await openReader(page)
+  const reader = page.getByRole('dialog', { name: 'EPUB reader' })
+  await openChapter(page)
+  await book.focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(reader.getByRole('button', { name: 'Reading tools' })).toBeVisible()
+  expect(await reader.getByRole('button', { name: 'Reading tools' }).evaluate(el => getComputedStyle(el.parentElement).backdropFilter)).toBe('none')
+  await reader.getByRole('button', { name: 'Reading tools' }).click()
+  await expect(reader.getByRole('button', { name: 'Close reading tools' })).toBeVisible()
+  const offset = await book.evaluate(el => el.scrollLeft)
+  await page.keyboard.press('ArrowRight')
+  expect(await book.evaluate(el => el.scrollLeft)).toBe(offset)
+  await reader.getByRole('group', { name: 'Reading tools' }).getByRole('button', { name: 'Contents' }).focus()
+  await page.keyboard.press('Escape')
+  await expect(reader).toBeVisible()
+  await expect(reader.getByRole('button', { name: 'Close reading tools' })).toHaveCount(0)
+  const tools = reader.getByRole('button', { name: 'Reading tools' })
+  await expect(tools).toBeFocused()
+  // A sheet opened from the menu also gives focus back to the tools button.
+  await page.keyboard.press('Enter')
+  await reader.getByRole('group', { name: 'Reading tools' }).getByRole('button', { name: 'Bookmarks' }).press('Enter')
+  await page.keyboard.press('Escape')
+  await expect(tools).toBeFocused()
+})
+
+test('renders EPUB SVG illustrations and right-to-left chapter direction', async ({ page }) => {
+  const book = await openReader(page, { query: '?assets' })
+  await expect(book.locator('[dir="rtl"]')).toHaveCount(2)
+  await expect(book.getByRole('img', { name: 'Map' })).toHaveAttribute('src', /^blob:/)
+})
+
+test('keeps table rows, headers and captions as a table', async ({ page }) => {
+  const book = await openReader(page, { query: '?table' })
+  await expect(book.locator('table > caption')).toHaveText('Tides')
+  await expect(book.locator('table > thead > tr > th')).toHaveCount(2)
+  await expect(book.getByRole('cell', { name: 'Monday' })).toBeVisible()
+  const [day, time] = await book.locator('td').evaluateAll(cells => cells.map(c => c.getBoundingClientRect().top))
+  expect(day).toBe(time)
+})
+
+test('uploads reading time when a signed-in reader closes', async ({ page }) => {
+  await page.clock.install()
+  await page.addInitScript(() => localStorage.setItem('crosspoint-sync-session', JSON.stringify({ server: 'http://127.0.0.1:9', username: 'reader', key: 'k' })))
+  await page.addInitScript(() => {
+    window.timeUploads = 0
+    const fetch = window.fetch
+    window.fetch = (url, options) => {
+      if (String(url).endsWith('/api/v1/stats/sessions')) {
+        window.timeUploads++
+        const items = JSON.parse(options.body).items
+        return Promise.resolve(new Response(JSON.stringify({ accepted_session_ids: items.map(item => item.session_id) }), { status: 200 }))
+      }
+      return fetch(url, options)
+    }
+  })
+  await expect(await openReader(page, { query: '?session' })).toBeVisible()
+  await page.clock.runFor(11000)
+  await page.getByRole('button', { name: 'Close reader' }).click()
+  await expect.poll(() => page.evaluate(() => window.timeUploads)).toBe(1)
+})
+
+test('reads a local EPUB, navigates, bookmarks and restores the same text after reflow', async ({ page }) => {
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('request', r => { if (r.url().includes('invalid.example')) errors.push('external EPUB request') })
+  await page.goto('/tests/reader.html')
+  const click = name => page.getByRole('button', { name, exact: true }).click()
+  const box = page.getByRole('article')
+  // A page turn hides the controls; a tap in the center shows them again.
+  const next = () => tap(box), showControls = () => tap(box, true), place = () => guestPlace(page)
+  await click('Read Book.epub')
+  await page.evaluate(() => document.documentElement.style.setProperty('--android-bottom', '24px'))
+  await expect(page.getByRole('dialog')).toHaveCSS('padding-bottom', '26px')
+  await expect(box.locator('img').first()).toHaveJSProperty('complete', true)
+  expect(await place()).toBeNull()
+  await expect(page.getByRole('button', { name: 'Sync position' })).toHaveCount(0)
+  await next()
+  expect((await place()).progress).toContain('/img[1]')
+  await showControls()
+  await click('Close reader')
+  await click('Read Book.epub')
+  await expect.poll(() => box.evaluate(el => el.scrollLeft)).toBeGreaterThan(200)
+  await click('Reading tools')
+  await click('Contents')
+  await click('Chapter one')
+  await expect(box.locator('h1')).toHaveCSS('font-variant-caps', 'small-caps')
+  await expect(box.locator('script')).toHaveCount(0)
+  expect(await page.evaluate(() => window.leaked)).toBeUndefined()
+  await next()
+  await expect.poll(() => box.evaluate(el => el.scrollLeft)).toBeGreaterThan(200)
+  await showControls()
+  await click('Add bookmark')
+  await expect(page.getByRole('button', { name: 'Remove bookmark' })).toBeVisible()
+  const saved = await place()
+  expect(saved.progress).toContain('/DocFragment[2]/body/')
+  await click('Close reader')
+  await click('Read Book.epub')
+  await expect.poll(() => box.evaluate(el => el.scrollLeft)).toBeGreaterThan(200)
+  await page.setViewportSize({ width: 780, height: 390 })
+  await click('Appearance')
+  await page.getByRole('button', { name: /^More options/ }).click()
+  await page.getByRole('switch', { name: 'Continuous scroll' }).click()
+  await click('Close')
+  await expect.poll(() => box.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  expect(await place()).toEqual(saved)
+  // The saved passage sits at the top of the scrolled view.
+  expect(Math.abs((await placeBox(box, saved.progress)).top)).toBeLessThan(40)
+  expect(errors).toEqual([])
+})
+
+test('saves a continuous-scroll place once scrolling pauses', async ({ page }) => {
+  const book = await openReader(page, { prefs: { continuous: true } })
+  await openChapter(page)
+  await expect(book).not.toHaveClass(/paged/)
+  await page.evaluate(() => {
+    window.saves = 0
+    const set = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('crosspoint-guest-reader:')) window.saves++
+      return set.call(this, key, value)
+    }
+  })
+  for (let i = 0; i < 20; i++) await book.evaluate(el => { el.scrollTop += 40 })
+  await expect.poll(() => page.evaluate(() => window.saves)).toBeGreaterThan(0)
+  await page.waitForTimeout(400)
+  expect(await page.evaluate(() => window.saves)).toBeLessThan(3)
+  // Closing before the scrolling pauses still saves the place.
+  const saves = await page.evaluate(() => window.saves)
+  await book.evaluate(el => {
+    el.scrollTop += 400
+    el.dispatchEvent(new Event('scroll'))
+    document.querySelector('[aria-label="Close reader"]').click()
+  })
+  expect(await page.evaluate(() => window.saves)).toBeGreaterThan(saves)
+})
+
+test('saves the first place of a book new to the library on opening', async ({ page }) => {
+  await expect(await openReader(page, { query: '?session' })).toBeVisible()
+  const saved = () => page.evaluate(() => Object.keys(localStorage).filter(k => k.includes('/reader/')).map(k => JSON.parse(localStorage.getItem(k))).find(r => r?.progress))
+  await expect.poll(saved).toMatchObject({ pending: true, metadata: { filename: 'Book.epub' } })
+})
+
+test('shows a loading state and lets the reader close an unreadable file', async ({ page }) => {
+  await page.goto('/tests/reader.html')
+  await page.getByRole('button', { name: 'Read Book.epub' }).waitFor()
+  await page.evaluate(() => {
+    window.__TAURI_INTERNALS__.invoke = () => new Promise((_, reject) => {
+      window.failRead = () => reject(Error('File unavailable'))
+    })
+  })
+  await page.getByRole('button', { name: 'Read Book.epub' }).click()
+  await expect(page.getByText('Opening book…')).toBeVisible()
+  await page.evaluate(() => window.failRead())
+  await expect(page.getByRole('alert')).toHaveText('File unavailable')
+  await page.getByRole('button', { name: 'Close reader' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('renders publisher initials, first lines and emphasis without changing the book text', async ({ page }) => {
+  const external = []
+  page.on('request', r => { if (r.url().includes('invalid.example')) external.push(r.url()) })
+  await page.goto('/tests/reader.html?typography')
+  await page.evaluate(() => Object.defineProperty(crypto, 'randomUUID', { value: undefined }))
+  const click = name => page.getByRole('button', { name, exact: true }).click()
+  await click('Read Book.epub')
+  const paragraphs = page.getByRole('article').locator('p')
+  const first = paragraphs.first()
+  await expect(first).toHaveText('“Where is the harbour?” asked the captain. The water was still.')
+  const pseudo = (n, which, prop) => paragraphs.nth(n).evaluate((p, [which, prop]) =>
+    getComputedStyle(p, '::first-' + which).getPropertyValue(prop), [which, prop])
+  await expect(first).toBeInViewport()
+  await expect(first).toHaveCSS('margin-top', '0px')
+  expect(await pseudo(0, 'letter', 'float')).toBe('left')
+  expect(await pseudo(0, 'letter', 'font-size')).toBe('60px')
+  expect(await pseudo(0, 'letter', 'font-weight')).toBe('700')
+  await expect(first).toHaveCSS('text-indent', '0px')
+  const emphasis = first.locator('span')
+  await expect(emphasis).toHaveCSS('font-variant-caps', 'small-caps')
+  await expect(emphasis).toHaveCSS('font-weight', '700')
+  await expect(emphasis).toHaveCSS('font-style', 'italic')
+  expect(await pseudo(1, 'line', 'font-variant-caps')).toBe('small-caps')
+  expect(parseFloat(await pseudo(1, 'line', 'letter-spacing'))).toBeCloseTo(.8)
+  const initial = await page.evaluate(() => CSS.supports('initial-letter', '2') ? 'initial-letter' : '-webkit-initial-letter')
+  expect(await pseudo(2, 'letter', initial)).toMatch(/^2/)
+  const span = paragraphs.nth(3).locator('span')
+  await expect(span).toHaveCSS('float', 'left')
+  await expect(span).toHaveCSS('line-height', '45px')
+  await expect(paragraphs.nth(3)).toHaveCSS('text-indent', '0px')
+  const boldItalic = paragraphs.nth(3).locator('strong em')
+  await expect(boldItalic).toHaveCSS('font-weight', '700')
+  await expect(boldItalic).toHaveCSS('font-style', 'italic')
+  expect(await pseudo(4, 'letter', 'font-size')).toBe('60px')
+  expect(await pseudo(4, 'letter', 'float')).toBe('none')
+  await expect(paragraphs.nth(1)).toHaveCSS('text-indent', '30px')
+  await expect(paragraphs.nth(5)).toHaveCSS('text-indent', '-20px')
+  await expect(paragraphs.nth(5)).toHaveCSS('margin-left', '20px')
+  await expect(paragraphs.nth(6)).toHaveCSS('text-indent', '-20px')
+  await expect(paragraphs.nth(6)).toHaveCSS('padding-left', '20px')
+  const list = page.getByRole('article').locator('li')
+  await expect(list.locator('cite')).toHaveCSS('font-style', 'italic')
+  await expect(list.locator('s')).toHaveCSS('text-decoration-line', 'line-through')
+  // Publisher backgrounds cannot preserve text contrast in both themes.
+  const daybreak = paragraphs.filter({ hasText: 'Daybreak' })
+  expect(await daybreak.evaluate(p => getComputedStyle(p.parentElement).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
+  await expect(daybreak.locator('span', { hasText: 'near' })).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  const inverse = daybreak.locator('span', { hasText: 'Dark words' })
+  await expect(inverse).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await page.evaluate(() => document.documentElement.dataset.theme = 'dark')
+  await expect(inverse).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(list.locator('u')).toHaveCSS('text-decoration-line', 'underline')
+  expect((await list.boundingBox()).x).toBeGreaterThanOrEqual((await first.boundingBox()).x)
+  await expect(paragraphs.last()).toHaveCSS('text-indent', '0px')
+  await expect(paragraphs.last().locator('span')).toHaveCSS('text-decoration-line', 'underline')
+  await click('Add bookmark')
+  await expect(page.getByRole('button', { name: 'Remove bookmark' })).toBeVisible()
+  const xpath = await page.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k => k.endsWith(':bookmarks'))))[0].xpath)
+  expect(xpath).toBe('/body/DocFragment[1]/body/div[1]/p[1]/text()[1].0')
+  expect(external).toEqual([])
+})
+
+test('a space wrapping before italic text on the next page cannot move a bookmark forward', async ({ page }) => {
+  await page.goto('/tests/reader.html')
+  const progress = await page.evaluate(async () => {
+    const { visiblePlace } = await import('/src/epub/layout.js')
+    const view = document.createElement('article')
+    view.className = 'paged'
+    view.style.cssText = 'margin:20px;width:120px;height:60px;column-width:300px;column-fill:auto;column-gap:0;overflow:hidden;font:20px/20px monospace'
+    view.innerHTML = '<p>Start</p><p style="break-before:column">Opener <i>testing</i></p>'
+    document.body.append(view)
+    const readable = [view.firstChild.firstChild, view.lastChild.firstChild, view.querySelector('i').firstChild]
+      .map((node, i) => ({ node, path: 'text' + i, start: i * 7 }))
+    return visiblePlace(view, { readable, illustrations: new Map(), count: 19 }, 0, 1).progress
+  })
+  expect(progress).toBe('text0.0')
+})
+
+test('keeps the same column when a percentage rounds just below a page boundary', async ({ page }) => {
+  await page.goto('/tests/reader.html')
+  expect(await page.evaluate(async () => {
+    const { restore, visiblePlace } = await import('/src/epub/layout.js')
+    const view = document.createElement('article')
+    view.className = 'paged'
+    view.style.cssText = 'width:350px;overflow:hidden'
+    view.innerHTML = '<div style="width:1050px;height:30px"></div>'
+    document.body.append(view)
+    const chapter = { root: '/body', readable: [], illustrations: new Map() }
+    view.scrollLeft = 700
+    const saved = visiblePlace(view, chapter, 3, 52)
+    view.scrollLeft = 0
+    restore(view, chapter, 3, 52, saved)
+    return view.scrollLeft
+  })).toBe(700)
+})
+
+test('keeps a full-page illustration with publisher margins in one column after rotation', async ({ page }) => {
+  const view = await openReader(page, { query: '?illustration' })
+  await expect(view.locator('img')).toBeVisible()
+  await page.setViewportSize({ width: 844, height: 390 })
+  await expect.poll(() => view.evaluate(el => el.querySelector('img').getClientRects().length)).toBe(1)
+  await expect.poll(() => view.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect.poll(async () => (await view.locator('img').boundingBox()).height).toBeGreaterThan(400)
+})

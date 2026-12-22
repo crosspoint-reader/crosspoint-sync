@@ -1,0 +1,71 @@
+@font-face { font-family: "Noto Sans"; src: url('./fonts/noto_sans_bold.ttf'); font-weight: 700; font-style: normal; }
+@font-face { font-family: "Noto Sans"; src: url('./fonts/noto_sans_bold_italic.ttf'); font-weight: 700; font-style: italic; }
+@font-face { font-family: "Noto Sans"; src: url('./fonts/noto_sans_italic.ttf'); font-weight: 400; font-style: italic; }
+@font-face { font-family: "Noto Sans"; src: url('./fonts/noto_sans_regular.ttf'); font-weight: 400; font-style: normal; }
+@font-face { font-family: "Noto Serif"; src: url('./fonts/noto_serif_bold.ttf'); font-weight: 700; font-style: normal; }
+@font-face { font-family: "Noto Serif"; src: url('./fonts/noto_serif_bold_italic.ttf'); font-weight: 700; font-style: italic; }
+@font-face { font-family: "Noto Serif"; src: url('./fonts/noto_serif_italic.ttf'); font-weight: 400; font-style: italic; }
+@font-face { font-family: "Noto Serif"; src: url('./fonts/noto_serif_regular.ttf'); font-weight: 400; font-style: normal; }
+@font-face { font-family: "OpenDyslexic"; src: url('./fonts/open_dyslexic_bold.otf'); font-weight: 700; font-style: normal; }
+@font-face { font-family: "OpenDyslexic"; src: url('./fonts/open_dyslexic_bold_italic.otf'); font-weight: 700; font-style: italic; }
+@font-face { font-family: "OpenDyslexic"; src: url('./fonts/open_dyslexic_italic.otf'); font-weight: 400; font-style: italic; }
+@font-face { font-family: "OpenDyslexic"; src: url('./fonts/open_dyslexic_regular.otf'); font-weight: 400; font-style: normal; }
+
+.reader-text {
+  overflow-anchor: none;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+  overscroll-behavior: contain;
+  -webkit-text-size-adjust: 100%;
+}
+.reader-text.paged { column-width: 100vw; column-gap: 0; column-fill: auto; overflow: hidden; }
+@media (prefers-reduced-motion: no-preference) { .reader-duo-spread .reader-text { transition: opacity .2s ease; } }
+.reader-page-frame { max-width: 42rem; }
+@media (min-width: 900px) and (orientation: landscape) {
+  .reader-page-frame.reader-spread { max-width: 72rem; }
+  .reader-spread .reader-text.paged { column-width: auto; column-count: 2; column-gap: 2.5rem; }
+  .reader-duo-spread .reader-page-holder { align-items: center; justify-content: center; }
+  .reader-duo-spread .reader-text.paged {
+    flex: none;
+    width: calc(2 * var(--duo-page-width) + 2.5rem);
+    height: var(--duo-page-height);
+    column-width: var(--duo-page-width);
+    zoom: var(--duo-scale, 1);
+  }
+  .reader-duo-spread .reader-text.paged::before { content: ''; display: block; height: var(--page-height); break-after: column; }
+  .reader-spread .reader-text.paged.reader-odd::after { content: ''; display: block; height: var(--page-height); break-before: column; }
+  .reader-spread .reader-text img { max-width: 100%; }
+}
+.reader-text :is(h1,h2,h3,h4,h5,h6) { break-after: avoid; font-weight: bold; text-indent: 0; margin: 1em 0 .6em; text-align: start; }
+.reader-text h1 { font-size: 1.55em; }
+.reader-text h2 { font-size: 1.32em; }
+.reader-text h3 { font-size: 1.14em; }
+.reader-text :is(ul,ol) { padding-inline-start: 1.2em; list-style: revert; }
+.reader-text p { orphans: 2; widows: 2; margin-bottom: var(--gap); text-indent: var(--indent); }
+.reader-text blockquote { margin: 1em; }
+.reader-text pre { white-space: pre-wrap; }
+.reader-text table { width: 100%; table-layout: fixed; font-size: .85em; }
+.reader-text :is(th,td) { padding: .2em; border: 1px solid var(--color-stone-300); }
+.reader-text img { margin: auto; max-height: var(--page-height, 65dvh); object-fit: contain; break-inside: avoid; }
+.reader-text a { text-decoration: underline; color: var(--color-brand-700); }
+
+/* HTML controls use the app surface; native iOS draws its own controls. */
+.reader-glass {
+  background: var(--color-surface);
+  box-shadow: 0 6px 20px rgb(0 0 0 / .16);
+}
+/* The reader fades in over the page it was opened from. */
+@media (prefers-reduced-motion: no-preference) { .reader-dialog[open] { animation: reader-in .18s ease-out; } }
+@keyframes reader-in { from { opacity: 0; } }
+.reader-dialog {
+  /* Not --native-inset-top: the hidden tab bar keeps reporting its portrait inset after rotating.
+     --android-top: Android's status bar, which the web view leaves out of its safe area in landscape. */
+  padding-top: max(env(safe-area-inset-top), var(--android-top, 0px));
+  padding-left: max(env(safe-area-inset-left), var(--native-inset-left, 0px));
+  padding-right: max(env(safe-area-inset-right), var(--native-inset-right, 0px));
+  /* The page line sits in the home indicator area; the text ends just above it. */
+  --status-gap: max(6px, calc(var(--safe-bottom) - 20px));
+  padding-bottom: calc(var(--status-gap) + 1.25rem);
+}
+.reader-status { height: calc(var(--status-gap) + 1.25rem); padding-top: .125rem; }

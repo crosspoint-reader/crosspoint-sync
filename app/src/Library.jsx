@@ -1,6 +1,7 @@
 import { hasReadingTime, readingStreak } from './readingHistory.js'
 import { useEffect, useMemo, useState } from 'react'
-import { BookOpen, ChevronRight, Merge, Search, Star } from 'lucide-react'
+import { BookOpen, ChevronRight, Merge, Search, Smartphone, Star } from 'lucide-react'
+import { OpenEpub, ReadBook, ReaderSheet, libraryMatchKey, localEpubs } from './ReadBook.jsx'
 import { isApp } from './api.js'
 import { countFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
 import { StarRating, firstDuplicate, norm } from './Book.jsx'
@@ -16,16 +17,24 @@ function greeting() {
   return 'Hello, night owl'
 }
 
-function ReadingCard({ session, book }) {
+// Reading and Paused books show as cards; the other shelves as rows.
+const CARD_TABS = ['reading', 'paused']
+
+// epub: the book's copy on this phone, if there is one.
+function ReadingCard({ session, book, epub, onRead }) {
   return (
-    <a href={`#/book/${book.document}`} className="block">
-      <div className="relative mt-5 flex items-start gap-4 rounded-xl bg-surface p-4 ring-1 ring-stone-950/5 md:gap-8 md:p-6">
-        <div aria-hidden="true" className="paper-grain pointer-events-none absolute inset-0 rounded-xl opacity-[0.04]" />
-        <div aria-hidden="true" className="dot-field-sm pointer-events-none absolute inset-y-0 right-0 w-1/2 rounded-r-xl text-stone-200 [mask-image:linear-gradient(to_left,black,transparent)]" />
-        <Cover session={session} book={book} className="w-28 sm:w-36 md:w-40" />
-        <div className="relative flex min-w-0 flex-1 flex-col self-stretch">
-          <p className="text-xs font-medium text-brand-600">{book.history_only ? 'Reading history' : 'Continue reading'}</p>
-          <h2 className="mt-2 line-clamp-3 font-display text-xl/snug font-semibold text-stone-900 md:text-2xl/snug">{book.title || book.filename || 'Untitled book'}</h2>
+    // The title link covers the whole card, cover included; the footer sits above it so Read stays
+    // tappable. The texture sits behind the content, so the text column needs no positioning.
+    <div className="relative isolate mt-5 rounded-xl bg-surface ring-1 ring-stone-950/5">
+      <div aria-hidden="true" className="paper-grain pointer-events-none absolute inset-0 -z-10 rounded-xl opacity-[0.04]" />
+      <div aria-hidden="true" className="dot-field-sm pointer-events-none absolute inset-y-0 right-0 -z-10 w-1/2 rounded-r-xl text-stone-200 [mask-image:linear-gradient(to_left,black,transparent)]" />
+      <div className="flex items-start gap-4 p-3.5 md:gap-8 md:p-6">
+        <Cover session={session} book={book} className="w-24 sm:w-32 md:w-40" />
+        <div className="flex min-w-0 flex-1 flex-col self-stretch">
+          <p className="text-xs font-medium text-brand-600">{book.history_only ? 'Reading history' : book.status === 'paused' ? 'Paused' : 'Continue reading'}</p>
+          <h2 className="mt-1 line-clamp-2 font-display text-lg/snug font-semibold text-stone-900 md:text-2xl/snug">
+            <a href={`#/book/${book.document}`} className="outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:underline">{book.title || book.filename || 'Untitled book'}</a>
+          </h2>
           <p className="truncate text-sm text-stone-500 md:text-base">{book.author}</p>
           <div className="mt-auto pt-3 md:max-w-md">
             <div className="mb-1.5 flex justify-between text-xs tabular-nums text-stone-500">
@@ -36,7 +45,12 @@ function ReadingCard({ session, book }) {
           </div>
         </div>
       </div>
-    </a>
+      {epub && !book.history_only && (
+        <div className="relative z-10 flex min-h-11 items-center gap-2 border-t border-stone-100 px-4 text-sm text-stone-500 md:px-6">
+          <Smartphone className="size-4" /><span className="flex-1">On this phone</span><ReadBook session={session} file={epub} onRead={onRead} />
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -120,6 +134,7 @@ function sortForTab(list, tab, activity) {
 
 export default function Library({ session, books, summary, activity, tab: initialTab, onChange }) {
   const includeCrossPaper = useIncludeCrossPaperInFinishedBooks(session)
+  const [reading, setReading] = useState(null)
   const [tab, setTabState] = useState(STATUS.some((s) => s.id === initialTab) ? initialTab : 'reading')
   const [query, setQuery] = useState('')
   // The Library nav link (#/) keeps this page mounted: follow the URL back to Reading.
@@ -147,6 +162,16 @@ export default function Library({ session, books, summary, activity, tab: initia
   // First book that looks like another synced copy of itself.
   // Only when the books change, not on every render.
   const dupe = useMemo(() => firstDuplicate(books), [books])
+  // Finds each reading book's EPUB on this phone; listed again when the set of books changes,
+  // not when a saved position replaces a book.
+  const [findEpub, setFindEpub] = useState(null)
+  const bookIds = libraryMatchKey(books)
+  useEffect(() => {
+    if (!isApp || !CARD_TABS.includes(tab)) return
+    let live = true
+    localEpubs().then((find) => live && setFindEpub(() => find))
+    return () => { live = false }
+  }, [tab, bookIds])
   // Totals count only books the library shows, as Stats does: metadata-less
   // syncs are hidden everywhere (unless Settings shows them), so they mustn't add a "finished" here (#18).
   const listed = new Set(books.map((b) => b.document))
@@ -154,6 +179,7 @@ export default function Library({ session, books, summary, activity, tab: initia
 
   return (
     <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
+      {reading && <ReaderSheet session={session} file={reading} onClose={() => setReading(null)} />}
       <p className="mb-1 inline-block -rotate-1 pr-12 font-hand text-2xl/7 text-brand-600">{greeting()}</p>
       <h1 className="pr-12 font-display text-3xl font-semibold tracking-tight text-stone-900 md:text-4xl">Your library</h1>
 
@@ -220,10 +246,10 @@ export default function Library({ session, books, summary, activity, tab: initia
         ))}
       </div>}
 
-      {!q && tab === 'reading' && shown.map((book) => <ReadingCard key={book.document} session={session} book={book} />)}
+      {!q && CARD_TABS.includes(tab) && shown.map((book) => <ReadingCard key={book.document} session={session} book={book} epub={findEpub?.(book, books)} onRead={setReading} />)}
 
       <div className="mt-4">
-        {(q || tab !== 'reading') && shown.length > 0 && (
+        {(q || !CARD_TABS.includes(tab)) && shown.length > 0 && (
           <div className="divide-y divide-stone-200 md:mt-8 md:grid md:grid-cols-4 md:gap-x-6 md:gap-y-8 md:divide-y-0 lg:grid-cols-5 xl:grid-cols-6">
             {shown.map((b) => (
               <Row key={b.document} session={session} book={b} onChange={onChange} />
@@ -233,6 +259,7 @@ export default function Library({ session, books, summary, activity, tab: initia
         {shown.length === 0 && (q
           ? <EmptyState compact icon={Search} title="No books match">Try another title or author.</EmptyState>
           : <LibraryEmpty tab={tab} hasBooks={books.length > 0} />)}
+        {!q && tab === 'reading' && isApp && <OpenEpub session={session} />}
       </div>
 
     </div>

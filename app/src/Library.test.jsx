@@ -56,10 +56,13 @@ describe('Library completion updates', () => {
     const { container, getByRole, getByText, getAllByText, rerender } = render(
       <Library session={session} books={[{ ...finished, status: 'reading' }, reading]} />,
     )
-    expect(getAllByText('Continue reading').map((label) => label.closest('a').getAttribute('href'))).toEqual(['#/book/finished', '#/book/reading'])
+    expect(getAllByText('Continue reading')).toHaveLength(2)
+    expect(getByRole('link', { name: 'Finished on CrossInk' }).getAttribute('href')).toBe('#/book/finished')
+    expect(getByRole('link', { name: 'Still reading' }).getAttribute('href')).toBe('#/book/reading')
 
     rerender(<Library session={session} books={[finished, reading]} />)
-    expect(getByText('Continue reading').closest('a').getAttribute('href')).toBe('#/book/reading')
+    expect(getAllByText('Continue reading')).toHaveLength(1)
+    expect(getByRole('link', { name: 'Still reading' }).getAttribute('href')).toBe('#/book/reading')
     expect(container.querySelector('a[href="#/book/finished"]')).toBeNull()
 
     fireEvent.click(getByRole('button', { name: /Finished 1/ }))

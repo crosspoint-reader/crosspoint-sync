@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
-import { BookOpen, CircleAlert, CircleCheck, CircleX, Copy, Pause, Share, Share2, X } from 'lucide-react'
+import { BookOpen, ChevronLeft, CircleAlert, CircleCheck, CircleX, Copy, Pause, Share, Share2, X } from 'lucide-react'
 import { api, isApp } from './api.js'
 import { coverBlob } from './coverCache.js'
 import { useSheet } from './tabbar.js'
@@ -22,7 +22,8 @@ function usePinnedPage() {
   }, [])
 }
 
-export function Sheet({ title, onClose, children }) {
+// onBack: shows a back arrow before the title, for a sheet with a second page.
+export function Sheet({ title, onClose, onBack, children }) {
   usePinnedPage()
   useSheet()
   const dialogRef = useRef(null)
@@ -90,12 +91,15 @@ export function Sheet({ title, onClose, children }) {
           ...(visible && { maxHeight: 'calc(100% - env(safe-area-inset-top) - 0.75rem)' }),
           // Over the keyboard the last row sits close to its bar; the home-indicator inset is hidden anyway.
           ...(keyboard && { paddingBottom: '0.25rem' }),
-        }} className="relative max-h-[88dvh] w-full overflow-y-auto overscroll-contain rounded-t-[28px] bg-stone-50 [clip-path:inset(0_round_28px_28px_0_0)] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:max-w-lg md:rounded-[28px] md:[clip-path:inset(0_round_28px)] md:p-6">
+        }} className="relative max-h-[88dvh] w-full overflow-y-auto overscroll-contain rounded-t-[28px] bg-stone-50 [clip-path:inset(0_round_28px_28px_0_0)] p-5 pb-[max(1.25rem,var(--safe-bottom))] md:max-w-lg md:rounded-[28px] md:[clip-path:inset(0_round_28px)] md:p-6">
         <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-stone-300 md:hidden" />
         <button onClick={onClose} className="absolute top-3 right-3 grid size-10 place-items-center rounded-full text-stone-500 active:bg-stone-200" aria-label="Close">
           <X className="size-5" />
         </button>
-        <h2 className="pr-10 font-display text-xl font-semibold text-stone-900">{title}</h2>
+        <div className="flex items-center pr-10">
+          {onBack && <button type="button" onClick={onBack} aria-label="Back" className="-my-2 -ml-2.5 grid size-10 place-items-center rounded-full text-brand-600 active:bg-stone-200"><ChevronLeft className="size-6" /></button>}
+          <h2 className="font-display text-xl font-semibold text-stone-900">{title}</h2>
+        </div>
         {children}
       </div>
     </div>
@@ -116,6 +120,32 @@ export async function writeClipboard(text) {
 export async function copyText(text, title) {
   if (await writeClipboard(text)) notify({ title })
   else notify({ error: true, title: "Couldn't copy", detail: 'Select the text and copy it instead.' })
+}
+
+// A top-bar dropdown under its button; the backdrop closes it. Each entry: { id, title, Icon, run, badge?, destructive? }.
+export function MenuList({ entries, onClose, width = 'w-64' }) {
+  return (
+    <>
+      <button type="button" aria-label="Close book menu" className="fixed inset-0 z-30" onClick={onClose} />
+      <div role="menu" className={`native-menu absolute top-12 right-0 z-30 ${width} divide-y divide-stone-100 overflow-hidden rounded-xl bg-surface shadow-lg ring-1 ring-stone-950/10`}>
+        {entries.map(({ id, title, Icon, badge, destructive, run }) => (
+          <button
+            key={id}
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onClose()
+              run()
+            }}
+            className={`flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-medium active:bg-stone-50 md:hover:bg-stone-50 ${destructive ? 'text-red-600' : 'text-stone-800'}`}
+          >
+            <Icon className={`size-4 ${destructive ? '' : 'text-stone-400'}`} /> {title}
+            {badge && <span className="ml-auto rounded-full bg-brand-50 px-2 py-0.5 text-[0.65rem] font-semibold text-brand-700">{badge}</span>}
+          </button>
+        ))}
+      </div>
+    </>
+  )
 }
 
 /** A new recovery token, shown until the user confirms they saved it. */
@@ -454,7 +484,7 @@ export function Toaster() {
   if (!toast) return null
   const Icon = toast.error ? CircleAlert : CircleCheck
   return (
-    <div className="toast-layer pointer-events-none fixed inset-x-0 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-50 flex justify-center px-4 md:bottom-6 md:pl-60 lg:pl-64">
+    <div className="toast-layer pointer-events-none fixed inset-x-0 bottom-[calc(5.5rem+var(--safe-bottom))] z-50 flex justify-center px-4 md:bottom-6 md:pl-60 lg:pl-64">
       <button
         key={toast.id}
         type="button"

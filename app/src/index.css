@@ -54,6 +54,8 @@
 }
 
 html { color-scheme: light; }
+/* Android's edge-to-edge web view leaves its gesture bar out of the safe area; MainActivity reports it. */
+:root { --safe-bottom: max(env(safe-area-inset-bottom), var(--android-bottom, 0px)); }
 
 :is(h1, h2, h3).font-display {
   font-weight: 400;
@@ -126,10 +128,10 @@ option { background-color: var(--color-surface); color: var(--color-stone-900); 
    Apply with a low opacity utility (e.g. opacity-[0.05]). */
 /* Screen height inside body's safe-area padding (plain dvh overflows by the insets on iOS). */
 @utility h-screen-safe {
-  height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  height: calc(100dvh - env(safe-area-inset-top) - var(--safe-bottom));
 }
 @utility min-h-screen-safe {
-  min-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  min-height: calc(100dvh - env(safe-area-inset-top) - var(--safe-bottom));
 }
 
 @utility paper-grain {
@@ -151,7 +153,7 @@ option { background-color: var(--color-surface); color: var(--color-stone-900); 
 }
 
 body {
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) var(--safe-bottom) env(safe-area-inset-left);
   -webkit-tap-highlight-color: transparent;
   -webkit-user-select: none;
   user-select: none;
@@ -245,6 +247,8 @@ body::before {
 @media (width < 48rem) {
   .native-chrome .settings-page { padding-top: 24px; }
   .native-chrome .settings-header { padding-left: 12px; }
+  /* The hidden back row lines up with the navigation bar that replaces it. */
+  .native-adaptive .book-page { padding-top: 0; }
 }
 /* The ⋯ menu drops from its pinned native button, wherever the page has scrolled. */
 .native-chrome .native-menu { position: fixed; top: calc(env(safe-area-inset-top) + 3.75rem); right: 0.75rem; }
@@ -260,6 +264,10 @@ body::before {
 .native-adaptive .app-layout { padding-left: 0; }
 .native-adaptive .app-layout > aside { display: none; }
 .native-adaptive .app-main { padding-bottom: 1rem; }
+.native-adaptive .sheet-layer {
+  padding-right: max(env(safe-area-inset-right), var(--native-inset-right, 0px));
+  padding-left: max(env(safe-area-inset-left), var(--native-inset-left, 0px));
+}
 .native-adaptive .toast-layer {
   bottom: calc(max(env(safe-area-inset-bottom), var(--native-inset-bottom, 0px)) + 1rem);
   padding-right: calc(max(env(safe-area-inset-right), var(--native-inset-right, 0px)) + 1rem);

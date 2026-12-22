@@ -100,14 +100,14 @@ function assertReadingVersion(session, reading) {
 }
 const offlineCopies = new WeakSet()
 
-function clearOffline(session) {
+function clearOffline(session, removeReader = false) {
   latestGoalReads.clear()
   latestLibraryRead = 0
   latestClippingRead = latestHubRead = 0
   latestBookReads.clear()
   const prefix = session ? `${OFFLINE}${session.username}@${session.server}/` : OFFLINE_PREFIX
   for (const key of Object.keys(localStorage)) {
-    if (key.startsWith(prefix)) localStorage.removeItem(key)
+    if (key.startsWith(prefix) && (removeReader || !/\/reader\/[^/]*$/.test(key))) localStorage.removeItem(key)
   }
 }
 
@@ -132,7 +132,8 @@ export function withServerCovers(session, data) {
 async function call(session, path, init = {}, keepOffline = true, { offlineFallback = true, timestampSaved = false, store = true, cachePath = path } = {}) {
   const version = sessionVersion
   const reading = readingVersion
-  const readingGet = (!init.method || init.method === 'GET') && (/^\/api\/v1\/(clippings|progress)([/?]|$)/.test(path) || /^\/api\/v1\/documents\/[^/]+\/cover$/.test(path))
+  // The reader's own reads (keepOffline false) are not library reads a saved position can outdate.
+  const readingGet = keepOffline && (!init.method || init.method === 'GET') && (/^\/api\/v1\/(clippings|progress)([/?]|$)/.test(path) || /^\/api\/v1\/documents\/[^/]+\/cover$/.test(path))
   const key = `${OFFLINE}${session.username}@${session.server}${cachePath}`
   const isGet = keepOffline && (!init.method || init.method === 'GET')
   let res
@@ -377,6 +378,25 @@ function invalidateClippingCaches(s, documents) {
 }
 
 const PROGRESS = '/api/v1/progress?limit=500'
+
+export const applySavedPosition = (books, position, display = false) => books.map((book) =>
+  book.document === position.document
+    ? { ...book, progress: position.progress, percentage: display && book.status === 'finished' ? 1 : position.percentage,
+      device_percentage: position.percentage, timestamp: position.timestamp, device: position.device ?? book.device,
+      device_id: position.device_id ?? book.device_id, history_only: false }
+    : book)
+
+export function cacheSavedPosition(session, position) {
+  readingVersion++ // An older in-flight library read cannot restore the previous place.
+  const key = `${OFFLINE}${session.username}@${session.server}${PROGRESS}`
+  const snapshot = read(key)
+  if (!snapshot?.items.some((book) => book.document === position.document)) return
+  if (!keep(key, { ...snapshot, items: applySavedPosition(snapshot.items, position) })) {
+    localStorage.removeItem(key)
+    localStorage.removeItem(`${key}:saved-at`)
+  }
+  syncShortcutsCache(session)
+}
 
 function patchCachedBook(session, document, field, result) {
   // A title/author correction or explicit cover clear also invalidates lookups.
@@ -647,7 +667,16 @@ export const cached = {
   },
 }
 
+export const readerKey = (s, doc) => s
+  ? `${OFFLINE}${s.username}@${s.server}/reader/${doc}`
+  : `crosspoint-guest-reader:${doc}`
+
 export const api = {
+  readerChanges: (s, kind, doc, cursor) => call(s, `/api/v1/${kind}/${doc}?cursor=${cursor}&limit=50&format=reader`, { signal: AbortSignal.timeout(15000) }, false),
+  saveReaderItems: (s, kind, doc, items) => call(s, `/api/v1/${kind}/${doc}`, { method: 'PUT', body: JSON.stringify({ items }), signal: AbortSignal.timeout(15000) }),
+  saveReadingTime: (s, device_id, items) => call(s, '/api/v1/stats/sessions', { method: 'PUT', body: JSON.stringify({ device_id, items }), signal: AbortSignal.timeout(15000) }),
+  readerPositions: (s, doc) => call(s, `/api/v1/progress/${doc}`, { signal: AbortSignal.timeout(10000) }, false),
+  savePosition: (s, body) => call(s, '/api/v1/progress', { method: 'PUT', body: JSON.stringify(body), signal: AbortSignal.timeout(10000) }),
   readingGoals: async (s) => {
     const version = sessionVersion, revision = goalsVersion
     const sequence = ++goalReadSequence
@@ -829,18 +858,32 @@ export const api = {
     const result = await call(s, '/api/v1/account/data', { method: 'DELETE' })
     if (version === sessionVersion) {
       sessionVersion++ // Older in-flight reads must not restore pre-clear data.
-      clearOffline(s)
+      clearOffline(s, true)
       await publishShortcuts(null) // Settings reloads as soon as this resolves.
     }
     return result
   },
-  deleteAccount: (s) => call(s, '/api/v1/account', { method: 'DELETE' }),
+  deleteAccount: async (s) => {
+    const result = await call(s, '/api/v1/account', { method: 'DELETE' })
+    clearOffline(s, true)
+    return result
+  },
   async removeBook(s, doc) {
     const version = sessionVersion
     const result = await call(s, `/api/v1/progress/${doc}`, { method: 'DELETE' })
     if (version === sessionVersion) {
       readingVersion++
       removeCachedBook(s, doc)
+      const root = readerKey(s, doc)
+      const place = read(root)
+      // `removed` keeps the place off the server until the book is opened again.
+      if (place?.timestamp) {
+        try { localStorage.setItem(root, JSON.stringify({ ...place, pending: true, removed: true })) } catch { /* Keep the place even if storage is full. */ }
+      }
+      const marks = read(root + ':bookmarks')
+      if (Array.isArray(marks) && marks.length) {
+        try { localStorage.setItem(root + ':bookmarks', JSON.stringify(marks.map(item => ({ ...item, pending: true })))) } catch { /* Keep the marks. */ }
+      }
       await syncShortcutsCache(s)?.catch(() => {})
     }
     return result
@@ -852,10 +895,32 @@ export const api = {
   // `document` becomes an alias of `into`: its progress, clippings and stats move there.
   async merge(s, document, into, stats = true) {
     const version = sessionVersion
+    const source = readerKey(s, document)
+    const target = readerKey(s, into)
+    if (read(source)?.pending) throw Error('Sync your reading position in the source book before merging.')
+    if (!stats && read(source + ':time')?.length) {
+      if (!localStorage.getItem('crosspoint-reader-id')) throw Error('Sync your reading time in the source book before merging.')
+      const { syncTime } = await import('./epub/annotations.js')
+      await syncTime({ key: source, session: s })
+      if (read(source + ':time')?.length) throw Error('Sync your reading time in the source book before merging.')
+    }
     const result = await call(s, '/api/v1/documents/merge', { method: 'POST', body: JSON.stringify({ document, into, stats }) })
     if (version === sessionVersion) {
       readingVersion++
       invalidateClippingCaches(s, [document, into])
+      for (const suffix of [':bookmarks', ':time']) {
+        if (suffix === ':time' && !stats) continue
+        const items = read(source + suffix)
+        if (!items?.length) continue
+        const id = item => item.id ?? item.session_id
+        // An unsynced edit or deletion in the source wins over the target's copy of the same mark.
+        const edited = new Set(items.filter(item => item.pending).map(id))
+        const existing = (read(target + suffix) || []).filter(item => !edited.has(id(item)))
+        const ids = new Set(existing.map(id))
+        const additions = items.filter(item => !ids.has(id(item)))
+        const moved = suffix === ':time' ? additions.map(item => ({ ...item, document: into })) : additions
+        if (keep(target + suffix, [...existing, ...moved])) localStorage.removeItem(source + suffix)
+      }
       removeCachedBook(s, document)
       // The server selects furthest progress and assigns a new Last Sync.
       // Its merge response lacks those values; fetch before exposing the target.

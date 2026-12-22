@@ -11,12 +11,15 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Base64
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.core.content.FileProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import java.io.File
@@ -141,6 +144,45 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  private var readerKeys = false
+
+  // Edge-to-edge WebViews can report a zero CSS safe area over the gesture bar,
+  // and over the status bar in landscape, where the cutout is at the side.
+  private fun systemInsets(view: View) {
+    val insets = ViewCompat.getRootWindowInsets(view) ?: return
+    val bars = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+    val status = insets.getInsets(WindowInsetsCompat.Type.statusBars())
+    val location = IntArray(2)
+    view.getLocationInWindow(location)
+    val overlap = (location[1] + view.height - view.rootView.height + bars.bottom).coerceIn(0, bars.bottom)
+    val top = (status.top - location[1]).coerceIn(0, status.top)
+    webView?.evaluateJavascript("document.documentElement.style.setProperty('--android-bottom', ($overlap / devicePixelRatio) + 'px');" +
+      "document.documentElement.style.setProperty('--android-top', ($top / devicePixelRatio) + 'px')", null)
+  }
+
+  inner class ReaderBridge {
+    @JavascriptInterface
+    fun configure(open: Boolean, keys: Boolean, orientation: Int) {
+      runOnUiThread {
+        readerKeys = open && keys
+        requestedOrientation = if (open && orientation in 1..4) intArrayOf(-1, 1, 0, 9, 8)[orientation] else -1
+      }
+    }
+  }
+
+  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    val key = when (event.keyCode) {
+      KeyEvent.KEYCODE_VOLUME_UP -> if (readerKeys) "up" else null
+      KeyEvent.KEYCODE_VOLUME_DOWN -> if (readerKeys) "down" else null
+      else -> null
+    }
+    if (key == null) return super.dispatchKeyEvent(event)
+    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+      webView?.evaluateJavascript("dispatchEvent(new CustomEvent('reader-key',{detail:'$key'}))", null)
+    }
+    return true
+  }
+
   // Android's WebView has no Web Share API, so the app shares clipping cards
   // through this bridge: window.CrossPointShare.share(text, pngBase64, title).
   override fun onWebViewCreate(webView: WebView) {
@@ -152,6 +194,8 @@ class MainActivity : TauriActivity() {
     // fonts overflowed fixed-height buttons. The page scales its root font size
     // by CrossPointTheme.fontScale() instead, which grows every rem together.
     webView.settings.textZoom = 100
+    webView.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ -> systemInsets(view) }
+    webView.addJavascriptInterface(ReaderBridge(), "CrossPointReader")
     webView.addJavascriptInterface(ShareBridge(), "CrossPointShare")
     webView.addJavascriptInterface(WidgetBridge(), "CrossPointWidget")
     webView.addJavascriptInterface(ThemeBridge(), "CrossPointTheme")
@@ -202,6 +246,7 @@ class MainActivity : TauriActivity() {
     @JavascriptInterface
     fun ready() {
       webReady = true
+      runOnUiThread { webView?.let { systemInsets(it) } }
     }
 
     @JavascriptInterface

@@ -1,0 +1,179 @@
+import { useEffect, useRef, useState } from 'react'
+import { ChevronRight, TextAlignCenter, TextAlignEnd, TextAlignJustify, TextAlignStart } from 'lucide-react'
+import { Card, Toggle } from '../ui.jsx'
+import { isPrebuilt, readFont, savedFonts } from '../fonts/saved.js'
+import { android, orientations } from './platform.js'
+
+const iPhone = () => /iPhone/.test(navigator.userAgent)
+const macApp = () => '__TAURI_INTERNALS__' in window && /Macintosh/.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1)
+export const twoPageSupported = (duo = false) => duo || macApp() || /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+// [key, default, choices]. Three numbers as choices mean [min, max, step].
+const settings = [
+  ['family', 'Noto Serif', ['Noto Serif', 'Noto Sans', 'OpenDyslexic', 'Lora', 'Inter Variable']],
+  ['size', 20, [12, 40, 2]],
+  ['line', 20, [0, 10, 20, 30, 45, 60, 75]],
+  ['word', 100, [50, 200, 25]],
+  ['letter', 0, [-2, 2, 1]],
+  ['margin', 20, [5, 40, 5]],
+  ['align', 'Justify', ['Justify', 'Left', 'Center', 'Right']],
+  ['gap', true],
+  ['indent', 2, [0, 5, 1]],
+  ['hyphens', true],
+  ['publisher', 'Ignore body font', ['Off', 'Ignore body font', 'All text']],
+  ['continuous', false],
+  ['spread', true],
+  ['orientation', 'Device', orientations],
+  ['touch', true],
+  ['keys', 'Next / Previous', ['Previous / Next', 'Next / Previous', 'Disabled', 'Next / Next', 'Previous / Previous']],
+]
+
+export const preferenceKey = 'crosspoint-reading-preferences'
+export function preferences() {
+  const result = Object.fromEntries(settings.map(([key, value]) => [key, value]))
+  try { Object.assign(result, JSON.parse(localStorage.getItem(preferenceKey))) } catch { /* Use defaults. */ }
+  if (macApp() || (iPhone() && result.orientation === 'Inverted portrait')) result.orientation = 'Device'
+  return result
+}
+
+// loaded: called once an imported family's faces are in use, so the page can be placed again.
+export function useFonts(family, warn, loaded = () => {}) {
+  const [files, setFiles] = useState([])
+  const onLoaded = useRef(loaded)
+  onLoaded.current = loaded
+  useEffect(() => { savedFonts().then(list => setFiles(list.filter(f => !isPrebuilt(f))), () => {}) }, [])
+  useEffect(() => {
+    const font = files.find(f => f.family === family)
+    if (!font) return
+    let live = true
+    const faces = []
+    readFont(font).then(async parts => {
+      for (const { name, data } of parts) {
+        const face = new FontFace(family, data, {
+          weight: /bold/i.test(name) ? '700' : '400', style: /italic|oblique/i.test(name) ? 'italic' : 'normal',
+        })
+        await face.load()
+        if (!live) return
+        faces.push(face)
+        document.fonts.add(face)
+      }
+      if (live) onLoaded.current()
+    }).catch(() => warn('Could not load this font.'))
+    return () => { live = false; faces.forEach(f => document.fonts.delete(f)) }
+  }, [family, files])
+  return files.map(f => f.family)
+}
+
+export function typography(p) {
+  return {
+    fontFamily: '"' + p.family + '", serif', fontSize: p.size, lineHeight: 1.15 + p.line / 100,
+    wordSpacing: ((p.word - 100) / 400) + 'em', letterSpacing: p.letter,
+    textAlign: p.align.toLowerCase(),
+    hyphens: p.hyphens ? 'auto' : 'manual', WebkitHyphens: p.hyphens ? 'auto' : 'manual',
+    '--gap': p.gap ? '0.7em' : '0', '--indent': (p.indent / 2) + 'em',
+  }
+}
+
+// Drawn like the icon set: lines closer or further apart.
+const svg = children => <svg aria-hidden="true" className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">{children}</svg>
+const LinesIcon = ({ gap }) => svg([-1, 0, 1].map(i => <path key={i} d={`M6 ${12 + i * gap}h12`} />))
+const icon = Icon => <Icon className="size-5" />
+// Each choice: [stored value, name read out, icon]. A saved value between choices marks the nearest one.
+const tiles = {
+  align: [['Justify', 'Justify', icon(TextAlignJustify)], ['Left', 'Left', icon(TextAlignStart)], ['Center', 'Center', icon(TextAlignCenter)], ['Right', 'Right', icon(TextAlignEnd)]],
+  line: [[10, 'Tight', <LinesIcon gap={3} />], [20, 'Normal', <LinesIcon gap={5} />], [45, 'Relaxed', <LinesIcon gap={6.5} />]],
+}
+const nearest = (options, value) => typeof value !== 'number' ? value
+  : options.reduce((best, [option]) => Math.abs(option - value) < Math.abs(best - value) ? option : best, options[0][0])
+const range = ([min, max, step]) => Array.from({ length: (max - min) / step + 1 }, (_, i) => min + i * step)
+
+// Icon buttons for one setting; the name is read out, the icon shows it.
+// row: small buttons inside a list row; otherwise full-width tiles.
+function Choices({ label, options, value, set, row = false }) {
+  const on = nearest(options, value)
+  const look = selected => row
+    ? `size-10 rounded-xl ${selected ? 'bg-brand-50 text-brand-700 ring-1 ring-brand-500' : 'text-stone-400'}`
+    : `h-11 flex-1 rounded-2xl bg-surface ${selected ? 'text-stone-900 ring-2 ring-brand-500' : 'text-stone-400 ring-1 ring-stone-950/10'}`
+  return <div role="group" aria-label={label} className={row ? 'flex gap-1' : 'mt-7 flex gap-2'}>
+    {options.map(([option, name, icon]) => <button key={option} type="button" aria-label={name} aria-pressed={option === on} onClick={() => set(option)}
+      className={`grid place-items-center ${look(option === on)}`}>{icon}</button>)}
+  </div>
+}
+
+const fontNames = { 'Noto Serif': 'Serif', 'Noto Sans': 'Sans', OpenDyslexic: 'Dyslexic', 'Inter Variable': 'Inter' }
+
+// The Appearance sheet: font, size and alignment, then every other setting under More options.
+// more, setMore: whether it shows that second page; the sheet draws the way back.
+export function Preferences({ prefs, fonts, change, duo = false, more = false, setMore = () => {} }) {
+  const set = (key, next) => change({ ...prefs, [key]: next })
+  const setting = key => settings.find(s => s[0] === key)
+  const [min, max, step] = setting('size')[2]
+  const families = [...new Set(setting('family')[2].concat(fonts))]
+  if (more) {
+    // One row per setting: the name on the left, its control on the right.
+    const line = (name, control) => <div className="flex min-h-12 items-center gap-3 text-sm"><span className="flex-1">{name}</span>{control}</div>
+    const toggle = (name, checked, onChange) => line(name, <Toggle label={name} checked={checked} onChange={onChange} />)
+    const menu = (name, key, format = String, skip = []) => {
+      const [, , choices] = setting(key)
+      const values = (typeof choices[0] === 'number' && choices.length === 3
+        ? range(choices) : choices).filter(v => !skip.includes(v))
+      return line(name, <select aria-label={name} value={prefs[key]} onChange={e => set(key, typeof values[0] === 'number' ? +e.target.value : e.target.value)}
+        className="h-11 max-w-[55%] bg-transparent text-right text-stone-500">
+        {values.map(v => <option key={v} value={v}>{format(v)}</option>)}
+      </select>)
+    }
+    const group = (title, rows) => <section className="mt-5 first:mt-2">
+      <h3 className="mb-2 px-1 text-xs font-medium text-stone-500">{title}</h3>
+      <Card className="divide-y divide-stone-100 px-4">{rows}</Card>
+    </section>
+    return <>
+      {group('Spacing', <>
+        {line('Line spacing', <Choices row label="Line spacing" options={tiles.line} value={prefs.line} set={v => set('line', v)} />)}
+        {menu('Margins', 'margin', v => v + ' px')}
+        {menu('Word spacing', 'word', v => v + '%')}
+        {menu('Letter spacing', 'letter', v => (v > 0 ? '+' : '') + v)}
+      </>)}
+      {group('Paragraphs', <>
+        {toggle('Extra paragraph spacing', prefs.gap, v => set('gap', v))}
+        {menu('First-line indent', 'indent')}
+      </>)}
+      {group('Text', <>
+        {toggle('Hyphenation', prefs.hyphens, v => set('hyphens', v))}
+        {menu('Publisher fonts', 'publisher')}
+      </>)}
+      {group('Page', <>
+        {!macApp() && menu('Orientation', 'orientation', String, iPhone() ? ['Inverted portrait'] : [])}
+        {toggle('Continuous scroll', prefs.continuous, v => set('continuous', v))}
+        {twoPageSupported(duo) && toggle('Two pages in landscape', prefs.spread, v => set('spread', v))}
+      </>)}
+      {android && group('Page turns', <>
+        {toggle('Touch page turns', prefs.touch, v => set('touch', v))}
+        {menu('Side buttons', 'keys')}
+      </>)}
+    </>
+  }
+  const sizeButton = 'grid h-12 flex-1 place-items-center rounded-2xl bg-stone-200/70 font-semibold text-stone-800 active:bg-stone-300/70 disabled:opacity-40'
+  return <>
+    <div role="radiogroup" aria-label="Font" className="-mx-5 flex gap-2 overflow-x-auto px-5 py-1 [scrollbar-width:none]">
+      {families.map(family => <button key={family} type="button" role="radio" aria-checked={prefs.family === family} onClick={() => set('family', family)}
+        className={`h-11 shrink-0 rounded-2xl bg-surface px-4 text-base text-stone-800 ${prefs.family === family ? 'ring-2 ring-brand-500' : 'ring-1 ring-stone-950/10'}`} style={{ fontFamily: `"${family}", serif` }}>
+        {fontNames[family] || family}
+      </button>)}
+    </div>
+    <div className="mt-3 flex gap-2">
+      <button type="button" aria-label={`Smaller text, now ${prefs.size}`} disabled={prefs.size <= min} onClick={() => set('size', Math.max(min, prefs.size - step))} className={`${sizeButton} text-sm`}>A</button>
+      {/* The number opens the system picker, for a size several steps away. */}
+      <select aria-label="Font size" value={prefs.size} onChange={e => set('size', +e.target.value)}
+        className="h-12 w-20 shrink-0 appearance-none rounded-2xl bg-stone-200/70 text-center text-base font-semibold text-stone-800 tabular-nums [text-align-last:center]">
+        {range([min, max, step]).map(size => <option key={size} value={size}>{size}</option>)}
+      </select>
+      <button type="button" aria-label={`Larger text, now ${prefs.size}`} disabled={prefs.size >= max} onClick={() => set('size', Math.min(max, prefs.size + step))} className={`${sizeButton} text-2xl`}>A</button>
+    </div>
+    <Choices label="Alignment" options={tiles.align} value={prefs.align} set={v => set('align', v)} />
+    <Card className="mt-7">
+      <button type="button" onClick={() => setMore(true)} className="flex min-h-12 w-full items-center px-4 text-sm">
+        <span className="flex-1 text-left">More options</span>
+        <ChevronRight className="size-4 text-stone-400" />
+      </button>
+    </Card>
+  </>
+}

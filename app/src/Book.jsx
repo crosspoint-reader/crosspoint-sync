@@ -7,10 +7,11 @@ import { isPace, moodEmoji } from './moods.js'
 import ShareSheet from './ShareSheet.jsx'
 import ClippingNoteEditor, { AddNote, SavedNote } from './ClippingNoteEditor.jsx'
 import { useNativeBack, useNativeButton } from './tabbar.js'
+import { TopRead, catalogSearchHref, useLocalEpub } from './ReadBook.jsx'
 import SpotifyCard from './SpotifyCard.jsx'
 import AbsCard from './AbsCard.jsx'
 import { Picker } from './Settings.jsx'
-import { STATUS, ActionSheet, Card, Cover, EmptyState, ErrorNote, ProgressBar, ShareIcon, Sheet, Spinner, ViaHardcover, ago, duration, notify, pct, useLoad } from './ui.jsx'
+import { STATUS, ActionSheet, Card, Cover, EmptyState, ErrorNote, MenuList, ProgressBar, ShareIcon, Sheet, Spinner, ViaHardcover, ago, duration, notify, pct, useLoad } from './ui.jsx'
 
 const date = (unix, opts) =>
   unix ? new Date(unix * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric', ...opts }) : null
@@ -916,28 +917,7 @@ function BookMenu({ session, book, books, activity, onChange }) {
       >
         <MoreHorizontal className="size-6" />
       </button>
-      {menu && (
-        <>
-          <div className="fixed inset-0 z-30" onClick={() => setMenu(false)} />
-          <div role="menu" className="native-menu absolute top-12 right-0 z-30 w-64 divide-y divide-stone-100 overflow-hidden rounded-xl bg-surface shadow-lg ring-1 ring-stone-950/10">
-            {entries.map(({ id, title, Icon, badge, destructive, run }) => (
-              <button
-                key={id}
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setMenu(false)
-                  run()
-                }}
-                className={`flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-medium active:bg-stone-50 md:hover:bg-stone-50 ${destructive ? 'text-red-600' : 'text-stone-800'}`}
-              >
-                <Icon className={`size-4 ${destructive ? '' : 'text-stone-400'}`} /> {title}
-                {badge && <span className="ml-auto rounded-full bg-brand-50 px-2 py-0.5 text-[0.65rem] font-semibold text-brand-700">{badge}</span>}
-              </button>
-            ))}
-          </div>
-        </>
-      )}
+      {menu && <MenuList entries={entries} onClose={() => setMenu(false)} />}
       {action && (
         <ActionSheet
           title={action.kind === 'separate' ? 'Separate merged copies?' : `Remove "${action.title || 'this book'}" from your library?`}
@@ -1166,7 +1146,7 @@ function NextInSeries({ book, data }) {
           </p>
           {isApp && (
             <a
-              href={`#/browse/search/${encodeURIComponent(query)}`}
+              href={catalogSearchHref(query)}
               className="mt-2 inline-flex h-9 items-center gap-1.5 rounded-full bg-brand-500 px-3.5 text-xs font-semibold text-white transition active:scale-[0.98]"
             >
               <Search className="size-3.5" strokeWidth={2.25} /> Find it in your catalogs
@@ -1203,10 +1183,12 @@ export default function Book({ session, book, books, activity, back = { href: '#
   const [naming, setNaming] = useState(false)
   const synced = () => { setRevision((n) => n + 1); onChange() }
   useNativeBack(back.href)
+  const [added, setAdded] = useState(0)
+  const epub = useLocalEpub(isApp ? book : null, added, books)
   if (!book) return <p className="py-16 text-center text-sm text-stone-500">Book not found.</p>
   const title = book.title || book.filename || 'Untitled book'
   return (
-    <div className="px-4 pt-6 pb-6 md:px-8 md:pt-6 lg:px-12">
+    <div className="book-page px-4 pt-6 pb-6 md:px-8 md:pt-6 lg:px-12">
       <div className="-mr-2 mb-6 flex h-11 items-center md:mb-0">
         <a
           href={back.href}
@@ -1214,7 +1196,10 @@ export default function Book({ session, book, books, activity, back = { href: '#
         >
           <ArrowLeft className="size-6" strokeWidth={2} /> {back.label}
         </a>
-        <BookMenu key={book.document} session={session} book={book} books={books} activity={activity} onChange={synced} />
+        <div className="ml-auto flex items-center">
+          {epub !== undefined && <TopRead key={book.document} session={session} book={book} file={epub} onAdded={() => setAdded((n) => n + 1)} />}
+          <BookMenu key={book.document} session={session} book={book} books={books} activity={activity} onChange={synced} />
+        </div>
       </div>
       {/* One column at every size: the book up top, its cards two-up on wide screens, clippings below. */}
       <div className="md:mt-4">

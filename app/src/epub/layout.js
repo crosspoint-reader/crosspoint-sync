@@ -1,0 +1,94 @@
+import { anchor, locate } from './read.js'
+
+// Columns follow the fractional width; whole-pixel clientWidth drifts a pixel every few pages.
+// Under the Duo's zoom the two differ by more than rounding, and clientWidth is kept.
+function width(view, style = getComputedStyle(view)) {
+  const exact = parseFloat(style.width)
+  return Math.abs(exact - view.clientWidth) < 1 ? exact : view.clientWidth
+}
+
+export function metrics(view) {
+  const paged = view.classList.contains('paged')
+  const style = paged && getComputedStyle(view)
+  const gap = style?.columnCount === '2' ? parseFloat(style.columnGap) || 0 : 0
+  const size = Math.max(1, paged ? width(view, style) + gap : view.clientHeight)
+  const offset = paged ? view.scrollLeft : view.scrollTop
+  const extent = paged ? view.scrollWidth + gap : view.scrollHeight
+  const pages = Math.max(1, paged ? Math.round(extent / size) : Math.ceil(extent / size))
+  const page = offset + size >= extent - 1 ? pages : Math.max(1, Math.min(pages, Math.round(offset / size) + 1))
+  return { paged, offset, extent, size, page, pages }
+}
+
+// Spreads turn two columns at a time; an odd last column gets an empty partner so the end is a whole spread.
+function evenColumns(view) {
+  view.classList.remove('reader-odd')
+  if (!view.classList.contains('paged') || getComputedStyle(view).columnCount !== '2') return
+  const { extent, size } = metrics(view)
+  if (Math.round(extent * 2 / size) % 2) view.classList.add('reader-odd')
+}
+
+function textRect(node, offset) {
+  const range = document.createRange()
+  // WebKit reports an empty caret inside text styled with ::first-letter.
+  const start = Math.min(offset, node.length - 1)
+  range.setStart(node, start)
+  range.setEnd(node, start + 1)
+  return range.getBoundingClientRect()
+}
+
+// Find the first visible character without scanning every line of a long chapter.
+export function visiblePlace(view, chapter, index, total, right = false) {
+  const { paged, offset: scroll, extent, size } = metrics(view)
+  const box = view.getBoundingClientRect()
+  const left = right && paged ? box.left + box.width / 2 : box.left
+  function before(node, offset) {
+    const rect = textRect(node, offset)
+    return paged ? rect.left < left - 1 : rect.bottom <= box.top
+  }
+  const nodes = chapter.readable
+  let start = 0, end = nodes.length
+  while (start < end) {
+    const mid = (start + end) >> 1
+    const { node } = nodes[mid]
+    // The caret after a wrapped space can be missing or land in the next column.
+    if (before(node, node.data.trimEnd().length - 1)) start = mid + 1
+    else end = mid
+  }
+  const entry = nodes[start]
+  const first = entry && textRect(entry.node, 0)
+  if (!first || (paged ? first.left >= box.right : first.top >= box.bottom)) {
+    for (const [progress, image] of chapter.illustrations) {
+      const rect = image.getBoundingClientRect()
+      if (paged ? rect.right > left && rect.left < box.right : rect.bottom > box.top && rect.top < box.bottom) {
+        return { progress, percentage: (index + scroll / extent) / total }
+      }
+    }
+    return { progress: chapter.root, percentage: (index + scroll / Math.max(1, paged ? extent : extent - size)) / total }
+  }
+  let offset = 0, limit = entry.node.length
+  while (offset < limit) {
+    const mid = (offset + limit) >> 1
+    if (before(entry.node, mid)) offset = mid + 1
+    else limit = mid
+  }
+  if (offset && /[\uDC00-\uDFFF]/.test(entry.node.data[offset])) offset--
+  return { progress: anchor(entry, offset), percentage: (index + (entry.start + offset) / chapter.count) / total }
+}
+
+export function restore(view, chapter, index, total, position, fragment, right = false) {
+  evenColumns(view)
+  const target = position?.progress && position.progress !== chapter.root && locate(chapter, position.progress)
+  const found = fragment ? chapter.fragments.get(fragment)?.getClientRects()[0]
+    : target ? textRect(target.node, target.offset) : chapter.illustrations.get(position?.progress)?.getClientRects()[0]
+  // Hidden text has an empty box; its percentage places it instead.
+  const rect = found?.width || found?.height ? found : null
+  const { paged, size, extent, offset } = metrics(view)
+  const box = view.getBoundingClientRect()
+  const fraction = Math.max(0, Math.min(1, (position?.percentage || 0) * total - index))
+  if (paged) {
+    const x = rect ? offset + (rect.left - box.left) * width(view) / box.width : fraction * extent
+    // Match visiblePlace's one-pixel tolerance at a column boundary.
+    view.scrollLeft = right ? Math.max(0, (Math.floor((x + 1) / (size / 2)) - 1) * size / 2)
+      : Math.floor((x + 1) / size) * size
+  } else view.scrollTop = rect ? offset + rect.top - box.top : fraction * (extent - size)
+}

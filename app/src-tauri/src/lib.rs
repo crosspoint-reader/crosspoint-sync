@@ -48,6 +48,7 @@ pub fn run() {
       books::planned_download_name,
       books::send_download,
       books::send_bytes,
+      books::keep_book,
       books::save_file,
       books::open_microblog,
       books::list_saved_fonts,
@@ -58,6 +59,8 @@ pub fn run() {
       widget::update_shortcuts,
       set_appearance,
       supports_native_chrome,
+      reader_display,
+      reader_is_duo,
       set_page_scroll,
       refresh::end_refresh,
     ])
@@ -152,4 +155,28 @@ fn set_appearance(window: tauri::WebviewWindow, pref: String, dark: bool) -> Res
   #[cfg(not(target_os = "ios"))]
   let _ = (window, pref, dark);
   Ok(())
+}
+
+#[tauri::command]
+fn reader_display(open: bool, orientation: i32) {
+  #[cfg(target_os = "ios")]
+  {
+    extern "C" {
+      fn crosspoint_reader(open: bool, orientation: i32);
+    }
+    unsafe { crosspoint_reader(open, orientation) }
+  }
+  #[cfg(not(target_os = "ios"))]
+  { let _ = (open, orientation); }
+}
+
+#[tauri::command]
+fn reader_is_duo() -> bool {
+  #[cfg(target_os = "ios")]
+  {
+    extern "C" { fn crosspoint_reader_is_duo() -> bool; }
+    unsafe { crosspoint_reader_is_duo() }
+  }
+  #[cfg(not(target_os = "ios"))]
+  { false }
 }
