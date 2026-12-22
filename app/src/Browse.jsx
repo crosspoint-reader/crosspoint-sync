@@ -10,6 +10,7 @@ import CrossPaper, { useShowCrossPaper } from './CrossPaper.jsx'
 import { transferProgress } from './epub/log.js'
 import { Card, EmptyAction, EmptyState, Eyebrow, Sheet, Spinner, notify } from './ui.jsx'
 import { useNativeBack, useNativeButton } from './tabbar.js'
+import { ReaderSheet, localEpubs, preloadReader } from './ReadBook.jsx'
 
 // Hash routes:
 //   #/browse                         storefront: a block of rails per catalog
@@ -213,11 +214,12 @@ function detailLink(entry) {
 }
 
 // Publication page: common-stacks' Book screen, in this app's layout.
-function BookPage({ cat, entryKey }) {
+function BookPage({ cat, entryKey, session }) {
   const [entry, setEntry] = useState(() => opened.get(entryKey))
   const [resolving, setResolving] = useState(false)
   const [format, setFormat] = useState(null)
-  const [job, setJob] = useState(null) // { state, progress, error, sent }
+  const [job, setJob] = useState(null) // { state, progress, error, sent, reading }
+  const [reading, setReading] = useState(null)
   useEffect(() => {
     const listed = opened.get(entryKey)
     const detail = listed && detailLink(listed)
@@ -251,6 +253,9 @@ function BookPage({ cat, entryKey }) {
     }
   }, [cat, entryKey])
 
+  // Loaded ahead, so Read opens the reader without a wait.
+  useEffect(() => { if (isApp && entry && readable(entry)[0]?.rank === 0) preloadReader() }, [entry])
+
   if (!entry) {
     return (
       <div className="px-4 pt-6 md:px-8 md:pt-6 lg:px-12">
@@ -262,6 +267,24 @@ function BookPage({ cat, entryKey }) {
 
   const formats = readable(entry)
   const chosen = formats.find((f) => f.href === format?.href) ?? formats[0]
+  const secondary = 'flex h-14 min-w-0 items-center justify-center gap-2 rounded-2xl bg-surface px-4 text-base font-semibold whitespace-nowrap text-stone-700 ring-1 ring-stone-950/10 active:bg-stone-100 disabled:opacity-60'
+  // Only EPUBs open in the app's reader.
+  const canRead = isApp && chosen?.rank === 0
+  async function read() {
+    setJob({ state: 'working', progress: null, sent: false, reading: true, logs: [] })
+    try {
+      // A copy already on this phone (downloaded or opened before) is read again; otherwise
+      // the chosen format is downloaded to the Send shelf first.
+      const find = await localEpubs()
+      const book = find({ title: entry.title, author: entry.authors.map(person).join(', ') })
+        ?? await download(cat, entry, chosen, (progress) => setJob((j) => ({ ...j, progress })))
+      setJob(null)
+      setReading(book)
+    } catch (e) {
+      setJob((j) => ({ ...j, state: 'error', error: String(e) }))
+      notify({ error: true, title: "Couldn't open that book", detail: String(e) })
+    }
+  }
   async function run(alsoSend) {
     setJob({ state: 'working', progress: null, sent: alsoSend, logs: [] })
     try {
@@ -293,6 +316,7 @@ function BookPage({ cat, entryKey }) {
   return (
     <div className="px-4 pt-6 pb-8 md:px-8 md:pt-6 lg:px-12">
       <BackBar back="history" label="Back" />
+      {reading && <ReaderSheet session={session} file={reading} onClose={() => setReading(null)} />}
       <div className="mt-3 md:grid md:grid-cols-[15rem_1fr] md:items-start md:gap-10 lg:grid-cols-[18rem_1fr] lg:gap-14">
         <aside className="md:sticky md:top-8">
           <Cover cat={cat} entry={entry} className="mx-auto w-44 shadow-lg md:w-full" />
@@ -313,20 +337,18 @@ function BookPage({ cat, entryKey }) {
           ) : (
             <div className="mt-6">
               {formats.length > 1 && (
-                <div className="mb-4 flex flex-wrap justify-center gap-2 md:justify-start">
-                  {formats.map((f) => (
-                    <button
-                      key={f.href}
-                      onClick={() => setFormat(f)}
-                      className={`rounded-full px-3 py-1.5 text-xs font-semibold ${f.href === chosen?.href ? 'bg-brand-500 text-white' : 'bg-surface text-stone-600 ring-1 ring-stone-950/10'}`}
-                    >
-                      {f.label}
-                    </button>
-                  ))}
-                </div>
+                <label className="mb-4 flex min-h-11 items-center justify-between gap-4 border-y border-stone-200 text-sm text-stone-500">
+                  Format
+                  <select
+                    value={chosen?.href}
+                    onChange={(e) => setFormat(formats.find((f) => f.href === e.target.value))}
+                    className="min-h-11 min-w-0 truncate rounded-lg bg-transparent px-2 text-right text-base font-medium text-brand-700"
+                  >
+                    {formats.map((f) => <option key={f.href} value={f.href}>{f.label}</option>)}
+                  </select>
+                </label>
               )}
-              {/* Side by side only when this column (not the screen) has room for both labels. */}
-              <div className="grid gap-2 @lg:grid-cols-2">
+              <div className="grid gap-2">
                 <button
                   disabled={job?.state === 'working'}
                   onClick={() => run(true)}
@@ -334,13 +356,24 @@ function BookPage({ cat, entryKey }) {
                 >
                   {job?.state === 'working' && job.sent ? <Loader2 className="size-5 animate-spin" /> : <SendIcon className="size-5" />} Send to CrossPoint
                 </button>
-                <button
-                  disabled={job?.state === 'working'}
-                  onClick={() => run(false)}
-                  className="flex h-14 min-w-0 items-center justify-center gap-2 rounded-2xl bg-surface px-4 text-base font-semibold whitespace-nowrap text-stone-700 ring-1 ring-stone-950/10 active:bg-stone-100 disabled:opacity-60"
-                >
-                  {job?.state === 'working' && !job.sent ? <Loader2 className="size-5 animate-spin" /> : <Download className="size-5" />} Download
-                </button>
+                <div className={`grid gap-2 ${canRead ? 'grid-cols-2' : ''}`}>
+                  <button
+                    disabled={job?.state === 'working'}
+                    onClick={() => run(false)}
+                    className={secondary}
+                  >
+                    {job?.state === 'working' && !job.sent && !job.reading ? <Loader2 className="size-5 animate-spin" /> : <Download className="size-5" />} Download
+                  </button>
+                  {canRead && (
+                    <button
+                      disabled={job?.state === 'working'}
+                      onClick={read}
+                      className={secondary}
+                    >
+                      {job?.state === 'working' && job.reading ? <Loader2 className="size-5 animate-spin" /> : <BookOpen className="size-5" />} Read
+                    </button>
+                  )}
+                </div>
               </div>
               <ConversionLog entries={job?.logs}>
                 {(details) => job && (
@@ -1024,6 +1057,6 @@ export default function Browse({ parts, session }) {
   const cat = id === 'books' ? null : catalogs.find((c) => c.id === id)
   if (!cat) return <Storefront catalogs={catalogs} />
   const decoded = value && decodeURIComponent(value)
-  if (kind === 'b') return <BookPage key={decoded} cat={cat} entryKey={decoded} />
+  if (kind === 'b') return <BookPage key={decoded} cat={cat} entryKey={decoded} session={session} />
   return <FeedView key={parts.join('/')} cat={cat} url={kind === 'f' ? decoded : undefined} query={kind === 's' ? decoded : undefined} />
 }

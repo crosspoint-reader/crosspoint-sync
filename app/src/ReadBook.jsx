@@ -7,6 +7,11 @@ import { useNativeButton } from './tabbar.js'
 
 const loadReader = () => import('./epub/Reader.jsx')
 const Reader = lazy(loadReader)
+// The reader over the current page, for pages that open it themselves.
+export const preloadReader = loadReader
+export function ReaderSheet({ session, file, onClose }) {
+  return <Suspense fallback={null}><Reader session={session} file={file} onClose={onClose} /></Suspense>
+}
 export const catalogSearchHref = title => `#/browse/search/${encodeURIComponent(title)}`
 
 // card: the Library's "Open an EPUB" card, styled like the reading cards above it.

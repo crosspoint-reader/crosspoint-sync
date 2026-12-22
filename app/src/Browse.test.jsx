@@ -8,6 +8,8 @@ vi.hoisted(() => {
 vi.mock('./api.js', () => ({ isApp: true, api: {} }))
 vi.mock('./tabbar.js', () => ({ useNativeBack() {}, useNativeButton() {}, useSheet() {} }))
 vi.mock('./catalogs.js', async (orig) => ({ ...await orig(), loadCatalogs: vi.fn(), feed: vi.fn(), search: vi.fn(), download: vi.fn(), downloads: vi.fn(), sendBook: vi.fn() }))
+vi.mock('./ReadBook.jsx', () => ({ preloadReader() {}, localEpubs: vi.fn(), ReaderSheet: ({ file }) => <p>Reading {file.name}</p> }))
+import { localEpubs } from './ReadBook.jsx'
 import Browse from './Browse.jsx'
 import { download, downloads, feed as fetchFeed, loadCatalogs, search, sendBook } from './catalogs.js'
 // Node's experimental storage can shadow jsdom's localStorage.
@@ -171,4 +173,44 @@ it('downloads from OPDS without claiming to send when book sync is enabled', asy
   await act(async () => finish({ name: 'Book.epub' }))
   expect(await screen.findByText('Downloaded. Send it any time from the Send tab.')).toBeTruthy()
   expect(sendBook).not.toHaveBeenCalled()
+})
+
+it('reads an OPDS EPUB here: downloads the chosen format, or reuses a copy on this phone', async () => {
+  const item = { ...entry('Book'), categories: [], acquisitions: [
+    { href: '/book.epub', mime: 'application/epub+zip', title: 'EPUB (no images)' },
+    { href: '/book3.epub', mime: 'application/epub+zip', title: 'EPUB3' },
+  ] }
+  loadCatalogs.mockReturnValue(catalogs)
+  search.mockResolvedValue(feed([item]))
+  downloads.mockResolvedValue([])
+  localEpubs.mockResolvedValue(() => null)
+  download.mockResolvedValue({ name: 'Book3.epub' })
+
+  const view = render(<Browse parts={['browse', 'a', 's', 'books']} />)
+  fireEvent.click(await screen.findByRole('button', { name: /Book Author/ }))
+  view.rerender(<Browse parts={['browse', 'a', 'b', item.id]} />)
+  fireEvent.change(screen.getByRole('combobox', { name: 'Format' }), { target: { value: '/book3.epub' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Read' }))
+  expect(await screen.findByText('Reading Book3.epub')).toBeTruthy()
+  expect(download.mock.calls[0][2].href).toBe('/book3.epub')
+  expect(sendBook).not.toHaveBeenCalled()
+
+  view.unmount()
+  download.mockClear()
+  localEpubs.mockResolvedValue(() => ({ name: 'Book.epub' }))
+  render(<Browse parts={['browse', 'a', 'b', item.id]} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Read' }))
+  expect(await screen.findByText('Reading Book.epub')).toBeTruthy()
+  expect(download).not.toHaveBeenCalled()
+})
+
+it('offers Read only for EPUB formats', async () => {
+  const item = { ...entry('Book'), categories: [], acquisitions: [{ href: '/book.txt', mime: 'text/plain' }] }
+  loadCatalogs.mockReturnValue(catalogs)
+  search.mockResolvedValue(feed([item]))
+  const view = render(<Browse parts={['browse', 'a', 's', 'books']} />)
+  fireEvent.click(await screen.findByRole('button', { name: /Book Author/ }))
+  view.rerender(<Browse parts={['browse', 'a', 'b', item.id]} />)
+  expect(screen.getByRole('button', { name: 'Download' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Read' })).toBeNull()
 })
