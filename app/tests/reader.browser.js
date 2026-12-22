@@ -161,6 +161,19 @@ test('puts the current Duo passage on the right after opening in landscape', asy
   await context.close()
 })
 
+test('shows two Duo pages when a book is opened unfolded', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1200, height: 800 }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X)', hasTouch: true })
+  const book = await openReader(await context.newPage(), { query: '?duo', prefs: { spread: true } })
+  await openChapter(book.page())
+  await expect(book).toHaveCSS('column-count', '2')
+  const box = await book.boundingBox()
+  expect(box.width).toBeGreaterThan(800)
+  await expect(book.locator('p').first()).toBeInViewport()
+  const text = await book.locator('p').first().boundingBox()
+  expect(text.x + text.width).toBeLessThanOrEqual(box.x + box.width)
+  await context.close()
+})
+
 test('opens a place saved inside hidden text at its percentage', async ({ page }) => {
   const book = await openReader(page, { query: '?hidden' })
   await openChapter(page)

@@ -169,13 +169,16 @@ function Pages({ book, close }) {
         box.style.setProperty('--duo-page-width', box.clientWidth + 'px')
         box.style.setProperty('--duo-page-height', box.clientHeight + 'px')
       }
-      if (duoPages(box) && duoPage.current) {
-        const { width, height } = duoPage.current
+      if (duoPages(box)) {
         const holder = box.parentElement
         const holderStyle = getComputedStyle(holder)
         const gap = parseFloat(getComputedStyle(box).columnGap) || 0
         const availableWidth = holder.clientWidth - parseFloat(holderStyle.paddingLeft) - parseFloat(holderStyle.paddingRight)
         const availableHeight = holder.clientHeight - parseFloat(holderStyle.paddingTop) - parseFloat(holderStyle.paddingBottom)
+        // Opened unfolded, the closed page size is unknown: split the open screen instead.
+        const { width, height } = duoPage.current ?? { width: (availableWidth - gap) / 2, height: availableHeight }
+        box.style.setProperty('--duo-page-width', width + 'px')
+        box.style.setProperty('--duo-page-height', height + 'px')
         box.style.setProperty('--duo-scale', Math.min(1, availableWidth / (width * 2 + gap), availableHeight / height))
       }
       if (opening) box.style.opacity = '0'
