@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { ChevronsUpDown, Copy, FileDown, MessageSquareQuote, Search } from 'lucide-react'
-import { api, cached, isApp } from './api.js'
+import { api, cached, clippingOrder, isApp } from './api.js'
 import { saveFile } from './shareCard.js'
 import { crossPaperCredit } from './crossPaperAttribution.js'
 import { ClipMenu, ClipShare, DeleteClip, hold, textWidth } from './Book.jsx'
@@ -105,7 +105,7 @@ export default function Clippings({ session, books }) {
     // Search the clipped text only; the picker filters by book.
     return !q || [c.text, c.note].some((s) => s?.toLowerCase().includes(q))
   })
-  const groups = [...new Set(matches.map((c) => c.document))].map((doc) => ({ book: byDoc.get(doc), clips: matches.filter((c) => c.document === doc) }))
+  const groups = [...new Set(matches.map((c) => c.document))].map((doc) => ({ book: byDoc.get(doc), clips: matches.filter((c) => c.document === doc).sort(clippingOrder) }))
   const daily = all.length ? ofTheDay(all) : null
 
   async function addToMicroblog(clip) {

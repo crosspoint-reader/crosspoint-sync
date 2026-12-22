@@ -231,7 +231,7 @@ function patchCachedClippingNote(session, document, id, result) {
   }
 }
 
-const clippingOrder = (a, b) => a.spine - b.spine || (a.start_offset ?? a.para ?? a.start_page) - (b.start_offset ?? b.para ?? b.start_page)
+export const clippingOrder = (a, b) => a.spine - b.spine || (a.start_offset ?? a.para ?? a.start_page) - (b.start_offset ?? b.para ?? b.start_page)
 
 // Stage complete clipping reads so a failed legacy batch cannot alter later snapshots.
 async function readClippings(s, doc, requireOnline = false) {

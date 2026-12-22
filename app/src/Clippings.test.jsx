@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 vi.hoisted(() => { window.scrollTo = vi.fn(); window.matchMedia = vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) })
-vi.mock('./api.js', () => ({ isApp: false, cached: { clippings: () => null }, api: { allClippings: vi.fn(), clippings: vi.fn(), connectors: vi.fn(), addMicroblogClipping: vi.fn(), microblogClippingPosts: vi.fn(), recreateMicroblogPost: vi.fn(), microblogDestinations: vi.fn(), saveClippingNote: vi.fn() } }))
+vi.mock('./api.js', async (original) => ({ ...await original(), isApp: false, cached: { clippings: () => null }, api: { allClippings: vi.fn(), clippings: vi.fn(), connectors: vi.fn(), addMicroblogClipping: vi.fn(), microblogClippingPosts: vi.fn(), recreateMicroblogPost: vi.fn(), microblogDestinations: vi.fn(), saveClippingNote: vi.fn() } }))
 vi.mock('./tabbar.js', () => ({ useSheet() {}, useNativeBack() {}, useNativeButton() {} }))
 vi.mock('./ui.jsx', async (original) => ({ ...await original(), Cover: () => null }))
 import Clippings from './Clippings.jsx'
@@ -406,6 +406,17 @@ it('filters clippings by book with the picker and restores all books', async () 
   fireEvent.change(screen.getByRole('textbox', { name: 'Search clippings' }), { target: { value: '' } })
   expect(screen.getAllByText('A passage').length).toBeGreaterThan(0)
   expect(screen.getAllByText('Another passage').length).toBeGreaterThan(0)
+})
+
+it('shows a book’s clippings in reading order after they were created out of order', async () => {
+  api.allClippings.mockResolvedValue([
+    { id: 'three', document: 'book', text: 'Chapter 3', spine: 3, para: 1, created_at: 30 },
+    { id: 'one', document: 'book', text: 'Chapter 1', spine: 1, para: 1, created_at: 20 },
+    { id: 'four', document: 'book', text: 'Chapter 4', spine: 4, para: 1, created_at: 10 },
+  ])
+  render(<Clippings session={session} books={books} />)
+  const section = (await screen.findByRole('heading', { name: 'Test book' })).closest('section')
+  expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Chapter 1', 'Chapter 3', 'Chapter 4'])
 })
 
 it('shows clippings of a book without a title or file name', async () => {
