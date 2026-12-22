@@ -9,16 +9,29 @@ import { listImports } from './importQueue.js'
 vi.mock('./epub/Reader.jsx', () => ({ default: () => null }))
 vi.mock('./tabbar.js', () => ({ useNativeButton: vi.fn(), useSheet() {}, useNativeBack() {} }))
 import { useNativeButton } from './tabbar.js'
-import { OpenEpub, TopRead, useLocalEpub } from './ReadBook.jsx'
+import { OpenEpub, TopRead, localEpubs, useLocalEpub } from './ReadBook.jsx'
 
 // The book page's use: the top bar book button once the lookup is done.
-function BookPage({ book, onAdded = () => {} }) {
-  const epub = useLocalEpub(book)
+function BookPage({ book, books = [book], onAdded = () => {} }) {
+  const epub = useLocalEpub(book, 0, books)
   return epub !== undefined && <TopRead session={{}} book={book} file={epub} onAdded={onAdded} />
 }
 
 const book = { document: 'book-id', title: 'Middlemarch', author: 'George Eliot' }
 afterEach(() => { cleanup(); vi.clearAllMocks(); location.hash = '' })
+
+it('offers a local EPUB only to the edition it matches in the full library', async () => {
+  const other = { ...book, document: 'other-edition', filename: 'Other-Middlemarch.epub' }
+  downloads.mockResolvedValue([{ name: other.filename, meta: { title: book.title, author: book.author } }])
+  listImports.mockResolvedValue([])
+  const find = await localEpubs()
+  expect(find(book, [book, other])).toBeNull()
+  expect(find(other, [book, other])).toMatchObject({ name: other.filename, document: other.document })
+  const { rerender } = render(<BookPage book={book} books={[book, other]} />)
+  expect(await screen.findByRole('button', { name: 'Get this book' })).toBeTruthy()
+  rerender(<BookPage book={other} books={[book, other]} />)
+  expect(await screen.findByRole('button', { name: `Read ${other.filename}` })).toBeTruthy()
+})
 
 it('offers Files and an OPDS title search when the library book has no local EPUB', async () => {
   downloads.mockResolvedValue([])

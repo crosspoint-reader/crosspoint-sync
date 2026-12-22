@@ -1,7 +1,7 @@
 import { hasReadingTime, readingStreak } from './readingHistory.js'
 import { useEffect, useMemo, useState } from 'react'
 import { BookOpen, ChevronRight, Merge, Smartphone, Star } from 'lucide-react'
-import { OpenEpub, ReadBook, localEpubs } from './ReadBook.jsx'
+import { OpenEpub, ReadBook, libraryMatchKey, localEpubs } from './ReadBook.jsx'
 import { isApp } from './api.js'
 import { countFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
 import { StarRating, firstDuplicate } from './Book.jsx'
@@ -160,7 +160,7 @@ export default function Library({ session, books, summary, activity, tab: initia
   // Finds each reading book's EPUB on this phone; listed again when the set of books changes,
   // not when a saved position replaces a book.
   const [findEpub, setFindEpub] = useState(null)
-  const bookIds = books.map((b) => b.document).join()
+  const bookIds = libraryMatchKey(books)
   useEffect(() => {
     if (!isApp || !CARD_TABS.includes(tab)) return
     let live = true
@@ -224,7 +224,7 @@ export default function Library({ session, books, summary, activity, tab: initia
         ))}
       </div>
 
-      {CARD_TABS.includes(tab) && shown.map((book) => <ReadingCard key={book.document} session={session} book={book} epub={findEpub?.(book)} />)}
+      {CARD_TABS.includes(tab) && shown.map((book) => <ReadingCard key={book.document} session={session} book={book} epub={findEpub?.(book, books)} />)}
 
       <div className="mt-4">
         {!CARD_TABS.includes(tab) && shown.length > 0 && (

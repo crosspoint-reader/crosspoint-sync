@@ -15,6 +15,7 @@ export function ReaderSheet({ session, file, onClose }) {
 export const catalogSearchHref = title => `#/browse/search/${encodeURIComponent(title)}`
 
 const isEpub = file => /\.epub$/i.test(file.name)
+export const libraryMatchKey = books => books?.map((b) => [b.document, b.filename, b.title, b.author].join('\n')).join('\n')
 // A file input's change handler: an EPUB goes to pick, any other file gets a notice.
 const pickEpub = pick => e => {
   const selected = e.target.files[0]
@@ -61,27 +62,33 @@ export async function localEpubs() {
   const { matchBook } = await import('./epub/position.js')
   const files = [...await downloads().catch(() => []), ...await listImports().catch(() => [])]
   const epubs = files.filter(isEpub)
-  return book => {
-    const matches = epubs.filter(f => matchBook([book], { name: f.name, ...f.meta }))
+  return (book, library) => {
+    const matches = epubs.filter(f => {
+      const match = matchBook(library ?? [book], { name: f.name, ...f.meta })
+      return match && (!library || match.document === book.document)
+    })
     return matches.length === 1 ? { ...matches[0], document: book.document } : null
   }
 }
 
 // The book's EPUB on this phone: undefined while looking (or without a book), null when there is none.
 // again: change it to look again, e.g. after a copy was added.
-export function useLocalEpub(book, again = 0) {
+export function useLocalEpub(book, again = 0, books) {
   const [file, setFile] = useState()
   // A saved position replaces the book object; look again only when the book itself changes.
   const id = book ? [book.document, book.filename, book.title, book.author].join('\n') : ''
+  const libraryId = libraryMatchKey(books)
   const latest = useRef(book)
   latest.current = book
+  const latestBooks = useRef(books)
+  latestBooks.current = books
   useEffect(() => setFile(undefined), [id])
   useEffect(() => {
     if (!id) return
     let live = true
-    localEpubs().then(find => { if (live) setFile(find(latest.current)) })
+    localEpubs().then(find => { if (live) setFile(find(latest.current, latestBooks.current)) })
     return () => { live = false }
-  }, [id, again])
+  }, [id, libraryId, again])
   return file
 }
 

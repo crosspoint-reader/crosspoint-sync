@@ -1184,7 +1184,7 @@ export default function Book({ session, book, books, activity, back = { href: '#
   const synced = () => { setRevision((n) => n + 1); onChange() }
   useNativeBack(back.href)
   const [added, setAdded] = useState(0)
-  const epub = useLocalEpub(isApp ? book : null, added)
+  const epub = useLocalEpub(isApp ? book : null, added, books)
   if (!book) return <p className="py-16 text-center text-sm text-stone-500">Book not found.</p>
   const title = book.title || book.filename || 'Untitled book'
   return (
