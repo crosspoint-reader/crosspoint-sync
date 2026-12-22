@@ -172,7 +172,6 @@ class MainActivity : TauriActivity() {
     val key = when (event.keyCode) {
       KeyEvent.KEYCODE_VOLUME_UP -> if (readerKeys) "up" else null
       KeyEvent.KEYCODE_VOLUME_DOWN -> if (readerKeys) "down" else null
-      KeyEvent.KEYCODE_BACK -> if (readerOpen) "back" else null
       else -> null
     }
     if (key == null) return super.dispatchKeyEvent(event)

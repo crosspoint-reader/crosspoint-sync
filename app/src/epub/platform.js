@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { invoke } from '@tauri-apps/api/core'
+import { onBackButtonPress } from '@tauri-apps/api/app'
 import { marks, syncTime } from './annotations.js'
 
 export const android = typeof window === 'undefined' ? undefined : window.CrossPointReader
@@ -18,6 +19,12 @@ export function useDisplay(prefs, reading) {
   }, [orientation])
   // Side buttons turn on and off with the panels without releasing the orientation lock.
   useEffect(() => { android?.configure(true, keys, orientation) }, [keys, orientation])
+  // Android's back closes the open panel or the reader, not the page behind it.
+  useEffect(() => {
+    if (!android) return
+    const listener = onBackButtonPress(() => window.dispatchEvent(new CustomEvent('reader-key', { detail: 'back' })))
+    return () => { listener.then(l => l.unregister(), () => {}) }
+  }, [])
 }
 
 export function useReadingTime(state, active) {

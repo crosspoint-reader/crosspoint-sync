@@ -287,6 +287,19 @@ test('keeps Android side-button setting and page turns', async ({ page }) => {
   await expect(reader.getByRole('button', { name: 'Reading tools' })).toHaveCount(0)
 })
 
+test('closes the open panel first, then the reader, with Android back', async ({ page }) => {
+  await page.addInitScript(() => { window.CrossPointReader = { configure() {} } })
+  await openReader(page)
+  const reader = page.getByRole('dialog', { name: 'EPUB reader' })
+  await reader.getByRole('button', { name: 'Appearance' }).click()
+  await expect(reader.getByRole('dialog', { name: 'Appearance' })).toBeVisible()
+  await page.evaluate(() => window.pressBack())
+  await expect(reader.getByRole('dialog', { name: 'Appearance' })).toHaveCount(0)
+  await expect(reader).toBeVisible()
+  await page.evaluate(() => window.pressBack())
+  await expect(reader).toHaveCount(0)
+})
+
 test('turns pages on macOS by tap and swipe despite an old disabled-touch preference', async ({ page }) => {
   const book = await openReader(page, { prefs: { touch: false } })
   await openChapter(page)

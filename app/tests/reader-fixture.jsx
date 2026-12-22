@@ -66,8 +66,17 @@ if (location.search === '?typography') {
     </body></html>`)
 }
 const data = await zip.generateAsync({ type: 'arraybuffer' })
+// Channels of plugin listeners; window.pressBack() sends Tauri's Android back event.
+const channels = []
 window.__TAURI_INTERNALS__ = {
-  invoke: async cmd => {
+  transformCallback: callback => channels.push(callback),
+  unregisterCallback() {},
+  invoke: async (cmd, args) => {
+    if (cmd === 'plugin:app|register_listener') {
+      let index = 0
+      window.pressBack = () => channels[args.handler.id - 1]({ index: index++, message: {} })
+      return
+    }
     if (cmd === 'read_import' || cmd === 'read_download') return data
     if (cmd === 'list_saved_fonts') return []
     if (cmd === 'reader_is_duo') return location.search === '?duo'
