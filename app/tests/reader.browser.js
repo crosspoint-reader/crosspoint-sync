@@ -221,12 +221,11 @@ test('keeps bookmarks but offers no reader lookup or highlights', async ({ page 
   await expect(reader.getByRole('switch', { name: 'Sync highlights' })).toHaveCount(0)
   await expect(reader.getByRole('button', { name: 'Bookmarks' })).toBeVisible()
   await reader.getByRole('button', { name: 'Appearance' }).click()
-  await reader.getByRole('button', { name: 'Typography' }).click()
   await expect(reader.getByText('Focus reading')).toHaveCount(0)
   await expect(reader.getByText('Append new highlights to My Clippings.txt')).toHaveCount(0)
 })
 
-test('hides the Controls sheet on iPhone, iPad, and macOS', async ({ browser }) => {
+test('hides the page-turn controls on iPhone, iPad, and macOS', async ({ browser }) => {
   for (const [userAgent, touchPoints] of [
     ['Mozilla/5.0 (iPhone; CPU iPhone OS 26_0)', 5],
     ['Mozilla/5.0 (Macintosh; Intel Mac OS X)', 5],
@@ -239,8 +238,9 @@ test('hides the Controls sheet on iPhone, iPad, and macOS', async ({ browser }) 
     await page.getByRole('button', { name: 'Read Book.epub' }).click()
     const reader = page.getByRole('dialog')
     await reader.getByRole('button', { name: 'Appearance' }).click()
-    await expect(reader.getByRole('button', { name: 'Typography' })).toBeVisible()
-    await expect(reader.getByRole('button', { name: 'Controls' })).toHaveCount(0)
+    await reader.getByRole('button', { name: /^More options/ }).click()
+    await expect(reader.getByRole('switch', { name: 'Continuous scroll' })).toBeVisible()
+    await expect(reader.getByText('Touch page turns')).toHaveCount(0)
     await context.close()
   }
 })
@@ -255,7 +255,7 @@ test('keeps Android side-button setting and page turns', async ({ page }) => {
   const reader = page.getByRole('dialog')
   const book = reader.getByRole('article', { name: 'Book text' })
   await reader.getByRole('button', { name: 'Appearance' }).click()
-  await reader.getByRole('button', { name: 'Controls' }).click()
+  await reader.getByRole('button', { name: /^More options/ }).click()
   await expect(reader.getByText('Side buttons')).toBeVisible()
   await reader.getByRole('switch', { name: 'Touch page turns' }).click()
   await reader.getByRole('button', { name: 'Close', exact: true }).click()
@@ -303,7 +303,6 @@ test('ignores old font hinting and anti-aliasing preferences', async ({ page }) 
   const reader = page.getByRole('dialog')
   const book = reader.getByRole('article', { name: 'Book text' })
   await reader.getByRole('button', { name: 'Appearance' }).click()
-  await reader.getByRole('button', { name: 'Typography' }).click()
   await expect(reader.getByText('Text anti-aliasing')).toHaveCount(0)
   await expect(reader.getByText('Font hinting')).toHaveCount(0)
   await reader.getByRole('button', { name: 'Close', exact: true }).click()
@@ -379,7 +378,7 @@ test('reads a local EPUB, navigates, bookmarks and restores the same text after 
   await expect.poll(() => box.evaluate(el => el.scrollLeft)).toBeGreaterThan(200)
   await page.setViewportSize({ width: 780, height: 390 })
   await click('Appearance')
-  await click('Display')
+  await page.getByRole('button', { name: /^More options/ }).click()
   await page.getByRole('switch', { name: 'Continuous scroll' }).click()
   await click('Close')
   await expect.poll(() => box.evaluate(el => el.scrollTop)).toBeGreaterThan(0)

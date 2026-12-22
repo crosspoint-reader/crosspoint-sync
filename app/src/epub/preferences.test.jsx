@@ -96,4 +96,6 @@ it('sets size, font and page layout, with the rest under More options', () => {
   fireEvent.change(screen.getByRole('combobox', { name: 'Word spacing' }), { target: { value: '125' } })
   expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ word: 125 }))
   expect(screen.getByRole('combobox', { name: 'Publisher fonts' })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'Page' })).toBeTruthy()
+  expect(screen.getByRole('switch', { name: 'Continuous scroll' })).toBeTruthy()
 })

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { ArrowLeft, Bookmark, BookmarkCheck, Link, List, MonitorSmartphone, MoreHorizontal, Pointer, RefreshCw, Type, X } from 'lucide-react'
+import { ArrowLeft, Bookmark, BookmarkCheck, Link, List, MoreHorizontal, RefreshCw, Type, X } from 'lucide-react'
 import { cached } from '../api.js'
 import { readImport } from '../importQueue.js'
 import { useNativeButton, useSheet } from '../tabbar.js'
@@ -38,13 +38,11 @@ export default function Reader({ session, file, onClose }) {
   </dialog>
 }
 
-// The ⋯ and Aa menus; each item opens its own sheet.
+// The ⋯ menu; each item opens its own sheet. Aa opens the Appearance sheet directly.
 const menus = {
   'Reading tools': [['Contents', List], ['Bookmarks', BookmarkCheck], ['Links and footnotes', Link]],
-  // Controls holds only Android's touch and side-button settings.
-  Appearance: [['Typography', Type], ['Display', MonitorSmartphone], ...android ? [['Controls', Pointer]] : []],
 }
-const symbols = { Contents: 'list.bullet', Bookmarks: 'bookmark', 'Links and footnotes': 'link', Typography: 'textformat', Display: 'iphone', Controls: 'hand.tap' }
+const symbols = { Contents: 'list.bullet', Bookmarks: 'bookmark', 'Links and footnotes': 'link' }
 const item = 'flex min-h-12 w-full items-center gap-3.5 px-4 text-left active:bg-stone-950/5 disabled:opacity-60'
 const icon = 'grid size-11 shrink-0 place-items-center rounded-full active:bg-stone-950/10 disabled:opacity-50'
 const activeItems = key => marks(key).filter(item => !item.deleted)
@@ -298,7 +296,7 @@ function Pages({ book, close }) {
   useNativeButton('reader-back', { sfSymbol: 'arrow.uturn.backward', anchor: 'topLeading', label: 'Back to passage', level: 1, hidden: !controls || !history.current.length }, back)
   useNativeButton('reader-tools', { sfSymbol: 'ellipsis', anchor: 'topTrailing', label: 'Reading tools', level: 1, hidden: !controls, menu: [...nativeMenu('Reading tools'), ...syncItem] },
     () => {}, id => id === 'sync' ? manual() : setPanel(id))
-  useNativeButton('reader-appearance', { sfSymbol: 'textformat', anchor: 'topTrailing', label: 'Appearance', level: 1, hidden: !controls, menu: nativeMenu('Appearance') }, () => {}, setPanel)
+  useNativeButton('reader-appearance', { sfSymbol: 'textformat', anchor: 'topTrailing', label: 'Appearance', level: 1, hidden: !controls }, () => setPanel('Appearance'))
   useNativeButton('reader-bookmark', { sfSymbol: marked ? 'bookmark.fill' : 'bookmark', anchor: 'topTrailing', label: marked ? 'Remove bookmark' : 'Add bookmark', level: 1, hidden: !controls },
     () => { if (!loading && current.current) bookmark() })
 
@@ -313,7 +311,7 @@ function Pages({ book, close }) {
         <div className="flex-1" />
         <div className="native-hide reader-glass pointer-events-auto flex rounded-full">
           <button className={icon} aria-label={marked ? 'Remove bookmark' : 'Add bookmark'} disabled={loading || !current.current} onClick={bookmark}><Bookmark className="size-5" fill={marked ? 'currentColor' : 'none'} /></button>
-          <button className={icon} aria-label="Appearance" aria-expanded={menu === 'Appearance'} onClick={() => setMenu(menu === 'Appearance' ? '' : 'Appearance')}><Type className="size-5" /></button>
+          <button className={icon} aria-label="Appearance" onClick={() => { setMenu(''); setPanel('Appearance') }}><Type className="size-5" /></button>
           <button className={icon} aria-label="Reading tools" aria-expanded={menu === 'Reading tools'} onClick={() => setMenu(menu === 'Reading tools' ? '' : 'Reading tools')}><MoreHorizontal className="size-5" /></button>
         </div>
       </div>}

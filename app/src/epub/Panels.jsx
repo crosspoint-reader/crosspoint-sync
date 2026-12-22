@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ChevronDown, Pencil, Trash2 } from 'lucide-react'
 import { Sheet } from '../ui.jsx'
-import { Preferences, appearanceGroups } from './preferences.jsx'
+import { Preferences } from './preferences.jsx'
 
 const action = 'min-h-11 text-sm font-semibold text-brand-700 disabled:opacity-50'
 const field = 'h-11 min-w-0 flex-1 rounded-xl bg-surface px-3 text-base ring-1 ring-stone-950/10'
@@ -45,7 +45,7 @@ export default function Panels({ panel, close, book, index, links, go, prefs, fo
   const [more, setMore] = useState(false)
   return <Sheet title={panel} onClose={close} onBack={more ? () => setMore(false) : undefined}>
     <div className="mt-3">
-      {appearanceGroups.includes(panel) && <Preferences group={panel} prefs={prefs} fonts={fonts} change={change} duo={duo} more={more} setMore={setMore} />}
+      {panel === 'Appearance' && <Preferences group="Typography" prefs={prefs} fonts={fonts} change={change} duo={duo} more={more} setMore={setMore} />}
       {panel === 'Contents' && <>
         <form className="mb-4 flex gap-3" onSubmit={e => {
           e.preventDefault()

@@ -79,18 +79,17 @@ function Slider({ id, range: [min, max, step], value, set }) {
     style={{ '--fill': (value - min) / (max - min) * 100 + '%' }} onChange={e => set(+e.target.value)} />
 }
 
-export const appearanceGroups = Object.keys(groups)
 
 // One group of settings, shown in its own sheet.
 // Each sheet's settings in titled cards, in this order.
 const sections = {
-  Display: [['Layout', ['orientation', 'continuous', 'spread']]],
+  Display: [['Page', ['orientation', 'continuous', 'spread']]],
   Controls: [['Page turns', ['touch', 'keys']]],
 }
 
-// more, setMore: whether Typography shows its second page; the sheet draws the way back.
+// more, setMore: whether Appearance shows its second page; the sheet draws the way back.
 export function Preferences({ group, prefs, fonts, change, duo = false, more = false, setMore = () => {} }) {
-  if (group === 'Typography') return <TypographyPanel prefs={prefs} fonts={fonts} change={change} more={more} setMore={setMore} />
+  if (group === 'Typography') return <TypographyPanel prefs={prefs} fonts={fonts} change={change} duo={duo} more={more} setMore={setMore} />
   const settings = groups[group].filter(([key]) => (android || !['keys', 'touch'].includes(key)) && (key !== 'orientation' || !macApp()) && (key !== 'spread' || twoPageSupported(duo)))
   const row = ([key, label, value, choices]) => {
     const id = 'reader-option-' + key
@@ -115,7 +114,7 @@ export function Preferences({ group, prefs, fonts, change, duo = false, more = f
   return sections[group].map(([title, keys]) => {
     const rows = keys.map(key => settings.find(setting => setting[0] === key)).filter(Boolean)
     return rows.length > 0 && <section key={title} className="mt-5 first:mt-0">
-      <h3 className="mb-2 px-1 text-xs font-semibold tracking-wide text-stone-500 uppercase">{title}</h3>
+      <h3 className="mb-2 px-1 text-xs font-medium text-stone-500">{title}</h3>
       <Card className="divide-y divide-stone-100 px-4">{rows.map(row)}</Card>
     </section>
   })
@@ -155,8 +154,8 @@ function Tiles({ label, options, value, set }) {
 
 const fontNames = { 'Noto Serif': 'Serif', 'Noto Sans': 'Sans', OpenDyslexic: 'Dyslexic', 'Inter Variable': 'Inter' }
 
-// Typography: font, size and alignment here; every other setting under More options.
-function TypographyPanel({ prefs, fonts, change, more, setMore }) {
+// Appearance: font, size and alignment here; every other setting under More options.
+function TypographyPanel({ prefs, fonts, change, duo, more, setMore }) {
   const set = (key, next) => change({ ...prefs, [key]: next })
   const setting = key => groups.Typography.find(s => s[0] === key)
   const [min, max, step] = setting('size')[3]
@@ -193,6 +192,8 @@ function TypographyPanel({ prefs, fonts, change, more, setMore }) {
         {toggle('Hyphenation', prefs.hyphens, v => set('hyphens', v))}
         {menu('Publisher fonts', 'publisher')}
       </>)}
+      {/* Page layout, and on Android the page-turn controls. */}
+      {['Display', 'Controls'].map(name => <Preferences key={name} group={name} prefs={prefs} fonts={fonts} change={change} duo={duo} />)}
     </>
   }
   const sizeButton = 'grid h-12 flex-1 place-items-center rounded-2xl bg-stone-200/70 font-semibold text-stone-800 active:bg-stone-300/70 disabled:opacity-40'
@@ -216,7 +217,7 @@ function TypographyPanel({ prefs, fonts, change, more, setMore }) {
     <Card className="mt-7">
       <button type="button" onClick={() => setMore(true)} className="flex min-h-12 w-full items-center px-4 text-sm">
         <span className="flex-1 text-left">More options</span>
-        <span className="mr-2 text-stone-400">Spacing, paragraphs, text</span><ChevronRight className="size-4 text-stone-400" />
+        <ChevronRight className="size-4 text-stone-400" />
       </button>
     </Card>
   </>
