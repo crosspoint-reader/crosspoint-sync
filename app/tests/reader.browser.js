@@ -136,7 +136,9 @@ test('puts the current Duo passage on the right after opening in landscape', asy
   const position = await passageX(progress)
   expect(position.x).toBeGreaterThan(position.width / 2)
   expect(position.x).toBeLessThan(position.width)
-  await book.click({ position: { x: position.width - 10, y: height / 2 } })
+  // The spread is scaled to fit, so tap inside its landscape box.
+  const spread = await book.boundingBox()
+  await book.click({ position: { x: spread.width - 10, y: spread.height / 2 } })
   await expect.poll(savedProgress).not.toBe(progress)
   await page.waitForTimeout(100)
   const turned = await passageX(await savedProgress())
