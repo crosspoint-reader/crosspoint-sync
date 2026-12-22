@@ -387,6 +387,14 @@ test('reads a local EPUB, navigates, bookmarks and restores the same text after 
   expect(errors).toEqual([])
 })
 
+test('saves the first place of a book new to the library on opening', async ({ page }) => {
+  await page.goto('/tests/reader.html?session')
+  await page.getByRole('button', { name: 'Read Book.epub', exact: true }).click()
+  await expect(page.getByRole('article')).toBeVisible()
+  const saved = () => page.evaluate(() => Object.keys(localStorage).filter(k => k.includes('/reader/')).map(k => JSON.parse(localStorage.getItem(k))).find(r => r?.progress))
+  await expect.poll(saved).toMatchObject({ pending: true, metadata: { filename: 'Book.epub' } })
+})
+
 test('shows a loading state and lets the reader close an unreadable file', async ({ page }) => {
   await page.goto('/tests/reader.html')
   await page.getByRole('button', { name: 'Read Book.epub' }).waitFor()

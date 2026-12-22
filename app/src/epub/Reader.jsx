@@ -106,7 +106,8 @@ function Pages({ book, close }) {
     const position = currentPlace(box, chapter)
     visible.current = position
     setPage({ ...info, ...position })
-    if (moved) save(position)
+    // A book new to the library is saved on opening, so it shows in the Library before a page turn.
+    if (moved || (!place.current && state.session && state.metadata)) save(position)
   }
 
   useEffect(() => {

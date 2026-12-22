@@ -1,0 +1,28 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from 'vitest'
+import { cleanup, render, screen } from '@testing-library/react'
+
+vi.mock('./api.js', () => ({ isApp: true, api: { cover: vi.fn(() => new Promise(() => {})), setRating: vi.fn() } }))
+vi.mock('./catalogs.js', async (original) => ({ ...await original(), downloads: vi.fn(), keepBook: vi.fn() }))
+vi.mock('./importQueue.js', async (original) => ({ ...await original(), listImports: vi.fn() }))
+vi.hoisted(() => {
+  window.matchMedia = vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+})
+import { downloads } from './catalogs.js'
+import { listImports } from './importQueue.js'
+import Library from './Library.jsx'
+
+const here = { document: 'here', title: 'Middlemarch', author: 'George Eliot', status: 'reading', percentage: 0.6 }
+const away = { document: 'away', title: 'Kokoro', author: 'Natsume Soseki', status: 'reading', percentage: 0.3 }
+afterEach(() => { cleanup(); vi.clearAllMocks() })
+
+it('reading cards offer Read only for a book with an EPUB on this phone', async () => {
+  downloads.mockResolvedValue([{ name: 'Middlemarch.epub', meta: { title: 'Middlemarch', author: 'George Eliot' } }])
+  listImports.mockResolvedValue([])
+  render(<Library session={{}} books={[here, away]} activity={{ books: [] }} />)
+  expect(await screen.findByRole('button', { name: 'Read Middlemarch.epub' })).toBeTruthy()
+  expect(screen.getByText('On this phone')).toBeTruthy()
+  expect(screen.getAllByText('On this phone')).toHaveLength(1)
+  expect(screen.getAllByRole('button', { name: /^Read / })).toHaveLength(1)
+  expect(screen.getByRole('link', { name: 'Kokoro' }).getAttribute('href')).toBe('#/book/away')
+})

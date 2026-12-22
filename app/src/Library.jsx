@@ -1,7 +1,7 @@
 import { hasReadingTime, readingStreak } from './readingHistory.js'
 import { useEffect, useMemo, useState } from 'react'
-import { BookOpen, ChevronRight, Merge, Star } from 'lucide-react'
-import { ReadBook } from './ReadBook.jsx'
+import { BookOpen, ChevronRight, Merge, Smartphone, Star } from 'lucide-react'
+import { ReadBook, localEpubs } from './ReadBook.jsx'
 import { isApp } from './api.js'
 import { countFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
 import { StarRating, firstDuplicate } from './Book.jsx'
@@ -17,16 +17,20 @@ function greeting() {
   return 'Hello, night owl'
 }
 
-function ReadingCard({ session, book }) {
+// epub: the book's copy on this phone, if there is one.
+function ReadingCard({ session, book, epub }) {
   return (
-    <a href={`#/book/${book.document}`} className="block">
-      <div className="relative mt-5 flex items-start gap-4 rounded-xl bg-surface p-4 ring-1 ring-stone-950/5 md:gap-8 md:p-6">
-        <div aria-hidden="true" className="paper-grain pointer-events-none absolute inset-0 rounded-xl opacity-[0.04]" />
-        <div aria-hidden="true" className="dot-field-sm pointer-events-none absolute inset-y-0 right-0 w-1/2 rounded-r-xl text-stone-200 [mask-image:linear-gradient(to_left,black,transparent)]" />
+    // The title link covers the whole card; the footer sits above it so Read stays tappable.
+    <div className="relative mt-5 rounded-xl bg-surface ring-1 ring-stone-950/5">
+      <div aria-hidden="true" className="paper-grain pointer-events-none absolute inset-0 rounded-xl opacity-[0.04]" />
+      <div aria-hidden="true" className="dot-field-sm pointer-events-none absolute inset-y-0 right-0 w-1/2 rounded-r-xl text-stone-200 [mask-image:linear-gradient(to_left,black,transparent)]" />
+      <div className="flex items-start gap-4 p-4 md:gap-8 md:p-6">
         <Cover session={session} book={book} className="w-28 sm:w-36 md:w-40" />
         <div className="relative flex min-w-0 flex-1 flex-col self-stretch">
           <p className="text-xs font-medium text-brand-600">{book.history_only ? 'Reading history' : 'Continue reading'}</p>
-          <h2 className="mt-2 line-clamp-3 font-display text-xl/snug font-semibold text-stone-900 md:text-2xl/snug">{book.title || book.filename || 'Untitled book'}</h2>
+          <h2 className="mt-2 line-clamp-3 font-display text-xl/snug font-semibold text-stone-900 md:text-2xl/snug">
+            <a href={`#/book/${book.document}`} className="outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:underline">{book.title || book.filename || 'Untitled book'}</a>
+          </h2>
           <p className="truncate text-sm text-stone-500 md:text-base">{book.author}</p>
           <div className="mt-auto pt-3 md:max-w-md">
             <div className="mb-1.5 flex justify-between text-xs tabular-nums text-stone-500">
@@ -37,7 +41,12 @@ function ReadingCard({ session, book }) {
           </div>
         </div>
       </div>
-    </a>
+      {epub && !book.history_only && (
+        <div className="relative z-10 flex min-h-11 items-center gap-2 border-t border-stone-100 px-4 text-sm text-stone-500 md:px-6">
+          <Smartphone className="size-4" /><span className="flex-1">On this phone</span><ReadBook session={session} file={epub} />
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -144,6 +153,14 @@ export default function Library({ session, books, summary, activity, tab: initia
   // First book that looks like another synced copy of itself.
   // Only when the books change, not on every render.
   const dupe = useMemo(() => firstDuplicate(books), [books])
+  // Finds each reading book's EPUB on this phone; listed again when the books change.
+  const [findEpub, setFindEpub] = useState(null)
+  useEffect(() => {
+    if (!isApp || tab !== 'reading') return
+    let live = true
+    localEpubs().then((find) => live && setFindEpub(() => find))
+    return () => { live = false }
+  }, [tab, books])
   // Totals count only books the library shows, as Stats does: metadata-less
   // syncs are hidden everywhere (unless Settings shows them), so they mustn't add a "finished" here (#18).
   const listed = new Set(books.map((b) => b.document))
@@ -203,7 +220,7 @@ export default function Library({ session, books, summary, activity, tab: initia
         ))}
       </div>
 
-      {tab === 'reading' && shown.map((book) => <ReadingCard key={book.document} session={session} book={book} />)}
+      {tab === 'reading' && shown.map((book) => <ReadingCard key={book.document} session={session} book={book} epub={findEpub?.(book)} />)}
       {tab === 'reading' && isApp && shown.length > 0 && <ReadBook session={session} card />}
 
       <div className="mt-4">

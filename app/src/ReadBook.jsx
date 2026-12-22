@@ -41,17 +41,22 @@ function OpenCard({ onClick }) {
   )
 }
 
+// Lists the EPUBs on this phone once; the result finds a book's copy, or null when there is none or more than one.
+export async function localEpubs() {
+  const { matchBook } = await import('./epub/position.js')
+  const files = [...await downloads().catch(() => []), ...await listImports().catch(() => [])]
+  const epubs = files.filter(f => /\.epub$/i.test(f.name))
+  return book => {
+    const matches = epubs.filter(f => matchBook([book], { name: f.name, ...f.meta }))
+    return matches.length === 1 ? { ...matches[0], document: book.document } : null
+  }
+}
+
 export function LibraryReader({ session, book }) {
   const [file, setFile] = useState()
   useEffect(() => {
     let live = true
-    async function find() {
-      const { matchBook } = await import('./epub/position.js')
-      const files = [...await downloads().catch(() => []), ...await listImports().catch(() => [])]
-      const matches = files.filter(f => /\.epub$/i.test(f.name) && matchBook([book], { name: f.name, ...f.meta }))
-      if (live) setFile(matches.length === 1 ? { ...matches[0], document: book.document } : null)
-    }
-    find()
+    localEpubs().then(find => { if (live) setFile(find(book)) })
     return () => { live = false }
   }, [book])
   if (file === undefined) return null

@@ -64,4 +64,6 @@ window.__TAURI_INTERNALS__ = {
     return -1
   },
 }
-createRoot(document.getElementById('root')).render(<ReadBook file={{ name: 'Book.epub', id: 'test' }} />)
+// ?session: signed in, with a server that never answers.
+const session = location.search === '?session' ? { server: 'http://127.0.0.1:9', username: 'reader', key: 'k' } : undefined
+createRoot(document.getElementById('root')).render(<ReadBook session={session} file={{ name: 'Book.epub', id: 'test' }} />)
