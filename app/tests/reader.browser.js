@@ -480,6 +480,7 @@ test('renders publisher initials, first lines and emphasis without changing the 
   const pseudo = (n, which, prop) => paragraphs.nth(n).evaluate((p, [which, prop]) =>
     getComputedStyle(p, '::first-' + which).getPropertyValue(prop), [which, prop])
   await expect(first).toBeInViewport()
+  await expect(first).toHaveCSS('margin-top', '0px')
   expect(await pseudo(0, 'letter', 'float')).toBe('left')
   expect(await pseudo(0, 'letter', 'font-size')).toBe('60px')
   expect(await pseudo(0, 'letter', 'font-weight')).toBe('700')

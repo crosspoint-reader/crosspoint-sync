@@ -349,7 +349,8 @@ function Pages({ book, close }) {
       </div>}
       {error && <p role="alert" className="px-4 py-2 text-sm text-red-700">{error}</p>}
       {loading && <p role="status" className="absolute top-1/2 self-center">Loading chapter…</p>}
-      <div className="reader-page-holder flex min-h-0 flex-1" style={{ padding: prefs.margin, paddingTop: Math.max(prefs.margin, 66), paddingBottom: 4 }}>
+      {/* Clear of the top buttons: 56px below the safe area, and at least 66px from the top, where iOS puts its buttons in landscape. */}
+      <div className="reader-page-holder flex min-h-0 flex-1" style={{ padding: prefs.margin, paddingTop: `max(${prefs.margin}px, 56px, calc(66px - env(safe-area-inset-top)))`, paddingBottom: 4 }}>
         <article ref={view} tabIndex={0} aria-label="Book text" lang={book.language || undefined} style={typography(prefs)}
           onScroll={() => {
             const scrolled = () => {
