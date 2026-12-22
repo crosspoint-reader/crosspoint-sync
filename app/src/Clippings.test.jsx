@@ -451,6 +451,17 @@ it('keeps known offsets in order when an imported clip has a placeholder page', 
   expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Device offset 100', 'Imported offset 1000', 'Legacy clip'])
 })
 
+it('keeps known paragraphs in order alongside imported offset clips', async () => {
+  api.allClippings.mockResolvedValue([
+    { id: 'imported', document: 'book', text: 'Imported clip', spine: 1, para: null, start_offset: 1000, start_page: 0, start_word: 0, created_at: 10 },
+    { id: 'legacy', document: 'book', text: 'Paragraph 1', spine: 1, para: 1, start_offset: null, start_page: 0, start_word: 5, created_at: 20 },
+    { id: 'device', document: 'book', text: 'Paragraph 2', spine: 1, para: 2, start_offset: 100, start_page: 1, start_word: 0, created_at: 30 },
+  ])
+  render(<Clippings session={session} books={books} />)
+  const section = (await screen.findByRole('heading', { name: 'Test book' })).closest('section')
+  expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Paragraph 1', 'Paragraph 2', 'Imported clip'])
+})
+
 it('keeps known offsets in order in an old offline snapshot without pages', async () => {
   api.allClippings.mockResolvedValue([
     { id: 'later', document: 'book', text: 'Later offset', spine: 1, para: null, start_offset: 20, created_at: 10 },

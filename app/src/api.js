@@ -234,17 +234,18 @@ function patchCachedClippingNote(session, document, id, result) {
 export function sortClippings(items) {
   const coordinates = ['start_offset', 'para', 'start_page', 'start_word']
   const byCreation = (a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id)
-  // Imported highlights can have a placeholder page; keep known offsets ordered.
-  function preserveOffsets(group) {
-    const slots = group.flatMap((clip, index) => clip.start_offset == null ? [] : [index])
-    const ordered = slots.map((index) => group[index]).sort((a, b) => a.start_offset - b.start_offset || byCreation(a, b))
+  // Imported highlights can have a placeholder page; keep known positions ordered.
+  function preserveCoordinate(group, field) {
+    const slots = group.flatMap((clip, index) => clip[field] == null ? [] : [index])
+    const ordered = slots.map((index) => group[index]).sort((a, b) => a[field] - b[field] || byCreation(a, b))
     slots.forEach((slot, index) => { group[slot] = ordered[index] })
     return group
   }
+  const preserveKnown = (group) => preserveCoordinate(preserveCoordinate(group, 'start_offset'), 'para')
   function sortGroup(group, keys) {
     if (group.length < 2) return group
     const key = keys.find((field) => group.every((clip) => clip[field] != null))
-    if (!key) return preserveOffsets(group.sort(byCreation))
+    if (!key) return preserveKnown(group.sort(byCreation))
     group.sort((a, b) => a[key] - b[key])
     const remaining = keys.filter((field) => field !== key)
     for (let start = 0; start < group.length;) {
@@ -253,7 +254,7 @@ export function sortClippings(items) {
       group.splice(start, end - start, ...sortGroup(group.slice(start, end), remaining))
       start = end
     }
-    return key === 'start_page' ? preserveOffsets(group) : group
+    return key === 'start_page' ? preserveKnown(group) : group
   }
   items.sort((a, b) => a.spine - b.spine)
   for (let start = 0; start < items.length;) {
