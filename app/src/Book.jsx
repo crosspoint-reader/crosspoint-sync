@@ -1209,7 +1209,7 @@ export default function Book({ session, book, books, activity, back = { href: '#
   if (!book) return <p className="py-16 text-center text-sm text-stone-500">Book not found.</p>
   const title = book.title || book.filename || 'Untitled book'
   return (
-    <div className="px-4 pt-6 pb-6 md:px-8 md:pt-6 lg:px-12">
+    <div className="book-page px-4 pt-6 pb-6 md:px-8 md:pt-6 lg:px-12">
       <div className="-mr-2 mb-6 flex h-11 items-center md:mb-0">
         <a
           href={back.href}

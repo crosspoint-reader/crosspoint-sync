@@ -245,6 +245,8 @@ body::before {
 @media (width < 48rem) {
   .native-chrome .settings-page { padding-top: 24px; }
   .native-chrome .settings-header { padding-left: 12px; }
+  /* The hidden back row lines up with the navigation bar that replaces it. */
+  .native-adaptive .book-page { padding-top: 0; }
 }
 /* The ⋯ menu drops from its pinned native button, wherever the page has scrolled. */
 .native-chrome .native-menu { position: fixed; top: calc(env(safe-area-inset-top) + 3.75rem); right: 0.75rem; }
