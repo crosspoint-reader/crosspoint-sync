@@ -74,6 +74,27 @@ describe('Library completion updates', () => {
   })
 })
 
+it('filters all library shelves by title or author as the search text changes', () => {
+  const books = [
+    { ...reading, title: 'Dune', author: 'Frank Herbert' },
+    { ...finished, title: 'Between Starfalls', author: 'Mara Vale' },
+  ]
+  const { getByRole, getByText, queryByText } = render(<Library session={session} books={books} />)
+  const search = getByRole('searchbox', { name: 'Search books' })
+  fireEvent.change(search, { target: { value: 'star' } })
+  expect(getByText('Between Starfalls')).toBeTruthy()
+  expect(queryByText('Dune')).toBeNull()
+  expect(getByRole('status').textContent).toBe('1 book found')
+  fireEvent.change(search, { target: { value: 'MARA' } })
+  expect(getByText('Between Starfalls')).toBeTruthy()
+  fireEvent.change(search, { target: { value: 'missing' } })
+  expect(getByText('No books match')).toBeTruthy()
+  expect(getByRole('status').textContent).toBe('0 books found')
+  fireEvent.change(search, { target: { value: '' } })
+  expect(getByText('Dune')).toBeTruthy()
+  expect(queryByText('Between Starfalls')).toBeNull()
+})
+
 describe('duplicate notice', () => {
   const book = (document, title) => ({ document, title, author: 'Unknown Author', status: 'finished', percentage: 1 })
 
