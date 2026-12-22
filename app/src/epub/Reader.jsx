@@ -38,11 +38,8 @@ export default function Reader({ session, file, onClose }) {
   </dialog>
 }
 
-// The ⋯ menu; each item opens its own sheet. Aa opens the Appearance sheet directly.
-const menus = {
-  'Reading tools': [['Contents', List], ['Bookmarks', BookmarkCheck], ['Links and footnotes', Link]],
-}
-const symbols = { Contents: 'list.bullet', Bookmarks: 'bookmark', 'Links and footnotes': 'link' }
+// The ⋯ menu: [sheet it opens, icon, iOS symbol]. Aa opens the Appearance sheet directly.
+const tools = [['Contents', List, 'list.bullet'], ['Bookmarks', BookmarkCheck, 'bookmark'], ['Links and footnotes', Link, 'link']]
 const item = 'flex min-h-12 w-full items-center gap-3.5 px-4 text-left active:bg-stone-950/5 disabled:opacity-60'
 const icon = 'grid size-11 shrink-0 place-items-center rounded-full active:bg-stone-950/10 disabled:opacity-50'
 const activeItems = key => marks(key).filter(item => !item.deleted)
@@ -65,7 +62,7 @@ function Pages({ book, close }) {
   const spread = prefs.spread && twoPageSupported(duo) && !prefs.continuous
   const touchTurns = !android || prefs.touch
   const [panel, setPanel] = useState('')
-  const [menu, setMenu] = useState('')
+  const [menu, setMenu] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const [controls, setControls] = useState(true)
   const [error, warn] = useState('')
@@ -290,11 +287,10 @@ function Pages({ book, close }) {
 
   // On iOS the top buttons and their menus are the system ones, as on the book page;
   // the HTML ones below are hidden there.
-  const nativeMenu = name => menus[name].map(([title]) => ({ id: title, title, sfSymbol: symbols[title] }))
   const syncItem = state.session ? [{ id: 'sync', title: 'Sync now', sfSymbol: 'arrow.triangle.2.circlepath', subtitle: syncMessage || status }] : []
   useNativeButton('reader-close', { sfSymbol: 'xmark', anchor: 'topLeading', label: 'Close reader', level: 1, hidden: !controls }, close)
   useNativeButton('reader-back', { sfSymbol: 'arrow.uturn.backward', anchor: 'topLeading', label: 'Back to passage', level: 1, hidden: !controls || !history.current.length }, back)
-  useNativeButton('reader-tools', { sfSymbol: 'ellipsis', anchor: 'topTrailing', label: 'Reading tools', level: 1, hidden: !controls, menu: [...nativeMenu('Reading tools'), ...syncItem] },
+  useNativeButton('reader-tools', { sfSymbol: 'ellipsis', anchor: 'topTrailing', label: 'Reading tools', level: 1, hidden: !controls, menu: [...tools.map(([title,, sfSymbol]) => ({ id: title, title, sfSymbol })), ...syncItem] },
     () => {}, id => id === 'sync' ? manual() : setPanel(id))
   useNativeButton('reader-appearance', { sfSymbol: 'textformat', anchor: 'topTrailing', label: 'Appearance', level: 1, hidden: !controls }, () => setPanel('Appearance'))
   useNativeButton('reader-bookmark', { sfSymbol: marked ? 'bookmark.fill' : 'bookmark', anchor: 'topTrailing', label: marked ? 'Remove bookmark' : 'Add bookmark', level: 1, hidden: !controls },
@@ -311,16 +307,16 @@ function Pages({ book, close }) {
         <div className="flex-1" />
         <div className="native-hide reader-glass pointer-events-auto flex rounded-full">
           <button className={icon} aria-label={marked ? 'Remove bookmark' : 'Add bookmark'} disabled={loading || !current.current} onClick={bookmark}><Bookmark className="size-5" fill={marked ? 'currentColor' : 'none'} /></button>
-          <button className={icon} aria-label="Appearance" onClick={() => { setMenu(''); setPanel('Appearance') }}><Type className="size-5" /></button>
-          <button className={icon} aria-label="Reading tools" aria-expanded={menu === 'Reading tools'} onClick={() => setMenu(menu === 'Reading tools' ? '' : 'Reading tools')}><MoreHorizontal className="size-5" /></button>
+          <button className={icon} aria-label="Appearance" onClick={() => { setMenu(false); setPanel('Appearance') }}><Type className="size-5" /></button>
+          <button className={icon} aria-label="Reading tools" aria-expanded={menu} onClick={() => setMenu(!menu)}><MoreHorizontal className="size-5" /></button>
         </div>
       </div>}
       {controls && menu && <>
-        <div className="absolute inset-0 z-20" onClick={() => setMenu('')} />
-        <div aria-label={menu} className="reader-glass absolute top-14 right-3 z-20 w-64 overflow-hidden rounded-[22px] py-1.5">
-          {menus[menu].map(([name, Icon]) =>
-            <button key={name} className={item} onClick={() => { setMenu(''); setPanel(name) }}><Icon className="size-5 shrink-0" />{name}</button>)}
-          {menu === 'Reading tools' && state.session && <>
+        <div className="absolute inset-0 z-20" onClick={() => setMenu(false)} />
+        <div aria-label="Reading tools" className="reader-glass absolute top-14 right-3 z-20 w-64 overflow-hidden rounded-[22px] py-1.5">
+          {tools.map(([name, Icon]) =>
+            <button key={name} className={item} onClick={() => { setMenu(false); setPanel(name) }}><Icon className="size-5 shrink-0" />{name}</button>)}
+          {state.session && <>
             <div className="mx-4 my-1.5 border-t border-stone-950/10" />
             <button className={item} disabled={syncing} onClick={async () => { setSyncing(true); await manual(); setSyncing(false) }}>
               <RefreshCw className={`size-5 shrink-0 ${syncing ? 'animate-spin' : ''}`} />

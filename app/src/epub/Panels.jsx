@@ -45,7 +45,7 @@ export default function Panels({ panel, close, book, index, links, go, prefs, fo
   const [more, setMore] = useState(false)
   return <Sheet title={panel} onClose={close} onBack={more ? () => setMore(false) : undefined}>
     <div className="mt-3">
-      {panel === 'Appearance' && <Preferences group="Typography" prefs={prefs} fonts={fonts} change={change} duo={duo} more={more} setMore={setMore} />}
+      {panel === 'Appearance' && <Preferences prefs={prefs} fonts={fonts} change={change} duo={duo} more={more} setMore={setMore} />}
       {panel === 'Contents' && <>
         <form className="mb-4 flex gap-3" onSubmit={e => {
           e.preventDefault()
