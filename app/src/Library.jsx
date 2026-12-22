@@ -17,6 +17,9 @@ function greeting() {
   return 'Hello, night owl'
 }
 
+// Reading and Paused books show as cards; the other shelves as rows.
+const CARD_TABS = ['reading', 'paused']
+
 // epub: the book's copy on this phone, if there is one.
 function ReadingCard({ session, book, epub }) {
   return (
@@ -27,7 +30,7 @@ function ReadingCard({ session, book, epub }) {
       <div className="flex items-start gap-4 p-3.5 md:gap-8 md:p-6">
         <Cover session={session} book={book} className="w-24 sm:w-32 md:w-40" />
         <div className="relative flex min-w-0 flex-1 flex-col self-stretch">
-          <p className="text-xs font-medium text-brand-600">{book.history_only ? 'Reading history' : 'Continue reading'}</p>
+          <p className="text-xs font-medium text-brand-600">{book.history_only ? 'Reading history' : book.status === 'paused' ? 'Paused' : 'Continue reading'}</p>
           <h2 className="mt-1 line-clamp-2 font-display text-lg/snug font-semibold text-stone-900 md:text-2xl/snug">
             <a href={`#/book/${book.document}`} className="outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:underline">{book.title || book.filename || 'Untitled book'}</a>
           </h2>
@@ -156,7 +159,7 @@ export default function Library({ session, books, summary, activity, tab: initia
   // Finds each reading book's EPUB on this phone; listed again when the books change.
   const [findEpub, setFindEpub] = useState(null)
   useEffect(() => {
-    if (!isApp || tab !== 'reading') return
+    if (!isApp || !CARD_TABS.includes(tab)) return
     let live = true
     localEpubs().then((find) => live && setFindEpub(() => find))
     return () => { live = false }
@@ -220,11 +223,11 @@ export default function Library({ session, books, summary, activity, tab: initia
         ))}
       </div>
 
-      {tab === 'reading' && shown.map((book) => <ReadingCard key={book.document} session={session} book={book} epub={findEpub?.(book)} />)}
+      {CARD_TABS.includes(tab) && shown.map((book) => <ReadingCard key={book.document} session={session} book={book} epub={findEpub?.(book)} />)}
       {tab === 'reading' && isApp && shown.length > 0 && <ReadBook session={session} card />}
 
       <div className="mt-4">
-        {tab !== 'reading' && shown.length > 0 && (
+        {!CARD_TABS.includes(tab) && shown.length > 0 && (
           <div className="divide-y divide-stone-200 md:mt-8 md:grid md:grid-cols-4 md:gap-x-6 md:gap-y-8 md:divide-y-0 lg:grid-cols-5 xl:grid-cols-6">
             {shown.map((b) => (
               <Row key={b.document} session={session} book={b} onChange={onChange} />

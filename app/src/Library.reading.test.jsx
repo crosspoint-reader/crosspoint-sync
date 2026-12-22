@@ -26,3 +26,12 @@ it('reading cards offer Read only for a book with an EPUB on this phone', async 
   expect(screen.getAllByRole('button', { name: /^Read / })).toHaveLength(1)
   expect(screen.getByRole('link', { name: 'Kokoro' }).getAttribute('href')).toBe('#/book/away')
 })
+
+it('shows Paused books as the same cards, with Read for an EPUB on this phone', async () => {
+  downloads.mockResolvedValue([{ name: 'Middlemarch.epub', meta: { title: 'Middlemarch', author: 'George Eliot' } }])
+  listImports.mockResolvedValue([])
+  render(<Library session={{}} books={[{ ...here, status: 'paused' }]} activity={{ books: [] }} tab="paused" />)
+  expect(await screen.findByRole('button', { name: 'Read Middlemarch.epub' })).toBeTruthy()
+  expect(screen.getByText('Paused', { selector: 'p' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Middlemarch' }).getAttribute('href')).toBe('#/book/here')
+})
