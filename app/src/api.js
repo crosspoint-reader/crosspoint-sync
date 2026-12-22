@@ -231,7 +231,22 @@ function patchCachedClippingNote(session, document, id, result) {
   }
 }
 
-export const clippingOrder = (a, b) => a.spine - b.spine || (a.start_offset ?? a.para ?? a.start_page) - (b.start_offset ?? b.para ?? b.start_page)
+export function sortClippings(items) {
+  const coordinates = ['start_offset', 'para', 'start_page']
+  const common = new Map()
+  for (const clip of items) {
+    common.set(clip.spine, (common.get(clip.spine) ?? coordinates).filter((key) => clip[key] != null))
+  }
+  return items.sort((a, b) => {
+    const spine = a.spine - b.spine
+    if (spine) return spine
+    for (const key of common.get(a.spine) ?? []) {
+      const difference = a[key] - b[key]
+      if (difference) return difference
+    }
+    return 0
+  })
+}
 
 // Stage complete clipping reads so a failed legacy batch cannot alter later snapshots.
 async function readClippings(s, doc, requireOnline = false) {
@@ -252,7 +267,7 @@ async function readClippings(s, doc, requireOnline = false) {
     offline.dispatchEvent(new Event('offline'))
     return { items: complete.items, fromCache: true }
   }
-  const live = items.filter((c) => !c.deleted).sort(clippingOrder)
+  const live = sortClippings(items.filter((c) => !c.deleted))
   return { items: live, fromCache }
 }
 
@@ -301,7 +316,7 @@ function cacheClippingsHub(s, data) {
     const at = per && Object.hasOwn(per, 'savedAt') ? per.savedAt : read(`${bookKey}:saved-at`)
     if ((at ?? 0) > savedAt || (offlineCopies.has(data) && at === savedAt)) continue
     const previous = new Map(per?.items.map((c) => [c.id, c]) ?? [])
-    const items = (byDocument.get(doc) ?? []).map(({ document, ...c }) => ({ ...previous.get(c.id), ...c })).sort(clippingOrder)
+    const items = sortClippings((byDocument.get(doc) ?? []).map(({ document, ...c }) => ({ ...previous.get(c.id), ...c })))
     if (!cacheClippings(s, doc, { items, fromCache: false }, savedAt)) {
       // Failed replacement must not leave a disproven copy available to revive.
       for (const k of Object.keys(localStorage)) {

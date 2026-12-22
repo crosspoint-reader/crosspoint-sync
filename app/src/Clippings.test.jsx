@@ -419,6 +419,16 @@ it('shows a book’s clippings in reading order after they were created out of o
   expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Chapter 1', 'Chapter 3', 'Chapter 4'])
 })
 
+it('uses a shared paragraph position when only one clipping has an offset', async () => {
+  api.allClippings.mockResolvedValue([
+    { id: 'later', document: 'book', text: 'Later paragraph', spine: 1, para: 5, start_offset: null, created_at: 20 },
+    { id: 'earlier', document: 'book', text: 'Earlier paragraph', spine: 1, para: 2, start_offset: 1000, created_at: 10 },
+  ])
+  render(<Clippings session={session} books={books} />)
+  const section = (await screen.findByRole('heading', { name: 'Test book' })).closest('section')
+  expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Earlier paragraph', 'Later paragraph'])
+})
+
 it('shows clippings of a book without a title or file name', async () => {
   render(<Clippings session={session} books={[{ document: 'book' }]} />)
   expect(await screen.findByRole('heading', { name: 'Untitled book' })).toBeTruthy()
