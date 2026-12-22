@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { useState } from 'react'
 import { Preferences, preferenceKey, preferences } from './preferences.jsx'
 
 afterEach(() => { cleanup(); localStorage.clear(); delete navigator.maxTouchPoints; vi.restoreAllMocks(); vi.unstubAllGlobals() })
@@ -62,4 +63,37 @@ it('offers two pages on Duo while closed without enabling it on an ordinary iPho
   cleanup()
   render(<Preferences group="Display" prefs={preferences()} fonts={[]} change={() => {}} />)
   expect(screen.queryByRole('switch', { name: 'Two pages in landscape' })).toBeNull()
+})
+
+it('sets size, font and page layout, with the rest under More options', () => {
+  const change = vi.fn()
+  const prefs = { ...preferences(), line: 30, margin: 20 }
+  function Typography() {
+    const [more, setMore] = useState(false)
+    return <Preferences group="Typography" prefs={prefs} fonts={['My Font']} change={change} more={more} setMore={setMore} />
+  }
+  render(<Typography />)
+  fireEvent.click(screen.getByRole('radio', { name: 'Lora' }))
+  expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ family: 'Lora' }))
+  expect(screen.getByRole('radio', { name: 'My Font' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: /^Larger text/ }))
+  expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ size: prefs.size + 2 }))
+  fireEvent.change(screen.getByRole('combobox', { name: 'Font size' }), { target: { value: '30' } })
+  expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ size: 30 }))
+  fireEvent.click(within(screen.getByRole('group', { name: 'Alignment' })).getByRole('button', { name: 'Left' }))
+  expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ align: 'Left' }))
+  expect(screen.queryByRole('group', { name: 'Line spacing' })).toBeNull()
+
+  fireEvent.click(screen.getByRole('button', { name: /^More options/ }))
+  expect(screen.getByRole('heading', { name: 'Spacing' })).toBeTruthy()
+  // A saved value between steps marks the nearest one: 30% is closer to Normal (20) than Relaxed (45).
+  const lines = within(screen.getByRole('group', { name: 'Line spacing' }))
+  expect(lines.getByRole('button', { name: 'Normal' }).getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(lines.getByRole('button', { name: 'Relaxed' }))
+  expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ line: 45 }))
+  fireEvent.change(screen.getByRole('combobox', { name: 'Margins' }), { target: { value: '30' } })
+  expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ margin: 30 }))
+  fireEvent.change(screen.getByRole('combobox', { name: 'Word spacing' }), { target: { value: '125' } })
+  expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ word: 125 }))
+  expect(screen.getByRole('combobox', { name: 'Publisher fonts' })).toBeTruthy()
 })

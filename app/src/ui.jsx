@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
-import { BookOpen, CircleAlert, CircleCheck, CircleX, Copy, Pause, Share, Share2, X } from 'lucide-react'
+import { BookOpen, ChevronLeft, CircleAlert, CircleCheck, CircleX, Copy, Pause, Share, Share2, X } from 'lucide-react'
 import { api, isApp } from './api.js'
 import { coverBlob } from './coverCache.js'
 import { useSheet } from './tabbar.js'
@@ -22,7 +22,8 @@ function usePinnedPage() {
   }, [])
 }
 
-export function Sheet({ title, onClose, children }) {
+// onBack: shows a back arrow before the title, for a sheet with a second page.
+export function Sheet({ title, onClose, onBack, children }) {
   usePinnedPage()
   useSheet()
   const dialogRef = useRef(null)
@@ -95,7 +96,10 @@ export function Sheet({ title, onClose, children }) {
         <button onClick={onClose} className="absolute top-3 right-3 grid size-10 place-items-center rounded-full text-stone-500 active:bg-stone-200" aria-label="Close">
           <X className="size-5" />
         </button>
-        <h2 className="pr-10 font-display text-xl font-semibold text-stone-900">{title}</h2>
+        <div className="flex items-center pr-10">
+          {onBack && <button type="button" onClick={onBack} aria-label="Back" className="-my-2 -ml-2.5 grid size-10 place-items-center rounded-full text-brand-600 active:bg-stone-200"><ChevronLeft className="size-6" /></button>}
+          <h2 className="font-display text-xl font-semibold text-stone-900">{title}</h2>
+        </div>
         {children}
       </div>
     </div>
