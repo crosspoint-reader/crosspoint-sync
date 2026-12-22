@@ -188,6 +188,9 @@ test('keeps the reader below the status bar only where the web view has one', as
   await openReader(page)
   await page.evaluate(() => document.documentElement.style.setProperty('--native-inset-top', '62px'))
   await expect(page.getByRole('dialog', { name: 'EPUB reader' })).toHaveCSS('padding-top', '0px')
+  // Android reports its landscape status bar itself; the web view's safe area leaves it out.
+  await page.evaluate(() => document.documentElement.style.setProperty('--reader-top', '28px'))
+  await expect(page.getByRole('dialog', { name: 'EPUB reader' })).toHaveCSS('padding-top', '28px')
 })
 
 test('keeps reader panels clear of a side status rail', async ({ page }) => {

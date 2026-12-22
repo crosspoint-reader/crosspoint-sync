@@ -147,13 +147,18 @@ class MainActivity : TauriActivity() {
   private var readerKeys = false
   @Volatile private var readerOpen = false
 
-  // Edge-to-edge WebViews can report a zero CSS safe area over the gesture bar.
+  // Edge-to-edge WebViews can report a zero CSS safe area over the gesture bar,
+  // and over the status bar in landscape, where the cutout is at the side.
   private fun readerInsets(view: View) {
-    val bars = ViewCompat.getRootWindowInsets(view)?.getInsets(WindowInsetsCompat.Type.navigationBars()) ?: return
+    val insets = ViewCompat.getRootWindowInsets(view) ?: return
+    val bars = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+    val status = insets.getInsets(WindowInsetsCompat.Type.statusBars())
     val location = IntArray(2)
     view.getLocationInWindow(location)
     val overlap = (location[1] + view.height - view.rootView.height + bars.bottom).coerceIn(0, bars.bottom)
-    webView?.evaluateJavascript("document.documentElement.style.setProperty('--reader-bottom', ($overlap / devicePixelRatio) + 'px')", null)
+    val top = (status.top - location[1]).coerceIn(0, status.top)
+    webView?.evaluateJavascript("document.documentElement.style.setProperty('--reader-bottom', ($overlap / devicePixelRatio) + 'px');" +
+      "document.documentElement.style.setProperty('--reader-top', ($top / devicePixelRatio) + 'px')", null)
   }
 
   inner class ReaderBridge {
