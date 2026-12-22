@@ -440,6 +440,28 @@ it('keeps offset order within clips tied at a shared paragraph', async () => {
   expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Earlier offset', 'Later offset', 'Next paragraph'])
 })
 
+it('keeps known offsets in order when an imported clip has a placeholder page', async () => {
+  api.allClippings.mockResolvedValue([
+    { id: 'imported', document: 'book', text: 'Imported offset 1000', spine: 1, para: null, start_offset: 1000, start_page: 0, created_at: 10 },
+    { id: 'device', document: 'book', text: 'Device offset 100', spine: 1, para: null, start_offset: 100, start_page: 1, created_at: 20 },
+    { id: 'legacy', document: 'book', text: 'Legacy clip', spine: 1, para: null, start_offset: null, start_page: 2, created_at: 30 },
+  ])
+  render(<Clippings session={session} books={books} />)
+  const section = (await screen.findByRole('heading', { name: 'Test book' })).closest('section')
+  expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Device offset 100', 'Imported offset 1000', 'Legacy clip'])
+})
+
+it('keeps known offsets in order in an old offline snapshot without pages', async () => {
+  api.allClippings.mockResolvedValue([
+    { id: 'later', document: 'book', text: 'Later offset', spine: 1, para: null, start_offset: 20, created_at: 10 },
+    { id: 'earlier', document: 'book', text: 'Earlier offset', spine: 1, para: null, start_offset: 10, created_at: 20 },
+    { id: 'unplaced', document: 'book', text: 'Unplaced clip', spine: 1, para: null, start_offset: null, created_at: 30 },
+  ])
+  render(<Clippings session={session} books={books} />)
+  const section = (await screen.findByRole('heading', { name: 'Test book' })).closest('section')
+  expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Earlier offset', 'Later offset', 'Unplaced clip'])
+})
+
 it('uses word positions for clips on the same page', async () => {
   api.allClippings.mockResolvedValue([
     { id: 'later', document: 'book', text: 'Word 22', spine: 1, para: null, start_offset: null, start_page: 2, start_word: 22, created_at: 10 },
