@@ -48,6 +48,17 @@ export async function clearQueuedCrossPaper(session, name) {
   return removed
 }
 
+// The one EPUB among entries not seen before, or null. Seen ids are kept across
+// launches, so a file opened from Files is new even when the app starts with it queued.
+const HANDLED = 'crosspoint-handled-imports'
+export function newEpub(entries) {
+  let handled = []
+  try { handled = JSON.parse(localStorage.getItem(HANDLED)) ?? [] } catch { /* start fresh */ }
+  const fresh = entries.filter(e => !handled.includes(e.id))
+  try { localStorage.setItem(HANDLED, JSON.stringify([...handled, ...fresh.map(e => e.id)].slice(-50))) } catch { /* may open again */ }
+  return fresh.length === 1 && /\.epub$/i.test(fresh[0].name) ? fresh[0] : null
+}
+
 // One observer lives above the tabs. Native producers need no WebView to be
 // running; startup and foreground checks discover their durable files as well.
 export function watchImports(onIncoming, onError) {

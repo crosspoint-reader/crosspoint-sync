@@ -50,10 +50,12 @@ it('keeps the EPUB reader open when a paused book resumes reading', async () => 
   expect(screen.getByRole('dialog', { name: 'EPUB reader' })).toBeTruthy()
 })
 
-it('keeps the EPUB opener mounted when the first reading book appears', async () => {
-  const view = render(<Library session={{}} books={[]} activity={{ books: [] }} />)
-  const input = screen.getByLabelText('Choose an EPUB')
-  view.rerender(<Library session={{}} books={[here]} activity={{ books: [] }} />)
+it('shows On this phone once a book opened from Files is kept for it', async () => {
+  downloads.mockResolvedValue([])
+  render(<Library session={{}} books={[here]} activity={{ books: [] }} />)
   await act(async () => {})
-  expect(screen.getByLabelText('Choose an EPUB')).toBe(input)
+  expect(screen.queryByText('On this phone')).toBe(null)
+  downloads.mockResolvedValue([{ name: 'Middlemarch.epub', meta: { title: 'Middlemarch', author: 'George Eliot' } }])
+  act(() => { window.dispatchEvent(new Event('crosspoint-downloads-changed')) })
+  expect(await screen.findByText('On this phone')).toBeTruthy()
 })

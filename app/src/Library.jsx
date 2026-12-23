@@ -1,7 +1,7 @@
 import { hasReadingTime, readingStreak } from './readingHistory.js'
 import { useEffect, useMemo, useState } from 'react'
 import { BookOpen, ChevronRight, Merge, Search, Smartphone, Star } from 'lucide-react'
-import { OpenEpub, ReadBook, ReaderSheet, libraryMatchKey, localEpubs } from './ReadBook.jsx'
+import { ReadBook, ReaderSheet, libraryMatchKey, localEpubs } from './ReadBook.jsx'
 import { isApp } from './api.js'
 import { countFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
 import { StarRating, firstDuplicate, norm } from './Book.jsx'
@@ -169,8 +169,11 @@ export default function Library({ session, books, summary, activity, tab: initia
   useEffect(() => {
     if (!isApp || !CARD_TABS.includes(tab)) return
     let live = true
-    localEpubs().then((find) => live && setFindEpub(() => find))
-    return () => { live = false }
+    const list = () => localEpubs().then((find) => live && setFindEpub(() => find))
+    list()
+    // A book opened from Files is kept while this page stays mounted.
+    window.addEventListener('crosspoint-downloads-changed', list)
+    return () => { live = false; window.removeEventListener('crosspoint-downloads-changed', list) }
   }, [tab, bookIds])
   // Totals count only books the library shows, as Stats does: metadata-less
   // syncs are hidden everywhere (unless Settings shows them), so they mustn't add a "finished" here (#18).
@@ -259,7 +262,6 @@ export default function Library({ session, books, summary, activity, tab: initia
         {shown.length === 0 && (q
           ? <EmptyState compact icon={Search} title="No books match">Try another title or author.</EmptyState>
           : <LibraryEmpty tab={tab} hasBooks={books.length > 0} />)}
-        {!q && tab === 'reading' && isApp && <OpenEpub session={session} />}
       </div>
 
     </div>

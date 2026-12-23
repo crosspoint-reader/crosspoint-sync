@@ -8,6 +8,7 @@ final class ShareViewController: UIViewController {
     private let done = UIButton(type: .system)
     private var started = false
     private var saved = 0
+    private var epubs = 0
     private var failures: [String] = []
 
     override func viewDidLoad() {
@@ -44,6 +45,11 @@ final class ShareViewController: UIViewController {
 
     private func receive(_ providers: [NSItemProvider], at index: Int) {
         guard index < providers.count else {
+            // One book: open the app, which shows it in the reader.
+            if saved == 1, epubs == 1, failures.isEmpty, openApp() {
+                extensionContext?.completeRequest(returningItems: nil)
+                return
+            }
             let summary = saved == 1 ? "1 item queued." : "\(saved) items queued."
             message.text = (saved > 0 ? summary + " Open CrossPoint Sync to finish." : "Nothing queued.") +
                 (failures.isEmpty ? "" : "\n\n" + failures.joined(separator: "\n"))
@@ -51,10 +57,12 @@ final class ShareViewController: UIViewController {
             return
         }
         let provider = providers[index]
+        let epub = provider.hasItemConformingToTypeIdentifier("org.idpf.epub-container")
+            || provider.suggestedName?.lowercased().hasSuffix(".epub") == true
         let finish: (Error?) -> Void = { error in
             DispatchQueue.main.async {
                 if let error = error { self.failures.append(error.localizedDescription) }
-                else { self.saved += 1 }
+                else { self.saved += 1; if epub { self.epubs += 1 } }
                 self.receive(providers, at: index + 1)
             }
         }
@@ -92,6 +100,24 @@ final class ShareViewController: UIViewController {
     }
 
     @objc private func close() { extensionContext?.completeRequest(returningItems: nil) }
+
+    /// Extensions can't call UIApplication.open, so call it through the
+    /// responder chain's application object. Returns false if there is none.
+    private func openApp() -> Bool {
+        guard let url = URL(string: "crosspointsync://read") else { return false }
+        let selector = NSSelectorFromString("openURL:options:completionHandler:")
+        var responder: UIResponder? = self
+        while let next = responder {
+            if next.isKind(of: UIApplication.self), next.responds(to: selector) {
+                typealias Open = @convention(c) (NSObject, Selector, NSURL, NSDictionary, (@convention(block) (Bool) -> Void)?) -> Void
+                let open = unsafeBitCast(next.method(for: selector), to: Open.self)
+                open(next, selector, url as NSURL, NSDictionary(), nil)
+                return true
+            }
+            responder = next.next
+        }
+        return false
+    }
 }
 
 enum ImportFailure: LocalizedError {
