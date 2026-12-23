@@ -67,7 +67,10 @@ it('removes only the confirmed catalog without using the WebView confirm dialog,
   cleanup()
   render(<Browse parts={['browse', 'manage']} />)
   expect(screen.queryByRole('button', { name: /^Remove / })).toBeNull()
+  expect(screen.getByText('No catalogs yet')).toBeTruthy()
+  fireEvent.click(screen.getAllByRole('button', { name: 'Add a catalog' })[0])
   expect(screen.getByRole('heading', { name: 'Add a Catalog' })).toBeTruthy()
+  expect(screen.queryByText('No catalogs yet')).toBeNull()
 })
 
 it('keeps catalogs when removal is cancelled or closed', () => {

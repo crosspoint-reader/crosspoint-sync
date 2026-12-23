@@ -7,6 +7,7 @@ import { browseRetryKey, download, downloadAuthor, downloads, feed as fetchFeed,
 import { bookSentNotice, progressLabel } from './Send.jsx'
 import { CrossPointOpds } from './Settings.jsx'
 import ConversionLog from './ConversionLog.jsx'
+import { useNativeButton } from './tabbar.js'
 import { transferProgress } from './epub/log.js'
 import { BackBar, Card, EmptyAction, EmptyState, Sheet, Spinner, notify, segment, segments } from './ui.jsx'
 import { ReaderSheet, localEpubs, preloadReader } from './ReadBook.jsx'
@@ -778,8 +779,13 @@ function CatalogForm({ initial, onSave, onCancel }) {
 const haptic = (fn) => isApp && fn().catch(() => {})
 
 function Manage({ session, catalogs, setCatalogs, onAccountCatalogs }) {
-  const [editing, setEditing] = useState(catalogs.length ? null : 'new') // catalog | 'new' | null
+  const [editing, setEditing] = useState(null) // catalog | 'new' | null
   const [removing, setRemoving] = useState(null)
+  const add = () => {
+    setEditing('new')
+    window.scrollTo(0, 0) // the form opens at the top
+  }
+  useNativeButton('add-catalog', { sfSymbol: 'plus', anchor: 'topTrailing', label: 'Add a catalog' }, add)
   const save = (cat) => {
     setCatalogs(catalogs.some((c) => c.id === cat.id) ? catalogs.map((c) => (c.id === cat.id ? cat : c)) : [...catalogs, cat])
     setEditing(null)
@@ -863,12 +869,27 @@ function Manage({ session, catalogs, setCatalogs, onAccountCatalogs }) {
     <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
       <BackBar back="history" label="Back" />
       <h1 className="mt-2 font-display text-[2.125rem]/11 font-semibold text-title">Catalogs</h1>
+      <button type="button" onClick={add} aria-label="Add a catalog" className="native-hide absolute top-6 right-3 z-20 grid size-11 place-items-center rounded-full text-stone-600 active:bg-stone-200/70 md:right-8 lg:right-12">
+        <Plus className="size-6" strokeWidth={1.75} />
+      </button>
       <p className="mt-2 max-w-xl text-sm/6 text-stone-500">OPDS catalogs: public libraries like Project Gutenberg, or your own Calibre, Kavita or Mayberry server.</p>
 
-      <div className="mt-6 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      {editing === 'new' ? (
+        <Card className="mt-6 p-4 md:max-w-xl">
+          <h2 className="font-semibold text-stone-900">Add a Catalog</h2>
+          <CatalogForm onSave={save} onCancel={() => setEditing(null)} />
+        </Card>
+      ) : catalogs.length === 0 && (
+        <div className="mt-6">
+          <EmptyState icon={Server} note="Find your next book" title="No catalogs yet" action={<EmptyAction onClick={add}>Add a catalog</EmptyAction>}>
+            Add one to browse its books and send them to your reader.
+          </EmptyState>
+        </div>
+      )}
+      <div className="mt-6 grid gap-3 lg:grid-cols-2">
         {catalogs.map((c) =>
           editing?.id === c.id ? (
-            <Card key={c.id} className="p-4 md:col-span-2 xl:col-span-3">
+            <Card key={c.id} className="p-4 lg:col-span-2">
               <CatalogForm initial={c} onSave={save} onCancel={() => setEditing(null)} />
             </Card>
           ) : (
@@ -912,21 +933,7 @@ function Manage({ session, catalogs, setCatalogs, onAccountCatalogs }) {
           )
         )}
       </div>
-
-      {editing === 'new' ? (
-        <Card className="mt-3 p-4 md:max-w-xl">
-          <h2 className="font-semibold text-stone-900">Add a Catalog</h2>
-          <CatalogForm onSave={save} onCancel={() => setEditing(null)} />
-        </Card>
-      ) : (
-        <button
-          onClick={() => setEditing('new')}
-          className="mt-3 flex h-14 w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-stone-300 font-semibold text-stone-600 active:bg-stone-100 md:max-w-xs"
-        >
-          <Plus className="size-5" /> Add catalog
-        </button>
-      )}
-      {session && <div className="mt-8 md:max-w-xl"><CrossPointOpds session={session} onCatalogs={onAccountCatalogs} /></div>}
+      {session && <div className="mt-8 grid gap-3 lg:grid-cols-2"><div><CrossPointOpds session={session} onCatalogs={onAccountCatalogs} /></div></div>}
       {removing && (
         <Sheet title={`Remove ${removing.name}?`} onClose={() => setRemoving(null)}>
           <p className="mt-3 text-sm/6 text-stone-600">You can add this catalog again later. Downloaded books are kept.</p>

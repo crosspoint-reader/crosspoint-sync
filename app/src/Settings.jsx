@@ -1386,14 +1386,16 @@ export function CrossPointOpds({ session, onCatalogs }) {
     if (list) onCatalogs(list)
   })
   return (
-    <>
     <Card className="mt-3 divide-y divide-stone-100">
       <label className={row}>
-        <span className="flex-1">Enable CrossPoint OPDS</span>
+        <span className="flex-1">
+          Enable CrossPoint OPDS
+          <span className="block text-xs/5 text-stone-500">Combines all your catalogs into one OPDS feed you can access anywhere via CrossPoint Sync. Catalog logins are stored encrypted.</span>
+        </span>
         {busy && !v ? <Loader2 className="size-5 animate-spin text-stone-400" /> : <Toggle checked={data.enabled} label="Enable CrossPoint OPDS" onChange={turn} />}
       </label>
       {data.enabled && (
-        <p className="px-4 py-3 text-sm text-stone-500">
+        <p className="px-5 py-3 text-sm text-stone-500">
           On your reader, add this OPDS server and sign in with your sync login:
           <span className="mt-1 block font-mono text-xs break-all text-stone-800">{session.server}/opds</span>
         </p>
@@ -1428,8 +1430,6 @@ export function CrossPointOpds({ session, onCatalogs }) {
         </button>
       )}
     </Card>
-    <p className={note}>Combines all your catalogs into one OPDS feed you can access anywhere via CrossPoint Sync. Catalog logins are stored encrypted.</p>
-    </>
   )
 }
 
