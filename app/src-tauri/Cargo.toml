@@ -30,7 +30,7 @@ tauri-plugin-opener = "2"
 tauri-plugin-deep-link = "2"
 tauri-plugin-haptics = "2"
 # UIKit-managed iPhone/Duo navigation from our fork, pinned with the JS package.
-tauri-plugin-system-components = { git = "https://github.com/itsthisjustin/tauri-plugin-system-components", rev = "7e85aaf2963b618910d13a3d92838bfdd4d06073" }
+tauri-plugin-system-components = { git = "https://github.com/itsthisjustin/tauri-plugin-system-components", rev = "1dec0c9b16b5168f6e9705e23ee92e8d305307c6" }
 
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
 block2 = "0.6"

@@ -267,7 +267,7 @@ export default function ReaderFonts({ base, device }) {
 
       {saved.length > 0 && (
         <>
-          <h3 className="mt-10 font-display text-xl text-stone-900">On this phone</h3>
+          <h3 className="mt-10 font-display text-xl text-stone-900">On This Phone</h3>
           <div className="mt-1 divide-y divide-stone-200 border-b border-stone-200">
             {saved.map((f) => (
               <div key={f.family} className="flex items-center gap-3 py-2.5">
@@ -298,7 +298,7 @@ export default function ReaderFonts({ base, device }) {
         <Toggle label="Convert to .cpfont" checked={!trueType} onChange={value => setTrueType(!value)} />
       </div>
 
-      <h3 className="mt-8 font-display text-xl text-stone-900">On your reader</h3>
+      <h3 className="mt-8 font-display text-xl text-stone-900">On Your E-Reader</h3>
       <div className="mt-1 divide-y divide-stone-200">
         {!base ? (
           <p className="py-3 text-sm text-stone-500">Connect your reader to see its fonts. You can get fonts now and send them later.</p>

@@ -3,9 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import Library from './Library.jsx'
 import { setIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
-import { localDay } from './readingHistory.js'
 
-vi.mock('./api.js', () => ({ isApp: false, api: { cover: vi.fn(), setRating: vi.fn() } }))
+vi.mock('./api.js', () => ({ isApp: false, api: { cover: vi.fn(() => new Promise(() => {})), setRating: vi.fn() } }))
 import { api } from './api.js'
 vi.hoisted(() => {
   window.matchMedia = vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
@@ -17,63 +16,29 @@ const reading = { document: 'reading', title: 'Still reading', status: 'reading'
 
 afterEach(() => { cleanup(); localStorage.clear() })
 
+const openSearch = (view) => fireEvent.click(view.getByRole('button', { name: 'Search' }))
+beforeEach(() => history.replaceState(null, '', '#/'))
+
 describe('Library completion updates', () => {
-  it('excludes CrossPaper editions from the finished header while keeping them on the shelf', () => {
-    const paper = { ...finished, document: 'paper', title: 'CrossPaper Nov 16 2026' }
-    const { getByText, getByRole, rerender } = render(<Library session={session} books={[finished, paper]} activity={{ books: [] }} />)
-    expect(getByText('finished').previousElementSibling.textContent).toBe('1')
-    fireEvent.click(getByRole('button', { name: /Finished 2/ }))
-    expect(getByText('CrossPaper Nov 16 2026')).toBeTruthy()
-    act(() => setIncludeCrossPaperInFinishedBooks(true, session))
-    rerender(<Library session={session} books={[finished, paper]} activity={{ books: [] }} />)
-    expect(getByText('finished').previousElementSibling.textContent).toBe('2')
-  })
-  it('shows the grid-derived streak and uses the device total until dated history loads', () => {
-    const summary = { devices: [{ device: 'CrossInk' }], current_streak: 8, seconds: 3600, completed: 0 }
-    const { getByText, rerender } = render(<Library session={session} books={[]} summary={summary} />)
-    expect(getByText('day streak').previousElementSibling.textContent).toBe('8')
-    const activity = { books: [], reading_days: [localDay(new Date())] }
-    rerender(<Library session={session} books={[]} summary={summary} activity={activity} />)
-    expect(getByText('day streak').previousElementSibling.textContent).toBe('1')
-  })
-
-  it('a few seconds of device stats keep the pages and finished header, not "0m read"', () => {
-    const summary = { devices: [{ device: 'KOReader' }], current_streak: 1, seconds: 7, completed: 0 }
-    const activity = { books: [{ document: 'finished', pages_read: 120, finished_at: 1 }] }
-    const { getByText, queryByText } = render(<Library session={session} books={[finished, reading]} summary={summary} activity={activity} />)
-    expect(queryByText('read')).toBeNull()
-    expect(getByText('pages read').previousElementSibling.textContent).toBe('120')
-    expect(getByText('finished').previousElementSibling.textContent).toBe('1')
-  })
-
-  it('counts finished books from the library, not a device counter that missed them', () => {
-    const summary = { devices: [{ device: 'CrossInk' }], current_streak: 0, seconds: 3600, completed: 0 }
-    const { getByText } = render(<Library session={session} books={[finished, reading]} summary={summary} />)
-    expect(getByText('finished').previousElementSibling.textContent).toBe('1')
-  })
-
-  it('shows every in-progress book as a reading card and removes completed books', () => {
-    const { container, getByRole, getByText, getAllByText, rerender } = render(
-      <Library session={session} books={[{ ...finished, status: 'reading' }, reading]} />,
+  it('shows every in-progress book, and finished ones only on their own page', () => {
+    const { container, getByRole, rerender } = render(
+      <Library session={session} books={[{ ...finished, status: 'reading' }, reading]} tab="reading" />,
     )
-    expect(getAllByText('Continue reading')).toHaveLength(2)
-    expect(getByRole('link', { name: 'Finished on CrossInk' }).getAttribute('href')).toBe('#/book/finished')
-    expect(getByRole('link', { name: 'Still reading' }).getAttribute('href')).toBe('#/book/reading')
+    expect(getByRole('link', { name: /Finished on CrossInk/ }).getAttribute('href')).toBe('#/book/finished')
+    expect(getByRole('link', { name: /Still reading/ }).getAttribute('href')).toBe('#/book/reading')
 
     rerender(<Library session={session} books={[finished, reading]} />)
-    expect(getAllByText('Continue reading')).toHaveLength(1)
-    expect(getByRole('link', { name: 'Still reading' }).getAttribute('href')).toBe('#/book/reading')
+    expect(container.querySelector('a[href="#/book/reading"]')).not.toBeNull()
     expect(container.querySelector('a[href="#/book/finished"]')).toBeNull()
 
-    fireEvent.click(getByRole('button', { name: /Finished 1/ }))
+    rerender(<Library session={session} books={[finished, reading]} tab="finished" />)
     expect(container.querySelector('a[href="#/book/finished"]')).not.toBeNull()
-    expect(container.textContent).not.toContain('Continue reading')
+    expect(container.querySelector('a[href="#/book/reading"]')).toBeNull()
   })
 
   it('shows the empty Reading shelf when every book is finished', () => {
-    const { getByText, queryByText } = render(<Library session={session} books={[finished]} />)
+    const { getByText } = render(<Library session={session} books={[finished]} />)
     expect(getByText('Nothing in progress')).toBeTruthy()
-    expect(queryByText('Continue reading')).toBeNull()
   })
 })
 
@@ -83,6 +48,7 @@ it('filters all library shelves by title or author as the search text changes', 
     { ...finished, title: 'Between Starfalls', author: 'Mara Vale' },
   ]
   const { getByRole, getByText, queryByText } = render(<Library session={session} books={books} />)
+  openSearch({ getByRole })
   const search = getByRole('searchbox', { name: 'Search books' })
   fireEvent.change(search, { target: { value: 'star' } })
   expect(getByText('Between Starfalls')).toBeTruthy()
@@ -101,12 +67,13 @@ it('filters all library shelves by title or author as the search text changes', 
 it('keeps the selected shelf when a search result is swiped', () => {
   history.replaceState(null, '', '#/')
   const { getByRole, getByText } = render(<Library session={session} books={[reading, finished]} />)
+  openSearch({ getByRole })
   fireEvent.change(getByRole('searchbox', { name: 'Search books' }), { target: { value: 'Finished' } })
   const result = getByText('Finished on CrossInk')
   fireEvent.touchStart(result, { touches: [{ clientX: 300, clientY: 100 }] })
   fireEvent.touchEnd(result, { changedTouches: [{ clientX: 100, clientY: 100 }] })
   fireEvent.change(getByRole('searchbox', { name: 'Search books' }), { target: { value: '' } })
-  expect(getByRole('button', { name: /Reading 1/ }).getAttribute('aria-pressed')).toBe('true')
+  expect(getByRole('link', { name: /Still reading/ })).toBeTruthy()
   expect(location.hash).toBe('#/')
 })
 
@@ -164,56 +131,45 @@ describe('long lists', () => {
   const many = (n) => Array.from({ length: n }, (_, i) => ({ document: `d${i}`, title: `Book ${i}`, status: 'finished', percentage: 1, timestamp: n - i }))
 
   it('lists every book at once, so the scrollbar shows the whole tab', () => {
-    const { container, getByRole } = render(<Library session={session} books={many(150)} />)
-    fireEvent.click(getByRole('button', { name: /Finished 150/ }))
+    const { container } = render(<Library session={session} books={many(150)} tab="finished" />)
     expect(container.querySelectorAll('a[href^="#/book/"]')).toHaveLength(150)
   })
 
   it('looks up a missing cover only when it comes near the screen', () => {
-    const { getByRole } = render(<Library session={session} books={many(150)} />)
-    fireEvent.click(getByRole('button', { name: /Finished 150/ }))
+    render(<Library session={session} books={many(150)} tab="finished" />)
     expect(api.cover).not.toHaveBeenCalled()
     comeNear(12)
     expect(api.cover).toHaveBeenCalledTimes(12)
   })
 })
 
-describe('Library tab in the URL', () => {
-  it('keeps the tab in the URL so back from a book returns to it', () => {
-    history.replaceState(null, '', '#/')
-    const { getByRole, getByText } = render(<Library session={session} books={[finished, reading]} activity={{ books: [] }} />)
-    fireEvent.click(getByRole('button', { name: /Finished 1/ }))
-    expect(location.hash).toBe('#/library/finished')
-    expect(getByText('Finished on CrossInk')).toBeTruthy()
-    fireEvent.click(getByRole('button', { name: /Reading 1/ }))
-    expect(location.hash).toBe('#/')
-  })
+it('opens a shelf as a page of its own, with a way back to the Library', () => {
+  const { getByRole, getByText } = render(<Library session={session} books={[finished, reading]} activity={{ books: [] }} tab="finished" />)
+  expect(getByRole('heading', { level: 1 }).textContent).toBe('Finished')
+  expect(getByText('Finished on CrossInk')).toBeTruthy()
+  expect(getByRole('link', { name: 'Library' }).getAttribute('href')).toBe('#/')
+})
 
-  it('opens on the tab from the URL', () => {
-    const { getByRole, getByText } = render(<Library session={session} books={[finished, reading]} activity={{ books: [] }} tab="finished" />)
-    expect(getByRole('button', { name: /Finished 1/ }).getAttribute('aria-pressed')).toBe('true')
-    expect(getByText('Finished on CrossInk')).toBeTruthy()
-  })
-
-  it('goes back to Reading when the Library link changes the URL to #/', () => {
-    history.replaceState(null, '', '#/library/finished')
-    const { getByRole } = render(<Library session={session} books={[finished, reading]} activity={{ books: [] }} tab="finished" />)
-    act(() => { history.replaceState(null, '', '#/'); dispatchEvent(new HashChangeEvent('hashchange')) })
-    expect(getByRole('button', { name: /Reading 1/ }).getAttribute('aria-pressed')).toBe('true')
-  })
-
-  it('falls back to Reading for an unknown tab', () => {
-    const { getByRole } = render(<Library session={session} books={[finished, reading]} activity={{ books: [] }} tab="nope" />)
-    expect(getByRole('button', { name: /Reading 1/ }).getAttribute('aria-pressed')).toBe('true')
-  })
+it('shows a tile for each shelf with books, its latest covers and its count', () => {
+  const book = (document, status, status_at) => ({ document, title: document, status, status_at, cover_url: `/${document}.jpg` })
+  const books = [reading, book('a', 'finished', 1), book('b', 'finished', 4), book('c', 'finished', 3), book('d', 'finished', 2), book('e', 'dnf', 1)]
+  const { getByRole, queryByRole, rerender } = render(<Library session={session} books={books} activity={{ books: [] }} />)
+  const tiles = [...getByRole('navigation', { name: 'Shelves' }).querySelectorAll('a')]
+  expect(tiles.map((a) => [a.getAttribute('aria-label'), a.getAttribute('href')])).toEqual([
+    ['Finished, 4 books', '#/library/finished'],
+    ['Did Not Finish, 1 book', '#/library/dnf'],
+  ])
+  // The latest cover is also the blurred background.
+  expect([...tiles[0].querySelectorAll('img')].map((img) => img.getAttribute('src'))).toEqual(['/b.jpg', '/b.jpg', '/c.jpg', '/d.jpg'])
+  rerender(<Library session={session} books={[reading]} activity={{ books: [] }} />)
+  expect(queryByRole('navigation', { name: 'Shelves' })).toBeNull()
 })
 
 describe('ratings on the Finished shelf', () => {
   it('shows Rate for an unrated book and rates it in a sheet', async () => {
     api.setRating.mockResolvedValue({})
     const rated = { ...finished, document: 'rated', title: 'Rated', user_rating: 4 }
-    const { getByRole, queryByRole } = render(<Library session={session} books={[finished, rated]} activity={{ books: [] }} />)
-    fireEvent.click(getByRole('button', { name: /^Finished/ }))
+    const { getByRole, queryByRole } = render(<Library session={session} books={[finished, rated]} activity={{ books: [] }} tab="finished" />)
     expect(getByRole('button', { name: 'Your rating for Rated: 4 of 5. Change' })).toBeTruthy()
     fireEvent.click(getByRole('button', { name: 'Rate Finished on CrossInk' }))
     fireEvent.click(getByRole('radio', { name: 'Rate 5 stars, Loved it' }))
@@ -225,8 +181,7 @@ describe('ratings on the Finished shelf', () => {
   it('tells the app to reload books after a rating is saved', async () => {
     api.setRating.mockResolvedValue({})
     const onChange = vi.fn()
-    const { getByRole } = render(<Library session={session} books={[finished]} activity={{ books: [] }} onChange={onChange} />)
-    fireEvent.click(getByRole('button', { name: /^Finished/ }))
+    const { getByRole } = render(<Library session={session} books={[finished]} activity={{ books: [] }} onChange={onChange} tab="finished" />)
     fireEvent.click(getByRole('button', { name: 'Rate Finished on CrossInk' }))
     fireEvent.click(getByRole('radio', { name: 'Rate 3 stars, Liked it' }))
     await waitFor(() => expect(onChange).toHaveBeenCalled())
@@ -237,8 +192,7 @@ describe('ratings on the Finished shelf', () => {
     api.setRating.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
     const onChange = vi.fn()
     const late = { ...finished, document: 'late' }
-    const { getByRole } = render(<Library session={session} books={[late]} activity={{ books: [] }} onChange={onChange} />)
-    fireEvent.click(getByRole('button', { name: /^Finished/ }))
+    const { getByRole } = render(<Library session={session} books={[late]} activity={{ books: [] }} onChange={onChange} tab="finished" />)
     fireEvent.click(getByRole('button', { name: 'Rate Finished on CrossInk' }))
     fireEvent.click(getByRole('radio', { name: 'Rate 4 stars, Really liked it' }))
     fireEvent.click(getByRole('button', { name: 'Close' }))
@@ -253,8 +207,7 @@ describe('ratings on the Finished shelf', () => {
       .mockReturnValueOnce(new Promise((resolve) => { finishA = resolve }))
       .mockReturnValueOnce(new Promise((_, reject) => { failB = reject }))
     const reopened = { ...finished, document: 'reopened' }
-    const { getByRole } = render(<Library session={session} books={[reopened]} activity={{ books: [] }} onChange={vi.fn()} />)
-    fireEvent.click(getByRole('button', { name: /^Finished/ }))
+    const { getByRole } = render(<Library session={session} books={[reopened]} activity={{ books: [] }} onChange={vi.fn()} tab="finished" />)
     fireEvent.click(getByRole('button', { name: 'Rate Finished on CrossInk' }))
     fireEvent.click(getByRole('radio', { name: 'Rate 4 stars, Really liked it' }))
     fireEvent.click(getByRole('button', { name: 'Close' }))

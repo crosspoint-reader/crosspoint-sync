@@ -1,11 +1,7 @@
-import { anchor, locate } from './read.js'
+import { anchor, locate, percentageAt } from './read.js'
 
 // Columns follow the fractional width; whole-pixel clientWidth drifts a pixel every few pages.
-// Under the Duo's zoom the two differ by more than rounding, and clientWidth is kept.
-function width(view, style = getComputedStyle(view)) {
-  const exact = parseFloat(style.width)
-  return Math.abs(exact - view.clientWidth) < 1 ? exact : view.clientWidth
-}
+const width = (view, style = getComputedStyle(view)) => parseFloat(style.width) || view.clientWidth
 
 export function metrics(view) {
   const paged = view.classList.contains('paged')
@@ -37,7 +33,7 @@ function textRect(node, offset) {
 }
 
 // Find the first visible character without scanning every line of a long chapter.
-export function visiblePlace(view, chapter, index, total, right = false) {
+export function visiblePlace(view, chapter, index, ends, right = false) {
   const { paged, offset: scroll, extent, size } = metrics(view)
   const box = view.getBoundingClientRect()
   const left = right && paged ? box.left + box.width / 2 : box.left
@@ -60,10 +56,10 @@ export function visiblePlace(view, chapter, index, total, right = false) {
     for (const [progress, image] of chapter.illustrations) {
       const rect = image.getBoundingClientRect()
       if (paged ? rect.right > left && rect.left < box.right : rect.bottom > box.top && rect.top < box.bottom) {
-        return { progress, percentage: (index + scroll / extent) / total }
+        return { progress, percentage: percentageAt(ends, index, scroll / extent) }
       }
     }
-    return { progress: chapter.root, percentage: (index + scroll / Math.max(1, paged ? extent : extent - size)) / total }
+    return { progress: chapter.root, percentage: percentageAt(ends, index, scroll / Math.max(1, paged ? extent : extent - size)) }
   }
   let offset = 0, limit = entry.node.length
   while (offset < limit) {
@@ -72,10 +68,10 @@ export function visiblePlace(view, chapter, index, total, right = false) {
     else limit = mid
   }
   if (offset && /[\uDC00-\uDFFF]/.test(entry.node.data[offset])) offset--
-  return { progress: anchor(entry, offset), percentage: (index + (entry.start + offset) / chapter.count) / total }
+  return { progress: anchor(entry, offset), percentage: percentageAt(ends, index, (entry.start + offset) / chapter.count) }
 }
 
-export function restore(view, chapter, index, total, position, fragment, right = false) {
+export function restore(view, chapter, index, ends, position, fragment, right = false) {
   evenColumns(view)
   const target = position?.progress && position.progress !== chapter.root && locate(chapter, position.progress)
   const found = fragment ? chapter.fragments.get(fragment)?.getClientRects()[0]
@@ -84,7 +80,8 @@ export function restore(view, chapter, index, total, position, fragment, right =
   const rect = found?.width || found?.height ? found : null
   const { paged, size, extent, offset } = metrics(view)
   const box = view.getBoundingClientRect()
-  const fraction = Math.max(0, Math.min(1, (position?.percentage || 0) * total - index))
+  const start = ends[index - 1] ?? 0
+  const fraction = Math.max(0, Math.min(1, ((position?.percentage || 0) - start) / (ends[index] - start || 1)))
   if (paged) {
     const x = rect ? offset + (rect.left - box.left) * width(view) / box.width : fraction * extent
     // Match visiblePlace's one-pixel tolerance at a column boundary.

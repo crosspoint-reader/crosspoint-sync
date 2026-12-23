@@ -4,7 +4,7 @@ use tauri::{AppHandle, ipc::Request};
 use tauri::Manager;
 use std::path::PathBuf;
 
-fn queue_dir(_app: &AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn queue_dir(_app: &AppHandle) -> Result<PathBuf, String> {
   #[cfg(target_os = "ios")]
   { return crate::widget::group_dir().map(|p| p.join("ImportQueue")).ok_or("App Group container unavailable".into()); }
   #[cfg(not(target_os = "ios"))]

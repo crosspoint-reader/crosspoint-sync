@@ -5,7 +5,7 @@ vi.mock('./api.js', () => ({ ipcBytes: async () => new Uint8Array([1, 2]) }))
 import { invoke } from '@tauri-apps/api/core'
 import { clearQueuedCrossPaper, readImport, trackQueuedCrossPaper, watchImports, newEpub } from './importQueue.js'
 let stop
-beforeEach(() => { vi.useFakeTimers(); invoke.mockReset() })
+beforeEach(() => { vi.useFakeTimers(); invoke.mockReset(); localStorage.clear() })
 afterEach(() => { stop?.(); vi.useRealTimers() })
 it('discovers cold-start imports and later incoming files without navigating for removals', async () => {
   let entries = [{ id: 'one', name: 'Book.acsm', size: 2 }]
@@ -89,10 +89,24 @@ it('keeps an edition queued while an earlier cleanup is in progress', async () =
   expect(await clearQueuedCrossPaper(session, name)).toBe(1)
 })
 
-it('reads a newly opened EPUB once, and not files already handled or several at once', () => {
-  localStorage.clear()
+it('does not take a file still waiting from an earlier launch as incoming', async () => {
+  let entries = [{ id: 'one', name: 'Book.epub', size: 2 }]
+  invoke.mockImplementation(async () => entries)
+  const launch = async () => {
+    stop?.()
+    const incoming = vi.fn()
+    stop = watchImports(incoming, vi.fn())
+    await vi.advanceTimersByTimeAsync(0)
+    return incoming.mock.calls.flat(2).map(e => e.id)
+  }
+  expect(await launch()).toEqual(['one'])
+  expect(await launch()).toEqual([])
+  entries = [...entries, { id: 'two', name: 'New.epub', size: 2 }]
+  expect(await launch()).toEqual(['two'])
+})
+
+it('reads an EPUB that came in alone', () => {
   expect(newEpub([{ id: 'a', name: 'Harbour.epub' }])).toEqual({ id: 'a', name: 'Harbour.epub' })
-  expect(newEpub([{ id: 'a', name: 'Harbour.epub' }])).toBe(null)
   expect(newEpub([{ id: 'b', name: 'Notes.md' }])).toBe(null)
   expect(newEpub([{ id: 'c', name: 'One.epub' }, { id: 'd', name: 'Two.epub' }])).toBe(null)
 })

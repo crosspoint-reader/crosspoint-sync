@@ -7,7 +7,7 @@ import { isPace, moodEmoji } from './moods.js'
 import ShareSheet from './ShareSheet.jsx'
 import ClippingNoteEditor, { AddNote, SavedNote } from './ClippingNoteEditor.jsx'
 import { useNativeBack, useNativeButton } from './tabbar.js'
-import { TopRead, catalogSearchHref, useLocalEpub } from './ReadBook.jsx'
+import { ReadButton, ReaderSheet, TopRead, catalogSearchHref, useLocalEpub } from './ReadBook.jsx'
 import SpotifyCard from './SpotifyCard.jsx'
 import AbsCard from './AbsCard.jsx'
 import { Picker } from './Settings.jsx'
@@ -39,7 +39,8 @@ function saveRating(session, key, document, rating) {
 // Imported halves and quarters show as partly filled stars. One Tab stop; arrow keys
 // move between stars, Enter or Space saves. Only a mouse hover previews: focus (keyboard,
 // VoiceOver) must not look like a saved rating.
-export function StarRating({ session, book, onChange }) {
+// centered: on a phone the stars stand in the middle, with the label below them.
+export function StarRating({ session, book, onChange, centered = false }) {
   // 0 is no rating: StoryGraph exports unrated books as 0.
   const saved = book.user_rating || null
   const [value, setValue] = useState(saved)
@@ -104,10 +105,10 @@ export function StarRating({ session, book, onChange }) {
   const words = hover ? RATING_WORDS[hover - 1] : whole ? RATING_WORDS[whole - 1] : 'Tap to rate'
   return (
     // The label moves under the stars when they fill the line.
-    <div className="flex flex-wrap items-center gap-x-1 max-[479px]:-mt-1.5">
+    <div className={`flex flex-wrap items-center gap-x-1 max-[479px]:-mt-1.5 ${centered ? 'max-md:flex-col' : ''}`}>
       {/* Read first, so VoiceOver hears the saved rating without finding the checked star. */}
       <span className="sr-only">{value ? `Your rating: ${value} of 5 stars, ${RATING_WORDS[whole - 1]}` : 'Not rated yet'}</span>
-      <div role="radiogroup" aria-label="Your rating" className="-ml-2.5 flex" onMouseLeave={() => setHover(null)} onKeyDown={onKeyDown}>
+      <div role="radiogroup" aria-label="Your rating" className={`-ml-2.5 flex ${centered ? 'max-md:ml-0' : ''}`} onMouseLeave={() => setHover(null)} onKeyDown={onKeyDown}>
         {[1, 2, 3, 4, 5].map((n) => {
           const fill = Math.min(1, Math.max(0, shown - (n - 1)))
           return (
@@ -123,7 +124,7 @@ export function StarRating({ session, book, onChange }) {
               onClick={() => rate(n)}
               className={`relative grid size-11 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-brand-500/60 motion-safe:transition motion-safe:active:scale-90`}
             >
-              <Star aria-hidden className="size-6 text-stone-300" strokeWidth={1.5} />
+              <Star aria-hidden className="size-6 text-star-empty" strokeWidth={1.5} />
               <span
                 aria-hidden
                 className={`absolute inset-0 grid place-items-center motion-safe:transition-transform motion-safe:duration-300 ${pop !== null && n <= pop ? 'motion-safe:scale-110' : ''}`}
@@ -139,7 +140,7 @@ export function StarRating({ session, book, onChange }) {
           )
         })}
       </div>
-      <span aria-hidden className={`whitespace-nowrap text-xs max-[479px]:-mt-1 max-[479px]:leading-3.5 ${hover || value ? 'font-medium text-stone-700' : 'text-stone-500'}`}>{words}</span>
+      <span aria-hidden className={`whitespace-nowrap text-xs max-[479px]:leading-3.5 ${centered ? 'max-md:-mt-1' : ''} ${hover || value ? 'font-medium text-stone-700' : 'text-stone-500'}`}>{words}</span>
       <span aria-live="polite" className="sr-only">{announce}</span>
     </div>
   )
@@ -221,7 +222,7 @@ function Stats({ session, doc, aliases, activity: a, wide = false, revision = 0 
       {cells.map(([l, v]) => (
         <div key={l} className={`bg-surface py-3 ${wide ? 'min-w-fit flex-1 px-3 whitespace-nowrap lg:px-4' : 'px-4 last:odd:col-span-2'}`}>
           <p className="text-xs font-medium text-stone-500">{l}</p>
-          <p className="mt-1 font-display text-base text-stone-800">{v}</p>
+          <p className="mt-1 text-base text-stone-800">{v}</p>
         </div>
       ))}
     </Card>
@@ -377,7 +378,7 @@ export function DeleteClip({ session, clip, document, onDone, onClose }) {
   }
   return (
     <Sheet title="Delete this clip?" onClose={onClose}>
-      <blockquote className="mt-3 line-clamp-3 border-l-2 border-brand-300 pl-3 font-display text-[0.95rem]/relaxed text-stone-600 italic">{clip.text}</blockquote>
+      <blockquote className="mt-3 line-clamp-3 border-l-2 border-brand-300 pl-3 font-serif text-[0.95rem]/relaxed text-stone-600 italic">{clip.text}</blockquote>
       <div className="mt-5 grid gap-2">
         <button disabled={busy} onClick={remove} className="h-12 rounded-xl bg-red-600 text-base font-semibold text-white active:bg-red-700 disabled:opacity-60">
           Delete
@@ -429,21 +430,21 @@ function Clippings({ session, book, revision = 0 }) {
           {chapter && <p className="mt-5 mb-2 text-sm font-medium text-stone-500">{chapter}</p>}
           <div className="grid gap-4 md:grid-cols-2 md:gap-5">
             {clips.map((c) => (
-              <article key={c.id} className="group relative flex flex-col rounded-xl bg-surface shadow-sm ring-1 ring-stone-950/10 pointer-coarse:select-none [-webkit-touch-callout:none]" {...hold(() => setDeleting(c))}>
+              <article key={c.id} className="group relative flex flex-col rounded-xl bg-surface pointer-coarse:select-none [-webkit-touch-callout:none]" {...hold(() => setDeleting(c))}>
                 <div className="p-5">
                 <div className="-mt-3 -mr-3 flex items-center justify-between gap-2">
                   <p className="min-w-0 py-3 text-xs text-pretty text-stone-500">{[c.source && crossPaperCredit(c.source), date(c.created_at)].filter(Boolean).join(' · ')}</p>
                   <div className="flex shrink-0 items-center">
                     <ClipMenu onDelete={() => setDeleting(c)} />
-                    {!c.note && !(editing?.id === c.id && editing.document === book.document) && <AddNote onClick={() => openNoteEditor(c)} />}
                     <button onClick={() => setSharing(c)} className="grid size-11 place-items-center rounded-full text-brand-600 active:bg-stone-100" aria-label="Share clipping" title="Share clipping">
                       <ShareIcon className="size-4.5" />
                     </button>
                   </div>
                 </div>
-                <blockquote className="font-display text-lg/relaxed text-stone-800">
+                <blockquote className="font-serif text-lg/relaxed text-stone-800">
                   {c.text}
                 </blockquote>
+                {!c.note && !(editing?.id === c.id && editing.document === book.document) && <AddNote onClick={() => openNoteEditor(c)} />}
                 </div>
                 <div className="mt-auto">
                   {editing?.id === c.id && editing.document === book.document ? <ClippingNoteEditor key={editing.instance} session={session} clip={editing} onClose={() => setEditing((current) => current?.instance === editing.instance ? null : current)} onDone={(saved) => savedNote(saved, editing)} />
@@ -981,7 +982,7 @@ function Details({ book }) {
       {genres.length > 0 && (
         <div className={`col-span-2 ${moods.length ? 'md:col-span-1' : ''}`}>
           <p className="text-xs font-medium text-stone-500">Genres</p>
-          <p className="mt-1 font-display text-base text-stone-800">{genres.join(' · ')}</p>
+          <p className="mt-1 text-base text-stone-800">{genres.join(' · ')}</p>
         </div>
       )}
       {warnings.length > 0 && (
@@ -993,13 +994,13 @@ function Details({ book }) {
       {book.release_year && (
         <div>
           <p className="text-xs font-medium text-stone-500">Published</p>
-          <p className="mt-1 font-display text-base text-stone-800">{book.release_year}</p>
+          <p className="mt-1 text-base text-stone-800">{book.release_year}</p>
         </div>
       )}
       {book.rating > 0 && (
         <div>
           <p className="text-xs font-medium text-stone-500">Hardcover rating</p>
-          <p className="mt-1 font-display text-base text-stone-800">
+          <p className="mt-1 text-base text-stone-800">
             <Star aria-hidden className="-mt-1 mr-1 inline size-4 fill-current text-amber-500" strokeWidth={0} />
             {book.rating.toFixed(1)}
           </p>
@@ -1139,7 +1140,7 @@ function NextInSeries({ book, data }) {
           <div className="aspect-[2/3] w-14 shrink-0 rounded-md bg-cover ring-1 ring-stone-950/10" />
         )}
         <div className="min-w-0 flex-1">
-          <p className="font-display text-base/tight font-semibold text-stone-900">{next.title}</p>
+          <p className="text-base/tight font-semibold text-stone-900">{next.title}</p>
           <p className="mt-0.5 text-xs text-stone-500">
             Book {Number.isInteger(next.position) ? next.position : next.position.toFixed(1)}
             {next.year ? ` · ${next.year}` : ''}
@@ -1161,17 +1162,10 @@ function NextInSeries({ book, data }) {
 // CJK characters are twice as wide as Latin ones.
 export const textWidth = (t) => t.replace(/[\u2e80-\uffef]/g, 'xx').length
 
-// The longer the title, the smaller, so that it still fits beside the cover. A book without
-// a series line has room for a bigger one.
-function titleSize(title, hasSeries) {
+// The longer the title, the smaller, so that it stays a few lines.
+function titleSize(title) {
   const width = textWidth(title)
-  const room = hasSeries ? 0 : 20
-  if (width > 130) return 'text-xs/tight md:text-lg/tight'
-  if (width > 84 + room) return 'text-sm/tight md:text-xl/tight'
-  if (width > 60 + room) return 'text-base/tight md:text-xl/tight'
-  if (width > 44 + room) return 'text-lg/tight md:text-2xl/tight'
-  if (width > 44) return 'text-xl/tight md:text-2xl/tight'
-  return `${width > 30 ? 'text-xl/tight' : 'text-2xl/tight'} md:text-3xl/tight`
+  return width > 84 ? 'text-xl/tight md:text-2xl/tight' : width > 44 ? 'text-2xl/tight md:text-3xl/tight' : 'text-3xl/tight md:text-4xl/tight'
 }
 
 const seriesLabel = (b) =>
@@ -1184,69 +1178,70 @@ export default function Book({ session, book, books, activity, back = { href: '#
   const synced = () => { setRevision((n) => n + 1); onChange() }
   useNativeBack(back.href)
   const [added, setAdded] = useState(0)
+  // Held here, so the reader stays open if the file is looked up again.
+  const [reading, setReading] = useState(null)
   const epub = useLocalEpub(isApp ? book : null, added, books)
   if (!book) return <p className="py-16 text-center text-sm text-stone-500">Book not found.</p>
   const title = book.title || book.filename || 'Untitled book'
   return (
     <div className="book-page px-4 pt-6 pb-6 md:px-8 md:pt-6 lg:px-12">
-      <div className="-mr-2 mb-6 flex h-11 items-center md:mb-0">
-        <a
-          href={back.href}
-          className="native-hide -ml-2 flex h-11 items-center gap-1.5 rounded-full pr-4 pl-2 text-lg font-semibold text-brand-600 transition active:bg-stone-200/70 md:hover:bg-stone-100"
-        >
-          <ArrowLeft className="size-6" strokeWidth={2} /> {back.label}
-        </a>
-        <div className="ml-auto flex items-center">
-          {epub !== undefined && <TopRead key={book.document} session={session} book={book} file={epub} onAdded={() => setAdded((n) => n + 1)} />}
-          <BookMenu key={book.document} session={session} book={book} books={books} activity={activity} onChange={synced} />
+      {/* The cover, blurred, behind the top of the page and up under the status bar. The top buttons sit
+          on it with their own background; the title block is always dark (data-theme). */}
+      <div className="relative -mx-4 -mt-6 px-4 pt-6 pb-6 md:mx-0 md:mt-0 md:px-6 md:pt-4">
+        <div aria-hidden="true" data-theme="dark" className="absolute inset-x-0 -top-[max(env(safe-area-inset-top),var(--native-inset-top,0px))] bottom-0 overflow-hidden bg-stone-100 md:top-0 md:rounded-xl">
+          <div className="absolute -inset-1/4 blur-2xl saturate-125"><Cover session={session} book={book} className="size-full" /></div>
+          <div className="absolute inset-0 bg-black/65" />
+        </div>
+        <div className="relative flex h-11 items-center">
+          <a href={back.href} aria-label={`Back to ${back.label}`} className="native-hide grid size-11 place-items-center rounded-full bg-surface text-brand-600">
+            <ArrowLeft className="size-6" strokeWidth={2} />
+          </a>
+          <div className="ml-auto flex items-center gap-2 [&_.native-hide]:bg-surface">
+            {epub !== undefined && <TopRead key={book.document} session={session} book={book} file={epub} onAdded={() => setAdded((n) => n + 1)} />}
+            <BookMenu key={`menu-${book.document}`} session={session} book={book} books={books} activity={activity} onChange={synced} />
+          </div>
+        </div>
+        <div data-theme="dark" className="relative mt-2 flex flex-col items-center text-center md:flex-row md:gap-8 md:text-left">
+          <Cover session={session} book={book} moves className="w-36 md:w-44" />
+          <div className="mt-4 flex min-w-0 flex-col items-center md:items-start">
+            <h1 className={`font-display font-semibold tracking-tight text-pretty! text-stone-900 ${titleSize(title)}`}>
+              {title}
+            </h1>
+            <p className="mt-1 text-base text-stone-800">{book.author}</p>
+            {untitled(book) && (
+              <div className="mt-2">
+                <p className="text-xs text-stone-700">
+                  Synced without a title or author <span className="font-mono">({book.document.slice(0, 12)}…)</span>
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setNaming(true)}
+                  className="mt-2 inline-flex h-9 items-center gap-1.5 rounded-full bg-brand-500 px-3.5 text-xs font-semibold text-white transition active:scale-[0.98]"
+                >
+                  <PenLine className="size-3.5" strokeWidth={2.25} /> Add title &amp; author
+                </button>
+              </div>
+            )}
+            {seriesLabel(book) && <p className="mt-1 text-sm text-balance text-stone-700">{seriesLabel(book)}</p>}
+            {/* Rated once read; a book in progress keeps a rating it already has (an import, a reread). */}
+            {(book.status === 'finished' || book.status === 'dnf' || book.user_rating > 0) && <div className="mt-2"><StarRating session={session} book={book} onChange={onChange} centered /></div>}
+          </div>
         </div>
       </div>
-      {/* One column at every size: the book up top, its cards two-up on wide screens, clippings below. */}
-      <div className="md:mt-4">
+      <div>
         <div>
-          {/* Phone: cover beside the title, status buttons full width below. Wider: status sits under the title, beside the cover. */}
-          <div className="relative grid grid-cols-[8rem_1fr] gap-x-4 md:mt-0 md:grid-cols-[11rem_1fr] md:grid-rows-[1fr_auto] md:gap-x-8 lg:grid-cols-[13rem_1fr]">
-            <Cover session={session} book={book} className="w-full md:row-span-2" />
-            <div className="flex min-w-0 flex-col">
-              <h1 className={`font-display font-semibold tracking-tight text-pretty! text-stone-900 ${titleSize(title, !!book.series)}`}>
-                {title}
-              </h1>
-              <p className="mt-1 text-sm text-stone-500">{book.author}</p>
-              {untitled(book) && (
-                <div className="mt-2">
-                  <p className="text-xs text-stone-500">
-                    Synced without a title or author <span className="font-mono">({book.document.slice(0, 12)}…)</span>
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setNaming(true)}
-                    className="mt-2 inline-flex h-9 items-center gap-1.5 rounded-full bg-brand-500 px-3.5 text-xs font-semibold text-white transition active:scale-[0.98]"
-                  >
-                    <PenLine className="size-3.5" strokeWidth={2.25} /> Add title &amp; author
-                  </button>
-                </div>
-              )}
-              {seriesLabel(book) && <p className="mt-1 text-xs text-balance text-stone-500">{seriesLabel(book)}</p>}
-              {/* On a phone the stars sit midway between author and progress, whose bar ends level with the cover. */}
-              <div className="flex flex-1 items-center min-[480px]:pt-2 md:flex-none md:pt-0">
-                {/* Rated once read; a book in progress keeps a rating it already has (an import, a reread). */}
-                {(book.status === 'finished' || book.status === 'dnf' || book.user_rating > 0) && <StarRating session={session} book={book} onChange={onChange} />}
-              </div>
-              <p className="mt-1 font-mono text-[11px]/4 text-stone-500 md:mt-2 md:text-xs">
-                {book.history_only ? 'Historical reading · No synced position' : <><span className="font-semibold text-brand-600">{pct(book.percentage)}</span> · {book.device || book.device_id} · {ago(book.timestamp)}</>}
-              </p>
-              {!book.history_only && <ProgressBar value={book.percentage} className="mt-1.5 md:mt-2" />}
-              {/* Midway between the progress bar and the status, which ends level with the cover. */}
-              {wide && (
-                <div className="flex flex-1 flex-col justify-center">
-                  <Stats session={session} doc={book.document} aliases={book.aliases} activity={activity} wide revision={revision} />
-                </div>
-              )}
-            </div>
-            <div className="col-span-2 mt-6 md:col-span-1 md:col-start-2 md:mt-4">
-              <StatusPicker session={session} book={book} onChange={onChange} />
-            </div>
+          {epub && <ReadButton file={epub} onRead={setReading} />}
+          {reading && <ReaderSheet session={session} file={reading} onClose={() => setReading(null)} />}
+          <Card className="mt-4 px-5 py-4">
+            <p className="flex justify-between gap-3 text-sm text-stone-500">
+              {book.history_only ? 'Historical reading · No synced position' : <><span className="text-base font-semibold text-stone-900">{pct(book.percentage)}</span><span className="min-w-0 truncate">{book.device || book.device_id} · {ago(book.timestamp)}</span></>}
+            </p>
+            {!book.history_only && <ProgressBar value={book.percentage} className="mt-2.5" />}
+          </Card>
+          <div className="mt-4">
+            <StatusPicker session={session} book={book} onChange={onChange} />
           </div>
+          {wide && <Stats session={session} doc={book.document} aliases={book.aliases} activity={activity} wide revision={revision} />}
           <About session={session} book={book} revision={revision} />
           {/* Cards two-up in a grid, so the rest reflow when one (Spotify, ABS) drops out. */}
           <div className="md:mt-4 md:grid md:grid-cols-2 md:items-start md:gap-4 md:[&>*]:mt-0">

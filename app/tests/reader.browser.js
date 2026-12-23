@@ -51,45 +51,54 @@ async function openChapter(page) {
   await page.getByRole('button', { name: 'Chapter one' }).click()
 }
 
-test('keeps the same Duo page text and line breaks when opened', async ({ browser }) => {
+test('opens a book at its saved place on an unfolded Duo', async ({ browser }) => {
   const { context, page, book } = await openDuo(browser)
   await openChapter(page)
-  for (let i = 0; i < 5; i++) await tap(book)
-
-  const visibleLines = () => book.evaluate(el => {
-    const box = el.getBoundingClientRect()
-    const right = getComputedStyle(el).columnCount === '2'
-    const left = right ? box.left + box.width / 2 : box.left
-    const lines = []
-    for (const [index, p] of [...el.querySelectorAll('p')].entries()) {
-      const node = p.firstChild
-      if (!node || node.nodeType !== Node.TEXT_NODE) continue
-      for (let offset = 0; offset < node.length; offset++) {
-        const range = document.createRange()
-        range.setStart(node, offset)
-        range.setEnd(node, offset + 1)
-        const rect = range.getBoundingClientRect()
-        if (!rect.width || !rect.height || rect.left < left - 2 || rect.right > box.right + 2 || rect.top < box.top - 2 || rect.bottom > box.bottom + 2) continue
-        const line = lines.at(-1)
-        if (line?.index === index && Math.abs(line.top - rect.top) < 1) line.text += node.data[offset]
-        else lines.push({ index, top: rect.top, text: node.data[offset] })
-      }
-    }
-    return lines.map(({ index, text }) => `${index}:${text}`)
-  })
-  const closed = await visibleLines()
-  expect(closed.length).toBeGreaterThan(5)
-  await page.setViewportSize({ width: 1200, height: 800 })
+  for (let i = 0; i < 7; i++) await tap(book)
+  await expect.poll(async () => (await guestPlace(page))?.progress).toMatch(/\/p\[[3-9]\d\]\/text\(\)\[1\]\.\d+$/)
+  const { progress } = await guestPlace(page)
+  await page.setViewportSize({ width: 951, height: 669 })
+  await page.reload()
+  await page.getByRole('button', { name: 'Read Book.epub' }).click()
   await expect(book).toHaveCSS('column-count', '2')
-  await expect.poll(visibleLines).toEqual(closed)
-  const fitted = await book.evaluate(el => {
-    const page = el.getBoundingClientRect()
-    const holder = el.parentElement.getBoundingClientRect()
-    return { fits: page.left >= holder.left && page.right <= holder.right && page.top >= holder.top && page.bottom <= holder.bottom,
-      page: [page.left, page.top, page.right, page.bottom], holder: [holder.left, holder.top, holder.right, holder.bottom], zoom: getComputedStyle(el).zoom }
-  })
-  expect(fitted.fits, JSON.stringify(fitted)).toBe(true)
+  await expect.poll(async () => { const { x, width } = await placeBox(book, progress); return x >= 0 && x < width }).toBe(true)
+  // Turning a page goes on from there, not from the start of the chapter.
+  await tap(book)
+  const paragraph = (place) => Number(place.match(/\/p\[(\d+)\]/)?.[1] ?? 0)
+  await expect.poll(async () => (await guestPlace(page)).progress).not.toBe(progress)
+  expect(paragraph((await guestPlace(page)).progress)).toBeGreaterThanOrEqual(paragraph(progress))
   await context.close()
+})
+
+test('reflows the text at the same size when a Duo is unfolded, turned or closed', async ({ browser }) => {
+  const closed = { width: 466, height: 678 }, landscape = { width: 951, height: 669 }, upright = { width: 669, height: 951 }
+  // The size letters are drawn at, and the width of the line they fill.
+  const text = (book) => book.evaluate(el => {
+    const range = document.createRange()
+    range.selectNodeContents(el.querySelector('h1').firstChild)
+    return { letter: Math.round(range.getClientRects()[0].height), line: el.querySelector('p').getClientRects()[0].width, page: el.getBoundingClientRect().width, holder: el.parentElement.getBoundingClientRect() }
+  })
+  const letters = []
+  for (const start of [closed, landscape, upright]) {
+    const { context, page, book } = await openDuo(browser)
+    await openChapter(page)
+    await tap(book)
+    await page.setViewportSize(start)
+    await page.reload()
+    await page.getByRole('button', { name: 'Read Book.epub' }).click()
+    await expect(book.locator('p')).toHaveCount(66)
+    for (const size of [start, landscape, upright, landscape, closed]) {
+      await page.setViewportSize(size)
+      await expect(book).toHaveCSS('column-count', size === landscape ? '2' : 'auto')
+      await page.waitForTimeout(300)
+      const { letter, line, page: width, holder } = await text(book)
+      letters.push(letter)
+      expect(width).toBeLessThanOrEqual(holder.width)
+      expect(line).toBeGreaterThan(size === landscape ? width * .4 : width * .9)
+    }
+    await context.close()
+  }
+  expect(new Set(letters).size, letters.join()).toBe(1)
 })
 
 test('keeps the first visible unsaved passage on the Duo right page', async ({ browser }) => {
@@ -617,7 +626,7 @@ test('a space wrapping before italic text on the next page cannot move a bookmar
     document.body.append(view)
     const readable = [view.firstChild.firstChild, view.lastChild.firstChild, view.querySelector('i').firstChild]
       .map((node, i) => ({ node, path: 'text' + i, start: i * 7 }))
-    return visiblePlace(view, { readable, illustrations: new Map(), count: 19 }, 0, 1).progress
+    return visiblePlace(view, { readable, illustrations: new Map(), count: 19 }, 0, [1]).progress
   })
   expect(progress).toBe('text0.0')
 })
@@ -633,9 +642,10 @@ test('keeps the same column when a percentage rounds just below a page boundary'
     document.body.append(view)
     const chapter = { root: '/body', readable: [], illustrations: new Map() }
     view.scrollLeft = 700
-    const saved = visiblePlace(view, chapter, 3, 52)
+    const ends = Array.from({ length: 52 }, (_, i) => (i + 1) / 52)
+    const saved = visiblePlace(view, chapter, 3, ends)
     view.scrollLeft = 0
-    restore(view, chapter, 3, 52, saved)
+    restore(view, chapter, 3, ends, saved)
     return view.scrollLeft
   })).toBe(700)
 })

@@ -5,7 +5,8 @@ import ShareSheet from './ShareSheet.jsx'
 import WeekGrid, { FALLBACK_PAGES, SHADES, ShadeLegend, UNKNOWN_SHADE, WEEKDAYS } from './WeekGrid.jsx'
 import { ReadingGoalCard } from './ReadingGoals.jsx'
 import { renderCalendarCard, renderStatsCard } from './shareCard.js'
-import { Card, Cover, EmptyState, arrowButton, ProgressBar, ShareIcon, Tabs, ViaHardcover, duration, pct } from './ui.jsx'
+import { BackBar, Card, Cover, EmptyState, arrowButton, ProgressBar, ShareIcon, ViaHardcover, duration, pct } from './ui.jsx'
+import { useNativeButton } from './tabbar.js'
 import { isPace, moodEmoji } from './moods.js'
 import { countFinishedBooks, includeInFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
 import { decodeHistory, hasReadingTime, localDay, longestReadingStreak, longestRun, readingStreak, shadeLevels } from './readingHistory.js'
@@ -147,7 +148,7 @@ function GenreShelf({ rows }) {
             <span className="absolute inset-x-1.5 top-1.5 h-px bg-current opacity-30" />
             <span className="absolute inset-x-1.5 top-2.5 h-px bg-current opacity-30" />
             <span
-              className={`mt-2 min-h-0 flex-1 overflow-hidden font-display font-semibold text-ellipsis whitespace-nowrap [writing-mode:vertical-rl] rotate-180 ${
+              className={`mt-2 min-h-0 flex-1 overflow-hidden font-semibold text-ellipsis whitespace-nowrap [writing-mode:vertical-rl] rotate-180 ${
                 genre.length > 14 ? 'text-xs' : 'text-sm'
               }`}
             >
@@ -172,13 +173,13 @@ function WhatYouRead({ books }) {
   return (
     <section>
       <div className="mt-10 flex items-baseline justify-between gap-3">
-        <h2 className="font-display text-xl font-semibold text-stone-900">What you read</h2>
+        <h2 className="font-display text-xl font-semibold text-stone-900">What You Read</h2>
         <ViaHardcover inline />
       </div>
       <div className="md:grid md:grid-cols-2 md:gap-4">
         {moods.length > 0 && (
           <Card className="mt-4 p-4">
-            <h3 className="font-display text-lg font-semibold text-stone-900">Your moods</h3>
+            <h3 className="font-display text-lg font-semibold text-stone-900">Your Moods</h3>
             <MoodStickers rows={moods} />
             {pace && (
               <p className="mt-3 text-xs text-stone-500">
@@ -189,7 +190,7 @@ function WhatYouRead({ books }) {
         )}
         {genres.length > 0 && (
           <Card className="mt-4 p-4">
-            <h3 className="mb-3 font-display text-lg font-semibold text-stone-900">Your genres</h3>
+            <h3 className="mb-3 font-display text-lg font-semibold text-stone-900">Your Genres</h3>
             <GenreShelf rows={genres} />
           </Card>
         )}
@@ -207,7 +208,7 @@ function Tiles({ tiles, footer }) {
       {tiles.map(([l, v]) => (
         <div key={l} className="bg-surface px-4 py-3">
           <p className="text-xs text-stone-500">{l}</p>
-          <p className="mt-0.5 font-display text-xl font-semibold text-stone-900 md:text-2xl">{v}</p>
+          <p className="mt-0.5 text-xl font-semibold text-stone-900 md:text-2xl">{v}</p>
         </div>
       ))}
       {footer && <div className="col-span-full bg-surface px-4 py-3">{footer}</div>}
@@ -247,7 +248,7 @@ function WeeklyPages({ days, weeks = 12 }) {
   return (
     <Card className="mt-4 p-4">
       <div className="flex items-baseline justify-between">
-        <h2 className="font-display text-lg font-semibold text-stone-900">Pages per week</h2>
+        <h2 className="font-display text-lg font-semibold text-stone-900">Pages Per Week</h2>
         <p className="font-mono text-xs text-stone-500">print pages</p>
       </div>
       <div className="mt-4 flex h-32 items-end gap-1.5">
@@ -446,7 +447,7 @@ function ReadingCalendar({ summary, activity, books = [] }) {
         />
       )}
       <div className="flex flex-wrap items-center gap-3">
-        <h2 className="mr-auto font-display text-lg font-semibold text-stone-900">Reading days</h2>
+        <h2 className="mr-auto font-display text-lg font-semibold text-stone-900">Reading Days</h2>
         <button
           type="button"
           onClick={() => setSharing(true)}
@@ -508,40 +509,11 @@ function ReadingCalendar({ summary, activity, books = [] }) {
   )
 }
 
-const FINISHED_PER_PAGE = 5
-
-function Finished({ list, titles }) {
-  const [shown, setShown] = useState(FINISHED_PER_PAGE)
-  if (!list.length) return null
-  return (
-    <Card className="mt-4 divide-y divide-stone-100 px-4">
-      <h2 className="py-3 font-display text-lg font-semibold text-stone-900">Finished</h2>
-      {list.slice(0, shown).map((b) => (
-        <a key={b.document} href={`#/book/${b.document}`} className="flex items-baseline justify-between gap-3 py-2.5">
-          <span className="truncate text-sm font-medium text-stone-800">{titles.get(b.document) ?? b.document}</span>
-          <span className="shrink-0 font-mono text-xs text-stone-500">
-            {b.finished_at ? new Date(b.finished_at * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'Date unknown'}
-          </span>
-        </a>
-      ))}
-      {list.length > shown && (
-        <button
-          type="button"
-          onClick={() => setShown(shown + FINISHED_PER_PAGE)}
-          className="w-full py-3 text-sm font-semibold text-brand-600"
-        >
-          Show more ({list.length - shown})
-        </button>
-      )}
-    </Card>
-  )
-}
-
 function PagesAndBooks({ activity: all, books, includeCrossPaper, footer }) {
-  const titles = new Map(books.map((b) => [b.document, b.title || b.filename || 'Untitled book']))
+  const listed = new Set(books.map((b) => b.document))
   const counted = new Set(books.filter((b) => includeInFinishedBooks(b, includeCrossPaper)).map((b) => b.document))
   // Only books the library shows (metadata-less ones are hidden everywhere unless Settings shows them).
-  const shown = all.books.filter((b) => titles.has(b.document))
+  const shown = all.books.filter((b) => listed.has(b.document))
   const activity = { ...all, books: shown, pages_total: shown.reduce((n, b) => n + (b.pages_read ?? 0), 0) }
   const finished = activity.books.filter((b) => counted.has(b.document) && (b.completed || b.finished_at)).sort((a, b) => (b.finished_at ?? 0) - (a.finished_at ?? 0))
   const spans = finished.map((b) => b.days_to_finish).filter(Boolean)
@@ -563,7 +535,6 @@ function PagesAndBooks({ activity: all, books, includeCrossPaper, footer }) {
         </p>
       )}
       <WeeklyPages days={activity.days} />
-      <Finished list={finished} titles={titles} />
       <p className="mt-3 text-xs/5 text-stone-500">
         Pages are print-edition pages (your progress x the book&apos;s page count from Open Library), so they don&apos;t
         depend on font size.{' '}
@@ -703,10 +674,17 @@ function StatsShare({ summary, activity, books, onClose, includeCrossPaper }) {
   )
 }
 
-const TABS = [
-  ['', 'Overview'],
-  ['timeline', 'Timeline'],
-]
+const h1 = 'font-display text-[2.125rem]/11 font-semibold text-title md:flex md:h-11 md:items-center md:text-4xl'
+
+// Timeline opens from the top right of Stats, as a page of its own.
+function TimelineLink() {
+  useNativeButton('timeline', { sfSymbol: 'calendar', anchor: 'topTrailing', label: 'Timeline' }, () => (location.hash = '#/stats/timeline'))
+  return (
+    <a href="#/stats/timeline" aria-label="Timeline" className="native-hide absolute top-4 right-3 z-20 grid size-11 place-items-center rounded-full text-stone-600 active:bg-stone-200/70 md:top-6 md:right-8 lg:right-12">
+      <CalendarDays className="size-6" strokeWidth={1.75} />
+    </a>
+  )
+}
 
 const dayDate = (day) => new Date(`${day}T12:00`)
 const shortDate = (d) =>
@@ -778,7 +756,7 @@ function Timeline({ session, activity, books }) {
             <a key={b.document} href={`#/book/${b.document}`} className="flex items-center gap-4 py-3">
               <Cover session={session} book={b} tiny className="w-14" />
               <div className="min-w-0 flex-1">
-                <p className="truncate font-display text-base font-semibold text-stone-900">{b.title || b.filename || 'Untitled book'}</p>
+                <p className="truncate text-base font-semibold text-stone-900">{b.title || b.filename || 'Untitled book'}</p>
                 {b.timestamp && <p className="mt-0.5 text-xs text-stone-500">Last read {shortDate(new Date(b.timestamp * 1000))}</p>}
                 <div className="mt-2 flex items-center gap-3">
                   <ProgressBar value={b.percentage} className="flex-1" />
@@ -807,7 +785,7 @@ function Timeline({ session, activity, books }) {
                 <span className="absolute top-1.5 left-0 size-3 rounded-full bg-brand-500 ring-4 ring-stone-50" />
                 <span className="absolute top-6 bottom-0 left-[5px] border-l-2 border-dashed border-stone-200" />
                 <p className="flex items-baseline gap-2">
-                  <span className="font-display text-base font-semibold text-stone-900">
+                  <span className="text-base font-semibold text-stone-900">
                     {date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
                   </span>
                   {date.getFullYear() !== new Date().getFullYear() && <span className="font-mono text-xs text-stone-500">{date.getFullYear()}</span>}
@@ -881,18 +859,13 @@ export default function Stats({ session, tab = '', summary, activity, books, goa
       </button>
     </div>
   )
-  const header = (
-    <>
-      <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight text-stone-900 md:mt-0 md:flex md:h-11 md:items-center md:text-4xl">How you read</h1>
-      <Tabs route="stats" tabs={TABS} tab={tab} />
-      {notice}
-    </>
-  )
   if (tab === 'year') return <YearInBooks session={session} books={books} activity={activity} summary={summary} notice={notice} />
   if (tab === 'timeline') {
     return (
-      <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
-        {header}
+      <div className="px-4 pt-4 pb-4 md:px-8 md:pt-6 lg:px-12">
+        <BackBar back="#/stats" label="Stats" />
+        <h1 className={h1}>Timeline</h1>
+        {notice}
         {activity ? <Timeline session={session} activity={activity} books={books} /> : !activityError && <p className="py-6 text-sm text-stone-500">Loading…</p>}
       </div>
     )
@@ -903,14 +876,16 @@ export default function Stats({ session, tab = '', summary, activity, books, goa
     </a>
   )
   return (
-    <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
-      {header}
+    <div className="px-4 pt-4 pb-4 md:px-8 md:pt-6 lg:px-12">
+      <h1 className={h1}>Stats</h1>
+      <TimelineLink />
+      {notice}
       {sharing && <StatsShare summary={summary} activity={activity} books={books} includeCrossPaper={includeCrossPaper} onClose={() => setSharing(false)} />}
       <ReadingGoalCard session={session} goals={goals} latest={latestFinished(books, activity, includeCrossPaper)} />
 
       {/* Share sits right of the title, as on Reading days. */}
       <div className="mt-8 flex items-center">
-        <h2 className="mr-auto font-display text-xl font-semibold text-stone-900">Pages &amp; books</h2>
+        <h2 className="mr-auto font-display text-xl font-semibold text-stone-900">Pages &amp; Books</h2>
         {activity && (
           <button
             type="button"
@@ -922,7 +897,9 @@ export default function Stats({ session, tab = '', summary, activity, books, goa
           </button>
         )}
       </div>
-      {activity ? <PagesAndBooks activity={activity} books={books} includeCrossPaper={includeCrossPaper} footer={yearLink} /> : !activityError && <p className="py-6 text-sm text-stone-500">Loading…</p>}
+      {activity
+        ? <PagesAndBooks activity={activity} books={books} includeCrossPaper={includeCrossPaper} footer={yearLink} />
+        : !activityError && <p className="py-6 text-sm text-stone-500">Loading…</p>}
       <WhatYouRead books={books} />
 
       {summary?.bookorbit?.excluded_sessions > 0 && (
@@ -932,7 +909,7 @@ export default function Stats({ session, tab = '', summary, activity, books, goa
       )}
       {hasTime ? (
         <>
-          <h2 className="mt-10 font-display text-xl font-semibold text-stone-900">Reading time</h2>
+          <h2 className="mt-10 font-display text-xl font-semibold text-stone-900">Reading Time</h2>
           <Tiles
             tiles={[
               ['Current streak', `${readingStreak(summary, activity)} days`],
@@ -955,8 +932,8 @@ export default function Stats({ session, tab = '', summary, activity, books, goa
       {hasTime && (
         <>
           <div className="md:grid md:grid-cols-2 md:gap-4">
-            <Bars title="Time of day" labels={['Morning', 'Afternoon', 'Evening', 'Night']} values={summary.tod} />
-            <Bars title="Day of week" labels={['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']} values={summary.dow} />
+            <Bars title="Time of Day" labels={['Morning', 'Afternoon', 'Evening', 'Night']} values={summary.tod} />
+            <Bars title="Day of Week" labels={['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']} values={summary.dow} />
           </div>
           <p className="mt-6 text-center font-mono text-[0.65rem] text-stone-400">
             Combined from {deviceList(summary.devices)}

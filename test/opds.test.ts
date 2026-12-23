@@ -172,6 +172,8 @@ describe('combined OPDS catalog', () => {
     const moved = await (await put([{ id: 1, name: 'Home', url: 'https://elsewhere.test/opds' }])).json() as Saved;
     expect(moved.sources).toMatchObject([{ id: 1, login: false }]);
     expect((await put([{ name: 'x', url: 'ftp://x' }])).status).toBe(422);
+
+    expect((await (await put([])).json() as Saved).sources).toEqual([]);
   });
 
   it('refuses what is not a catalog, and a login it could not keep encrypted', async () => {

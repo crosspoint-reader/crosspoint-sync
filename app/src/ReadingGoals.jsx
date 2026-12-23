@@ -33,7 +33,7 @@ export function ReadingGoalCard({ session, goals, latest = [] }) {
             <PenLine className="size-4" strokeWidth={2.2} />
           </a>
         </div>
-        <p className="mt-0.5 font-display text-xl font-semibold text-stone-900 md:text-2xl">{goal.completed} of {goal.target} books</p>
+        <p className="mt-0.5 text-xl font-semibold text-stone-900 md:text-2xl">{goal.completed} of {goal.target} books</p>
         {remaining <= 0 ? (
           <p className="mt-1 flex items-center gap-1 text-xs font-medium text-brand-600"><Check className="size-3.5" strokeWidth={2.5} /> Goal reached</p>
         ) : (

@@ -358,7 +358,7 @@ async function capture(browser, tag, viewport, scale, mobile, screens, [top, bot
     await page.goto(`http://localhost:${VITE_PORT}/#/${ROUTES[screen]}`)
     await page.waitForTimeout(3500) // covers and charts settle
     // Scrolled captures: tablets show Connected services unscrolled; days is Stats down at its grid.
-    const anchor = { settings: mobile && 'Connected services', days: 'Reading days' }[screen]
+    const anchor = { settings: mobile && 'Connected services', days: 'Reading Days' }[screen]
     if (anchor) {
       await page.getByText(anchor, { exact: true }).evaluate((e, top) => window.scrollBy(0, e.getBoundingClientRect().top - 24 - top), top)
       await page.waitForTimeout(500)

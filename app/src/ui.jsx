@@ -1,8 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
-import { BookOpen, ChevronLeft, CircleAlert, CircleCheck, CircleX, Copy, Pause, Share, Share2, X } from 'lucide-react'
+import { ArrowLeft, BookOpen, ChevronLeft, CircleAlert, CircleCheck, CircleX, Copy, Pause, Search, Share, Share2, X } from 'lucide-react'
 import { api, isApp } from './api.js'
 import { coverBlob } from './coverCache.js'
-import { useSheet } from './tabbar.js'
+import { useNativeBack, useNativeButton, useSheet } from './tabbar.js'
 
 // Pins the page while any sheet is open: focusing a field in a sheet would otherwise scroll the page behind it.
 let pinnedSheets = 0
@@ -234,22 +234,47 @@ export const STATUS = [
   { id: 'finished', label: 'Finished', icon: CircleCheck },
   { id: 'dnf', label: 'Did Not Finish', icon: CircleX },
 ]
+// What you are not reading now: the Library's shelves.
+export const SHELVES = STATUS.filter((s) => s.id !== 'reading')
 
-// Handwritten margin-note eyebrow, shared across screens.
+// Small line above a page title.
 export function Eyebrow({ children, className = '' }) {
+  return <p className={`text-sm font-medium text-stone-500 ${className}`}>{children}</p>
+}
+
+// The back link at the top of a sub-page (a system button on iPhone). back: a hash, or 'history'.
+export function BackBar({ back, label }) {
+  // Same 44px row as the account avatar so they line up (see Book.jsx).
+  useNativeBack(back === 'history' ? () => history.back() : back)
   return (
-    <p className={`inline-block -rotate-1 font-hand text-xl/6 font-medium text-brand-600 ${className}`}>
-      {children}
-    </p>
+    <div className="back-bar mb-6 flex h-11 items-center pr-12 md:mb-0 md:pr-0">
+      <a
+        href={back}
+        onClick={(e) => {
+          if (back === 'history') {
+            e.preventDefault()
+            history.back()
+          }
+        }}
+        className="native-hide -ml-2 flex h-11 items-center gap-1.5 rounded-full pr-4 pl-2 text-lg font-semibold text-brand-600 transition active:bg-stone-200/70 md:hover:bg-stone-100"
+      >
+        <ArrowLeft className="size-6" strokeWidth={2} /> {label}
+      </a>
+    </div>
   )
 }
+
+// A segmented control's track and its segments, for tabs and for choices.
+export const segments = 'flex gap-1 overflow-x-auto rounded-full bg-stone-200/70 p-1 [scrollbar-width:none]'
+export const segment = (on) =>
+  `flex h-10 min-w-0 flex-auto shrink-0 items-center justify-center gap-1.5 rounded-full px-3 text-sm whitespace-nowrap transition ${on ? 'bg-raised font-semibold text-stone-900' : 'font-medium text-stone-600'}`
 
 // Round earlier / later arrows, as on Stats and Year in books.
 export const arrowButton = 'grid size-9 place-items-center rounded-full text-stone-600 active:bg-stone-100 md:hover:bg-stone-100 disabled:opacity-30'
 
 export function Card({ className = '', children, ...props }) {
   return (
-    <div {...props} className={`rounded-xl bg-surface ring-1 ring-stone-950/5 ${className}`}>
+    <div {...props} className={`rounded-xl bg-surface ${className}`}>
       {children}
     </div>
   )
@@ -277,7 +302,8 @@ function useNear() {
 }
 
 // Server-resolved cover (cached server-side). Falls back to an e-ink "title page".
-export function Cover({ session, book, small = false, tiny = false, className = '' }) {
+// moves: from the Library to the book's page this cover moves between its two places (see useHash).
+export function Cover({ session, book, small = false, tiny = false, moves = false, className = '' }) {
   // Follows the book prop: one Cover can be handed another book (the library's
   // first paint is the offline copy) or a corrected cover_url.
   const [looked, setLooked] = useState(null) // { document, url } from a cover lookup
@@ -301,13 +327,14 @@ export function Cover({ session, book, small = false, tiny = false, className = 
   }, [near, url])
 
   const frame = `relative aspect-[2/3] shrink-0 overflow-hidden rounded-md shadow-sm ring-1 ring-stone-950/10 ${className}`
+  const style = moves ? { viewTransitionName: `cover-${book.document}` } : undefined
   if (url && url !== broken) {
-    return <img ref={ref} src={url} alt="" loading="lazy" onError={() => setBroken(url)} className={`${frame} object-cover`} />
+    return <img ref={ref} style={style} src={url} alt="" loading="lazy" onError={() => setBroken(url)} className={`${frame} object-cover`} />
   }
   return (
-    <div ref={ref} className={`${frame} flex flex-col justify-between bg-cover ${tiny ? 'p-1' : small ? 'p-1 md:p-2.5' : 'p-2.5'}`}>
+    <div ref={ref} style={style} className={`${frame} flex flex-col justify-between bg-cover ${tiny ? 'p-1' : small ? 'p-1 md:p-2.5' : 'p-2.5'}`}>
       <div className="paper-grain absolute inset-0 opacity-[0.06]" />
-      <p className={`relative line-clamp-5 font-display font-semibold break-words hyphens-auto text-stone-800 ${tiny ? 'text-[0.45rem]/tight' : small ? 'text-[0.45rem]/tight md:text-sm/tight' : 'text-sm/tight'}`}>
+      <p className={`relative line-clamp-5 font-serif font-semibold break-words hyphens-auto text-stone-800 ${tiny ? 'text-[0.45rem]/tight' : small ? 'text-[0.45rem]/tight md:text-sm/tight' : 'text-sm/tight'}`}>
         {book.title || book.filename || 'Untitled'}
       </p>
       <p className={`relative line-clamp-2 text-stone-500 ${tiny ? 'text-[0.35rem]/tight' : small ? 'text-[0.35rem]/tight md:text-[0.65rem]/tight' : 'text-[0.65rem]/tight'}`}>{book.author}</p>
@@ -491,7 +518,7 @@ export function Toaster() {
         role="status"
         aria-live="polite"
         onClick={() => setToast(null)}
-        className="toast-in pointer-events-auto flex w-full max-w-sm items-center gap-3 rounded-xl bg-raised px-4 py-3 text-left shadow-lg ring-1 ring-stone-950/10"
+        className="toast-in pointer-events-auto flex w-full max-w-sm items-center gap-3 rounded-xl bg-surface px-4 py-3 text-left shadow-lg ring-1 ring-stone-950/10"
       >
         <span className={`grid size-9 shrink-0 place-items-center rounded-full ${toast.error ? 'bg-red-50 text-red-600' : 'bg-brand-50 text-brand-600'}`}>
           <Icon className="size-5" strokeWidth={2} />
@@ -615,7 +642,7 @@ export function EmptyState({ icon: Icon, note, title, children, action, compact 
             <Icon className="size-5" strokeWidth={1.75} />
           </span>
         )}
-        <p className="font-display text-base font-semibold text-stone-800">{title}</p>
+        <p className="text-base font-semibold text-stone-800">{title}</p>
         {children && <p className="max-w-xs text-sm/6 text-stone-500">{children}</p>}
         {action}
       </div>
@@ -681,7 +708,7 @@ export function Toggle({ id, checked, onChange, label, disabled }) {
       onClick={() => onChange(!checked)}
       className={`relative h-7 w-12 shrink-0 rounded-full transition before:absolute before:inset-x-0 before:-inset-y-2 before:content-[''] disabled:opacity-50 ${checked ? 'bg-brand-500' : 'bg-stone-300'}`}
     >
-      <span className={`absolute top-0.5 size-6 rounded-full bg-surface shadow transition-all ${checked ? 'left-[1.4rem]' : 'left-0.5'}`} />
+      <span className={`absolute top-0.5 size-6 rounded-full bg-white transition-all ${checked ? 'left-[1.4rem]' : 'left-0.5'}`} />
     </button>
   )
 }
@@ -731,19 +758,45 @@ export function useSwipeTabs(ids, current, go) {
 export function Tabs({ route, tabs, tab, className = 'mt-5' }) {
   useSwipeTabs(tabs.map(([id]) => id), tab, (id) => (location.hash = id ? `#/${route}/${id}` : `#/${route}`))
   return (
-    <nav className={`${className} flex gap-6 overflow-x-auto border-b border-stone-200`}>
+    <nav className={`${className} ${segments}`}>
       {tabs.map(([id, label]) => (
-        <a
-          key={id}
-          href={id ? `#/${route}/${id}` : `#/${route}`}
-          aria-current={tab === id ? 'page' : undefined}
-          className={`-mb-px shrink-0 border-b-2 pb-2.5 text-sm font-semibold whitespace-nowrap transition ${
-            tab === id ? 'border-brand-500 text-stone-900' : 'border-transparent text-stone-500 hover:text-stone-800'
-          }`}
-        >
+        <a key={id} href={id ? `#/${route}/${id}` : `#/${route}`} aria-current={tab === id ? 'page' : undefined} className={segment(tab === id)}>
           {label}
         </a>
       ))}
     </nav>
+  )
+}
+
+// A page's search: an icon at the top right (a system button on iOS) that opens a field under the title.
+export function SearchToggle({ open, onToggle, className = 'right-3' }) {
+  const label = open ? 'Close search' : 'Search'
+  const Icon = open ? X : Search
+  useNativeButton('search', { sfSymbol: open ? 'xmark' : 'magnifyingglass', anchor: 'topTrailing', label }, onToggle)
+  return (
+    <button type="button" onClick={onToggle} aria-label={label} className={`native-hide absolute top-4 ${className} z-20 grid size-11 place-items-center rounded-full text-stone-600 active:bg-stone-200/70 md:top-6 md:right-8 lg:right-12`}>
+      <Icon className="size-6" strokeWidth={1.75} />
+    </button>
+  )
+}
+
+export function SearchField({ value, onChange, label, placeholder = label }) {
+  return (
+    <div className="relative mt-4 md:max-w-md">
+      <Search className="pointer-events-none absolute top-3.5 left-4 size-5 text-stone-400" />
+      <input
+        type="search"
+        autoFocus
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        aria-label={label}
+        placeholder={placeholder}
+        autoCapitalize="none"
+        autoCorrect="off"
+        enterKeyHint="search"
+        // The margin stops the opening keyboard from scrolling the field up under the status bar.
+        className="h-12 w-full scroll-mt-50 rounded-xl bg-surface pr-4 pl-12 text-base text-stone-900 ring-1 ring-stone-950/10 outline-none placeholder:text-stone-500 focus:ring-2 focus:ring-brand-500/60"
+      />
+    </div>
   )
 }

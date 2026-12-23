@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Download, ImagePlus, Loader2, RotateCcw, RotateCw, Search, Send as SendIcon, Sparkles, Tablet, Wand2 } from 'lucide-react'
+import { Download, ImagePlus, Loader2, RotateCcw, RotateCw, Search, Send as SendIcon, Sparkles, Wand2 } from 'lucide-react'
 import ImportedAssets, { runImportedAsset } from './ImportedAssets.jsx'
 import { isApp } from './api.js'
 import { reader, sendFile } from './catalogs.js'
@@ -7,6 +7,7 @@ import { connect, folders, loadDevicePrefs, makeFolder } from './device.js'
 import { findReader, readerFor, readers, refreshReaders } from './readers.js'
 import { isIosApp, saveImage, savedMessage } from './shareCard.js'
 import { EmptyState, notify } from './ui.jsx'
+import { EReader } from './navIcons.js'
 import { CATEGORIES, canFilter, communityPage, fullImage } from './wallpaper/community.js'
 import { DEFAULTS, DITHERS, autoLevels, placement, renderWallpaper, toBmp } from './wallpaper/render.js'
 
@@ -114,7 +115,7 @@ function Community({ onPick }) {
   return (
     <section className="mt-10">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <h2 className="font-display text-xl text-stone-900">Community wallpapers</h2>
+        <h2 className="font-display text-xl text-stone-900">Community Wallpapers</h2>
         <a href="https://www.readme.club/wallpapers" target="_blank" rel="noreferrer" className="text-xs font-medium text-stone-500">
           from readme.club
         </a>
@@ -425,7 +426,7 @@ export default function Wallpaper() {
               <label className="block text-xs font-medium text-stone-500">
                 Device
                 <div className="mt-1 flex h-11 items-center gap-2 rounded-xl bg-surface px-3 ring-1 ring-stone-950/10">
-                  <Tablet className="size-4 text-stone-400" />
+                  <EReader className="size-4 text-stone-400" />
                   <select value={s.device} onChange={(e) => set({ device: e.target.value })} className="h-full min-w-0 flex-1 bg-transparent text-sm text-stone-900 outline-none">
                     {devices.map((d) => (
                       <option key={d.id} value={d.id}>

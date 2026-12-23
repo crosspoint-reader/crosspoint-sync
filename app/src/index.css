@@ -1,52 +1,57 @@
-/* Design tokens copied from crosspoint-tools/src/index.css (Free-Ink). Keep in sync by hand. */
+/* Design tokens. The app uses its own neutral white and gray scheme, not the site's paper tones. */
 @import "tailwindcss";
 
 @theme {
-  /* Inter for body/UI, Lora for headlines (the original CrossPoint serif),
-     Geist Mono for technical text. */
+  /* Inter for body/UI, Caveat for page titles, Lora for section headings, a serif for
+     words from books (clippings, plain covers), Geist Mono for technical text. */
   --font-sans: "Inter Variable", "InterVariable", "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-sans--font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   --font-display: "Lora", ui-serif, serif;
-  --font-serif: "Lora", ui-serif, serif;
+  --font-serif: ui-serif, "New York", "Lora", serif;
   --font-mono: "Geist Mono", ui-monospace, monospace;
   --font-eink: "Noto Serif", serif;
   --font-hand: "Caveat", cursive;
 
-  /* Paper and olive neutrals shared with the CrossPoint landing page. */
-  --color-stone-50: #faf8f3;
-  --color-stone-100: #ebe7de;
-  --color-stone-200: #dfdfd2;
-  --color-stone-300: #c8c9bb;
-  --color-stone-400: #858a7d;
-  --color-stone-500: #62675d;
-  --color-stone-600: #555b50;
-  --color-stone-700: #41483d;
-  --color-stone-800: #33392f;
-  --color-stone-900: #242820;
-  --color-stone-950: #151a13;
-  --radius-xl: 0.375rem;
-  --radius-2xl: 0.375rem;
-  --radius-3xl: 0.5rem;
+  /* Neutral grays, after the iOS system grays. */
+  --color-stone-50: #f6f6f8;
+  --color-stone-100: #efeff2;
+  --color-stone-200: #e3e3e8;
+  --color-stone-300: #d1d1d6;
+  --color-stone-400: #8e8e95;
+  --color-stone-500: #66666b;
+  --color-stone-600: #55555a;
+  --color-stone-700: #48484d;
+  --color-stone-800: #2c2c2e;
+  --color-stone-900: #1c1c1e;
+  --color-stone-950: #000000;
+  /* 24px turns 48px fields and buttons into pills and rounds the cards. */
+  --radius-xl: 1.5rem;
+  --radius-2xl: 1.75rem;
+  --radius-3xl: 2rem;
+
+  /* Handwritten page titles. */
+  --color-title: #3d6652;
 
   /* Forest green, the single accent color */
-  --color-brand-50: #f0f5f3;
-  --color-brand-100: #d6e5de;
-  --color-brand-200: #b3cfc2;
-  --color-brand-300: #8fb9a6;
-  --color-brand-400: #69917d;
-  --color-brand-500: #4a7a62;
-  --color-brand-600: #3d6652;
-  --color-brand-700: #315243;
-  --color-brand-800: #253e33;
-  --color-brand-900: #1a2c24;
-  --color-brand-950: #101c16;
+  --color-brand-50: #eff4f1;
+  --color-brand-100: #dfe9e3;
+  --color-brand-200: #c9d8cf;
+  --color-brand-300: #7fa38f;
+  --color-brand-400: #557d69;
+  --color-brand-500: #2c5240;
+  --color-brand-600: #274a39;
+  --color-brand-700: #21402f;
+  --color-brand-800: #1a3326;
+  --color-brand-900: #13261c;
+  --color-brand-950: #0c1912;
 
   /* Card and control surfaces (white in light mode). */
   --color-surface: #ffffff;
   /* Selected segment in a stone track: lighter than its track in both modes. */
   --color-raised: #ffffff;
   /* Placeholder cover paper for books without artwork. */
-  --color-cover: #f5f4ef;
+  --color-cover: #f1f1f4;
+  --color-star-empty: #d1d1d6;
 
   /* Royalty.dev funding gold */
   --color-royalty: #b8953a;
@@ -61,6 +66,12 @@ html { color-scheme: light; }
   font-weight: 400;
   letter-spacing: -0.045em;
   text-wrap: balance;
+}
+/* Page titles are handwritten. */
+h1.font-display {
+  font-family: var(--font-hand);
+  font-weight: 500;
+  letter-spacing: 0;
 }
 
 /* Chromium paints a select's open list with the select's own background, so a
@@ -89,40 +100,43 @@ option { background-color: var(--color-surface); color: var(--color-stone-900); 
 
 /* Dark mode: the same utilities, remapped. Stone flips so text-stone-900 stays the
    strongest text and bg-stone-50 the page; brand keeps its mid tones for buttons
-   and lightens where it is used as text. Set by theme.js (and index.html, pre-paint). */
-:root[data-theme="dark"] {
+   and lightens where it is used as text. Set by theme.js (and index.html, pre-paint),
+   or on a part of a page that is always dark (the book page header). */
+[data-theme="dark"] {
   color-scheme: dark;
-  --color-surface: #1b1917;
-  --color-raised: #3a3531;
-  --color-cover: #26231f;
-  --color-stone-50: #121110;
-  --color-stone-100: #221f1d;
-  --color-stone-200: #2e2a27;
-  --color-stone-300: #423d39;
-  --color-stone-400: #6f6963;
-  --color-stone-500: #a09993;
-  --color-stone-600: #bcb6b0;
-  --color-stone-700: #d3cec9;
-  --color-stone-800: #e5e1dd;
-  --color-stone-900: #f3f0ed;
-  --color-stone-950: #fbf9f7;
-  --color-brand-50: #16211c;
-  --color-brand-100: #1c2f26;
-  --color-brand-200: #284738;
-  --color-brand-300: #3a6451;
-  --color-brand-400: #558a70;
-  --color-brand-500: #4f8268;
-  --color-brand-600: #8fb9a6;
-  --color-brand-700: #b3cfc2;
-  --color-brand-800: #d6e5de;
-  --color-brand-900: #eef5f1;
+  --color-title: #8fb9a6;
+  --color-surface: #1c1c1e;
+  --color-raised: #636366;
+  --color-cover: #2c2c2e;
+  --color-star-empty: rgb(255 255 255 / 0.5);
+  --color-stone-50: #000000;
+  --color-stone-100: #2c2c2e;
+  --color-stone-200: #38383a;
+  --color-stone-300: #48484a;
+  --color-stone-400: #7c7c82;
+  --color-stone-500: #a1a1a8;
+  --color-stone-600: #c7c7cc;
+  --color-stone-700: #d8d8dc;
+  --color-stone-800: #ebebf0;
+  --color-stone-900: #ffffff;
+  --color-stone-950: #ffffff;
+  --color-brand-50: #17261f;
+  --color-brand-100: #1f362b;
+  --color-brand-200: #2f4a3d;
+  --color-brand-300: #4a7f63;
+  --color-brand-400: #6ba586;
+  --color-brand-500: #3b7257;
+  --color-brand-600: #8cc2a3;
+  --color-brand-700: #a9d3ba;
+  --color-brand-800: #c9e4d3;
+  --color-brand-900: #e6f3eb;
   --color-red-50: #2a1515;
   --color-red-500: #f87171;
   --color-red-600: #f87171;
   --color-red-700: #fca5a5;
 }
 /* No drop shadows in dark mode; rings (also box-shadow) stay for definition. */
-:root[data-theme="dark"] [class*="shadow"] { --tw-shadow: 0 0 #0000 !important; }
+[data-theme="dark"] [class*="shadow"] { --tw-shadow: 0 0 #0000 !important; }
 
 /* Paper grain — subtle fractal-noise texture, the recurring Free-Ink surface.
    Apply with a low opacity utility (e.g. opacity-[0.05]). */
@@ -217,6 +231,18 @@ body::before {
 .toast-in { animation: toast-in 180ms ease-out; }
 @media (prefers-reduced-motion: reduce) { .toast-in { animation: none; } }
 
+/* A soft light gliding over a placeholder while its covers load. */
+.shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 25%, color-mix(in srgb, var(--color-surface) 55%, transparent) 50%, transparent 75%);
+  animation: shimmer 2.2s ease-in-out infinite;
+}
+@keyframes shimmer { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+[data-theme='dark'] .shimmer::after { background: linear-gradient(100deg, transparent 25%, rgb(255 255 255 / 0.08) 50%, transparent 75%); }
+@media (prefers-reduced-motion: reduce) { .shimmer::after { display: none; } }
+
 /* LogoLoader: the left page turns over the spine (x=256) and back; the right
    mark dims while the page covers it. */
 .cp-loader-page {
@@ -248,7 +274,10 @@ body::before {
   .native-chrome .settings-page { padding-top: 24px; }
   .native-chrome .settings-header { padding-left: 12px; }
   /* The hidden back row lines up with the navigation bar that replaces it. */
-  .native-adaptive .book-page { padding-top: 0; }
+  .native-adaptive .book-page,
+  .native-adaptive:not(.native-rail) :has(> .back-bar) { padding-top: 0; }
+  /* 24px from the button to the title's letters: about 10 of them are its line height. */
+  .native-adaptive:not(.native-rail) .back-bar + h1 { margin-top: -10px; }
 }
 /* The ⋯ menu drops from its pinned native button, wherever the page has scrolled. */
 .native-chrome .native-menu { position: fixed; top: calc(env(safe-area-inset-top) + 3.75rem); right: 0.75rem; }
@@ -261,6 +290,9 @@ body::before {
   padding-left: max(env(safe-area-inset-left), var(--native-inset-left, 0px));
 }
 .native-adaptive body::before { display: none; }
+/* With the back button in the side rail, the page keeps no room for it. */
+.native-rail :is(.back-bar, .settings-header > a) { display: none; }
+.native-rail .settings-header { padding-left: 0; }
 .native-adaptive .app-layout { padding-left: 0; }
 .native-adaptive .app-layout > aside { display: none; }
 .native-adaptive .app-main { padding-bottom: 1rem; }
@@ -290,4 +322,44 @@ body::before {
 /* A note pocket opening at the foot of a clipping card. */
 @keyframes pocket-open {
   from { opacity: 0; transform: translateY(-4px); }
+}
+
+/* A Library cover growing into its book's page. */
+::view-transition-group(*) { animation-duration: 0.4s; animation-timing-function: cubic-bezier(0.3, 1.1, 0.4, 1); }
+
+/* The Library's carousel, like Cover Flow: the middle cover faces you, the others tilt towards it.
+   --step is the width of an item; from tablets up it follows the page, so the row always spans it. */
+.carousel {
+  --cover: 8rem;
+  --step: 3.5rem;
+  container-type: inline-size;
+  @media (width >= 48rem) {
+    --cover: 11rem;
+    --step: 7.2cqi;
+    mask-image: linear-gradient(to right, transparent, black 2rem calc(100% - 2rem), transparent);
+  }
+}
+/* A cover turns while it is within one book of the middle, and keeps its tilt further out. The link
+   moves, not the item, so scroll snapping keeps its even steps. */
+@supports (animation-timeline: view()) {
+  .carousel-item {
+    /* Room between the middle cover and the tilted ones. */
+    --gap: calc(var(--cover) * 0.75 - var(--step));
+    view-timeline: --book inline;
+    view-timeline-inset: calc(50% - var(--step) / 2);
+    /* The order needs a longer reach: every cover lies behind the one nearer the middle. */
+    animation: carousel-order linear both;
+    animation-timeline: view(inline calc(50% - 60rem));
+  }
+  .carousel-item > a {
+    will-change: transform;
+    animation: carousel-tilt linear both;
+    animation-timeline: --book;
+  }
+  @keyframes carousel-order { 0%, 100% { z-index: 0; } 50% { z-index: 100; } }
+  @keyframes carousel-tilt {
+    from { transform: translateX(var(--gap)) perspective(30rem) rotateY(-50deg) scale(0.88); }
+    50% { transform: translateX(0) perspective(30rem) rotateY(0deg) scale(1); }
+    to { transform: translateX(calc(var(--gap) * -1)) perspective(30rem) rotateY(50deg) scale(0.88); }
+  }
 }

@@ -6,7 +6,7 @@ vi.hoisted(() => {
   window.matchMedia = vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
 })
 vi.mock('./api.js', () => ({ isApp: true, api: { crossPaperEpub: vi.fn() } }))
-vi.mock('./tabbar.js', () => ({ useSheet() {} }))
+vi.mock('./tabbar.js', () => ({ useSheet() {}, useNativeBack() {}, useNativeButton() {} }))
 vi.mock('./catalogs.js', () => ({ downloads: vi.fn(async () => []), getDownloadGeneration: vi.fn(() => 0), plannedDownloadName: vi.fn(async name => name), rememberReaderConnection: vi.fn(), removeDownload: vi.fn(), sendBook: vi.fn() }))
 vi.mock('./bookSync.js', () => ({ syncBooks: vi.fn(async () => ({ sent: [], failed: [] })) }))
 vi.mock('./device.js', async (original) => ({
@@ -15,9 +15,12 @@ vi.mock('./device.js', async (original) => ({
   loadDevicePrefs: vi.fn(() => ({ host: 'reader.local', folder: '/', optimize: false, quality: 85, syncBooks: false, syncCrossPaper: false })),
   saveDevicePrefs: vi.fn(),
 }))
-import Send from './Send.jsx'
+vi.mock('./CrossPaper.jsx', async (original) => ({ ...await original(), sendEdition: vi.fn() }))
+import Send, { SendingOptions } from './Send.jsx'
 import { connect, folders, listFiles, deleteFiles, renameFile, makeFolder, loadDevicePrefs, saveDevicePrefs } from './device.js'
 import { syncBooks } from './bookSync.js'
+import { sendEdition } from './CrossPaper.jsx'
+import { api } from './api.js'
 import { rememberReaderConnection, sendBook } from './catalogs.js'
 import * as importQueue from './importQueue.js'
 
@@ -32,8 +35,11 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
+// The sending options are in Settings; Send picks up what they saved when it opens.
+const keepPrefs = () => saveDevicePrefs.mockImplementation(p => { loadDevicePrefs.mockReturnValue(p) })
+
 it('keeps CrossPaper sync dependent on book sync and a signed-in account', async () => {
-  render(<Send session={{ username: 'reader', server: 'https://example.test' }} />)
+  render(<SendingOptions session={{ username: 'reader', server: 'https://example.test' }} />)
   const books = screen.getByRole('switch', { name: 'Sync books' })
   expect(books.getAttribute('aria-checked')).toBe('false')
   expect(screen.queryByRole('switch', { name: 'Sync CrossPaper' })).toBeNull()
@@ -49,15 +55,18 @@ it('keeps CrossPaper sync dependent on book sync and a signed-in account', async
 
 it('syncs after enabling book sync on an already connected reader', async () => {
   const session = { username: 'reader', server: 'https://example.test' }
-  const { unmount } = render(<Send session={session} />)
+  keepPrefs()
+  const before = render(<Send session={session} />)
+  await screen.findByText('CrossPoint X3')
   expect(syncBooks).not.toHaveBeenCalled()
+  before.unmount()
+  const options = render(<SendingOptions session={session} />)
   fireEvent.click(screen.getByRole('switch', { name: 'Sync books' }))
+  options.unmount()
+  render(<Send session={session} />)
   await waitFor(() => expect(syncBooks).toHaveBeenCalledTimes(1))
   expect(rememberReaderConnection).toHaveBeenCalledWith(expect.objectContaining({ host: 'reader.local' }), { base: 'http://192.0.2.1', status: expect.any(Object) })
   expect(syncBooks).toHaveBeenCalledWith(expect.objectContaining({ base: 'http://192.0.2.1', session }))
-  fireEvent.click(screen.getByRole('switch', { name: 'Sync CrossPaper' }))
-  await waitFor(() => expect(syncBooks).toHaveBeenCalledTimes(2))
-  unmount()
 })
 
 it('records an automatically sent download only once', async () => {
@@ -95,9 +104,14 @@ it('waits for an accepted sync transfer before starting a scan after remount', a
 
 it('restarts sync with current transfer preferences after they change', async () => {
   loadDevicePrefs.mockReturnValue({ host: 'reader.local', folder: '/', optimize: false, quality: 85, syncBooks: true, syncCrossPaper: false })
-  render(<Send />)
+  keepPrefs()
+  const before = render(<Send />)
   await waitFor(() => expect(syncBooks).toHaveBeenCalledTimes(1))
+  before.unmount()
+  const options = render(<SendingOptions />)
   fireEvent.click(screen.getByRole('switch', { name: 'Rename from book metadata' }))
+  options.unmount()
+  render(<Send />)
   await waitFor(() => expect(syncBooks).toHaveBeenCalledTimes(2))
   expect(syncBooks.mock.calls[1][0].prefs.renameFromMetadata).toBe(true)
 })
@@ -134,14 +148,14 @@ it('syncs saved book preferences after a failed connection is retried', async ()
 })
 
 it('does not offer CrossPaper sync to a guest', () => {
-  render(<Send />)
+  render(<SendingOptions />)
   fireEvent.click(screen.getByRole('switch', { name: 'Sync books' }))
   expect(screen.queryByRole('switch', { name: 'Sync CrossPaper' })).toBeNull()
 })
 
 it('confirms deletion in the app even when WebView confirm returns false, then refreshes the list', async () => {
   const nativeConfirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
-  render(<Send />)
+  render(<Send view="reader" />)
   fireEvent.click(await screen.findByRole('button', { name: 'Delete book.epub' }))
   const dialog = screen.getByRole('dialog', { name: 'Delete book.epub?' })
   expect(deleteFiles).not.toHaveBeenCalled()
@@ -158,7 +172,7 @@ it('renames a nested Unicode path in the app when native prompt returns null', a
   listFiles.mockImplementation(async (_, path) => path === '/'
     ? [{ name: 'Books', isDirectory: true }]
     : [{ name: 'Été & notes.epub', isDirectory: false, size: 1024 }])
-  render(<Send />)
+  render(<Send view="reader" />)
   fireEvent.click(await screen.findByRole('button', { name: 'Books', exact: true }))
   fireEvent.click(await screen.findByRole('button', { name: 'Rename Été & notes.epub' }))
   const dialog = screen.getByRole('dialog', { name: 'Rename Été & notes.epub' })
@@ -175,7 +189,7 @@ it('renames a nested Unicode path in the app when native prompt returns null', a
 })
 
 it('does not rename on cancellation, closing, or an empty or unchanged name', async () => {
-  render(<Send />)
+  render(<Send view="reader" />)
   for (const action of ['Cancel', 'Close']) {
     fireEvent.click(await screen.findByRole('button', { name: 'Rename book.epub' }))
     const dialog = screen.getByRole('dialog')
@@ -196,7 +210,7 @@ it('does not rename on cancellation, closing, or an empty or unchanged name', as
 it('blocks duplicate renames and dismissal while a rename is pending', async () => {
   let finish
   renameFile.mockImplementation(() => new Promise((resolve) => { finish = resolve }))
-  render(<Send />)
+  render(<Send view="reader" />)
   fireEvent.click(await screen.findByRole('button', { name: 'Rename book.epub' }))
   const dialog = screen.getByRole('dialog')
   const input = within(dialog).getByRole('textbox', { name: 'New name' })
@@ -218,11 +232,10 @@ it('blocks duplicate renames and dismissal while a rename is pending', async () 
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 })
 
-it('retains the new name on failure and refreshes folders after a successful retry', async () => {
-  folders.mockResolvedValueOnce(['Books'])
+it('retains the new name on failure and refreshes the list after a successful retry', async () => {
   listFiles.mockResolvedValue([{ name: 'Books', isDirectory: true }])
   renameFile.mockRejectedValueOnce(new Error('Destination already exists'))
-  render(<Send />)
+  render(<Send view="reader" />)
   fireEvent.click(await screen.findByRole('button', { name: 'Rename Books' }))
   const dialog = screen.getByRole('dialog')
   const input = within(dialog).getByRole('textbox', { name: 'New name' })
@@ -231,20 +244,16 @@ it('retains the new name on failure and refreshes folders after a successful ret
   expect((await within(dialog).findByRole('alert')).textContent).toBe('Destination already exists')
   expect(input.value).toBe('Reading')
   expect(listFiles).toHaveBeenCalledTimes(1)
-  expect(folders).toHaveBeenCalledTimes(1)
   listFiles.mockResolvedValue([{ name: 'Reading', isDirectory: true }])
-  folders.mockResolvedValue(['Reading'])
   fireEvent.click(within(dialog).getByRole('button', { name: 'Rename', exact: true }))
   await screen.findByRole('button', { name: 'Rename Reading' })
   expect(renameFile).toHaveBeenCalledTimes(2)
   expect(renameFile).toHaveBeenNthCalledWith(2, 'http://192.0.2.1', '/Books', 'Reading')
   expect(screen.queryByRole('dialog')).toBeNull()
-  expect(screen.queryByRole('option', { name: '/Books' })).toBeNull()
-  expect(screen.getByRole('option', { name: '/Reading' })).toBeTruthy()
 })
 
 it('does not delete when confirmation is cancelled or closed', async () => {
-  render(<Send />)
+  render(<Send view="reader" />)
   for (const action of ['Cancel', 'Close']) {
     fireEvent.click(await screen.findByRole('button', { name: 'Delete book.epub' }))
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: action }))
@@ -259,7 +268,7 @@ it('deletes the selected nested path and prevents repeated requests while pendin
     : [{ name: 'Été & notes.epub', isDirectory: false, size: 1024 }])
   let finish
   deleteFiles.mockImplementation(() => new Promise((resolve) => { finish = resolve }))
-  render(<Send />)
+  render(<Send view="reader" />)
   fireEvent.click(await screen.findByRole('button', { name: 'Books', exact: true }))
   fireEvent.click(await screen.findByRole('button', { name: 'Delete Été & notes.epub' }))
   const dialog = screen.getByRole('dialog')
@@ -280,34 +289,29 @@ it('deletes the selected nested path and prevents repeated requests while pendin
 })
 
 it('keeps a failed deletion visible with the server error and allows retry', async () => {
-  folders.mockResolvedValueOnce(['Books'])
   listFiles.mockResolvedValue([{ name: 'Books', isDirectory: true }])
   deleteFiles.mockRejectedValueOnce(new Error('Books (folder not empty)'))
-  render(<Send />)
+  render(<Send view="reader" />)
   fireEvent.click(await screen.findByRole('button', { name: 'Delete Books' }))
   const dialog = screen.getByRole('dialog')
-  expect(screen.getByRole('option', { name: '/Books' })).toBeTruthy()
   expect(within(dialog).getByText(/folder must be empty/)).toBeTruthy()
   fireEvent.click(within(dialog).getByRole('button', { name: 'Delete', exact: true }))
   expect((await within(dialog).findByRole('alert')).textContent).toBe('Books (folder not empty)')
   expect(listFiles).toHaveBeenCalledTimes(1)
-  expect(folders).toHaveBeenCalledTimes(1)
   listFiles.mockResolvedValue([])
   fireEvent.click(within(dialog).getByRole('button', { name: 'Delete', exact: true }))
   await screen.findByText('This folder is empty')
   expect(deleteFiles).toHaveBeenCalledTimes(2)
   expect(deleteFiles).toHaveBeenNthCalledWith(1, 'http://192.0.2.1', ['/Books'])
   expect(deleteFiles).toHaveBeenNthCalledWith(2, 'http://192.0.2.1', ['/Books'])
-  expect(folders).toHaveBeenCalledTimes(2)
-  expect(screen.queryByRole('option', { name: '/Books' })).toBeNull()
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 
-it('creates a Unicode folder in the selected directory and refreshes files and folders', async () => {
+it('creates a Unicode folder in the selected directory and refreshes the list', async () => {
   const nativePrompt = vi.spyOn(window, 'prompt').mockReturnValue(null)
   listFiles.mockImplementation(async (_, path) => path === '/' ? [{ name: 'Books', isDirectory: true }] : [])
   makeFolder.mockRejectedValueOnce(new Error('Create failed'))
-  render(<Send />)
+  render(<Send view="reader" />)
   fireEvent.click(await screen.findByRole('button', { name: 'Books', exact: true }))
   await screen.findByText('This folder is empty')
   fireEvent.click(screen.getByRole('button', { name: 'New folder' }))
@@ -320,21 +324,17 @@ it('creates a Unicode folder in the selected directory and refreshes files and f
   fireEvent.click(submit)
   expect((await within(dialog).findByRole('alert')).textContent).toBe('Create failed')
   expect(input.value).toBe('  여름 & notes  ')
-  expect(folders).toHaveBeenCalledTimes(1)
   listFiles.mockResolvedValue([{ name: '여름 & notes', isDirectory: true }])
-  folders.mockResolvedValue(['Books', 'New top-level folder'])
   fireEvent.click(submit)
   await screen.findByRole('button', { name: '여름 & notes', exact: true })
   expect(makeFolder).toHaveBeenNthCalledWith(1, 'http://192.0.2.1', '/Books', '여름 & notes')
   expect(makeFolder).toHaveBeenNthCalledWith(2, 'http://192.0.2.1', '/Books', '여름 & notes')
-  expect(folders).toHaveBeenCalledTimes(2)
-  expect(screen.getByRole('option', { name: '/New top-level folder' })).toBeTruthy()
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(nativePrompt).not.toHaveBeenCalled()
 })
 
 it('does not create a folder for blank input or when cancelled or closed', async () => {
-  render(<Send />)
+  render(<Send view="reader" />)
   await screen.findByRole('button', { name: 'New folder' })
   for (const dismiss of ['Cancel', 'Close']) {
     fireEvent.click(screen.getByRole('button', { name: 'New folder' }))
@@ -355,7 +355,7 @@ it.each(['Delete first.epub', 'Rename first.epub', 'New folder'])('locks reader 
     { name: 'second.epub', isDirectory: false, size: 1024 },
     { name: 'Books', isDirectory: true },
   ])
-  render(<Send />)
+  render(<Send view="reader" />)
   const firstDelete = await screen.findByRole('button', { name: 'Delete first.epub' })
   const trigger = screen.getByRole('button', { name: action })
   trigger.focus()
@@ -388,7 +388,7 @@ it.each(['Delete first.epub', 'Rename first.epub', 'New folder'])('locks reader 
 it.each(['Rename', 'Delete'])('keeps %s failures inside the dialog and clears them on cancellation', async (action) => {
   const operation = action === 'Rename' ? renameFile : deleteFiles
   operation.mockRejectedValueOnce(new Error(`${action} failed`))
-  render(<Send />)
+  render(<Send view="reader" />)
   fireEvent.click(await screen.findByRole('button', { name: `${action} book.epub` }))
   const dialog = screen.getByRole('dialog')
   if (action === 'Rename') fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'renamed.epub' } })
@@ -403,7 +403,7 @@ it.each(['Rename', 'Delete'])('keeps %s failures inside the dialog and clears th
 })
 
 it.each(['Rename', 'Delete'])('keeps a post-%s listing failure separate from the successful operation', async (action) => {
-  render(<Send />)
+  render(<Send view="reader" />)
   fireEvent.click(await screen.findByRole('button', { name: `${action} book.epub` }))
   const dialog = screen.getByRole('dialog')
   if (action === 'Rename') fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'renamed.epub' } })
@@ -416,4 +416,12 @@ it.each(['Rename', 'Delete'])('keeps a post-%s listing failure separate from the
   fireEvent.click(screen.getByRole('button', { name: 'New folder' }))
   expect(within(screen.getByRole('dialog')).queryByRole('alert')).toBeNull()
   expect(screen.getByText('Could not refresh file list')).toBeTruthy()
+})
+
+it('sends today\'s CrossPaper from Reader', async () => {
+  const file = new File(['x'], 'CrossPaper.epub')
+  api.crossPaperEpub.mockResolvedValue(file)
+  render(<Send view="reader" session={{ server: 'https://sync.example', username: 'maya' }} />)
+  fireEvent.click(screen.getByRole('button', { name: "Send today's CrossPaper" }))
+  await waitFor(() => expect(sendEdition).toHaveBeenCalledWith(expect.objectContaining({ username: 'maya' }), file))
 })

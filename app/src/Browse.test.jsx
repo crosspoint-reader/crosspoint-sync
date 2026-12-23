@@ -5,13 +5,14 @@ import { JSDOM } from 'jsdom'
 vi.hoisted(() => {
   window.matchMedia = vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
 })
-vi.mock('./api.js', () => ({ isApp: true, api: {} }))
+vi.mock('./api.js', () => ({ isApp: true, api: { opdsSources: vi.fn(), setOpds: vi.fn() } }))
 vi.mock('./tabbar.js', () => ({ useNativeBack() {}, useNativeButton() {}, useSheet() {} }))
-vi.mock('./catalogs.js', async (orig) => ({ ...await orig(), loadCatalogs: vi.fn(), feed: vi.fn(), search: vi.fn(), download: vi.fn(), downloads: vi.fn(), sendBook: vi.fn() }))
+vi.mock('./catalogs.js', async (orig) => ({ ...await orig(), loadCatalogs: vi.fn(), feed: vi.fn(), search: vi.fn(), pullCatalogs: vi.fn(async () => null), download: vi.fn(), downloads: vi.fn(), sendBook: vi.fn() }))
 vi.mock('./ReadBook.jsx', () => ({ preloadReader() {}, localEpubs: vi.fn(), ReaderSheet: ({ file }) => <p>Reading {file.name}</p> }))
 import { localEpubs } from './ReadBook.jsx'
 import Browse from './Browse.jsx'
-import { download, downloads, feed as fetchFeed, loadCatalogs, search, sendBook } from './catalogs.js'
+import { api } from './api.js'
+import { download, downloads, feed as fetchFeed, loadCatalogs, pullCatalogs, search, sendBook } from './catalogs.js'
 // Node's experimental storage can shadow jsdom's localStorage.
 vi.stubGlobal('localStorage', new JSDOM('', { url: 'https://app.test' }).window.localStorage)
 const catalogs = [{ id: 'a', name: 'First catalog', url: 'https://first.example/opds' }, { id: 'b', name: 'Second catalog', url: 'https://second.example/opds' }]
@@ -66,7 +67,10 @@ it('removes only the confirmed catalog without using the WebView confirm dialog,
   cleanup()
   render(<Browse parts={['browse', 'manage']} />)
   expect(screen.queryByRole('button', { name: /^Remove / })).toBeNull()
-  expect(screen.getByRole('heading', { name: 'Add a catalog' })).toBeTruthy()
+  expect(screen.getByText('No catalogs yet')).toBeTruthy()
+  fireEvent.click(screen.getAllByRole('button', { name: 'Add a catalog' })[0])
+  expect(screen.getByRole('heading', { name: 'Add a Catalog' })).toBeTruthy()
+  expect(screen.queryByText('No catalogs yet')).toBeNull()
 })
 
 it('keeps catalogs when removal is cancelled or closed', () => {
@@ -110,6 +114,39 @@ it('keeps successful results while another catalog loads or fails', async () => 
   expect(screen.getByRole('button', { name: /First book/ })).toBeTruthy()
   expect(screen.queryByRole('status')).toBeNull()
   expect(screen.queryByText('No matches')).toBeNull()
+})
+
+it('opens search from the icon, on every catalog screen', async () => {
+  loadCatalogs.mockReturnValue(catalogs)
+  fetchFeed.mockResolvedValue(feed())
+  search.mockResolvedValue(feed())
+  for (const [parts, label, to] of [
+    [['browse'], 'Search all catalogs', '#/browse/search/new%20words'],
+    [['browse', 'a'], 'Search First catalog', '#/browse/a/s/new%20words'],
+    [['browse', 'search', 'books'], 'Search all catalogs', '#/browse/search/new%20words'],
+  ]) {
+    location.hash = ''
+    const view = render(<Browse parts={parts} />)
+    await act(async () => {})
+    expect(screen.queryByRole('searchbox')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+    const field = screen.getByRole('searchbox', { name: label })
+    expect(field.value).toBe(parts[2] ?? '')
+    fireEvent.change(field, { target: { value: 'new words' } })
+    fireEvent.submit(field)
+    expect(location.hash).toBe(to)
+    view.unmount()
+  }
+})
+
+it('keeps the opened catalog when the account list gives it another id', async () => {
+  loadCatalogs.mockReturnValue(catalogs)
+  fetchFeed.mockResolvedValue(feed())
+  pullCatalogs.mockResolvedValueOnce(catalogs.map((c, i) => ({ ...c, id: String(42 + i) })))
+  render(<Browse parts={['browse', 'a']} session={{ server: 's', username: 'u' }} />)
+  await act(async () => {})
+  expect(screen.queryByRole('heading', { name: 'Remote Catalogs' })).toBeNull()
+  expect(screen.getByRole('heading', { level: 1, name: 'First catalog' })).toBeTruthy()
 })
 
 it('shows one empty state after all catalogs return no matches', async () => {
@@ -176,7 +213,7 @@ it('downloads from OPDS without claiming to send when book sync is enabled', asy
   expect(screen.getByRole('button', { name: 'Download' }).querySelector('svg.lucide-loader-circle')).toBeTruthy()
   expect(sendBook).not.toHaveBeenCalled()
   await act(async () => finish({ name: 'Book.epub' }))
-  expect(await screen.findByText('Downloaded. Send it any time from the Send tab.')).toBeTruthy()
+  expect(await screen.findByText('Downloaded. Send it any time from Reader.')).toBeTruthy()
   expect(sendBook).not.toHaveBeenCalled()
 })
 
@@ -213,4 +250,23 @@ it('offers Read only for EPUB formats', async () => {
   await openItem(item)
   expect(screen.getByRole('button', { name: 'Download' })).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Read' })).toBeNull()
+})
+
+it('turns CrossPoint OPDS on from the Catalogs page and shows the account\'s catalogs', async () => {
+  loadCatalogs.mockReturnValue(catalogs)
+  api.opdsSources.mockResolvedValue({ enabled: false, sources: [] })
+  api.setOpds.mockResolvedValue({ enabled: true })
+  pullCatalogs.mockResolvedValue(null)
+  render(<Browse parts={['browse', 'manage']} session={{ server: 'https://sync.test', username: 'me' }} />)
+  const toggle = await screen.findByRole('switch', { name: 'Enable CrossPoint OPDS' })
+  pullCatalogs.mockResolvedValue([...catalogs, { id: 'c', name: 'Account catalog', url: 'https://account.example/opds' }])
+  fireEvent.click(toggle)
+  expect(await screen.findByText('Account catalog')).toBeTruthy()
+  expect(api.setOpds).toHaveBeenCalledWith(expect.anything(), true)
+})
+
+it('leaves CrossPoint OPDS out for a guest', () => {
+  loadCatalogs.mockReturnValue(catalogs)
+  render(<Browse parts={['browse', 'manage']} />)
+  expect(screen.queryByText('Enable CrossPoint OPDS')).toBeNull()
 })

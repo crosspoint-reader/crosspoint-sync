@@ -15,8 +15,8 @@ vi.mock('./api.js', () => ({
 }))
 vi.mock('./theme.js', () => ({ useTheme: () => ['system', vi.fn()] }))
 vi.mock('./widget.js', () => ({ clearWidget: vi.fn(), updateWidget: vi.fn() }))
-vi.mock('./tabbar.js', () => ({ nativeTabBar: false, mountTabBar: vi.fn(), selectNativeTab: vi.fn(), useNativeButton: vi.fn(), useSheet: vi.fn() }))
-vi.mock('./Settings.jsx', () => ({ default: ({ onLogout, onSession }) => {
+vi.mock('./tabbar.js', () => ({ nativeTabBar: false, mountTabBar: vi.fn(), selectNativeTab: vi.fn(), useNativeButton: vi.fn(), useNativeBack: vi.fn(), useSheet: vi.fn() }))
+vi.mock('./Settings.jsx', () => ({ SETTINGS_PAGES: [], default: ({ onLogout, onSession }) => {
   settingsCallbacks.onSession = onSession
   settingsCallbacks.onLogout = onLogout
   return <button onClick={onLogout}>Sign out</button>
