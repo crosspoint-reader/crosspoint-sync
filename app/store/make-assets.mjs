@@ -56,28 +56,26 @@ const DEVICES = {
   iphone: [{ width: 440, height: 956 }, 3, true, [62, 34]], // iPhone 6.9"
   ipad: [{ width: 1032, height: 1376 }, 2, false, [24, 20]], // iPad 13"
 }
-const ROUTES = { library: '', book: `book/${md5('Middlemarch')}`, stats: 'stats', clippings: 'clippings', settings: 'settings', send: 'send', days: 'stats' }
+const ROUTES = { library: '', book: `book/${md5('Middlemarch')}`, stats: 'stats', clippings: 'clippings', settings: 'settings/services', send: 'reader', days: 'stats' }
 
-// Callout crops in capture pixels: [x, y, width, height], or [other capture, crop] to enlarge part of
-// a different screen. Re-measure if the UI layout moves.
-const CROPS = {
-  phone: { chart: [48, 1325, 984, 690], quote: [45, 400, 990, 570], device: [48, 430, 984, 245], conn: [48, 262, 984, 500] },
-  t7: { chart: [58, 890, 1084, 460], quote: [58, 272, 1084, 320], device: [58, 240, 1084, 180], conn: [54, 1048, 1092, 270] },
-  t10: { chart: [600, 738, 1856, 400], quote: [568, 260, 1400, 400], device: [604, 248, 896, 160] },
-  iphone: { chart: [48, 1511, 1224, 690], quote: [45, 586, 1230, 570], device: [48, 520, 1226, 245], conn: [48, 448, 1226, 450] },
-  // Duo shots include Simulator's device frame; the screen starts at (88, 80). days: the Reading days grid,
-  // which the Duo's Stats shot doesn't reach (Chrome captures it for the iPhone); reading: the Continue
-  // reading card from the Duo's Library shot.
-  duo: { days: ['iphone-days', [48, 590, 1224, 770]], device: [136, 480, 1050, 380], reading: ['duo-library', [132, 940, 1060, 610]], conn: [128, 80, 1050, 660] },
-  ipad: { chart: [600, 786, 1400, 400], quote: [604, 296, 1300, 280], device: [607, 298, 650, 165], conn: [607, 871, 666, 289], svc: [595, 1370, 1180, 445] },
-}
-// Whole UI cards for the App Store header and search images: [iphone screen, crop in capture pixels].
+// The cards that get enlarged: [screen, a text on it]. capture() finds the card around that text (or the first
+// one under that heading) and notes its box in capture pixels; with `true` it takes the whole section instead.
 const CARDS = {
-  book: ['library', [44, 972, 1232, 612]],
-  days: ['days', [44, 204, 1232, 1176]],
-  quote: ['clippings', [4, 424, 1312, 752]],
-  chart: ['stats', [44, 1442, 1232, 680]],
-  services: ['settings', [46, 446, 1230, 454]],
+  chart: ['stats', 'Pages Per Week'],
+  quote: ['clippings', 'Clipping of the Day'],
+  send: ['send', 'Send books and files'],
+  conn: ['settings', 'Hardcover'],
+  progress: ['book', '62%'],
+  days: ['days', 'Reading Days'],
+  book: ['library', 'Currently Reading', true],
+}
+const boxes = {}
+// The Duo's shots come from its simulator, so its cards are measured by hand, in pixels of the framed images.
+const DUO_CARDS = { progress: [142, 1226, 1005, 206], chart: [126, 1304, 1030, 647], send: [126, 545, 1030, 442], conn: [126, 653, 1030, 446] }
+const card = (tag, name) => {
+  const box = tag === 'duo' ? DUO_CARDS[name] : boxes[`${tag}-${name}`]
+  if (!box) throw new Error(`no ${name} card found on ${tag}`)
+  return box
 }
 const CAPTIONS = {
   library: ['Your reading, everywhere', 'Every book you’re reading, in one place'],
@@ -87,8 +85,8 @@ const CAPTIONS = {
   send: ['Send to reader', 'Books to your CrossPoint over Wi‑Fi'],
   settings: ['Connected services', 'Sync to the services you already use'],
 }
-// iPhone Duo screenshots come from its simulator, folded, saved from Simulator with the device frame on
-// (1574x2194, transparent around the frame). DUO_SHOTS=<dir> holds duo-<screen>.png for each screen in
+// iPhone Duo screenshots come from its simulator, folded, in a device frame trimmed to its edges (1531x2138,
+// transparent around the frame). DUO_SHOTS=<dir> holds duo-<screen>.png for each screen in
 // its set (settings scrolled to a service). Without it the set is skipped.
 const DUO_SHOTS = process.env.DUO_SHOTS && path.resolve(process.env.DUO_SHOTS)
 // [output prefix, device, canvas size, frame device, [[screen, layout, crop]], scale]
@@ -96,28 +94,28 @@ const DUO_SHOTS = process.env.DUO_SHOTS && path.resolve(process.env.DUO_SHOTS)
 const SETS = [
   ['phone', 'phone', [1080, 1920], 'phone', [
     ['library', 'top'], ['book', 'bottom'], ['stats', 'tiltcall', 'chart'],
-    ['clippings', 'paper', 'quote'], ['send', 'split', 'device'], ['settings', 'paper', 'conn'],
+    ['clippings', 'paper', 'quote'], ['send', 'split', 'send'], ['settings', 'paper', 'conn'],
   ]],
   ['tablet-7in', 't7', [1080, 1920], 'tablet', [
-    ['library', 'p-top'], ['book', 'p-paper', 'conn'], ['stats', 'p-tiltcall', 'chart'],
-    ['clippings', 'p-bottom'], ['send', 'p-split', 'device'],
+    ['library', 'p-top'], ['book', 'p-paper', 'progress'], ['stats', 'p-tiltcall', 'chart'],
+    ['clippings', 'p-bottom'], ['send', 'p-split', 'send'],
   ]],
   ['tablet-10in', 't10', [2560, 1440], 'wide', [
     ['library', 'l-left'], ['book', 'l-right'], ['stats', 'l-top', 'chart'],
-    ['clippings', 'l-paper', 'quote'], ['send', 'l-paper', 'device'],
+    ['clippings', 'l-paper', 'quote'], ['send', 'l-paper', 'send'],
   ]],
   ['iphone-6.9in', 'iphone', [1100, 2390], 'iphone', [
     ['library', 'top'], ['book', 'bottom'], ['stats', 'tiltcall', 'chart'],
-    ['clippings', 'paper', 'quote'], ['send', 'split', 'device'], ['settings', 'paper', 'conn'],
+    ['clippings', 'paper', 'quote'], ['send', 'split', 'send'], ['settings', 'paper', 'conn'],
   ], 1.2],
   ['ipad-13in', 'ipad', [1032, 1376], 'ipad', [
-    ['library', 'p-top'], ['book', 'p-paper', 'conn'], ['stats', 'p-tiltcall', 'chart'],
-    ['clippings', 'p-bottom'], ['send', 'p-split', 'device'], ['settings', 'p-paper', 'svc'],
+    ['library', 'p-top'], ['book', 'p-paper', 'progress'], ['stats', 'p-tiltcall', 'chart'],
+    ['clippings', 'p-bottom'], ['send', 'p-split', 'send'], ['settings', 'p-paper', 'conn'],
   ], 2],
   // From DUO_SHOTS, not Chrome; resized to exactly 1398x2034 below.
   ['iphone-duo', 'duo', [1032, 1502], 'duo', [
-    ['library', 'p-top'], ['book', 'p-paper', 'reading'], ['stats', 'p-tiltcall', 'days'],
-    ['clippings', 'p-bottom'], ['send', 'p-split', 'device'], ['settings', 'p-paper', 'conn'],
+    ['library', 'p-top'], ['book', 'p-paper', 'progress'], ['stats', 'p-tiltcall', 'chart'],
+    ['clippings', 'p-bottom'], ['send', 'p-split', 'send'], ['settings', 'p-paper', 'conn'],
   ], 1398 / 1032],
 ].filter(([prefix]) => prefix !== 'iphone-duo' || DUO_SHOTS)
 
@@ -142,8 +140,7 @@ try {
     for (const [n, [screen, layout, crop]] of frames.entries()) {
       const [kick, head] = CAPTIONS[screen]
       const name = `${prefix}-${n + 1}-${screen}.png`
-      const c = crop && CROPS[tag][crop], other = typeof c?.[0] === 'string'
-      await frame(browser, w, h, { layout, dev, kick, head, shot: raw(`${tag}-${screen}`), callShot: other ? raw(c[0]) : undefined, crop: other ? c[1] : c }, name, scale)
+      await frame(browser, w, h, { layout, dev, kick, head, shot: raw(`${tag}-${screen}`), crop: crop && card(tag, crop) }, name, scale)
       // A fractional scale can land a pixel off Apple's size; no alpha either.
       if (tag === 'duo') execFileSync('magick', [path.join(OUT, name), '-resize', '1398x2034!', '-alpha', 'off', `PNG24:${path.join(OUT, name)}`])
     }
@@ -151,7 +148,7 @@ try {
   const icon = `data:image/svg+xml;base64,${readFileSync(path.join(APP, 'src-tauri/icons/icon-ios.svg')).toString('base64')}`
   await frame(browser, 1024, 500, { layout: 'feature', dev: 'phone', kick: 'Your reading, everywhere', head: 'CrossPoint Sync', shot: raw('phone-library'), icon }, 'feature-graphic.jpg')
   // App Store Creative Assets (iOS 27+): product page header and search result card, PNG without alpha.
-  const cards = Object.fromEntries(Object.entries(CARDS).map(([k, [screen, crop]]) => [k, [raw(`iphone-${screen}`), crop]]))
+  const cards = Object.fromEntries(['book', 'quote', 'chart', 'days', 'conn'].map((k) => [k, [raw(`iphone-${CARDS[k][0]}`), card('iphone', k)]]))
   await frame(browser, 1920, 823, { layout: 'header', kick: 'one place for your reading', head: 'Sync your CrossPoint Reader with all your favorite services', cards }, 'appstore-header.png', 2)
   await frame(browser, 1920, 1280, { layout: 'search', kick: 'for your CrossPoint Reader', head: 'Your reading, synced', cards }, 'appstore-search.png', 2)
   // Second option: the services it syncs to (Spotify is beta and Kindle hidden, so both stay out).
@@ -184,7 +181,7 @@ try {
   console.log(`Store assets written to ${OUT}`)
 } finally {
   for (const stop of stops.reverse()) await stop()
-  // KEEP_RAW=1 keeps the raw captures, for re-measuring CROPS.
+  // KEEP_RAW=1 keeps the raw captures.
   if (process.env.KEEP_RAW) console.log(`Raw captures in ${TMP}/raw`)
   else rmSync(TMP, { recursive: true, force: true })
 }
@@ -327,7 +324,7 @@ async function capture(browser, tag, viewport, scale, mobile, screens, [top, bot
   await ctx.addInitScript(({ session, device, top, bottom }) => {
     // The app pads for env(safe-area-inset-*), which a desktop browser reports as 0.
     if (top || bottom) document.addEventListener('DOMContentLoaded', () => document.head.insertAdjacentHTML('beforeend',
-      `<style>body{padding-top:${top}px!important;padding-bottom:${bottom}px!important}nav.fixed.bottom-0{padding-bottom:${bottom}px!important}</style>`))
+      `<style>:root{--native-inset-top:${top}px}body{padding-top:${top}px!important;padding-bottom:${bottom}px!important}nav.fixed.bottom-0{padding-bottom:${bottom}px!important}</style>`))
     localStorage.setItem('crosspoint-sync-session', JSON.stringify(session))
     localStorage.setItem('crosspoint-device', JSON.stringify(device))
     // Pretend to be the native app (shows Browse and Send). Native commands answer empty.
@@ -336,7 +333,7 @@ async function capture(browser, tag, viewport, scale, mobile, screens, [top, bot
       metadata: { currentWindow: { label: 'main' }, currentWebview: { windowLabel: 'main', label: 'main' } },
       transformCallback: () => ++n,
       convertFileSrc: (p) => p,
-      invoke: async (cmd) => (cmd === 'list_downloads' ? [] : null),
+      invoke: async (cmd) => (cmd.startsWith('list_') ? [] : null),
     }
   }, { session: { server: SERVER, username: USER, key: KEY }, device: { host: 'crosspoint.local', folder: '/', optimize: true, quality: 70, renameFromMetadata: true }, top, bottom })
   const proxy = (from, to) => async (route) => {
@@ -357,11 +354,21 @@ async function capture(browser, tag, viewport, scale, mobile, screens, [top, bot
   for (const screen of screens) {
     await page.goto(`http://localhost:${VITE_PORT}/#/${ROUTES[screen]}`)
     await page.waitForTimeout(3500) // covers and charts settle
-    // Scrolled captures: tablets show Connected services unscrolled; days is Stats down at its grid.
-    const anchor = { settings: mobile && 'Connected services', days: 'Reading Days' }[screen]
-    if (anchor) {
-      await page.getByText(anchor, { exact: true }).evaluate((e, top) => window.scrollBy(0, e.getBoundingClientRect().top - 24 - top), top)
+    // days is Stats scrolled down to its grid.
+    if (screen === 'days') {
+      await page.getByText('Reading Days', { exact: true }).evaluate((e, top) => window.scrollBy(0, e.getBoundingClientRect().top - 24 - top), top)
       await page.waitForTimeout(500)
+    }
+    for (const [name, [on, text, section]] of Object.entries(CARDS)) {
+      const at = page.getByText(text, { exact: true }).first()
+      if (on !== screen || !await at.count()) continue
+      const box = await at.evaluate((e, section) => {
+        const card = section ? e.closest('section') : e.closest('.bg-surface') ?? e.closest('section').querySelector('.bg-surface')
+        const { x, y, width, height } = card.getBoundingClientRect(), pad = section ? 14 : 0
+        return [x - pad, y - pad / 2, width + pad * 2, height + pad]
+      }, section)
+      boxes[`${tag}-${name}`] = box.map((n) => Math.round(n * scale))
+      if (box[1] < 0 || box[1] + box[3] > viewport.height) throw new Error(`${name} card runs off the ${tag} ${on} capture`)
     }
     await page.screenshot({ path: path.join(TMP, 'raw', `${tag}-${screen}.png`) })
   }

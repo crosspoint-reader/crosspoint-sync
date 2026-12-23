@@ -38,13 +38,13 @@ Everything shown is the real UI with sample data. Spotify is filtered out of the
 
 ## iPhone Duo
 
-The Duo set is framed from screenshots of the real app in the iPhone Duo simulator, folded, saved from Simulator with the device frame on (1574x2194, transparent around the frame). `DUO_SHOTS=<dir> node make-assets.mjs` places `duo-library.png`, `duo-book.png`, `duo-stats.png`, `duo-clippings.png`, `duo-send.png` and `duo-settings.png` (scrolled to a service) from that folder as they are, with the same captions and callouts as the other sets. Without `DUO_SHOTS` the set is skipped.
+The Duo set uses screenshots of the real app in the iPhone Duo simulator, folded. `DUO_SHOTS=<dir> node make-assets.mjs` places `duo-library.png`, `duo-book.png`, `duo-stats.png`, `duo-clippings.png`, `duo-send.png` (the Reader tab) and `duo-settings.png` (Settings, Connected services) from that folder. Without `DUO_SHOTS` the set is skipped.
 
-The last set is in `~/Desktop/app-store/iphone-duo/framed/`. Callout crops for them are `CROPS.duo`, in those images' pixels (the screen starts at 88, 80).
+Each one is a 1398x2034 simulator screenshot put in Sim Screener's "iPhone Duo (Outer Closed)" portrait frame on a transparent background, then trimmed to the device with `magick in.png -trim +repage out.png` (1531x2138). The enlarged cards are measured in those pixels: `DUO_CARDS`.
 
 ## Changing things
 
 - Captions and which screen uses which layout: `CAPTIONS` and `SETS` in `make-assets.mjs`.
 - Layouts: `layouts` in `frame.html`.
-- Callout crops are pixel rectangles in the captures (`CROPS`), and so are the App Store header and search cards (`CARDS`). If the app's layout moves, run with `KEEP_RAW=1` to keep the raw captures and re-measure the crops against them.
+- Enlarged cards: `CARDS` names each one by its screen and a text on it, and the script finds the card on the page. It stops with an error if a card is missing or runs off the screen. Only `DUO_CARDS` is measured by hand. `KEEP_RAW=1` keeps the raw captures.
 - Sample data: `BOOKS` and `CLIPPINGS`.
