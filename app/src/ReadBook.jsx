@@ -41,7 +41,10 @@ export function ReadBook({ session, file, onRead }) {
 // Lists the EPUBs on this phone once; the result finds a book's copy, or null when there is none or more than one.
 export async function localEpubs() {
   const { matchBook } = await import('./epub/position.js')
-  const files = [...await downloads().catch(() => []), ...await listImports().catch(() => [])]
+  const kept = await downloads().catch(() => [])
+  const queued = await listImports().catch(() => [])
+  // A shared EPUB stays in Send's queue after its copy is kept for reading.
+  const files = [...kept, ...queued.filter(f => !kept.some(copy => copy.name === f.name && copy.size === f.size))]
   const epubs = files.filter(isEpub)
   return (book, library) => {
     const matches = epubs.filter(f => {

@@ -44,6 +44,15 @@ it('offers a local EPUB only to the edition it matches in the full library', asy
   expect(await screen.findByRole('button', { name: `Read ${other.filename}` })).toBeTruthy()
 })
 
+it('finds a shared EPUB after keeping its copy while the Send queue still has the original', async () => {
+  downloads.mockResolvedValue([{ name: 'Middlemarch.epub', size: 12, meta: { title: 'Middlemarch', author: 'George Eliot', document: 'book-id' } }])
+  listImports.mockResolvedValue([{ id: 'shared-file', name: 'Middlemarch.epub', size: 12 }])
+
+  const sharedBook = { ...book, filename: 'Middlemarch.epub' }
+  const find = await localEpubs()
+  expect(find(sharedBook, [sharedBook])).toMatchObject({ name: 'Middlemarch.epub', document: 'book-id' })
+})
+
 it('offers Files and an OPDS title search when the library book has no local EPUB', async () => {
   render(<BookPage book={book} />)
   fireEvent.click(await screen.findByRole('button', { name: 'Get this book' }))
