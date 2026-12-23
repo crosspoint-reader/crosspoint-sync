@@ -5,6 +5,7 @@ import { isApp } from './api.js'
 import { loadDevicePrefs } from './device.js'
 import { browseRetryKey, download, downloadAuthor, downloads, feed as fetchFeed, image, loadCatalogs, moveCatalog, navRows, needsAuthedImage, pendingBrowseCopy, person, pullCatalogs, pushCatalogs, readable, rememberBrowseCopy, saveCatalogs, search, sendBook } from './catalogs.js'
 import { bookSentNotice, progressLabel } from './Send.jsx'
+import { CrossPointOpds } from './Settings.jsx'
 import ConversionLog from './ConversionLog.jsx'
 import { transferProgress } from './epub/log.js'
 import { BackBar, Card, EmptyAction, EmptyState, Sheet, Spinner, notify, segment, segments } from './ui.jsx'
@@ -776,7 +777,7 @@ function CatalogForm({ initial, onSave, onCancel }) {
 // Haptics need the app (iOS/Android); elsewhere the call just fails quietly.
 const haptic = (fn) => isApp && fn().catch(() => {})
 
-function Manage({ catalogs, setCatalogs }) {
+function Manage({ session, catalogs, setCatalogs, onAccountCatalogs }) {
   const [editing, setEditing] = useState(catalogs.length ? null : 'new') // catalog | 'new' | null
   const [removing, setRemoving] = useState(null)
   const save = (cat) => {
@@ -925,6 +926,7 @@ function Manage({ catalogs, setCatalogs }) {
           <Plus className="size-5" /> Add catalog
         </button>
       )}
+      {session && <div className="mt-8 md:max-w-xl"><CrossPointOpds session={session} onCatalogs={onAccountCatalogs} /></div>}
       {removing && (
         <Sheet title={`Remove ${removing.name}?`} onClose={() => setRemoving(null)}>
           <p className="mt-3 text-sm/6 text-stone-600">You can add this catalog again later. Downloaded books are kept.</p>
@@ -972,7 +974,7 @@ export default function Browse({ parts, session }) {
     )
   }
   const [, id, kind, value] = parts
-  if (id === 'manage') return <Manage catalogs={catalogs} setCatalogs={setCatalogs} />
+  if (id === 'manage') return <Manage session={session} catalogs={catalogs} setCatalogs={setCatalogs} onAccountCatalogs={setState} />
   if (id === 'search' && kind) return <SearchAll key={kind} home={home} catalogs={catalogs} query={decodeURIComponent(kind)} />
   const cat = catalogs.find((c) => c.id === id)
   if (!cat) return <Storefront catalogs={catalogs} />

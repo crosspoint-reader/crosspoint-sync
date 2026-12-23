@@ -1350,8 +1350,7 @@ export default function Settings({ session, theme, onSession, onLogout, onSignIn
 
       <h2 className={section}>Sync</h2>
       <Card className="mt-3"><LinkRow href="#/settings/services">Connected services</LinkRow></Card>
-      <CrossPointOpds session={session} />
-      <p className={note}>Combines all your catalogs into one OPDS feed you can access anywhere via CrossPoint Sync. Catalog logins are stored encrypted.</p>
+      {!isApp && <CrossPointOpds session={session} />}
 
       <h2 className={section}>Legal</h2>
       <Card className="mt-3"><LinkRow href="#/settings/licenses">Font licenses</LinkRow></Card>
@@ -1359,9 +1358,9 @@ export default function Settings({ session, theme, onSession, onLogout, onSignIn
   )
 }
 
-// The switch for CrossPoint OPDS and, on the web, the account's catalogs (the app manages
-// the same list in Browse).
-function CrossPointOpds({ session }) {
+// The switch for CrossPoint OPDS and, on the web, the account's catalogs. The app shows the
+// switch on its Catalogs page, which manages the same list; onCatalogs gets the account's.
+export function CrossPointOpds({ session, onCatalogs }) {
   const [data, error, reload] = useLoad(() => api.opdsSources(session), [session], `opds-sources ${session.username}@${session.server}`)
   const [v, setV] = useState(null) // the form while adding
   const [busy, setBusy] = useState(false)
@@ -1383,9 +1382,11 @@ function CrossPointOpds({ session }) {
   const turn = (on) => run(async () => {
     await api.setOpds(session, on)
     // Turning it on in the app puts this device's catalogs on the account straight away.
-    if (on && isApp) await pullCatalogs(session)
+    const list = on && isApp && await pullCatalogs(session)
+    if (list) onCatalogs(list)
   })
   return (
+    <>
     <Card className="mt-3 divide-y divide-stone-100">
       <label className={row}>
         <span className="flex-1">Enable CrossPoint OPDS</span>
@@ -1427,6 +1428,8 @@ function CrossPointOpds({ session }) {
         </button>
       )}
     </Card>
+    <p className={note}>Combines all your catalogs into one OPDS feed you can access anywhere via CrossPoint Sync. Catalog logins are stored encrypted.</p>
+    </>
   )
 }
 

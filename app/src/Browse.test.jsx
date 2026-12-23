@@ -5,13 +5,14 @@ import { JSDOM } from 'jsdom'
 vi.hoisted(() => {
   window.matchMedia = vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
 })
-vi.mock('./api.js', () => ({ isApp: true, api: {} }))
+vi.mock('./api.js', () => ({ isApp: true, api: { opdsSources: vi.fn(), setOpds: vi.fn() } }))
 vi.mock('./tabbar.js', () => ({ useNativeBack() {}, useNativeButton() {}, useSheet() {} }))
-vi.mock('./catalogs.js', async (orig) => ({ ...await orig(), loadCatalogs: vi.fn(), feed: vi.fn(), search: vi.fn(), download: vi.fn(), downloads: vi.fn(), sendBook: vi.fn() }))
+vi.mock('./catalogs.js', async (orig) => ({ ...await orig(), loadCatalogs: vi.fn(), feed: vi.fn(), search: vi.fn(), pullCatalogs: vi.fn(async () => null), download: vi.fn(), downloads: vi.fn(), sendBook: vi.fn() }))
 vi.mock('./ReadBook.jsx', () => ({ preloadReader() {}, localEpubs: vi.fn(), ReaderSheet: ({ file }) => <p>Reading {file.name}</p> }))
 import { localEpubs } from './ReadBook.jsx'
 import Browse from './Browse.jsx'
-import { download, downloads, feed as fetchFeed, loadCatalogs, search, sendBook } from './catalogs.js'
+import { api } from './api.js'
+import { download, downloads, feed as fetchFeed, loadCatalogs, pullCatalogs, search, sendBook } from './catalogs.js'
 // Node's experimental storage can shadow jsdom's localStorage.
 vi.stubGlobal('localStorage', new JSDOM('', { url: 'https://app.test' }).window.localStorage)
 const catalogs = [{ id: 'a', name: 'First catalog', url: 'https://first.example/opds' }, { id: 'b', name: 'Second catalog', url: 'https://second.example/opds' }]
@@ -213,4 +214,23 @@ it('offers Read only for EPUB formats', async () => {
   await openItem(item)
   expect(screen.getByRole('button', { name: 'Download' })).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Read' })).toBeNull()
+})
+
+it('turns CrossPoint OPDS on from the Catalogs page and shows the account\'s catalogs', async () => {
+  loadCatalogs.mockReturnValue(catalogs)
+  api.opdsSources.mockResolvedValue({ enabled: false, sources: [] })
+  api.setOpds.mockResolvedValue({ enabled: true })
+  pullCatalogs.mockResolvedValue(null)
+  render(<Browse parts={['browse', 'manage']} session={{ server: 'https://sync.test', username: 'me' }} />)
+  const toggle = await screen.findByRole('switch', { name: 'Enable CrossPoint OPDS' })
+  pullCatalogs.mockResolvedValue([...catalogs, { id: 'c', name: 'Account catalog', url: 'https://account.example/opds' }])
+  fireEvent.click(toggle)
+  expect(await screen.findByText('Account catalog')).toBeTruthy()
+  expect(api.setOpds).toHaveBeenCalledWith(expect.anything(), true)
+})
+
+it('leaves CrossPoint OPDS out for a guest', () => {
+  loadCatalogs.mockReturnValue(catalogs)
+  render(<Browse parts={['browse', 'manage']} />)
+  expect(screen.queryByText('Enable CrossPoint OPDS')).toBeNull()
 })

@@ -303,8 +303,7 @@ export default function CrossPaper({ session }) {
         <div className="flex items-center justify-between gap-3">
           <Eyebrow>CrossPaper</Eyebrow>
         </div>
-        {/* The masthead: a newspaper's double rule under the title. */}
-        <div className="mt-1 flex items-center gap-1 border-b-[3px] border-double border-stone-900 pb-3">
+        <div className="mt-1 flex items-center gap-1 pb-3">
           <h1 className="font-display text-2xl tracking-tight text-title md:text-4xl">{new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} Edition</h1>
           <button
             onClick={() => setHelp(!help)}

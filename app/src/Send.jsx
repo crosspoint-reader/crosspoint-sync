@@ -184,7 +184,7 @@ export function SendingOptions({ session }) {
           </div>
           <Toggle label="Sync books" checked={!!prefs.syncBooks} onChange={(syncBooks) => setPrefs({ ...prefs, syncBooks, syncCrossPaper: syncBooks && !!prefs.syncCrossPaper })} />
         </div>
-        {prefs.syncBooks && session && <div className={`${settingRow} pl-5`}>
+        {prefs.syncBooks && session && <div className={settingRow}>
           <div className="min-w-0 flex-1">
             <p>Sync CrossPaper</p>
             <p className="text-xs/5 text-stone-500">Send today&apos;s edition once; articles added later won&apos;t update it.</p>
