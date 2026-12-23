@@ -31,6 +31,7 @@ import {
   type AccountRow,
   setClientId,
   setConnectorOptions,
+  setFirstPullPending,
   upsertAccount,
   type OptionValues,
 } from '../../connectors/store.js';
@@ -760,11 +761,25 @@ export function connectorRoutes(
     const bounded: HttpTransport = (url, init) => transport(url, { ...init,
       signal: init.signal ? AbortSignal.any([signal, init.signal]) : signal });
     try {
+      const before = conn.id === 'readwise-reader' ? getMatch(db, userId, conn.id, document) : null;
+      const firstContact = conn.id === 'readwise-reader' && (!before?.external_id || !!before.first_pull_pending);
       const match = conn.matchBy === 'document' ? { externalId: document, externalEdition: null } :
         await resolveMatch(db, conn.id, userId, document, bounded);
-      if (!match) return c.json({ message: 'Match this book to the service before syncing' }, 400);
+      if (!match) {
+        if (!READWISE_IDS.includes(conn.id)) return c.json({ message: 'Match this book to the service before syncing' }, 400);
+        const fresh = getAccount(db, userId, conn.id);
+        if (!fresh?.enabled || fresh.status !== 'ok' || fresh.cred_enc !== account.cred_enc || getMatch(db, userId, conn.id, document)?.external_id) {
+          return c.json({ message: 'Service connection changed; try again' }, 409);
+        }
+        signal.throwIfAborted();
+        // Books can add a missing book. Reader can still send clippings without a document.
+        const queued = backfillConnector(db, userId, conn.id, document, { skipProgress: conn.id === 'readwise-reader' });
+        return c.json({ applied: 0, queued, matched: false });
+      }
+      // Leave a failed first pull pending so a queued device push cannot overwrite Reader's place.
+      if (firstContact) setFirstPullPending(db, userId, conn.id, document, true);
       // Await both remote position and highlights before enqueueing any backfill.
-      const applied = canPull ? await pollConnector(db, userId, conn.id, bounded, { document, signal, throwOnError: true }) : 0;
+      const applied = canPull ? await pollConnector(db, userId, conn.id, bounded, { document, signal, throwOnError: true, firstContact }) : 0;
       const fresh = getAccount(db, userId, conn.id);
       if (!fresh?.enabled || fresh.status !== 'ok' || fresh.cred_enc !== account.cred_enc ||
           (conn.matchBy !== 'document' && getMatch(db, userId, conn.id, document)?.external_id !== match.externalId)) {
@@ -775,9 +790,10 @@ export function connectorRoutes(
       const finalAccount = getAccount(db, userId, conn.id);
       const finalMatch = getMatch(db, userId, conn.id, document);
       if (!finalAccount?.enabled || finalAccount.status !== 'ok' || finalAccount.cred_enc !== account.cred_enc ||
-          (conn.matchBy !== 'document' && (finalMatch?.external_id !== match.externalId || finalMatch.external_edition !== match.externalEdition))) {
+          (conn.matchBy !== 'document' && (finalMatch?.external_id !== match.externalId || finalMatch.external_edition !== (match.externalEdition ?? null)))) {
         return c.json({ message: 'Service connection changed; try again' }, 409);
       }
+      if (firstContact) setFirstPullPending(db, userId, conn.id, document, false);
       const queued = backfillConnector(db, userId, conn.id, document);
       if (conn.id !== 'bookorbit') return c.json({ applied, queued });
       const history = db.prepare('SELECT active_generation, cutoff FROM bookorbit_stats_sync WHERE user_id=? AND external_id=?')
