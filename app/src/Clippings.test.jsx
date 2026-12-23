@@ -439,7 +439,8 @@ it('keeps reading order in search results and filtered Markdown', async () => {
     { id: 'device', document: 'book', text: 'Device clip', spine: 1, para: 2, start_offset: 100, start_page: 2, created_at: 30 },
   ])
   render(<Clippings session={session} books={books} />)
-  await screen.findByText('Device clip')
+  const initialSection = (await screen.findByRole('heading', { name: 'Test book' })).closest('section')
+  expect([...initialSection.querySelectorAll('blockquote')].map(quote => quote.textContent)).toContain('Device clip')
   fireEvent.change(screen.getByRole('textbox', { name: 'Search clippings' }), { target: { value: 'Found' } })
   const section = screen.getByRole('heading', { name: 'Test book' }).closest('section')
   expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Found legacy', 'Found imported'])
