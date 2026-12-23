@@ -9,7 +9,7 @@ import { CrossPointOpds } from './Settings.jsx'
 import ConversionLog from './ConversionLog.jsx'
 import { useNativeButton } from './tabbar.js'
 import { transferProgress } from './epub/log.js'
-import { BackBar, Card, EmptyAction, EmptyState, Sheet, Spinner, notify, segment, segments } from './ui.jsx'
+import { BackBar, Card, EmptyAction, EmptyState, SearchField, SearchToggle, Sheet, Spinner, notify, segment, segments } from './ui.jsx'
 import { ReaderSheet, localEpubs, preloadReader } from './ReadBook.jsx'
 
 // Hash routes:
@@ -518,19 +518,24 @@ function CatalogBlock({ cat }) {
   )
 }
 
-function SearchBox({ value, onSubmit, placeholder }) {
-  const [q, setQ] = useState(value ?? '')
+// The search icon at the top right, and the field it opens under the title.
+function SearchBox({ value = '', onSubmit, label, className = 'top-6! right-3' }) {
+  const [open, setOpen] = useState(false)
+  const [q, setQ] = useState(value)
   return (
-    <form
-      className="relative mt-4 md:max-w-md"
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (q.trim()) onSubmit(q.trim())
-      }}
-    >
-      <Search className="pointer-events-none absolute top-3.5 left-4 size-5 text-stone-400" />
-      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} enterKeyHint="search" className={`${input} pl-12`} />
-    </form>
+    <>
+      <SearchToggle open={open} onToggle={() => setOpen(!open)} className={className} />
+      {open && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (q.trim()) onSubmit(q.trim())
+          }}
+        >
+          <SearchField value={q} onChange={setQ} label={label} />
+        </form>
+      )}
+    </>
   )
 }
 
@@ -540,7 +545,7 @@ function Storefront({ catalogs }) {
   return (
     <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
       <h1 className="font-display text-[2.125rem]/11 font-semibold text-title">Remote Catalogs</h1>
-      <SearchBox placeholder="Search all catalogs" onSubmit={searchAll} />
+      <SearchBox className="right-14" label="Search all catalogs" onSubmit={searchAll} />
       {catalogs.length === 0 && (
         <div className="mt-6 md:max-w-2xl">
           <EmptyState icon={Server} note="Find your next book" title="No catalogs yet" action={<EmptyAction href="#/browse/manage">Add a catalog</EmptyAction>}>
@@ -577,7 +582,8 @@ function SearchAll({ catalogs, query, home }) {
   return (
     <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
       <BackBar {...home} />
-      <SearchBox value={query} placeholder="Search all catalogs" onSubmit={searchAll} />
+      <h1 className="mt-2 font-display text-3xl/tight font-semibold tracking-tight text-title">“{query}”</h1>
+      <SearchBox value={query} label="Search all catalogs" onSubmit={searchAll} />
       {loading && <p role="status" className="mt-6 text-sm text-stone-500">Searching catalogs…</p>}
       {errors.map((cat) => (
         <p key={cat.id} role="alert" className="mt-3 text-sm text-red-600">{cat.name}: {results[cat.id].error}</p>
@@ -649,7 +655,7 @@ function FeedView({ cat, url, query, home }) {
         {query ? `“${query}”` : (feed?.title ?? cat.name)}
       </h1>
       {(query || feed?.title !== cat.name) && <p className="mt-1 text-sm text-stone-500">{cat.name}</p>}
-      <SearchBox value={query} placeholder={`Search ${cat.name}`} onSubmit={(q) => (location.hash = href(cat, 's', q))} />
+      <SearchBox value={query} label={`Search ${cat.name}`} onSubmit={(q) => (location.hash = href(cat, 's', q))} />
 
       {error && <Card className="mt-6 p-4 text-sm/6 text-red-700">{error}</Card>}
       {!feed && !error && <Spinner />}

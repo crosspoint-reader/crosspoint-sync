@@ -116,6 +116,29 @@ it('keeps successful results while another catalog loads or fails', async () => 
   expect(screen.queryByText('No matches')).toBeNull()
 })
 
+it('opens search from the icon, on every catalog screen', async () => {
+  loadCatalogs.mockReturnValue(catalogs)
+  fetchFeed.mockResolvedValue(feed())
+  search.mockResolvedValue(feed())
+  for (const [parts, label, to] of [
+    [['browse'], 'Search all catalogs', '#/browse/search/new%20words'],
+    [['browse', 'a'], 'Search First catalog', '#/browse/a/s/new%20words'],
+    [['browse', 'search', 'books'], 'Search all catalogs', '#/browse/search/new%20words'],
+  ]) {
+    location.hash = ''
+    const view = render(<Browse parts={parts} />)
+    await act(async () => {})
+    expect(screen.queryByRole('searchbox')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+    const field = screen.getByRole('searchbox', { name: label })
+    expect(field.value).toBe(parts[2] ?? '')
+    fireEvent.change(field, { target: { value: 'new words' } })
+    fireEvent.submit(field)
+    expect(location.hash).toBe(to)
+    view.unmount()
+  }
+})
+
 it('shows one empty state after all catalogs return no matches', async () => {
   loadCatalogs.mockReturnValue(catalogs)
   search.mockResolvedValue(feed())
