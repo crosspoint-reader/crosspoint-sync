@@ -49,7 +49,7 @@ const activeItems = key => marks(key).filter(item => !item.deleted)
 const steps = { ArrowLeft: -1, PageUp: -1, ArrowRight: 1, PageDown: 1 }
 
 function Pages({ book, close }) {
-  const { state, initial, chapters, toc } = book
+  const { state, initial, chapters, ends, toc } = book
   const total = chapters.length
   const view = useRef(null)
   const current = useRef(null)
@@ -82,7 +82,7 @@ function Pages({ book, close }) {
   const [error, warn] = useState('')
   const [loading, setLoading] = useState(true)
   const [page, setPage] = useState({ page: 1, pages: 1 })
-  const [target, setTarget] = useState(() => ({ index: spine(initial, total), position: initial }))
+  const [target, setTarget] = useState(() => ({ index: spine(initial, ends), position: initial }))
   const bookmarkKey = state.key + ':bookmarks'
   const [bookmarks, setBookmarks] = useState(() => activeItems(bookmarkKey))
   const [syncMessage, setSyncMessage] = useState('')
@@ -96,7 +96,7 @@ function Pages({ book, close }) {
   const entry = page.entry?.index === index ? page.entry : toc.findLast(item => item.index <= index)
   const title = entry?.label || 'Chapter ' + (index + 1)
   const duoPages = box => duo && getComputedStyle(box).columnCount === '2'
-  const currentPlace = (box, chapter) => visiblePlace(box, chapter, index, total, duoPages(box))
+  const currentPlace = (box, chapter) => visiblePlace(box, chapter, index, ends, duoPages(box))
   const marked = bookmarks.find(b => b.xpath === page.progress)
   active.current = !panel && !loading && !!current.current && !conflict
   useReadingTime(state, active)
@@ -109,7 +109,7 @@ function Pages({ book, close }) {
 
   // Place the current chapter again at the place being read, e.g. after its layout changed.
   function replace(box) {
-    restore(box, current.current, index, total, visible.current ?? place.current ?? target.position, undefined, duoPages(box))
+    restore(box, current.current, index, ends, visible.current ?? place.current ?? target.position, undefined, duoPages(box))
     updatePage()
   }
 
@@ -150,7 +150,7 @@ function Pages({ book, close }) {
       await document.fonts.ready
       if (!live) return
       chapter.readable = chapter.nodes.filter(entry => !entry.node.parentElement.closest('[style*="display: none"]'))
-      restore(box, chapter, index, total, position, target.fragment, duoPages(box))
+      restore(box, chapter, index, ends, position, target.fragment, duoPages(box))
       if (target.backward) {
         box.scrollTop = box.scrollHeight
         box.scrollLeft = box.scrollWidth
@@ -209,7 +209,7 @@ function Pages({ book, close }) {
     if (remember && current.current?.readable) history.current.push({ index, position: currentPlace(view.current, current.current) })
     if (item.xpath) {
       const position = { progress: item.xpath, percentage: item.percentage }
-      item = { index: spine(position, total), position }
+      item = { index: spine(position, ends), position }
     }
     if (!Number.isInteger(item.index) || item.index < 0 || item.index >= total) return warn('This passage is missing from this edition.')
     setTarget({ ...item, moved: true })

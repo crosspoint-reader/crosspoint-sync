@@ -3,7 +3,7 @@ import { savedPlace, syncPlace } from './position.js'
 import { spine } from './read.js'
 
 export function usePosition(book, setTarget, warn) {
-  const { state, initial, chapters } = book
+  const { state, initial, ends } = book
   const [status, setStatus] = useState('Syncing…')
   const [conflict, setConflict] = useState(null)
   const place = useRef(initial)
@@ -14,7 +14,7 @@ export function usePosition(book, setTarget, warn) {
   function resume(position) {
     setConflict(null)
     if (place.current?.progress !== position.progress || place.current?.percentage !== position.percentage) {
-      setTarget({ index: spine(position, chapters.length), position })
+      setTarget({ index: spine(position, ends), position })
     }
     place.current = position
     setFraction(position.percentage)

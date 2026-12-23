@@ -252,6 +252,7 @@ export async function openEpub(data) {
   const field = name => elements(opf, name)[0]?.textContent.trim() || ''
   return {
     title: field('title'), authors: field('creator'), language: field('language'), chapters, toc,
+    ends: chapterEnds(chapters.map(p => zip.file(p)._data.uncompressedSize)),
     async preview({ index, fragment }) {
       const doc = await xml(zip, chapters[index])
       const note = fragment ? doc.getElementById(fragment) : elements(doc, 'body')[0]
@@ -351,13 +352,27 @@ export async function openEpub(data) {
   }
 }
 
-export function spine(position, length) {
+// Where each chapter ends in the book, 0 to 1. By file size, as CrossPoint counts it (Epub::calculateProgress),
+// so a place has the same percentage here and on the reader.
+export function chapterEnds(sizes) {
+  const total = sizes.reduce((sum, size) => sum + size, 0)
+  let end = 0
+  return sizes.map((size, i) => total ? (end += size) / total : (i + 1) / sizes.length)
+}
+export function percentageAt(ends, index, fraction) {
+  const start = ends[index - 1] ?? 0
+  return start + fraction * (ends[index] - start)
+}
+
+export function spine(position, ends) {
+  const length = ends.length
   const legacy = /^crosspoint-launcher:(\d+):/.exec(position?.progress)
   if (legacy && +legacy[1] < length) return +legacy[1]
   const match = /^\/body(?:\[1\])?\/DocFragment(?:\[(\d+)\])?\/body(?:\/|$)/.exec(position?.progress)
   const index = match && Number(match[1] || 1) - 1
   if (index !== null && index >= 0 && index < length) return index
-  return Math.min(length - 1, Math.floor((position?.percentage || 0) * length))
+  const at = ends.findIndex(end => (position?.percentage || 0) < end)
+  return at < 0 ? length - 1 : at
 }
 
 const canonical = path => path.replaceAll('[1]', '')
