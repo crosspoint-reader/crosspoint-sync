@@ -201,7 +201,7 @@ function MiniStars({ value }) {
         const fill = Math.min(1, Math.max(0, value - (n - 1)))
         return (
           <span key={n} className="relative">
-            <Star className="size-3.5 text-stone-300" strokeWidth={1.5} />
+            <Star className="size-3.5 text-star-empty" strokeWidth={1.5} />
             <Star className="absolute inset-0 size-3.5 text-amber-500" fill="currentColor" strokeWidth={1.5} style={{ clipPath: `inset(0 ${(1 - fill) * 100}% 0 0)` }} />
           </span>
         )

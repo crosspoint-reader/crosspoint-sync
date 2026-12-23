@@ -39,7 +39,8 @@ function saveRating(session, key, document, rating) {
 // Imported halves and quarters show as partly filled stars. One Tab stop; arrow keys
 // move between stars, Enter or Space saves. Only a mouse hover previews: focus (keyboard,
 // VoiceOver) must not look like a saved rating.
-export function StarRating({ session, book, onChange }) {
+// centered: on a phone the stars stand in the middle, with the label below them.
+export function StarRating({ session, book, onChange, centered = false }) {
   // 0 is no rating: StoryGraph exports unrated books as 0.
   const saved = book.user_rating || null
   const [value, setValue] = useState(saved)
@@ -104,10 +105,10 @@ export function StarRating({ session, book, onChange }) {
   const words = hover ? RATING_WORDS[hover - 1] : whole ? RATING_WORDS[whole - 1] : 'Tap to rate'
   return (
     // The label moves under the stars when they fill the line.
-    <div className="flex flex-wrap items-center gap-x-1 max-[479px]:-mt-1.5">
+    <div className={`flex flex-wrap items-center gap-x-1 max-[479px]:-mt-1.5 ${centered ? 'max-md:flex-col' : ''}`}>
       {/* Read first, so VoiceOver hears the saved rating without finding the checked star. */}
       <span className="sr-only">{value ? `Your rating: ${value} of 5 stars, ${RATING_WORDS[whole - 1]}` : 'Not rated yet'}</span>
-      <div role="radiogroup" aria-label="Your rating" className="-ml-2.5 flex" onMouseLeave={() => setHover(null)} onKeyDown={onKeyDown}>
+      <div role="radiogroup" aria-label="Your rating" className={`-ml-2.5 flex ${centered ? 'max-md:ml-0' : ''}`} onMouseLeave={() => setHover(null)} onKeyDown={onKeyDown}>
         {[1, 2, 3, 4, 5].map((n) => {
           const fill = Math.min(1, Math.max(0, shown - (n - 1)))
           return (
@@ -123,7 +124,7 @@ export function StarRating({ session, book, onChange }) {
               onClick={() => rate(n)}
               className={`relative grid size-11 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-brand-500/60 motion-safe:transition motion-safe:active:scale-90`}
             >
-              <Star aria-hidden className="size-6 text-stone-300" strokeWidth={1.5} />
+              <Star aria-hidden className="size-6 text-star-empty" strokeWidth={1.5} />
               <span
                 aria-hidden
                 className={`absolute inset-0 grid place-items-center motion-safe:transition-transform motion-safe:duration-300 ${pop !== null && n <= pop ? 'motion-safe:scale-110' : ''}`}
@@ -139,7 +140,7 @@ export function StarRating({ session, book, onChange }) {
           )
         })}
       </div>
-      <span aria-hidden className={`whitespace-nowrap text-xs max-[479px]:-mt-1 max-[479px]:leading-3.5 ${hover || value ? 'font-medium text-stone-700' : 'text-stone-500'}`}>{words}</span>
+      <span aria-hidden className={`whitespace-nowrap text-xs max-[479px]:leading-3.5 ${centered ? 'max-md:-mt-1' : ''} ${hover || value ? 'font-medium text-stone-700' : 'text-stone-500'}`}>{words}</span>
       <span aria-live="polite" className="sr-only">{announce}</span>
     </div>
   )
@@ -1223,7 +1224,7 @@ export default function Book({ session, book, books, activity, back = { href: '#
             )}
             {seriesLabel(book) && <p className="mt-1 text-sm text-balance text-stone-700">{seriesLabel(book)}</p>}
             {/* Rated once read; a book in progress keeps a rating it already has (an import, a reread). */}
-            {(book.status === 'finished' || book.status === 'dnf' || book.user_rating > 0) && <div className="mt-2"><StarRating session={session} book={book} onChange={onChange} /></div>}
+            {(book.status === 'finished' || book.status === 'dnf' || book.user_rating > 0) && <div className="mt-2"><StarRating session={session} book={book} onChange={onChange} centered /></div>}
           </div>
         </div>
       </div>
