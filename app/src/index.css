@@ -306,3 +306,43 @@ body::before {
 @keyframes pocket-open {
   from { opacity: 0; transform: translateY(-4px); }
 }
+
+/* A Library cover growing into its book's page. */
+::view-transition-group(*) { animation-duration: 0.4s; animation-timing-function: cubic-bezier(0.3, 1.1, 0.4, 1); }
+
+/* The Library's carousel, like Cover Flow: the middle cover faces you, the others tilt towards it.
+   --step is the width of an item; from tablets up it follows the page, so the row always spans it. */
+.carousel {
+  --cover: 8rem;
+  --step: 3.5rem;
+  container-type: inline-size;
+  @media (width >= 48rem) {
+    --cover: 11rem;
+    --step: 7.2cqi;
+    mask-image: linear-gradient(to right, transparent, black 2rem calc(100% - 2rem), transparent);
+  }
+}
+/* A cover turns while it is within one book of the middle, and keeps its tilt further out. The link
+   moves, not the item, so scroll snapping keeps its even steps. */
+@supports (animation-timeline: view()) {
+  .carousel-item {
+    /* Room between the middle cover and the tilted ones. */
+    --gap: calc(var(--cover) * 0.75 - var(--step));
+    view-timeline: --book inline;
+    view-timeline-inset: calc(50% - var(--step) / 2);
+    /* The order needs a longer reach: every cover lies behind the one nearer the middle. */
+    animation: carousel-order linear both;
+    animation-timeline: view(inline calc(50% - 60rem));
+  }
+  .carousel-item > a {
+    will-change: transform;
+    animation: carousel-tilt linear both;
+    animation-timeline: --book;
+  }
+  @keyframes carousel-order { 0%, 100% { z-index: 0; } 50% { z-index: 100; } }
+  @keyframes carousel-tilt {
+    from { transform: translateX(var(--gap)) perspective(30rem) rotateY(-50deg) scale(0.88); }
+    50% { transform: translateX(0) perspective(30rem) rotateY(0deg) scale(1); }
+    to { transform: translateX(calc(var(--gap) * -1)) perspective(30rem) rotateY(50deg) scale(0.88); }
+  }
+}

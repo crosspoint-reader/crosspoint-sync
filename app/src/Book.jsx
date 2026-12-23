@@ -1201,7 +1201,7 @@ export default function Book({ session, book, books, activity, back = { href: '#
           </div>
         </div>
         <div data-theme="dark" className="relative mt-2 flex flex-col items-center text-center md:flex-row md:gap-8 md:text-left">
-          <Cover session={session} book={book} className="w-36 md:w-44" />
+          <Cover session={session} book={book} moves className="w-36 md:w-44" />
           <div className="mt-4 flex min-w-0 flex-col items-center md:items-start">
             <h1 className={`font-display font-semibold tracking-tight text-pretty! text-stone-900 ${titleSize(title)}`}>
               {title}

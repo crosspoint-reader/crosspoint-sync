@@ -1,40 +1,32 @@
 import { hasReadingTime, localDay } from './readingHistory.js'
-import { useEffect, useMemo, useState } from 'react'
-import { BookOpen, ChevronRight, Cloud, Merge, Plus, Search, Smartphone, Star } from 'lucide-react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { BookOpen, ChevronLeft, ChevronRight, Merge, Plus, Search, Smartphone, Star } from 'lucide-react'
 import { OpenEpub, ReadBook, ReaderSheet, catalogSearchHref, epubFiles, epubTitle, libraryBook, libraryMatchKey, localEpubs } from './ReadBook.jsx'
 import { isApp } from './api.js'
 import { loadCatalogs } from './catalogs.js'
 import { useShowCrossPaper } from './CrossPaper.jsx'
 import { StarRating, firstDuplicate, norm } from './Book.jsx'
 import { SHADES } from './WeekGrid.jsx'
-import { CoverStack } from './ReadingGoals.jsx'
-import { BackBar, Card, STATUS, Sheet, Cover, EmptyAction, EmptyState, ProgressBar, SearchField, SearchToggle, ago, duration, pct } from './ui.jsx'
+import { BackBar, Card, STATUS, Sheet, Cover, EmptyAction, EmptyState, ProgressBar, SearchField, SearchToggle, ago, arrowButton, duration, pct } from './ui.jsx'
 
 const h1 = 'pr-24 font-display text-[2.125rem]/11 font-semibold text-title'
 const h2 = 'font-display text-xl font-semibold text-stone-900'
-
-// Whether the book's file is on this phone, or only its progress is synced.
-function Where({ here }) {
-  const Icon = here ? Smartphone : Cloud
-  return <Icon role="img" aria-label={here ? 'On this phone' : 'Synced stats only'} className={`size-4 shrink-0 ${here ? 'text-brand-600' : 'text-stone-500'}`} strokeWidth={1.75} />
-}
 
 // epub: the book's copy on this phone, if there is one.
 function ReadingCard({ session, book, epub, onRead }) {
   return (
     // The title link covers the whole card, cover included; the footer sits above it so Read stays
     // tappable. The texture sits behind the content, so the text column needs no positioning.
-    <div className="relative isolate mt-5 rounded-xl bg-surface ring-1 ring-stone-950/5">
+    <div className="relative isolate rounded-xl bg-surface ring-1 ring-stone-950/5">
       <div aria-hidden="true" className="paper-grain pointer-events-none absolute inset-0 -z-10 rounded-xl opacity-[0.04]" />
       <div aria-hidden="true" className="dot-field-sm pointer-events-none absolute inset-y-0 right-0 -z-10 w-1/2 rounded-r-xl text-stone-200 [mask-image:linear-gradient(to_left,black,transparent)]" />
-      <div className="flex items-start gap-4 p-3.5 md:gap-8 md:p-6">
-        <Cover session={session} book={book} className="w-24 sm:w-32 md:w-40" />
+      <div className="flex items-start gap-4 p-3.5 md:gap-6 md:p-5">
+        <Cover session={session} book={book} className="w-24" />
         <div className="flex min-w-0 flex-1 flex-col self-stretch">
-          <p className="text-xs font-medium text-brand-600">{book.history_only ? 'Reading history' : book.status === 'paused' ? 'Paused' : 'Continue reading'}</p>
-          <h2 className="mt-1 line-clamp-2 font-display text-lg/snug font-semibold text-stone-900 md:text-2xl/snug">
+          <h2 className="line-clamp-2 font-display text-lg/snug font-semibold text-stone-900 md:text-xl/snug">
             <a href={`#/book/${book.document}`} className="outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:underline">{book.title || book.filename || 'Untitled book'}</a>
           </h2>
-          <p className="truncate text-sm text-stone-500 md:text-base">{book.author}</p>
+          <p className="truncate text-sm text-stone-500">{book.author}</p>
           <div className="mt-auto pt-3 md:max-w-md">
             <div className="mb-1.5 flex justify-between text-xs tabular-nums text-stone-500">
               <span className="font-semibold text-brand-600">{book.history_only ? 'Historical reading' : pct(book.percentage)}</span>
@@ -53,20 +45,102 @@ function ReadingCard({ session, book, epub, onRead }) {
   )
 }
 
-// Everything you are reading, as a stack like the reading goal's; opens the list.
-function CurrentlyReading({ session, books }) {
+const scrollTimelines = globalThis.CSS?.supports?.('animation-timeline: view()')
+
+// The books you are reading: one in the middle, the others tucked behind it on both sides.
+// findEpub: finds a book's copy on this phone, once the files are listed.
+function ReadingCarousel({ session, books, findEpub, onRead }) {
+  const list = useRef(null)
+  const [middle, setMiddle] = useState(books[0].document)
+  const [inside, setInside] = useState(false) // the keyboard focus is in the list
+  // The last read starts in the middle, so the older half goes to its left.
+  const left = Math.floor((books.length - 1) / 2)
+  const order = [...books.slice(books.length - left), ...books.slice(0, books.length - left)]
+  const ids = order.map((b) => b.document).join()
+
+  // Books are one item width apart. Their tilt follows the scroll in CSS (.carousel-item); a
+  // browser without scroll timelines only gets their size and order, set here.
+  const place = () => {
+    // No width while the page is hidden.
+    const at = list.current.scrollLeft / (list.current.children[0].offsetWidth || 1)
+    if (!scrollTimelines) [...list.current.children].forEach((item, i) => {
+      const away = Math.min(2, Math.abs(i - at))
+      item.firstElementChild.style.transform = `scale(${1 - 0.18 * away})`
+      item.style.zIndex = Math.round(100 - 5 * Math.abs(i - at))
+    })
+    setMiddle(order[Math.max(0, Math.min(order.length - 1, Math.round(at)))].document)
+  }
+  useLayoutEffect(() => {
+    list.current.scrollLeft = left * list.current.children[0].offsetWidth
+    place()
+  }, [ids])
+
+  // Not drawn again when only the middle book changes.
+  const covers = useMemo(() => order.map((b) => <Cover session={session} book={b} moves className="w-full" />), [books, session])
+  const book = books.find((b) => b.document === middle) ?? books[0]
+  const epub = !book.history_only && findEpub?.(book)
+  const at = order.indexOf(book)
+  const show = (i) => list.current?.children[i]?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  // From the focused cover, not the middle, so a held key keeps moving while it scrolls.
+  const onKeyDown = (e) => {
+    const from = [...list.current.children].indexOf(e.target.closest('li'))
+    const to = { ArrowLeft: from - 1, ArrowRight: from + 1, Home: 0, End: order.length - 1 }[e.key]
+    if (to === undefined || e.altKey || e.ctrlKey || e.metaKey) return
+    e.preventDefault()
+    show(to)
+    list.current.children[to]?.querySelector('a').focus({ preventScroll: true })
+  }
+  // A mouse brings a cover to the front first; a finger, which can swipe, opens any book.
+  const onClick = (e, i) => {
+    if (i === at || e.metaKey || e.ctrlKey || e.shiftKey || !matchMedia('(hover: hover) and (pointer: fine)').matches) return
+    e.preventDefault()
+    show(i)
+  }
+  // The cover that Tab or a screen reader moves to comes to the middle. A mouse press waits for its click.
+  // A frame later: Safari stops a scroll that starts during the focus event.
+  const onFocus = (e, i) => {
+    const link = e.currentTarget
+    requestAnimationFrame(() => {
+      if (document.activeElement === link && (!matchMedia('(hover: hover) and (pointer: fine)').matches || link.matches(':focus-visible'))) show(i)
+    })
+  }
+  // aria-disabled, so the keyboard focus stays on the button at either end.
+  const arrow = (step, label, Icon) => books.length > 1 && (
+    <button type="button" aria-label={label} aria-disabled={!order[at + step]} onClick={() => show(at + step)} className={`${arrowButton} pointer-events-auto hidden! aria-disabled:opacity-30 md:grid!`}>
+      <Icon className="size-5" />
+    </button>
+  )
   return (
-    <a href="#/library/reading" className="mt-5 block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-brand-500/60">
-      <Card className="flex items-center gap-4 p-4 active:bg-stone-100">
-        {/* The first book is the large card above. */}
-        <CoverStack session={session} books={books.slice(1, 4)} />
-        <span className="min-w-0 flex-1">
-          <span className="block text-xs text-stone-500">Currently reading</span>
-          <span className="mt-0.5 block text-xl font-semibold text-stone-900 md:text-2xl">{books.length} total books</span>
-        </span>
-        <ChevronRight className="size-4 text-stone-400" />
-      </Card>
-    </a>
+    <div className={`carousel -mx-4 grid grid-cols-1 md:-mx-8 lg:-mx-12 ${books.some((b) => findEpub?.(b)) ? 'grid-rows-[calc(var(--cover)*1.5+2.25rem)_auto_3rem]' : 'grid-rows-[calc(var(--cover)*1.5+2.25rem)_auto]'}`}>
+      <ul ref={list} onScroll={place} onKeyDown={onKeyDown} onFocus={() => setInside(true)} onBlur={(e) => setInside(e.currentTarget.contains(e.relatedTarget))} className="isolate col-start-1 row-span-full row-start-1 flex snap-x snap-mandatory overflow-x-auto pt-4 [scrollbar-width:none] before:w-[calc(50%-var(--step)/2)] before:shrink-0 after:w-[calc(50%-var(--step)/2)] after:shrink-0">
+        {order.map((b, i) => (
+          <li key={b.document} className="carousel-item relative w-(--step) shrink-0 snap-center">
+            {/* Tab enters the list at the middle cover, then goes through the others. */}
+            <a href={`#/book/${b.document}`} tabIndex={inside || i === at ? 0 : -1} onClick={(e) => onClick(e, i)} onFocus={(e) => onFocus(e, i)} aria-label={`${b.title || b.filename || 'Untitled book'}${b.author ? ` by ${b.author}` : ''}, ${b.history_only ? 'historical reading' : `${pct(b.percentage)} read`}`} className="mx-[calc((var(--step)-var(--cover))/2)] block rounded-md bg-stone-100 shadow-lg ring-offset-stone-50 outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2">
+              {covers[i]}
+            </a>
+            {/* In the list, so a screen reader gets it right after its book. */}
+            {i === at && epub && <div className="absolute bottom-0 left-1/2 flex -translate-x-1/2"><ReadBook session={session} file={epub} onRead={onRead} /></div>}
+          </li>
+        ))}
+      </ul>
+      {/* Lies over the list, between the covers and Read; a swipe goes through to the list. */}
+      <div className="pointer-events-none z-1 col-start-1 row-start-2">
+        <div className="flex items-center justify-center gap-3 px-4">
+          {arrow(-1, 'Previous book', ChevronLeft)}
+          {/* The cover's label says all of this. */}
+          <div aria-hidden="true" className="min-w-0 text-center md:w-72">
+            <p className="truncate font-display text-base/snug font-semibold text-stone-900 md:text-lg/snug">{book.title || book.filename || 'Untitled book'}</p>
+            <p className="truncate text-sm text-stone-500">{book.author || '\u00a0'}</p>
+          </div>
+          {arrow(1, 'Next book', ChevronRight)}
+        </div>
+        {/* The bar is as wide as the cover. */}
+        <div aria-hidden="true" className="mx-auto mt-3 w-32 text-center text-xs text-stone-500 tabular-nums md:w-44">
+          {book.history_only ? 'Historical reading' : <><ProgressBar value={book.percentage} className="mb-1.5" />{pct(book.percentage)} read</>}
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -141,8 +215,7 @@ function RowRating({ session, book, onChange }) {
   )
 }
 
-// here: on the Reading list, true / false once the files on this phone are known.
-function Row({ session, book, here, onChange }) {
+function Row({ session, book, onChange }) {
   const rate = book.status === 'finished' || book.status === 'dnf'
   return (
     // The link covers the whole row; the stars sit above it so they stay tappable.
@@ -157,7 +230,6 @@ function Row({ session, book, here, onChange }) {
           <span className="w-9 text-right font-mono text-[0.7rem] text-stone-500">{pct(book.percentage)}</span>
         </div>}
       </div>
-      {here !== undefined && <Where here={here} />}
       {rate && <RowRating session={session} book={book} onChange={onChange} />}
     </div>
   )
@@ -277,17 +349,21 @@ export default function Library({ session, books, summary, activity, tab, onChan
     return () => { live = false; window.removeEventListener('crosspoint-downloads-changed', list) }
   }, [tab, bookIds, reading])
 
-  const rows = shown.length > 0 && (
-    <div className="mt-4 divide-y divide-stone-200 md:mt-8 md:grid md:grid-cols-4 md:gap-x-6 md:gap-y-8 md:divide-y-0 lg:grid-cols-5 xl:grid-cols-6">
-      {shown.map((b) => <Row key={b.document} session={session} book={b} here={!q && tab === 'reading' && findEpub ? !!findEpub(b, books) : undefined} onChange={onChange} />)}
+  const rows = shown.length > 0 && (!q && tab === 'reading' ? (
+    <div className="mt-4 grid gap-3 md:mt-8 md:gap-4">
+      {shown.map((b) => <ReadingCard key={b.document} session={session} book={b} epub={findEpub?.(b, books)} onRead={setReading} />)}
     </div>
-  )
+  ) : (
+    <div className="mt-4 divide-y divide-stone-200 md:mt-8 md:grid md:grid-cols-4 md:gap-x-6 md:gap-y-8 md:divide-y-0 lg:grid-cols-5 xl:grid-cols-6">
+      {shown.map((b) => <Row key={b.document} session={session} book={b} onChange={onChange} />)}
+    </div>
+  ))
 
   return (
     <div className="px-4 pt-4 pb-4 md:px-8 md:pt-6 lg:px-12">
       {reading && <ReaderSheet session={session} file={reading} onClose={() => setReading(null)} />}
       {shelf && !searching && <BackBar {...(tab === 'reading' ? { back: '#/', label: 'Library' } : { back: '#/stats', label: 'Stats' })} />}
-      <h1 className={h1}>{shelf && !searching ? shelf.label : 'Library'}</h1>
+      <h1 className={h1}>{!shelf || searching ? 'Library' : tab === 'reading' ? 'Currently Reading' : shelf.label}</h1>
       <SearchToggle open={searching} onToggle={toggleSearch} className={shelf ? 'right-3' : 'right-14'} />
       {searching && <SearchField value={query} onChange={setQuery} label="Search books" placeholder="Search title or author" />}
       {q ? (
@@ -312,9 +388,17 @@ export default function Library({ session, books, summary, activity, tab, onChan
             </a>
           )}
           {shown.length > 0 ? (
-            <ReadingCard session={session} book={shown[0]} epub={findEpub?.(shown[0], books)} onRead={setReading} />
+            <section className="mt-5">
+              <h2 className={h2}>
+                {/* Its parts are hidden, so a screen reader stops here once. */}
+                <a href="#/library/reading" aria-label={`Currently Reading, ${shown.length}`} className="flex min-h-11 items-center gap-1">
+                  <span aria-hidden="true" className="flex-1">Currently Reading</span>
+                  <span aria-hidden="true" className="font-sans text-sm font-normal text-stone-500 tabular-nums">{shown.length}</span><ChevronRight aria-hidden="true" className="size-4 text-stone-400" />
+                </a>
+              </h2>
+              <ReadingCarousel session={session} books={shown} findEpub={findEpub && ((b) => findEpub(b, books))} onRead={setReading} />
+            </section>
           ) : <div className="mt-5"><LibraryEmpty tab="reading" hasBooks={books.length > 0} /></div>}
-          {shown.length > 1 && <CurrentlyReading session={session} books={shown} />}
           {(hasReadingTime(summary) || activity) && <Week summary={summary} activity={activity} />}
           {isApp && <PhoneBooks session={session} books={books} onRead={setReading} />}
         </>

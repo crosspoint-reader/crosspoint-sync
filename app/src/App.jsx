@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link'
 import { widgetRoute } from './widgetLinks.js'
@@ -282,8 +283,13 @@ function useHash() {
       const left = e?.oldURL ? new URL(e.oldURL).hash : ''
       if (!isBook(location.hash)) from.current = location.hash || '#/'
       else if (!isBook(left)) from.current = left || '#/'
-      setHash(location.hash)
-      window.scrollTo(0, 0)
+      const show = () => {
+        setHash(location.hash)
+        window.scrollTo(0, 0)
+      }
+      // From the Library, the cover grows into the book's page.
+      if (['', '#/'].includes(left) && isBook(location.hash) && document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(() => flushSync(show))
+      else show()
     }
     addEventListener('hashchange', on)
     return () => removeEventListener('hashchange', on)

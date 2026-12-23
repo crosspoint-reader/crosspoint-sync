@@ -4,7 +4,7 @@ import { api, cached } from './api.js'
 import { Card, Cover, useLoad } from './ui.jsx'
 
 // The newest book in front, the ones before it behind it on the right, all standing on one line.
-export function CoverStack({ session, books }) {
+function CoverStack({ session, books }) {
   return (
     <div aria-hidden className="flex shrink-0 items-end">
       {books.map((b, i) => (

@@ -302,7 +302,8 @@ function useNear() {
 }
 
 // Server-resolved cover (cached server-side). Falls back to an e-ink "title page".
-export function Cover({ session, book, small = false, tiny = false, className = '' }) {
+// moves: from the Library to the book's page this cover moves between its two places (see useHash).
+export function Cover({ session, book, small = false, tiny = false, moves = false, className = '' }) {
   // Follows the book prop: one Cover can be handed another book (the library's
   // first paint is the offline copy) or a corrected cover_url.
   const [looked, setLooked] = useState(null) // { document, url } from a cover lookup
@@ -326,11 +327,12 @@ export function Cover({ session, book, small = false, tiny = false, className = 
   }, [near, url])
 
   const frame = `relative aspect-[2/3] shrink-0 overflow-hidden rounded-md shadow-sm ring-1 ring-stone-950/10 ${className}`
+  const style = moves ? { viewTransitionName: `cover-${book.document}` } : undefined
   if (url && url !== broken) {
-    return <img ref={ref} src={url} alt="" loading="lazy" onError={() => setBroken(url)} className={`${frame} object-cover`} />
+    return <img ref={ref} style={style} src={url} alt="" loading="lazy" onError={() => setBroken(url)} className={`${frame} object-cover`} />
   }
   return (
-    <div ref={ref} className={`${frame} flex flex-col justify-between bg-cover ${tiny ? 'p-1' : small ? 'p-1 md:p-2.5' : 'p-2.5'}`}>
+    <div ref={ref} style={style} className={`${frame} flex flex-col justify-between bg-cover ${tiny ? 'p-1' : small ? 'p-1 md:p-2.5' : 'p-2.5'}`}>
       <div className="paper-grain absolute inset-0 opacity-[0.06]" />
       <p className={`relative line-clamp-5 font-serif font-semibold break-words hyphens-auto text-stone-800 ${tiny ? 'text-[0.45rem]/tight' : small ? 'text-[0.45rem]/tight md:text-sm/tight' : 'text-sm/tight'}`}>
         {book.title || book.filename || 'Untitled'}

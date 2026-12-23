@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 vi.mock('./api.js', () => ({ isApp: true, api: { cover: vi.fn(() => new Promise(() => {})), setRating: vi.fn(), opdsSources: vi.fn() } }))
 vi.mock('./catalogs.js', async (original) => ({ ...await original(), downloads: vi.fn(), keepBook: vi.fn() }))
@@ -23,32 +23,65 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
-it('shows the book read last as the large card, and a stack that opens every reading book', async () => {
+it('shows every reading book in the carousel, the one read last in the middle, and lists them on their own page', async () => {
   const session = {}
   const books = [{ ...here, timestamp: 100 }, { ...away, timestamp: 200 }]
   const view = render(<Library session={session} books={books} activity={{ books: [] }} />)
-  expect(screen.getByRole('heading', { level: 2, name: 'Kokoro' })).toBeTruthy()
-  expect(screen.queryByRole('link', { name: 'Middlemarch' })).toBeNull()
-  expect(screen.getByRole('link', { name: /Currently reading.*2 total books/ }).getAttribute('href')).toBe('#/library/reading')
+  expect(screen.getByRole('link', { name: 'Kokoro by Natsume Soseki, 30% read' }).getAttribute('href')).toBe('#/book/away')
+  expect(screen.getByRole('link', { name: 'Middlemarch by George Eliot, 60% read' }).getAttribute('href')).toBe('#/book/here')
+  expect(screen.getByText('30% read')).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Currently Reading, 2' }).getAttribute('href')).toBe('#/library/reading')
   await act(async () => {})
   const listed = downloads.mock.calls.length
   // A saved position replaces a book object; the EPUBs on this phone are not listed again.
   view.rerender(<Library session={session} books={[books[0], { ...books[1], percentage: 0.7 }]} activity={{ books: [] }} />)
-  await screen.findByText('70%')
+  await screen.findByText('70% read')
   expect(downloads).toHaveBeenCalledTimes(listed)
   view.unmount()
 
   render(<Library session={session} books={books} activity={{ books: [] }} tab="reading" />)
   expect(screen.getByRole('link', { name: 'Library' }).getAttribute('href')).toBe('#/')
-  const row = (name) => within(screen.getByRole('link', { name }).parentElement.parentElement)
-  await screen.findByRole('img', { name: 'On this phone' })
-  expect(row('Middlemarch').getByRole('img', { name: 'On this phone' })).toBeTruthy()
-  expect(row('Kokoro').getByRole('img', { name: 'Synced stats only' })).toBeTruthy()
+  expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Kokoro', 'Middlemarch'])
+  await act(async () => {})
 })
 
-it('leaves the stack out with only one book in progress', () => {
+it('moves through the carousel with the keyboard, starting at the middle cover', async () => {
+  Element.prototype.scrollIntoView = vi.fn()
+  render(<Library session={{}} books={[{ ...here, timestamp: 100 }, { ...away, timestamp: 200 }]} activity={{ books: [] }} />)
+  const first = screen.getByRole('link', { name: /^Kokoro by/ })
+  const second = screen.getByRole('link', { name: /^Middlemarch by/ })
+  // Tab lands on the middle cover; from there every cover is a stop.
+  expect([first.tabIndex, second.tabIndex]).toEqual([0, -1])
+  act(() => first.focus())
+  expect([first.tabIndex, second.tabIndex]).toEqual([0, 0])
+  fireEvent.keyDown(first, { key: 'ArrowRight' })
+  expect(document.activeElement).toBe(second)
+  fireEvent.keyDown(second, { key: 'Home' })
+  expect(document.activeElement).toBe(first)
+  act(() => first.blur())
+  expect([first.tabIndex, second.tabIndex].sort()).toEqual([-1, 0])
+  await act(async () => {})
+})
+
+it('leaves the arrows out with only one book in progress', () => {
   render(<Library session={{}} books={[here]} activity={{ books: [] }} />)
-  expect(screen.queryByText('Currently reading')).toBeNull()
+  expect(screen.getByRole('link', { name: /^Middlemarch by/ })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /^Next book/ })).toBeNull()
+})
+
+it('gives a screen reader every cover in turn, with Read right after the middle one', async () => {
+  Element.prototype.scrollIntoView = vi.fn()
+  render(<Library session={{}} books={[{ ...here, timestamp: 200 }, { ...away, timestamp: 100 }]} activity={{ books: [] }} />)
+  await screen.findByRole('button', { name: 'Read Middlemarch.epub' })
+  const list = within(screen.getByRole('link', { name: /^Middlemarch by/ }).closest('ul'))
+  expect([...list.getAllByRole('listitem')].map((li) => [...li.querySelectorAll('a, button')].map((el) => el.getAttribute('aria-label')))).toEqual([
+    ['Middlemarch by George Eliot, 60% read', 'Read Middlemarch.epub'],
+    ['Kokoro by Natsume Soseki, 30% read'],
+  ])
+  // Moving to a cover brings it to the middle.
+  const next = list.getByRole('link', { name: /^Kokoro by/ })
+  next.focus()
+  await waitFor(() => expect(Element.prototype.scrollIntoView.mock.contexts).toEqual([next.closest('li')]))
 })
 
 it('lists the files on this phone and the remote catalogs under the reading shelf', async () => {
@@ -65,14 +98,14 @@ it('lists the files on this phone and the remote catalogs under the reading shel
   expect(await screen.findByRole('dialog', { name: 'EPUB reader' })).toBeTruthy()
 })
 
-it('offers Read on the card once a book opened from Files is kept for it', async () => {
+it('offers Read in the carousel once a book opened from Files is kept for it', async () => {
   downloads.mockResolvedValue([])
   render(<Library session={{}} books={[here]} activity={{ books: [] }} />)
   await act(async () => {})
-  expect(screen.queryByText('On this phone')).toBe(null)
+  expect(screen.queryByRole('button', { name: 'Read Middlemarch.epub' })).toBe(null)
   downloads.mockResolvedValue([{ name: 'Middlemarch.epub', meta: { title: 'Middlemarch', author: 'George Eliot' } }])
   act(() => { window.dispatchEvent(new Event('crosspoint-downloads-changed')) })
-  expect(await screen.findByText('On this phone')).toBeTruthy()
+  expect(await screen.findByRole('button', { name: 'Read Middlemarch.epub' })).toBeTruthy()
 })
 
 it('drops a queued file from the list once it is sent', async () => {
@@ -117,7 +150,7 @@ it('opens each copy itself when a book has more than one on this phone', async (
 
 it('shows the author and when a book was last read, on Reading and Paused', () => {
   const book = { ...here, author: 'George Eliot', cover_url: 'cover.jpg', timestamp: Math.floor(Date.now() / 1000) - 3 * 3600 }
-  const view = render(<Library session={{}} books={[book]} activity={{ books: [] }} />)
+  const view = render(<Library session={{}} books={[book]} activity={{ books: [] }} tab="reading" />)
   expect(screen.getByText('George Eliot')).toBeTruthy()
   expect(screen.getByText(/3h ago/)).toBeTruthy()
   view.unmount()
