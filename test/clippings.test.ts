@@ -27,6 +27,25 @@ const CLIP = {
 };
 
 describe('v1 clippings sync', () => {
+  it('keeps KOReader reading order through upload and both clipping reads', async () => {
+    const { app } = makeTestApp();
+    const { headers } = await registerUser(app);
+    const clip = { id: 'ko-first', spine: 0, text: 'First passage', source_order: 1 };
+    const upload = await app.request(`/api/v1/clippings/${DOC}`, {
+      method: 'PUT', headers, body: JSON.stringify({ items: [clip] }),
+    });
+    expect(upload.status).toBe(200);
+    const all = await (await app.request('/api/v1/clippings', { headers })).json();
+    const book = await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json();
+    expect(all.items[0].source_order).toBe(1);
+    expect(book.items[0].source_order).toBe(1);
+    await app.request(`/api/v1/clippings/${DOC}`, {
+      method: 'PUT', headers, body: JSON.stringify({ items: [{ id: clip.id, spine: 0, text: clip.text }] }),
+    });
+    const retried = await (await app.request(`/api/v1/clippings/${DOC}`, { headers })).json();
+    expect(retried.items[0].source_order).toBe(1);
+  });
+
   it('includes page and word positions in the all-book clipping response', async () => {
     const { app } = makeTestApp();
     const { headers } = await registerUser(app);

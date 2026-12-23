@@ -419,6 +419,17 @@ it('shows a book’s clippings in reading order after they were created out of o
   expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Chapter 1', 'Chapter 3', 'Chapter 4'])
 })
 
+it('shows KOReader clippings in saved reading order when they share placeholder coordinates', async () => {
+  api.allClippings.mockResolvedValue([
+    { id: 'three', document: 'book', text: 'Chapter 3', spine: 0, start_page: 0, start_word: 0, source_order: 3, created_at: 30 },
+    { id: 'one', document: 'book', text: 'Chapter 1', spine: 0, start_page: 0, start_word: 0, source_order: 1, created_at: 20 },
+    { id: 'four', document: 'book', text: 'Chapter 4', spine: 0, start_page: 0, start_word: 0, source_order: 4, created_at: 10 },
+  ])
+  render(<Clippings session={session} books={books} />)
+  const section = (await screen.findByRole('heading', { name: 'Test book' })).closest('section')
+  expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Chapter 1', 'Chapter 3', 'Chapter 4'])
+})
+
 it('keeps reading order in search results and filtered Markdown', async () => {
   const copy = vi.fn().mockResolvedValue()
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: copy } })
