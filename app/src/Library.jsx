@@ -465,7 +465,7 @@ export default function Library({ session, books, summary, activity, tab, onChan
   ))
 
   return (
-    <div className="px-4 pt-4 pb-4 md:px-8 md:pt-6 lg:px-12">
+    <div className={`${shelf && !searching ? 'shelf-page ' : ''}px-4 pt-4 pb-4 md:px-8 md:pt-6 lg:px-12`}>
       {reading && <ReaderSheet session={session} file={reading} onClose={() => setReading(null)} />}
       {shelf && !searching && <BackBar back="#/" label="Library" />}
       <h1 className={h1}>{!shelf || searching ? 'Library' : tab === 'reading' ? 'Currently Reading' : shelf.label}</h1>
