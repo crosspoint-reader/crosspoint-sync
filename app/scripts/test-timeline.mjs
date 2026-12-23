@@ -54,7 +54,7 @@ try {
     const errors = []
     page.on('pageerror', e => errors.push(e.message))
     await page.goto(`${base}/app/#/stats/timeline`)
-    await expect(page.getByRole('heading', { name: 'How you read' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Timeline' })).toBeVisible()
     const card = (name) => page.locator(`ol a[href="#/book/${fixtures.find(f => f.name === name).document}"]`).filter({ hasText: `[TIMELINE TEST] ${name}` })
     const first = card('First day')
     await expect(first).toContainText('Started reading')

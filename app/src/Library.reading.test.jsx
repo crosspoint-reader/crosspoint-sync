@@ -2,13 +2,14 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 
-vi.mock('./api.js', () => ({ isApp: true, api: { cover: vi.fn(() => new Promise(() => {})), setRating: vi.fn() } }))
+vi.mock('./api.js', () => ({ isApp: true, api: { cover: vi.fn(() => new Promise(() => {})), setRating: vi.fn(), opdsSources: vi.fn() } }))
 vi.mock('./catalogs.js', async (original) => ({ ...await original(), downloads: vi.fn(), keepBook: vi.fn() }))
 vi.mock('./importQueue.js', async (original) => ({ ...await original(), listImports: vi.fn() }))
-vi.mock('./epub/Reader.jsx', () => ({ default: ({ file }) => <div role="dialog" aria-label="EPUB reader">Reading {file.name}</div> }))
+vi.mock('./epub/Reader.jsx', () => ({ default: ({ file }) => <div role="dialog" aria-label="EPUB reader">Reading {file.name} as {file.document}</div> }))
 vi.hoisted(() => {
   window.matchMedia = vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
 })
+import { api } from './api.js'
 import { downloads } from './catalogs.js'
 import { listImports } from './importQueue.js'
 import Library from './Library.jsx'
@@ -58,6 +59,7 @@ it('lists the files on this phone and the remote catalogs under the reading shel
   expect(within(loose.parentElement).getByRole('link', { name: /Middlemarch/ }).getAttribute('href')).toBe('#/book/here')
   expect(within(loose.parentElement).queryByText('Kokoro')).toBeNull()
   expect(screen.getByRole('link', { name: 'Project Gutenberg' })).toBeTruthy()
+  expect(api.opdsSources).not.toHaveBeenCalled()
   expect(screen.getByRole('link', { name: 'Add or edit catalogs' }).getAttribute('href')).toBe('#/browse/manage')
   fireEvent.click(loose)
   expect(await screen.findByRole('dialog', { name: 'EPUB reader' })).toBeTruthy()
@@ -71,6 +73,16 @@ it('offers Read on the card once a book opened from Files is kept for it', async
   downloads.mockResolvedValue([{ name: 'Middlemarch.epub', meta: { title: 'Middlemarch', author: 'George Eliot' } }])
   act(() => { window.dispatchEvent(new Event('crosspoint-downloads-changed')) })
   expect(await screen.findByText('On this phone')).toBeTruthy()
+})
+
+it('drops a queued file from the list once it is sent', async () => {
+  downloads.mockResolvedValue([])
+  listImports.mockResolvedValue([{ id: 'q', name: 'Loose.epub', size: 1 }])
+  render(<Library session={{}} books={[here]} activity={{ books: [] }} />)
+  await screen.findByRole('button', { name: 'Read Loose' })
+  listImports.mockResolvedValue([])
+  await act(async () => { window.dispatchEvent(new Event('crosspoint-imports-changed')) })
+  expect(screen.queryByRole('button', { name: 'Read Loose' })).toBeNull()
 })
 
 it('keeps the EPUB reader and opener when the synced books change', async () => {
@@ -97,7 +109,10 @@ it('opens each copy itself when a book has more than one on this phone', async (
   const meta = { title: 'Middlemarch', author: 'George Eliot' }
   downloads.mockResolvedValue([{ name: 'a.epub', meta }, { name: 'b.epub', meta }])
   render(<Library session={{}} books={[here]} activity={{ books: [] }} />)
-  expect(await screen.findAllByRole('button', { name: 'Read Middlemarch' })).toHaveLength(2)
+  const copies = await screen.findAllByRole('button', { name: 'Read Middlemarch' })
+  expect(copies).toHaveLength(2)
+  fireEvent.click(copies[1])
+  expect(await screen.findByText(/^Reading .* as here$/)).toBeTruthy()
 })
 
 it('shows the author and when a book was last read, on Reading and Paused', () => {

@@ -1189,7 +1189,7 @@ export default function Book({ session, book, books, activity, back = { href: '#
       <div className="relative -mx-4 -mt-6 px-4 pt-6 pb-6 md:mx-0 md:mt-0 md:px-6 md:pt-4">
         <div aria-hidden="true" data-theme="dark" className="absolute inset-x-0 -top-[max(env(safe-area-inset-top),var(--native-inset-top,0px))] bottom-0 overflow-hidden bg-stone-100 md:top-0 md:rounded-xl">
           <div className="absolute -inset-1/4 blur-2xl saturate-125"><Cover session={session} book={book} className="size-full" /></div>
-          <div className="absolute inset-0 bg-black/45" />
+          <div className="absolute inset-0 bg-black/65" />
         </div>
         <div className="relative flex h-11 items-center">
           <a href={back.href} aria-label={`Back to ${back.label}`} className="native-hide grid size-11 place-items-center rounded-full bg-surface text-brand-600">

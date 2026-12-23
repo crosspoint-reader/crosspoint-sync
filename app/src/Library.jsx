@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { BookOpen, ChevronRight, Cloud, Merge, Plus, Search, Smartphone, Star } from 'lucide-react'
 import { OpenEpub, ReadBook, ReaderSheet, catalogSearchHref, epubFiles, epubTitle, libraryBook, libraryMatchKey, localEpubs } from './ReadBook.jsx'
 import { isApp } from './api.js'
-import { loadCatalogs, pullCatalogs } from './catalogs.js'
+import { loadCatalogs } from './catalogs.js'
 import { useShowCrossPaper } from './CrossPaper.jsx'
 import { StarRating, firstDuplicate, norm } from './Book.jsx'
 import { SHADES } from './WeekGrid.jsx'
@@ -180,17 +180,17 @@ function sortForTab(list, tab, activity) {
 function PhoneBooks({ session, books, onRead }) {
   const paper = useShowCrossPaper()
   const [files, setFiles] = useState(null)
-  const [catalogs, setCatalogs] = useState(loadCatalogs)
+  // Only this phone's copy: syncing it here could race an edit in Catalogs, or add it to another account.
+  const [catalogs] = useState(loadCatalogs)
   useEffect(() => {
     let live = true
     const list = () => epubFiles().then((found) => live && setFiles(found))
     list()
     // A book opened from Files is kept while this page stays mounted.
-    window.addEventListener('crosspoint-downloads-changed', list)
-    // The account's catalogs, as in Browse.
-    pullCatalogs(session).then((pulled) => live && pulled && setCatalogs(pulled), () => {})
-    return () => { live = false; window.removeEventListener('crosspoint-downloads-changed', list) }
-  }, [session])
+    const events = ['crosspoint-downloads-changed', 'crosspoint-imports-changed']
+    events.forEach((e) => window.addEventListener(e, list))
+    return () => { live = false; events.forEach((e) => window.removeEventListener(e, list)) }
+  }, [])
   return (
     <>
       <div className="mt-7 flex items-baseline justify-between gap-3">
@@ -215,7 +215,7 @@ function PhoneBooks({ session, books, onRead }) {
             // A book your account knows has a page of its own; any other file opens in the reader.
             return only
               ? <a key={file.id ?? file.name} href={`#/book/${book.document}`} className={row}>{inside}</a>
-              : <button key={file.id ?? file.name} type="button" aria-label={`Read ${cover.title}`} onClick={() => onRead(file)} className={row}>{inside}</button>
+              : <button key={file.id ?? file.name} type="button" aria-label={`Read ${cover.title}`} onClick={() => onRead(book ? { ...file, document: book.document } : file)} className={row}>{inside}</button>
           })}
         </Card>
       )}
