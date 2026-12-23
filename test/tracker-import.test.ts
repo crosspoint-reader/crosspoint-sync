@@ -79,6 +79,17 @@ describe('tracker CSV formats', () => {
     expect(t.warnings).toEqual([expect.stringContaining('CSV row 6: skipped reading period sometime in 2024')]);
   });
 
+  it('skips books on custom Goodreads shelves without losing the others', () => {
+    const t = readTrackerCsv(Buffer.from(fixtureFile('goodreads').toString().trimEnd() +
+      '\n105,Set Aside,Example Author,,,0,300,,2020/01/01,on-hold,\n106,Also Set Aside,Example Author,,,0,300,,2020/01/01,on-hold,\n'));
+    expect(t.books.map(b => b.source_id)).toEqual(['goodreads.101', 'goodreads.102', 'goodreads.103']);
+    expect(t.skipped).toBe(3);
+    expect(t.warnings).toEqual([
+      'Books on the on-hold shelf skipped: CrossPoint has no matching reading status.',
+      expect.stringContaining('1 to-read books skipped'),
+    ]);
+  });
+
   it.each(['"unterminated', 'a"b,c', '"a"x,b'])('rejects malformed CSV %s', text => {
     expect(() => parseCsv(text)).toThrow();
   });
