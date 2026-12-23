@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12+ splash: the dark icon's mark (icons/splash-mark-dark.svg), as large as the
+<!-- Android 12+ splash: the dark icon's mark (app/src/splash-mark-dark.svg), as large as the
      system's 192dp circle in a 288dp icon allows. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
     android:width="288dp" android:height="288dp"

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import mark from '../src-tauri/icons/splash-mark.svg?raw'
-import markDark from '../src-tauri/icons/splash-mark-dark.svg?raw'
+import mark from './splash-mark.svg?raw'
+import markDark from './splash-mark-dark.svg?raw'
 import { isApp } from './api.js'
 import { android } from './navIcons.js'
 import { useSheet } from './tabbar.js'
