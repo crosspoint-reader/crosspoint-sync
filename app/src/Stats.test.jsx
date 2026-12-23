@@ -534,10 +534,15 @@ it('shows the covers of the three books finished last this year on the goal card
   expect([...card.querySelectorAll('img')].map((i) => i.src)).toEqual(['fourth', 'third', 'second'].map((d) => `https://covers.test/${d}.jpg`))
 })
 
-it('lists the shelves of books you are not reading now, with their counts', () => {
-  const books = [{ document: 'a', title: 'A', status: 'finished' }, { document: 'b', title: 'B', status: 'reading' }]
-  const { getByRole } = render(<Stats session={{}} books={books} activity={{ books: [], days: [] }} />)
-  const shelf = getByRole('link', { name: /^Finished/ })
-  expect([shelf.getAttribute('href'), shelf.textContent]).toEqual(['#/stats/finished', 'Finished1'])
+it('links the paused and unfinished shelves with their counts, and every finished book from the Finished block', () => {
+  const books = [...'abcdef'].map((document) => ({ document, title: `Book ${document}`, status: 'finished' })).concat({ document: 'r', title: 'R', status: 'reading' })
+  const data = { books: books.slice(0, 6).map((b, i) => ({ document: b.document, completed: true, finished_at: 1000 + i })), days: [] }
+  const { getByRole, queryByRole, getAllByRole, rerender } = render(<Stats session={{}} books={books} activity={data} />)
   expect(getByRole('link', { name: /^Paused/ }).textContent).toBe('Paused0')
+  expect(queryByRole('link', { name: /^Finished/ })).toBeNull()
+  expect(getAllByRole('link', { name: /^Book / })).toHaveLength(5)
+  expect(getByRole('link', { name: 'View all (6)' }).getAttribute('href')).toBe('#/stats/finished')
+  // Still reachable while reading activity is unavailable.
+  rerender(<Stats session={{}} books={books} />)
+  expect(getByRole('link', { name: 'View all (6)' })).toBeTruthy()
 })
