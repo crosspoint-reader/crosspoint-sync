@@ -37,7 +37,7 @@
       "icons/icon.ico"
     ],
     "android": {
-      "versionCode": 1038
+      "versionCode": 1039
     },
     "iOS": {
       "minimumSystemVersion": "16.0",
