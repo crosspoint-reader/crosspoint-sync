@@ -89,8 +89,9 @@ it('lists the files on this phone on their own page, and the remote catalogs in 
   render(<Library session={{}} books={[here, away]} activity={{ books: [] }} tab="phone" />)
   // A synced book opens its page; a file no synced book matches opens in the reader.
   const loose = await screen.findByRole('button', { name: 'Read Loose' })
-  expect(within(loose.parentElement).getByRole('link', { name: /Middlemarch/ }).getAttribute('href')).toBe('#/book/here')
-  expect(within(loose.parentElement).queryByText('Kokoro')).toBeNull()
+  expect(screen.getByRole('link', { name: 'Middlemarch' }).getAttribute('href')).toBe('#/book/here')
+  expect(screen.getByText('60%')).toBeTruthy()
+  expect(screen.queryByText('Kokoro')).toBeNull()
   fireEvent.click(loose)
   expect(await screen.findByRole('dialog', { name: 'EPUB reader' })).toBeTruthy()
   cleanup()
@@ -185,14 +186,12 @@ it('a search also offers the remote catalogs', () => {
   expect(screen.getByRole('link', { name: /Search remote catalogs/ }).getAttribute('href')).toBe('#/browse/search/Emma')
 })
 
-it('opens each copy itself when a book has more than one on this phone', async () => {
+it('lists every copy of a book on this phone, each opening the book page', async () => {
   const meta = { title: 'Middlemarch', author: 'George Eliot' }
   downloads.mockResolvedValue([{ name: 'a.epub', meta }, { name: 'b.epub', meta }])
   render(<Library session={{}} books={[here]} activity={{ books: [] }} tab="phone" />)
-  const copies = await screen.findAllByRole('button', { name: 'Read Middlemarch' })
-  expect(copies).toHaveLength(2)
-  fireEvent.click(copies[1])
-  expect(await screen.findByText(/^Reading .* as here$/)).toBeTruthy()
+  const copies = await screen.findAllByRole('link', { name: 'Middlemarch' })
+  expect(copies.map((a) => a.getAttribute('href'))).toEqual(['#/book/here', '#/book/here'])
 })
 
 it('shows the author and when a book was last read, on Reading and Paused', () => {

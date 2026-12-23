@@ -239,17 +239,25 @@ function RowRating({ session, book, onChange }) {
   )
 }
 
-function Row({ session, book, onChange }) {
+// The books of a shelf: cards on a phone, covers side by side on a wider screen.
+const shelfGrid = 'mt-4 grid grid-cols-1 gap-3 md:mt-8 md:grid-cols-4 md:gap-x-6 md:gap-y-8 lg:grid-cols-5 xl:grid-cols-6'
+
+// onOpen: for a file your account does not know. It has no page and no progress, so the row opens it.
+function Row({ session, book, onChange, onOpen }) {
   const rate = book.status === 'finished' || book.status === 'dnf'
+  const title = book.title || book.filename || 'Untitled book'
+  const link = 'block truncate md:text-sm text-[0.95rem] font-semibold text-stone-900 outline-none after:absolute after:inset-0 focus-visible:underline'
   return (
     // The link covers the whole row; the stars sit above it so they stay tappable.
-    <div className="group relative flex items-center gap-3 py-3 active:bg-stone-100 md:flex-col md:items-stretch md:gap-2.5 md:py-0 md:active:bg-transparent">
+    <div className="group relative flex items-center gap-3 rounded-xl bg-surface p-3 active:bg-stone-100 md:flex-col md:items-stretch md:gap-2.5 md:rounded-none md:bg-transparent md:p-0 md:active:bg-transparent">
       <Cover session={session} book={book} small className="w-12 transition md:w-full md:group-hover:-translate-y-0.5 md:group-hover:shadow-md" />
       <div className="min-w-0 flex-1">
-        <a href={`#/book/${book.document}`} className="block truncate md:text-sm text-[0.95rem] font-semibold text-stone-900 outline-none after:absolute after:inset-0 focus-visible:underline">{book.title || book.filename || 'Untitled book'}</a>
+        {onOpen
+          ? <button type="button" aria-label={`Read ${title}`} onClick={onOpen} className={`w-full text-left ${link}`}>{title}</button>
+          : <a href={`#/book/${book.document}`} className={link}>{title}</a>}
         <p className="truncate text-xs text-stone-500">{book.author}</p>
         {['reading', 'paused'].includes(book.status) && book.timestamp && <p className="text-xs text-stone-500">{ago(book.timestamp)}</p>}
-        {book.status === 'finished' ? null : book.history_only ? <p className="mt-2 text-xs text-stone-500">Historical reading</p> : <div className="mt-2 flex items-center gap-2">
+        {onOpen || book.status === 'finished' ? null : book.history_only ? <p className="mt-2 text-xs text-stone-500">Historical reading</p> : <div className="mt-2 flex items-center gap-2">
           <ProgressBar value={book.percentage} className="flex-1" />
           <span className="w-9 text-right font-mono text-[0.7rem] text-stone-500">{pct(book.percentage)}</span>
         </div>}
@@ -370,26 +378,13 @@ function PhoneBooks({ session, books, onRead }) {
   return (
     <>
       {files?.length > 0 && (
-        <Card className="mt-3 py-1.5">
+        <div className={shelfGrid}>
           {files.map((file) => {
             const book = libraryBook(books, file)
-            // With several copies, the book's page can't tell which to read: open the file itself.
-            const only = book && files.filter((f) => libraryBook(books, f) === book).length === 1
-            const cover = fileBook(file, book)
-            const row = 'flex w-full items-center gap-3.5 px-5 py-2.5 text-left active:bg-stone-100'
-            const inside = <>
-              <Cover session={session} book={cover} small className="w-10" />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-base text-stone-900">{cover.title}</span>
-                <span className="block truncate text-sm text-stone-500">{cover.author}</span>
-              </span>
-            </>
-            // A book your account knows has a page of its own; any other file opens in the reader.
-            return only
-              ? <a key={file.id ?? file.name} href={`#/book/${book.document}`} className={row}>{inside}</a>
-              : <button key={file.id ?? file.name} type="button" aria-label={`Read ${cover.title}`} onClick={() => onRead(book ? { ...file, document: book.document } : file)} className={row}>{inside}</button>
+            // Without its status a book shows neither stars nor a date, only how far it is.
+            return <Row key={file.id ?? file.name} session={session} book={{ ...fileBook(file, book), status: undefined }} onOpen={book ? undefined : () => onRead(file)} />
           })}
-        </Card>
+        </div>
       )}
       {files?.length === 0 && <p className="mt-2 text-sm/6 text-stone-500">Books you download or open here show up in this list.</p>}
       <OpenEpub session={session} />
@@ -464,7 +459,7 @@ export default function Library({ session, books, summary, activity, tab, onChan
       {shown.map((b) => <ReadingCard key={b.document} session={session} book={b} epub={findEpub?.(b, books)} onRead={setReading} />)}
     </div>
   ) : (
-    <div className="mt-4 divide-y divide-stone-200 md:mt-8 md:grid md:grid-cols-4 md:gap-x-6 md:gap-y-8 md:divide-y-0 lg:grid-cols-5 xl:grid-cols-6">
+    <div className={shelfGrid}>
       {shown.map((b) => <Row key={b.document} session={session} book={b} onChange={onChange} />)}
     </div>
   ))
