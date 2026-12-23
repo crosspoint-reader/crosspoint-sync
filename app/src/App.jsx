@@ -642,6 +642,7 @@ function Home({ session, onSession, onLogout, theme }) {
         }}
       />
     )
+  else if (route === 'library' && id === 'reading') page = <Library key={id} session={session} books={books} activity={activity} tab={id} onChange={reloadBooks} />
   else page = <Library session={session} books={books} summary={summary} activity={activity} onChange={reloadBooks} />
 
   return (

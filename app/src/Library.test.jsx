@@ -32,7 +32,7 @@ describe('Library completion updates', () => {
 
   it('shows every in-progress book, and finished ones only on their own page', () => {
     const { container, getByRole, rerender } = render(
-      <Library session={session} books={[{ ...finished, status: 'reading' }, reading]} />,
+      <Library session={session} books={[{ ...finished, status: 'reading' }, reading]} tab="reading" />,
     )
     expect(getByRole('link', { name: /Finished on CrossInk/ }).getAttribute('href')).toBe('#/book/finished')
     expect(getByRole('link', { name: /Still reading/ }).getAttribute('href')).toBe('#/book/reading')

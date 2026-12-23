@@ -22,19 +22,32 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
-it('shows the book read last as the large card, and the others as covers under it', async () => {
+it('shows the book read last as the large card, and a stack that opens every reading book', async () => {
   const session = {}
   const books = [{ ...here, timestamp: 100 }, { ...away, timestamp: 200 }]
   const view = render(<Library session={session} books={books} activity={{ books: [] }} />)
   expect(screen.getByRole('heading', { level: 2, name: 'Kokoro' })).toBeTruthy()
-  const others = within(screen.getByRole('region', { name: 'Also reading' }))
-  expect(others.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['#/book/here'])
-  expect(await others.findByRole('img', { name: 'On this phone' })).toBeTruthy()
+  expect(screen.queryByRole('link', { name: 'Middlemarch' })).toBeNull()
+  expect(screen.getByRole('link', { name: /Currently reading.*2 total books/ }).getAttribute('href')).toBe('#/library/reading')
+  await act(async () => {})
   const listed = downloads.mock.calls.length
   // A saved position replaces a book object; the EPUBs on this phone are not listed again.
   view.rerender(<Library session={session} books={[books[0], { ...books[1], percentage: 0.7 }]} activity={{ books: [] }} />)
   await screen.findByText('70%')
   expect(downloads).toHaveBeenCalledTimes(listed)
+  view.unmount()
+
+  render(<Library session={session} books={books} activity={{ books: [] }} tab="reading" />)
+  expect(screen.getByRole('link', { name: 'Library' }).getAttribute('href')).toBe('#/')
+  const row = (name) => within(screen.getByRole('link', { name }).parentElement.parentElement)
+  await screen.findByRole('img', { name: 'On this phone' })
+  expect(row('Middlemarch').getByRole('img', { name: 'On this phone' })).toBeTruthy()
+  expect(row('Kokoro').getByRole('img', { name: 'Synced stats only' })).toBeTruthy()
+})
+
+it('leaves the stack out with only one book in progress', () => {
+  render(<Library session={{}} books={[here]} activity={{ books: [] }} />)
+  expect(screen.queryByText('Currently reading')).toBeNull()
 })
 
 it('lists the files on this phone and the remote catalogs under the reading shelf', async () => {

@@ -7,7 +7,8 @@ import { loadCatalogs, pullCatalogs } from './catalogs.js'
 import { useShowCrossPaper } from './CrossPaper.jsx'
 import { StarRating, firstDuplicate, norm } from './Book.jsx'
 import { SHADES } from './WeekGrid.jsx'
-import { BackBar, Card, SHELVES, STATUS, Sheet, Cover, EmptyAction, EmptyState, ProgressBar, SearchField, SearchToggle, ago, duration, pct } from './ui.jsx'
+import { CoverStack } from './ReadingGoals.jsx'
+import { BackBar, Card, STATUS, Sheet, Cover, EmptyAction, EmptyState, ProgressBar, SearchField, SearchToggle, ago, duration, pct } from './ui.jsx'
 
 const h1 = 'pr-24 font-display text-[2.125rem]/11 font-semibold text-title'
 const h2 = 'font-display text-xl font-semibold text-stone-900'
@@ -52,21 +53,19 @@ function ReadingCard({ session, book, epub, onRead }) {
   )
 }
 
-// A book you are also reading, under the large card.
-// here: true / false once the files on this phone are known, else undefined.
-function ShelfBook({ session, book, here }) {
+// Everything you are reading, as a stack like the reading goal's; opens the list.
+function CurrentlyReading({ session, books }) {
   return (
-    <a href={`#/book/${book.document}`} className="block w-28 shrink-0 snap-start rounded-md outline-none focus-visible:ring-2 focus-visible:ring-brand-500/60 md:w-32">
-      <Cover session={session} book={book} className="w-full" />
-      <span className="mt-2 block truncate text-sm font-medium text-stone-900">{book.title || book.filename || 'Untitled book'}</span>
-      <span className="block truncate text-xs text-stone-500">{book.author}</span>
-      <span className="mt-0.5 flex items-center justify-between gap-2 text-xs text-stone-600">
-        <span className="flex flex-wrap gap-x-2 tabular-nums">
-          <span>{book.history_only ? 'Reading history' : pct(book.percentage)}</span>
-          {book.timestamp && <span className="text-stone-500">{ago(book.timestamp)}</span>}
+    <a href="#/library/reading" className="mt-5 block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-brand-500/60">
+      <Card className="flex items-center gap-4 p-4 active:bg-stone-100">
+        {/* The first book is the large card above. */}
+        <CoverStack session={session} books={books.slice(1, 4)} />
+        <span className="min-w-0 flex-1">
+          <span className="block text-xs text-stone-500">Currently reading</span>
+          <span className="mt-0.5 block text-xl font-semibold text-stone-900 md:text-2xl">{books.length} total books</span>
         </span>
-        {here !== undefined && <Where here={here} />}
-      </span>
+        <ChevronRight className="size-4 text-stone-400" />
+      </Card>
     </a>
   )
 }
@@ -142,7 +141,8 @@ function RowRating({ session, book, onChange }) {
   )
 }
 
-function Row({ session, book, onChange }) {
+// here: on the Reading list, true / false once the files on this phone are known.
+function Row({ session, book, here, onChange }) {
   const rate = book.status === 'finished' || book.status === 'dnf'
   return (
     // The link covers the whole row; the stars sit above it so they stay tappable.
@@ -151,12 +151,13 @@ function Row({ session, book, onChange }) {
       <div className="min-w-0 flex-1">
         <a href={`#/book/${book.document}`} className="block truncate md:text-sm text-[0.95rem] font-semibold text-stone-900 outline-none after:absolute after:inset-0 focus-visible:underline">{book.title || book.filename || 'Untitled book'}</a>
         <p className="truncate text-xs text-stone-500">{book.author}</p>
-        {book.status === 'paused' && book.timestamp && <p className="text-xs text-stone-500">{ago(book.timestamp)}</p>}
+        {['reading', 'paused'].includes(book.status) && book.timestamp && <p className="text-xs text-stone-500">{ago(book.timestamp)}</p>}
         {book.status === 'finished' ? null : book.history_only ? <p className="mt-2 text-xs text-stone-500">Historical reading</p> : <div className="mt-2 flex items-center gap-2">
           <ProgressBar value={book.percentage} className="flex-1" />
           <span className="w-9 text-right font-mono text-[0.7rem] text-stone-500">{pct(book.percentage)}</span>
         </div>}
       </div>
+      {here !== undefined && <Where here={here} />}
       {rate && <RowRating session={session} book={book} onChange={onChange} />}
     </div>
   )
@@ -245,7 +246,7 @@ function PhoneBooks({ session, books, onRead }) {
   )
 }
 
-// tab: one of SHELVES, or none for the Library itself.
+// tab: a status, for the page listing its books, or none for the Library itself.
 export default function Library({ session, books, summary, activity, tab, onChange }) {
   const [reading, setReading] = useState(null)
   const [query, setQuery] = useState('')
@@ -255,7 +256,7 @@ export default function Library({ session, books, summary, activity, tab, onChan
     setSearching(!searching)
   }
   const q = norm(query)
-  const shelf = SHELVES.find((s) => s.id === tab)
+  const shelf = STATUS.find((s) => s.id === tab)
   const shown = q
     ? books.filter((b) => [b.title || b.filename, b.author].some((value) => norm(value).includes(q)))
     : sortForTab(books.filter((b) => b.status === (tab || 'reading')), tab || 'reading', activity)
@@ -267,7 +268,7 @@ export default function Library({ session, books, summary, activity, tab, onChan
   const [findEpub, setFindEpub] = useState(null)
   const bookIds = libraryMatchKey(books)
   useEffect(() => {
-    if (!isApp || tab) return
+    if (!isApp || (tab && tab !== 'reading')) return
     let live = true
     const list = () => localEpubs().then((find) => live && setFindEpub(() => find))
     list()
@@ -278,14 +279,14 @@ export default function Library({ session, books, summary, activity, tab, onChan
 
   const rows = shown.length > 0 && (
     <div className="mt-4 divide-y divide-stone-200 md:mt-8 md:grid md:grid-cols-4 md:gap-x-6 md:gap-y-8 md:divide-y-0 lg:grid-cols-5 xl:grid-cols-6">
-      {shown.map((b) => <Row key={b.document} session={session} book={b} onChange={onChange} />)}
+      {shown.map((b) => <Row key={b.document} session={session} book={b} here={!q && tab === 'reading' && findEpub ? !!findEpub(b, books) : undefined} onChange={onChange} />)}
     </div>
   )
 
   return (
     <div className="px-4 pt-4 pb-4 md:px-8 md:pt-6 lg:px-12">
       {reading && <ReaderSheet session={session} file={reading} onClose={() => setReading(null)} />}
-      {shelf && !searching && <BackBar back="#/stats" label="Stats" />}
+      {shelf && !searching && <BackBar {...(tab === 'reading' ? { back: '#/', label: 'Library' } : { back: '#/stats', label: 'Stats' })} />}
       <h1 className={h1}>{shelf && !searching ? shelf.label : 'Library'}</h1>
       <SearchToggle open={searching} onToggle={toggleSearch} className={shelf ? 'right-3' : 'right-14'} />
       {searching && <SearchField value={query} onChange={setQuery} label="Search books" placeholder="Search title or author" />}
@@ -313,11 +314,7 @@ export default function Library({ session, books, summary, activity, tab, onChan
           {shown.length > 0 ? (
             <ReadingCard session={session} book={shown[0]} epub={findEpub?.(shown[0], books)} onRead={setReading} />
           ) : <div className="mt-5"><LibraryEmpty tab="reading" hasBooks={books.length > 0} /></div>}
-          {shown.length > 1 && (
-            <section aria-label="Also reading" className="-mx-4 mt-5 flex snap-x scroll-px-4 gap-3.5 overflow-x-auto px-4 pt-0.5 pb-1 [scrollbar-width:none] md:mx-0 md:flex-wrap md:gap-6 md:overflow-visible md:px-0">
-              {shown.slice(1).map((book) => <ShelfBook key={book.document} session={session} book={book} here={findEpub ? !!findEpub(book, books) : undefined} />)}
-            </section>
-          )}
+          {shown.length > 1 && <CurrentlyReading session={session} books={shown} />}
           {(hasReadingTime(summary) || activity) && <Week summary={summary} activity={activity} />}
           {isApp && <PhoneBooks session={session} books={books} onRead={setReading} />}
         </>
