@@ -103,6 +103,23 @@ it('lists the files on this phone on their own page, and the remote catalogs in 
   expect(screen.getByRole('link', { name: 'Add or edit catalogs' }).getAttribute('href')).toBe('#/browse/manage')
 })
 
+it('shows On This Phone at the start of the row when it comes in late', async () => {
+  const page = <Library session={{}} books={[{ ...here, status: 'paused' }]} activity={{ books: [] }} />
+  // No files on this phone at first.
+  downloads.mockResolvedValue([])
+  render(page)
+  await waitFor(() => expect(localStorage.getItem('crosspoint-library-phone')).toBe('false'))
+  cleanup()
+  let list
+  downloads.mockReturnValue(new Promise((resolve) => { list = resolve }))
+  render(page)
+  const row = screen.getByRole('link', { name: 'Paused, 1 book' }).closest('ul')
+  row.scrollLeft = 120 // where Safari leaves a row that snaps to its tiles
+  list([{ name: 'Middlemarch.epub', meta: { title: 'Middlemarch', author: 'George Eliot' } }])
+  await screen.findByRole('link', { name: 'On This Phone, 1 book' })
+  expect(row.scrollLeft).toBe(0)
+})
+
 it('hides an empty shelf, and the Shelves section when all are empty', async () => {
   const names = () => screen.queryAllByRole('link', { name: /, \d+ books?$/ }).map((a) => a.getAttribute('aria-label'))
   downloads.mockResolvedValue([])

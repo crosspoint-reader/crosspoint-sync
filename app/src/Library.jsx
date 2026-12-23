@@ -350,11 +350,15 @@ function Shelves({ session, books, activity }) {
     ...(isApp && onPhone ? [{ ...PHONE, books: files?.map((f) => fileBook(f, libraryBook(books, f))) }] : []),
     ...SHELVES.map((s) => ({ ...s, books: sortForTab(books.filter((b) => b.status === s.id), s.id, activity) })).filter((s) => s.books.length > 0),
   ]
+  // On This Phone can come in late, in front: the row, which snaps to its tiles, would stay on the one after it.
+  const row = useRef(null)
+  const first = shelves[0]?.id
+  useLayoutEffect(() => { if (row.current) row.current.scrollLeft = 0 }, [first])
   return shelves.length > 0 && (
     <nav aria-label="Shelves" className="mt-7 will-change-transform">
       <h2 className={h2}>Shelves</h2>
       {/* Three fit on a phone, and the edge of a fourth shows that the row scrolls. */}
-      <ul className="-mx-4 mt-2 flex snap-x scroll-px-4 gap-3 overflow-x-auto px-4 py-1 [scrollbar-width:none] md:-mx-8 md:scroll-px-8 md:gap-6 md:px-8 lg:-mx-12 lg:scroll-px-12 lg:px-12">
+      <ul ref={row} className="-mx-4 mt-2 flex snap-x scroll-px-4 gap-3 overflow-x-auto px-4 py-1 [scrollbar-width:none] md:-mx-8 md:scroll-px-8 md:gap-6 md:px-8 lg:-mx-12 lg:scroll-px-12 lg:px-12">
         {shelves.map((s) => {
           const count = s.books && `${s.books.length} ${s.books.length === 1 ? 'book' : 'books'}`
           return (
