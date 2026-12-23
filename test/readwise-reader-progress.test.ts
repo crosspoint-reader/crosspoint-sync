@@ -4,7 +4,7 @@ import { epubPercentage, epubWordPercentage, epubXPathAtWords, redactEpub, saveE
 import { buildZip } from '../src/kindle-zip.js';
 import { pollConnector } from '../src/connectors/fanin.js';
 import { drainQueue } from '../src/connectors/runner.js';
-import { saveMatch, setMatchSnapshot, upsertAccount } from '../src/connectors/store.js';
+import { getMatch, saveMatch, setMatchSnapshot, upsertAccount } from '../src/connectors/store.js';
 import { nearestProgressSample, upsertProgress } from '../src/routes/kosync.js';
 import { resetEncryptionKeyCache } from '../src/crypto/secrets.js';
 import type { HttpTransport } from '../src/connectors/types.js';
@@ -246,6 +246,32 @@ it.each(['sync', 'worker'] as const)('keeps a further percent-only Reader positi
     expect(f.db.prepare('SELECT percentage, device_id FROM progress WHERE document=? ORDER BY updated_at DESC LIMIT 1').get(DOC))
       .toEqual({ percentage, device_id: 'readwise-reader' });
   }
+});
+
+it.each(['sync', 'worker'] as const)('protects the position of a newly picked Reader copy via %s', async (entry) => {
+  const r = reader(0.6, new Date(Date.now() - 3_600_000).toISOString());
+  const f = await app(r.http, r.cred.token);
+  await f.app.request('/syncs/progress', { method: 'PUT', headers: f.headers,
+    body: JSON.stringify({ document: DOC, progress: '/body/DocFragment[1]/body/h1', percentage: 0.1, device_id: 'd1' }) });
+  const pick = (external_id: string) => f.app.request(`/api/v1/connectors/readwise-reader/matches/${DOC}`, {
+    method: 'PUT', headers: f.headers, body: JSON.stringify({ external_id }),
+  });
+  expect((await pick(MATCH.externalId)).status).toBe(200);
+  expect(getMatch(f.db, f.id, 'readwise-reader', DOC)?.first_pull_pending).toBe(0);
+  r.doc.id = 'replacement';
+  expect((await pick(r.doc.id)).status).toBe(200);
+  expect(getMatch(f.db, f.id, 'readwise-reader', DOC)?.first_pull_pending).toBe(1);
+  expect((await pick(r.doc.id)).status).toBe(200);
+  expect(getMatch(f.db, f.id, 'readwise-reader', DOC)?.first_pull_pending).toBe(1);
+  if (entry === 'sync') {
+    const response = await f.app.request(`/api/v1/connectors/readwise-reader/sync/${DOC}`, { method: 'POST', headers: f.headers });
+    expect(await response.json()).toMatchObject({ applied: 1 });
+  }
+  await drainQueue(f.db, r.http, 10);
+  expect(r.doc.reading_progress).toBe(0.6);
+  expect(getMatch(f.db, f.id, 'readwise-reader', DOC)?.first_pull_pending).toBe(0);
+  expect(f.db.prepare('SELECT percentage, device_id FROM progress WHERE document=? ORDER BY updated_at DESC LIMIT 1').get(DOC))
+    .toEqual({ percentage: 0.6, device_id: 'readwise-reader' });
 });
 
 it.each([

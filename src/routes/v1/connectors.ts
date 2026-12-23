@@ -1072,23 +1072,29 @@ export function connectorRoutes(
         }
       }
     }
-    saveMatch(
-      db,
-      user.id,
-      conn.id,
-      document,
-      {
-        externalId,
-        externalEdition,
-        confidence: 1,
-        title,
-        author,
-      },
-      'manual'
-    );
-    // A manual pick also teaches us the book's title/author (if we lacked it),
-    // so metadata-less syncs and other connectors benefit.
-    backfillDocumentMeta(db, user.id, document, title, author);
+    withTransaction(db, () => {
+      const previousExternalId = conn.id === 'readwise-reader' ? getMatch(db, user.id, conn.id, document)?.external_id : null;
+      saveMatch(
+        db,
+        user.id,
+        conn.id,
+        document,
+        {
+          externalId,
+          externalEdition,
+          confidence: 1,
+          title,
+          author,
+        },
+        'manual'
+      );
+      if (conn.id === 'readwise-reader' && previousExternalId !== externalId) {
+        setFirstPullPending(db, user.id, conn.id, document, true);
+      }
+      // A manual pick also teaches us the book's title/author (if we lacked it),
+      // so metadata-less syncs and other connectors benefit.
+      backfillDocumentMeta(db, user.id, document, title, author);
+    });
     return c.json({ document, external_id: externalId, source: 'manual' });
   });
 
