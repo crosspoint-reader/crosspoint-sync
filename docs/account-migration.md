@@ -77,7 +77,9 @@ imports reuse source identities even if a book has since been merged.
 - `read` becomes Finished, `currently-reading` becomes Reading, and StoryGraph
   `did-not-finish` / `dnf` becomes Did Not Finish. Paused is also recognized.
 - To-read entries are skipped and counted in the preview; CrossPoint has no
-  want-to-read shelf. Reviews, tags and other unsupported fields are not imported.
+  want-to-read shelf. Books on other shelves you added yourself in Goodreads,
+  such as `on-hold`, are skipped too. Reviews, tags and other unsupported fields are not
+  imported.
 - A finished book with no date stays finished with an unknown date. It counts
   toward all-time finished books, but not a particular year or timeline day.
   **Date Added is never used as a reading date.**

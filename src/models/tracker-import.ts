@@ -74,14 +74,19 @@ export function readTrackerCsv(bytes: Buffer): Tracker {
   const source = has('Book Id', 'Title', 'Author', 'Exclusive Shelf') ? 'Goodreads'
     : has('Title', 'Authors', 'ISBN/UID', 'Read Status') ? 'StoryGraph' : fail('Choose a Goodreads or StoryGraph CSV export.');
   const books: TrackerBook[] = [], warnings = new Set<string>(), seen = new Set<string>();
-  let skipped = 0;
+  let skipped = 0, toRead = 0;
   for (const [index, cells] of rows.entries()) {
     if (cells.length !== header.length) fail(`CSV row ${index + 2} has the wrong number of columns.`);
     const r = Object.fromEntries(header.map((name, i) => [name, cells[i].trim()]));
     const shelf = (source === 'Goodreads' ? r['Exclusive Shelf'] : r['Read Status']).toLowerCase();
-    if (shelf === 'to-read') { skipped++; continue; }
+    if (shelf === 'to-read') { skipped++; toRead++; continue; }
     const statuses: Record<string, Status> = { read: 'finished', 'currently-reading': 'reading', 'did-not-finish': 'dnf', dnf: 'dnf', paused: 'paused' };
     const status = statuses[shelf];
+    if (!status && source === 'Goodreads' && shelf) { // Goodreads users can add exclusive shelves of their own
+      skipped++;
+      warnings.add(`Books on the ${shelf} shelf skipped: CrossPoint has no matching reading status.`);
+      continue;
+    }
     if (!status) fail(`Unknown reading status on CSV row ${index + 2}: ${shelf || '(empty)'}.`);
     const title = r.Title, author = (source === 'Goodreads' ? r.Author : r.Authors) || '';
     if (!title || title.length > 4096 || author.length > 4096) fail(`Invalid title or author on CSV row ${index + 2}.`);
@@ -126,7 +131,7 @@ export function readTrackerCsv(bytes: Buffer): Tracker {
     if (page_count !== null && (!/^\d+$/.test(rawPages) || !Number.isSafeInteger(page_count) || page_count > 1_000_000)) fail(`Invalid page count on CSV row ${index + 2}.`);
     books.push({ source_id, title, author, isbn, user_rating, page_count: page_count || null, status, start_date, finished_date });
   }
-  if (skipped) warnings.add(`${skipped} to-read books skipped: CrossPoint does not have a want-to-read shelf.`);
+  if (toRead) warnings.add(`${toRead} to-read books skipped: CrossPoint does not have a want-to-read shelf.`);
   return { source, books, skipped, warnings: [...warnings] };
 }
 
