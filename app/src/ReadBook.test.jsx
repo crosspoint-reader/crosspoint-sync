@@ -14,7 +14,7 @@ vi.mock('./epub/Reader.jsx', async () => {
 })
 vi.mock('./tabbar.js', () => ({ useNativeButton: vi.fn(), useSheet() {}, useNativeBack() {} }))
 import { useNativeButton } from './tabbar.js'
-import { OpenEpub, TopRead, localEpubs, useLocalEpub } from './ReadBook.jsx'
+import { TopRead, localEpubs, useLocalEpub } from './ReadBook.jsx'
 
 // The book page's use: the top bar book button once the lookup is done, looking again after a file is added.
 function BookPage({ book, books = [book], onAdded = () => {} }) {
@@ -104,19 +104,4 @@ it('keeps the book button (and an open reader) when a saved position replaces th
   rerender(<BookPage book={{ ...book, percentage: 0.4 }} />)
   expect(screen.getByRole('button', { name: 'Read Middlemarch.epub' })).toBe(button)
   expect(downloads).toHaveBeenCalledTimes(1)
-})
-
-it('keeps an EPUB opened from the Library card with the library book it opened as', async () => {
-  keepBook.mockResolvedValue('mm-1871.epub')
-  render(<OpenEpub session={{}} />)
-  expect(screen.getByRole('button', { name: /Open an EPUB/ })).toBeTruthy()
-  const file = new File(['epub'], 'mm-1871.epub')
-  fireEvent.change(screen.getByLabelText('Choose an EPUB'), { target: { files: [file] } })
-  await vi.waitFor(() => expect(keepBook).toHaveBeenCalledWith(file, { title: 'Middlemarch', author: 'George Eliot', document: 'book-id' }))
-})
-
-it('keeps nothing when the picked file is not an EPUB', () => {
-  render(<OpenEpub session={{}} />)
-  fireEvent.change(screen.getByLabelText('Choose an EPUB'), { target: { files: [new File(['x'], 'notes.pdf')] } })
-  expect(keepBook).not.toHaveBeenCalled()
 })

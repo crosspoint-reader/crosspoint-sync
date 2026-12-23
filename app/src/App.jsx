@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link'
 import { widgetRoute } from './widgetLinks.js'
-import { watchImports } from './importQueue.js'
+import { newEpub, readImport, watchImports } from './importQueue.js'
 import { importRoute } from './importTypes.js'
+import { ReaderSheet } from './ReadBook.jsx'
+import { keepBook } from './catalogs.js'
 import { listen } from '@tauri-apps/api/event'
 import { ChartColumn, CloudOff, Compass, MessageSquareQuote, Eye, EyeOff, LibraryBig, Loader2, Lock, Newspaper, Send as SendIcon, Server, Settings as SettingsIcon, ShieldCheck, User } from 'lucide-react'
 import { useTheme } from './theme.js'
@@ -426,7 +428,11 @@ function Sidebar({ route, session, nav = NAV }) {
   )
 }
 
-function useIncomingFiles() {
+// Files opened in the app go to the Send queue. A single new EPUB also opens in
+// the reader, over Send, so it can be read now or sent after.
+function useIncomingFiles(onRead) {
+  const read = useRef(onRead)
+  read.current = onRead
   useEffect(() => {
     if (!isApp) return
     let lastError
@@ -436,7 +442,11 @@ function useIncomingFiles() {
       lastError = detail
       notify({ error: true, title: "Couldn't import files", detail })
     }
-    const stop = watchImports(entries => { location.hash = importRoute(entries) }, report)
+    const stop = watchImports(entries => {
+      location.hash = importRoute(entries)
+      const epub = newEpub(entries)
+      if (epub) readImport(epub).then(file => read.current(file), report)
+    }, report)
     let live = true, unlisten
     listen('import-error', event => report(event.payload)).then(fn => { if (live) unlisten = fn; else fn() }).catch(report)
     return () => { live = false; stop(); unlisten?.() }
@@ -444,7 +454,8 @@ function useIncomingFiles() {
 }
 
 function Home({ session, onSession, onLogout, theme }) {
-  useIncomingFiles()
+  const [reading, setReading] = useState(null)
+  useIncomingFiles(setReading)
   const includeCrossPaper = useIncludeCrossPaperInFinishedBooks(session)
   useEffect(() => {
     if (!api.crossPaperCounts) return
@@ -636,6 +647,8 @@ function Home({ session, onSession, onLogout, theme }) {
         <RefreshPill active={booksLoading && !!books && !pulling} />
         <Toaster />
         {page}
+        {/* A copy kept with the book it opened as lets that book's page find it again. */}
+        {reading && <ReaderSheet session={session} file={reading} onClose={() => setReading(null)} onOpen={book => keepBook(reading, book).catch(() => {})} />}
       </main>
       <TabBar route={route} />
     </div>

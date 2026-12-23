@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { BookOpen, ChevronRight, FolderOpen, Search } from 'lucide-react'
+import { BookOpen, FolderOpen, Search } from 'lucide-react'
 import { MenuList, filesOnly, notify } from './ui.jsx'
 import { downloads, keepBook } from './catalogs.js'
 import { listImports } from './importQueue.js'
@@ -35,24 +35,6 @@ export function ReadBook({ session, file, onRead }) {
       <BookOpen className="size-4" /> Read
     </button>
     {!onRead && open && <ReaderSheet session={session} file={open} onClose={() => setOpen(null)} />}
-  </>
-}
-
-// The Library's "Open an EPUB" card, styled like the reading cards above it.
-export function OpenEpub({ session }) {
-  const input = useRef(null)
-  const [open, setOpen] = useState(null)
-  return <>
-    <input ref={input} type="file" className="hidden" accept={filesOnly('.epub')} aria-label="Choose an EPUB" onChange={pickEpub(selected => {
-      setOpen(selected)
-    })} />
-    <button type="button" onClick={() => input.current.click()} className="mt-5 flex min-h-12 w-full items-center gap-3 rounded-xl border-2 border-dashed border-brand-200 bg-brand-50 px-4 py-3 text-left text-sm font-medium text-stone-800 active:bg-brand-100">
-      <BookOpen className="size-5 text-brand-600" />
-      <span className="flex-1">Open an EPUB</span>
-      <ChevronRight className="size-4 text-brand-600" />
-    </button>
-    {/* A copy kept with the book it opened as lets that book's page find it again; reading works without one. */}
-    {open && <ReaderSheet session={session} file={open} onClose={() => setOpen(null)} onOpen={book => keepBook(open, book).catch(() => {})} />}
   </>
 }
 

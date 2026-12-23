@@ -208,10 +208,15 @@ export const download = async (cat, entry, acq, progress = () => {}) =>
 
 export const downloads = () => invoke('list_downloads')
 // book: { title, author, document } of the library book the file belongs to, saved so it is found again.
-export const keepBook = async (file, book = {}) => invoke('keep_book', await ipcBytes(file), { headers: {
-  'x-name': encodeURIComponent(file.name), 'x-title': encodeURIComponent(book.title ?? ''), 'x-author': encodeURIComponent(book.author ?? ''),
-  'x-document': encodeURIComponent(book.document ?? ''),
-} })
+// Pages that list the EPUBs on this phone look again on 'crosspoint-downloads-changed'.
+export async function keepBook(file, book = {}) {
+  const kept = await invoke('keep_book', await ipcBytes(file), { headers: {
+    'x-name': encodeURIComponent(file.name), 'x-title': encodeURIComponent(book.title ?? ''), 'x-author': encodeURIComponent(book.author ?? ''),
+    'x-document': encodeURIComponent(book.document ?? ''),
+  } })
+  window.dispatchEvent(new Event('crosspoint-downloads-changed'))
+  return kept
+}
 const downloadOwner = name => `download:${name}`
 const downloadGeneration = new Map()
 export const getDownloadGeneration = name => downloadGeneration.get(name) ?? 0
