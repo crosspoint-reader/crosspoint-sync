@@ -446,7 +446,7 @@ describe('account migration controls', () => {
     saveFile.mockResolvedValue({ where: '/var/mobile/Containers/Data/Application/app/Documents/crosspoint-sync-account (1).json', photos: false })
     render(<AccountTransfer session={reader} />)
     fireEvent.click(screen.getByRole('button', { name: 'Export account data' }))
-    expect((await screen.findByRole('status')).textContent).toBe('Saved crosspoint-sync-account (1).json in the Files app: Browse → On My iPhone/iPad → CrossPoint Sync.')
+    expect((await screen.findByRole('status')).textContent).toBe('Saved crosspoint-sync-account (1).json in the Files app: Browse → On My iPhone/iPad → CrossPoint.')
     expect(screen.getByRole('button', { name: 'Export account data' }).disabled).toBe(false)
     saveFile.mockRejectedValueOnce('No space left on device')
     fireEvent.click(screen.getByRole('button', { name: 'Export account data' }))

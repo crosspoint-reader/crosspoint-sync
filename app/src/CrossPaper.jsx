@@ -324,7 +324,7 @@ export default function CrossPaper({ session }) {
             <p>
               A daily paper for your reader, made from pages you save and feeds you follow. {isApp ? 'Send' : 'Download'} turns today&apos;s articles into one book; tomorrow starts a new edition.
             </p>
-            {isApp && <p>You can also share a page to CrossPoint Sync from any app.</p>}
+            {isApp && <p>You can also share a page to CrossPoint from any app.</p>}
             <p>
               Without the app, add this OPDS catalog on your reader and sign in with your sync account:
               <span className="mt-1 block font-mono text-xs break-all text-stone-800">{session.server}/opds/crosspaper</span>

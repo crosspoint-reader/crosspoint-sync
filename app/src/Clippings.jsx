@@ -152,7 +152,7 @@ export default function Clippings({ session, books }) {
     const md = `# Clippings\n\n${markdown(groups)}\n`
     if (save) {
       await saveFile(new Blob([md], { type: 'text/markdown' }), 'CrossPoint clippings.md')
-      setNote(/iphone|ipad/i.test(navigator.userAgent) ? 'Saved in the Files app: On My iPhone › CrossPoint Sync.' : 'Saved to your Downloads folder.')
+      setNote(/iphone|ipad/i.test(navigator.userAgent) ? 'Saved in the Files app: On My iPhone › CrossPoint.' : 'Saved to your Downloads folder.')
     } else {
       await navigator.clipboard.writeText(md)
       setNote(`Copied ${matches.length} clipping${matches.length === 1 ? '' : 's'} as Markdown.`)

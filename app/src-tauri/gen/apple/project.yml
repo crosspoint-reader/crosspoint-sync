@@ -93,6 +93,7 @@ targets:
             public.filename-extension: cpfont
             public.mime-type: application/vnd.crosspoint.cpfont
         LSRequiresIPhoneOS: true
+        CFBundleDisplayName: CrossPoint
         UILaunchStoryboardName: LaunchScreen
         UIRequiredDeviceCapabilities: [arm64, metal]
         UISupportedInterfaceOrientations:
@@ -181,7 +182,7 @@ targets:
     info:
       path: CrossPointWidget/Info.plist
       properties:
-        CFBundleDisplayName: CrossPoint Sync
+        CFBundleDisplayName: CrossPoint
         CFBundleShortVersionString: 0.1.2
         CFBundleVersion: "67"
         NSExtension:
@@ -217,7 +218,7 @@ targets:
     info:
       path: CrossPointShare/Info.plist
       properties:
-        CFBundleDisplayName: CrossPoint Sync
+        CFBundleDisplayName: CrossPoint
         CFBundleShortVersionString: 0.1.2
         CFBundleVersion: "67"
         NSExtension:
