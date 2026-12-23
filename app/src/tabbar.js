@@ -115,6 +115,8 @@ export function mountTabBar(items, selectedId) {
     for (const edge of ['top', 'right', 'bottom', 'left']) {
       document.documentElement.style.setProperty(`--native-inset-${edge}`, `${insets[edge]}px`)
     }
+    // iPhone Duo: the system's buttons are in a rail on one side, not above the page.
+    document.documentElement.classList.toggle('native-rail', insets.left !== insets.right)
   }).then(async (subscription) => {
     if (!live) { subscription.unregister(); return }
     layoutListener = subscription
@@ -132,7 +134,7 @@ export function mountTabBar(items, selectedId) {
     layoutListener?.unregister()
     ready = false
     for (const b of buttons.values()) b.shown = false
-    document.documentElement.classList.remove('native-adaptive')
+    document.documentElement.classList.remove('native-adaptive', 'native-rail')
     for (const edge of ['top', 'right', 'bottom', 'left']) document.documentElement.style.removeProperty(`--native-inset-${edge}`)
     removeTabBar().catch(() => {})
   }

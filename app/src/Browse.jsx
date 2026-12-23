@@ -1,15 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { impactFeedback, selectionFeedback } from '@tauri-apps/plugin-haptics'
-import { ArrowLeft, BookOpen, ChevronRight, Download, GripVertical, LibraryBig, Loader2, Newspaper, Pencil, Plus, Search, Send as SendIcon, Server, Trash2 } from 'lucide-react'
+import { BookOpen, ChevronRight, Download, GripVertical, Loader2, Pencil, Plus, Search, Send as SendIcon, Server, Trash2 } from 'lucide-react'
 import { isApp } from './api.js'
 import { loadDevicePrefs } from './device.js'
 import { browseRetryKey, download, downloadAuthor, downloads, feed as fetchFeed, image, loadCatalogs, moveCatalog, navRows, needsAuthedImage, pendingBrowseCopy, person, pullCatalogs, pushCatalogs, readable, rememberBrowseCopy, saveCatalogs, search, sendBook } from './catalogs.js'
 import { bookSentNotice, progressLabel } from './Send.jsx'
+import { CrossPointOpds } from './Settings.jsx'
 import ConversionLog from './ConversionLog.jsx'
-import CrossPaper, { useShowCrossPaper } from './CrossPaper.jsx'
+import { useNativeButton } from './tabbar.js'
 import { transferProgress } from './epub/log.js'
-import { Card, EmptyAction, EmptyState, Eyebrow, Sheet, Spinner, notify } from './ui.jsx'
-import { useNativeBack, useNativeButton } from './tabbar.js'
+import { BackBar, Card, EmptyAction, EmptyState, SearchField, SearchToggle, Sheet, Spinner, notify, segment, segments } from './ui.jsx'
 import { ReaderSheet, localEpubs, preloadReader } from './ReadBook.jsx'
 
 // Hash routes:
@@ -59,27 +59,6 @@ const openBook = (cat) => (entry) => {
   location.hash = href(cat, 'b', key)
 }
 
-function BackBar({ back, label }) {
-  // Same 44px row as the account avatar so they line up (see Book.jsx).
-  useNativeBack(back === 'history' ? () => history.back() : back)
-  return (
-    <div className="mb-6 flex h-11 items-center pr-12 md:mb-0 md:pr-0">
-      <a
-        href={back}
-        onClick={(e) => {
-          if (back === 'history') {
-            e.preventDefault()
-            history.back()
-          }
-        }}
-        className="native-hide -ml-2 flex h-11 items-center gap-1.5 rounded-full pr-4 pl-2 text-lg font-semibold text-brand-600 transition active:bg-stone-200/70 md:hover:bg-stone-100"
-      >
-        <ArrowLeft className="size-6" strokeWidth={2} /> {label}
-      </a>
-    </div>
-  )
-}
-
 // The image to put in an <img>: the URL itself, or, behind a login, the data: URL the
 // app fetched with the catalog's credentials (undefined while loading, null if it failed).
 // Only fetched once the cover nears the screen, like <img loading="lazy">.
@@ -124,7 +103,7 @@ function Cover({ cat, entry, className = '' }) {
   if (src && !broken) return <img ref={ref} src={src} alt="" loading="lazy" onError={() => setBroken(true)} className={`${frame} block h-auto max-w-full object-cover`} />
   return (
     <div ref={ref} className={`${frame} flex flex-col justify-between bg-cover p-2`}>
-      <p className="line-clamp-4 font-display text-xs/tight font-semibold text-stone-800">{entry.title}</p>
+      <p className="line-clamp-4 font-serif text-xs/tight font-semibold text-stone-800">{entry.title}</p>
       <p className="line-clamp-2 text-[0.6rem]/tight text-stone-500">{entry.authors.map(person)[0]}</p>
     </div>
   )
@@ -321,7 +300,7 @@ function BookPage({ cat, entryKey, session }) {
         </aside>
 
         <div className="@container mt-6 md:mt-0 md:max-w-2xl">
-          <h1 className="text-center font-display text-3xl/tight font-semibold tracking-tight text-balance text-stone-900 md:text-left md:text-4xl/tight">{entry.title}</h1>
+          <h1 className="text-center font-display text-3xl/tight font-semibold tracking-tight text-balance text-title md:text-left md:text-4xl/tight">{entry.title}</h1>
           <p className="mt-2 text-center text-base text-stone-600 md:text-left">{entry.authors.map(person).join(', ')}</p>
           {entry.series && <p className="mt-1 text-center text-sm text-stone-500 md:text-left">{entry.series}</p>}
           <p className="mt-3 text-center font-mono text-xs text-stone-400 md:text-left">{facts.join(' · ')}</p>
@@ -382,7 +361,7 @@ function BookPage({ cat, entryKey, session }) {
                         : job.state === 'done'
                           ? job.sent
                             ? job.skipped || 'On your reader.'
-                            : 'Downloaded. Send it any time from the Send tab.'
+                            : 'Downloaded. Send it any time from Reader.'
                           : job.error}
                     </span>
                     {details}
@@ -394,7 +373,7 @@ function BookPage({ cat, entryKey, session }) {
 
           {about.length > 0 && (
             <section className="mt-8">
-              <h2 className="font-display text-xl font-semibold text-stone-900">About this book</h2>
+              <h2 className="font-display text-xl font-semibold text-stone-900">About This Book</h2>
               {about.map((p, i) => (
                 <p key={i} className="mt-2 text-[0.95rem]/7 text-stone-700">
                   {p}
@@ -430,7 +409,7 @@ function BookPage({ cat, entryKey, session }) {
 
           {related.length > 0 && (
             <section className="mt-8">
-              <h2 className="font-display text-xl font-semibold text-stone-900">More like this</h2>
+              <h2 className="font-display text-xl font-semibold text-stone-900">More Like This</h2>
               <Card className="mt-3 divide-y divide-stone-100">
                 {related.map((l) => (
                   <a key={l.href} href={href(cat, 'f', l.href)} className="flex min-h-12 items-center gap-3 px-4 py-2.5 active:bg-stone-50">
@@ -539,82 +518,34 @@ function CatalogBlock({ cat }) {
   )
 }
 
-function SearchBox({ value, onSubmit, placeholder }) {
-  const [q, setQ] = useState(value ?? '')
+// The search icon at the top right, and the field it opens under the title.
+function SearchBox({ value = '', onSubmit, label, className = 'top-6! right-3' }) {
+  const [open, setOpen] = useState(false)
+  const [q, setQ] = useState(value)
   return (
-    <form
-      className="relative mt-4 md:max-w-md"
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (q.trim()) onSubmit(q.trim())
-      }}
-    >
-      <Search className="pointer-events-none absolute top-3.5 left-4 size-5 text-stone-400" />
-      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} enterKeyHint="search" className={`${input} pl-12`} />
-    </form>
+    <>
+      <SearchToggle open={open} onToggle={() => setOpen(!open)} className={className} />
+      {open && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (q.trim()) onSubmit(q.trim())
+          }}
+        >
+          <SearchField value={q} onChange={setQ} label={label} />
+        </form>
+      )}
+    </>
   )
 }
 
 const searchAll = (q) => (location.hash = `#/browse/search/${encodeURIComponent(q)}`)
 
-// Browse has two sides: book catalogs and CrossPaper. A pair of icons at the
-// top right switches between them; Settings can hide CrossPaper, and the switch with it.
-function Sides({ side }) {
-  return useShowCrossPaper() ? <SideSwitch side={side} /> : null
-}
-
-function SideSwitch({ side }) {
-  // iPhone with native chrome: one glass button beside the status bar, like
-  // Settings on the Library, showing the side a tap goes to.
-  const other = side === 'books' ? 'crosspaper' : 'books'
-  useNativeButton(
-    'browse-side',
-    { sfSymbol: other === 'crosspaper' ? 'newspaper' : 'books.vertical', anchor: 'topTrailing', label: other === 'crosspaper' ? 'CrossPaper' : 'Book catalogs' },
-    () => (location.hash = `#/browse/${other}`)
-  )
-  const item = (id, Icon, label) => (
-    <a
-      href={`#/browse/${id}`}
-      aria-label={label}
-      aria-current={side === id ? 'page' : undefined}
-      className={`grid h-9 w-11 place-items-center rounded-full transition ${side === id ? 'bg-surface text-brand-700 shadow-sm ring-1 ring-stone-950/10' : 'text-stone-500'}`}
-    >
-      <Icon className="size-5" strokeWidth={1.75} />
-    </a>
-  )
-  return (
-    <nav aria-label="Browse" className="native-hide flex shrink-0 rounded-full bg-stone-100 p-1">
-      {item('books', LibraryBig, 'Book catalogs')}
-      {item('crosspaper', Newspaper, 'CrossPaper')}
-    </nav>
-  )
-}
-
-function BrowseHeader({ eyebrow, title, side }) {
-  return (
-    <>
-      <Eyebrow className="md:hidden">{eyebrow}</Eyebrow>
-      <div className="mt-1 flex items-center justify-between gap-3 md:mt-0 md:h-11">
-        <h1 className="font-display text-3xl font-semibold tracking-tight text-stone-900 md:text-4xl">{title}</h1>
-        <Sides side={side} />
-      </div>
-    </>
-  )
-}
-
-function PaperSide({ session }) {
-  return (
-    <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
-      <CrossPaper session={session} aside={<Sides side="crosspaper" />} />
-    </div>
-  )
-}
-
 function Storefront({ catalogs }) {
   return (
     <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
-      <BrowseHeader eyebrow="Find something to read" title="Browse" side="books" />
-      <SearchBox placeholder="Search all catalogs" onSubmit={searchAll} />
+      <h1 className="font-display text-[2.125rem]/11 font-semibold text-title">Remote Catalogs</h1>
+      <SearchBox className="right-14" label="Search all catalogs" onSubmit={searchAll} />
       {catalogs.length === 0 && (
         <div className="mt-6 md:max-w-2xl">
           <EmptyState icon={Server} note="Find your next book" title="No catalogs yet" action={<EmptyAction href="#/browse/manage">Add a catalog</EmptyAction>}>
@@ -630,7 +561,7 @@ function Storefront({ catalogs }) {
 }
 
 // Search every catalog at once, keeping the source attached to each result.
-function SearchAll({ catalogs, query }) {
+function SearchAll({ catalogs, query, home }) {
   const [results, setResults] = useState({})
   useEffect(() => {
     let live = true
@@ -650,8 +581,9 @@ function SearchAll({ catalogs, query }) {
   const errors = catalogs.filter((cat) => results[cat.id]?.error)
   return (
     <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
-      <BackBar back="#/browse" label="Browse" />
-      <SearchBox value={query} placeholder="Search all catalogs" onSubmit={searchAll} />
+      <BackBar {...home} />
+      <h1 className="mt-2 font-display text-3xl/tight font-semibold tracking-tight text-title">“{query}”</h1>
+      <SearchBox value={query} label="Search all catalogs" onSubmit={searchAll} />
       {loading && <p role="status" className="mt-6 text-sm text-stone-500">Searching catalogs…</p>}
       {errors.map((cat) => (
         <p key={cat.id} role="alert" className="mt-3 text-sm text-red-600">{cat.name}: {results[cat.id].error}</p>
@@ -682,7 +614,7 @@ function SearchAll({ catalogs, query }) {
   )
 }
 
-function FeedView({ cat, url, query }) {
+function FeedView({ cat, url, query, home }) {
   const [state, setState] = useState({ feed: null, error: null })
   const [more, setMore] = useState(false)
 
@@ -718,12 +650,12 @@ function FeedView({ cat, url, query }) {
 
   return (
     <div className="px-4 pt-6 pb-6 md:px-8 md:pt-6 lg:px-12">
-      <BackBar back={url || query ? 'history' : '#/browse'} label={url || query ? 'Back' : 'Browse'} />
-      <h1 className="mt-2 font-display text-3xl/tight font-semibold tracking-tight text-stone-900">
+      <BackBar {...(url || query ? { back: 'history', label: 'Back' } : home)} />
+      <h1 className="mt-2 font-display text-3xl/tight font-semibold tracking-tight text-title">
         {query ? `“${query}”` : (feed?.title ?? cat.name)}
       </h1>
       {(query || feed?.title !== cat.name) && <p className="mt-1 text-sm text-stone-500">{cat.name}</p>}
-      <SearchBox value={query} placeholder={`Search ${cat.name}`} onSubmit={(q) => (location.hash = href(cat, 's', q))} />
+      <SearchBox value={query} label={`Search ${cat.name}`} onSubmit={(q) => (location.hash = href(cat, 's', q))} />
 
       {error && <Card className="mt-6 p-4 text-sm/6 text-red-700">{error}</Card>}
       {!feed && !error && <Spinner />}
@@ -813,7 +745,7 @@ function CatalogForm({ initial, onSave, onCancel }) {
     <form onSubmit={submit} className="mt-4 space-y-3">
       <input className={input} placeholder="Catalog address (OPDS)" value={c.url} onChange={(e) => setC({ ...c, url: e.target.value })} inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
       <input className={input} placeholder="Name (optional)" value={c.name} onChange={(e) => setC({ ...c, name: e.target.value })} />
-      <div className="grid grid-cols-3 gap-1 rounded-2xl bg-stone-200/60 p-1">
+      <div className={segments}>
         {[
           ['none', 'No login'],
           ['basic', 'Password'],
@@ -823,7 +755,7 @@ function CatalogForm({ initial, onSave, onCancel }) {
             type="button"
             key={kind}
             onClick={() => setC({ ...c, auth: { kind } })}
-            className={`h-10 rounded-xl text-sm font-semibold ${c.auth.kind === kind ? 'bg-raised text-stone-900 shadow-sm' : 'text-stone-500'}`}
+            className={segment(c.auth.kind === kind)}
           >
             {label}
           </button>
@@ -852,9 +784,14 @@ function CatalogForm({ initial, onSave, onCancel }) {
 // Haptics need the app (iOS/Android); elsewhere the call just fails quietly.
 const haptic = (fn) => isApp && fn().catch(() => {})
 
-function Manage({ catalogs, setCatalogs }) {
-  const [editing, setEditing] = useState(catalogs.length ? null : 'new') // catalog | 'new' | null
+function Manage({ session, catalogs, setCatalogs, onAccountCatalogs }) {
+  const [editing, setEditing] = useState(null) // catalog | 'new' | null
   const [removing, setRemoving] = useState(null)
+  const add = () => {
+    setEditing('new')
+    window.scrollTo(0, 0) // the form opens at the top
+  }
+  useNativeButton('add-catalog', { sfSymbol: 'plus', anchor: 'topTrailing', label: 'Add a catalog' }, add)
   const save = (cat) => {
     setCatalogs(catalogs.some((c) => c.id === cat.id) ? catalogs.map((c) => (c.id === cat.id ? cat : c)) : [...catalogs, cat])
     setEditing(null)
@@ -937,13 +874,28 @@ function Manage({ catalogs, setCatalogs }) {
   return (
     <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
       <BackBar back="history" label="Back" />
-      <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-stone-900">Catalogs</h1>
+      <h1 className="mt-2 font-display text-[2.125rem]/11 font-semibold text-title">Catalogs</h1>
+      <button type="button" onClick={add} aria-label="Add a catalog" className="native-hide absolute top-6 right-3 z-20 grid size-11 place-items-center rounded-full text-stone-600 active:bg-stone-200/70 md:right-8 lg:right-12">
+        <Plus className="size-6" strokeWidth={1.75} />
+      </button>
       <p className="mt-2 max-w-xl text-sm/6 text-stone-500">OPDS catalogs: public libraries like Project Gutenberg, or your own Calibre, Kavita or Mayberry server.</p>
 
-      <div className="mt-6 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      {editing === 'new' ? (
+        <Card className="mt-6 p-4 md:max-w-xl">
+          <h2 className="font-semibold text-stone-900">Add a Catalog</h2>
+          <CatalogForm onSave={save} onCancel={() => setEditing(null)} />
+        </Card>
+      ) : catalogs.length === 0 && (
+        <div className="mt-6">
+          <EmptyState icon={Server} note="Find your next book" title="No catalogs yet" action={<EmptyAction onClick={add}>Add a catalog</EmptyAction>}>
+            Add one to browse its books and send them to your reader.
+          </EmptyState>
+        </div>
+      )}
+      <div className="mt-6 grid gap-3 lg:grid-cols-2">
         {catalogs.map((c) =>
           editing?.id === c.id ? (
-            <Card key={c.id} className="p-4 md:col-span-2 xl:col-span-3">
+            <Card key={c.id} className="p-4 lg:col-span-2">
               <CatalogForm initial={c} onSave={save} onCancel={() => setEditing(null)} />
             </Card>
           ) : (
@@ -987,20 +939,7 @@ function Manage({ catalogs, setCatalogs }) {
           )
         )}
       </div>
-
-      {editing === 'new' ? (
-        <Card className="mt-3 p-4 md:max-w-xl">
-          <h2 className="font-semibold text-stone-900">Add a catalog</h2>
-          <CatalogForm onSave={save} onCancel={() => setEditing(null)} />
-        </Card>
-      ) : (
-        <button
-          onClick={() => setEditing('new')}
-          className="mt-3 flex h-14 w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-stone-300 font-semibold text-stone-600 active:bg-stone-100 md:max-w-xs"
-        >
-          <Plus className="size-5" /> Add catalog
-        </button>
-      )}
+      {session && <div className="mt-8 grid gap-3 lg:grid-cols-2"><div><CrossPointOpds session={session} onCatalogs={onAccountCatalogs} /></div></div>}
       {removing && (
         <Sheet title={`Remove ${removing.name}?`} onClose={() => setRemoving(null)}>
           <p className="mt-3 text-sm/6 text-stone-600">You can add this catalog again later. Downloaded books are kept.</p>
@@ -1026,7 +965,9 @@ function Manage({ catalogs, setCatalogs }) {
 
 export default function Browse({ parts, session }) {
   const [catalogs, setState] = useState(loadCatalogs)
-  const paper = useShowCrossPaper()
+  const [linked] = useState(catalogs)
+  // Signed in, catalogs open from the foot of the Library; a guest has only this page.
+  const home = session ? { back: '#/', label: 'Library' } : { back: '#/browse', label: 'Catalogs' }
   const setCatalogs = (list) => {
     setState(list)
     saveCatalogs(list)
@@ -1042,19 +983,17 @@ export default function Browse({ parts, session }) {
   if (!isApp) {
     return (
       <div className="px-4 pt-6">
-        <Eyebrow>Browse</Eyebrow>
-        <Card className="mt-6 p-4 text-sm/6 text-stone-600">Browsing catalogs needs the CrossPoint Sync app.</Card>
+        <Card className="p-4 text-sm/6 text-stone-600">Browsing catalogs needs the CrossPoint Sync app.</Card>
       </div>
     )
   }
   const [, id, kind, value] = parts
-  if (id === 'manage') return <Manage catalogs={catalogs} setCatalogs={setCatalogs} />
-  if (id === 'search' && kind) return <SearchAll key={kind} catalogs={catalogs} query={decodeURIComponent(kind)} />
-  // With no catalogs set up, Browse opens on CrossPaper.
-  if (paper && (id === 'crosspaper' || (!id && catalogs.length === 0))) return <PaperSide session={session} />
-  const cat = id === 'books' ? null : catalogs.find((c) => c.id === id)
+  if (id === 'manage') return <Manage session={session} catalogs={catalogs} setCatalogs={setCatalogs} onAccountCatalogs={setState} />
+  if (id === 'search' && kind) return <SearchAll key={kind} home={home} catalogs={catalogs} query={decodeURIComponent(kind)} />
+  // A link made before the account's list loaded has this phone's id for the catalog: find it by address.
+  const cat = catalogs.find((c) => c.id === id) ?? catalogs.find((c) => c.url === linked.find((l) => l.id === id)?.url)
   if (!cat) return <Storefront catalogs={catalogs} />
   const decoded = value && decodeURIComponent(value)
   if (kind === 'b') return <BookPage key={decoded} cat={cat} entryKey={decoded} session={session} />
-  return <FeedView key={parts.join('/')} cat={cat} url={kind === 'f' ? decoded : undefined} query={kind === 's' ? decoded : undefined} />
+  return <FeedView key={parts.join('/')} home={home} cat={cat} url={kind === 'f' ? decoded : undefined} query={kind === 's' ? decoded : undefined} />
 }

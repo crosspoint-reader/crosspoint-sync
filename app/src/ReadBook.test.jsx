@@ -14,13 +14,13 @@ vi.mock('./epub/Reader.jsx', async () => {
 })
 vi.mock('./tabbar.js', () => ({ useNativeButton: vi.fn(), useSheet() {}, useNativeBack() {} }))
 import { useNativeButton } from './tabbar.js'
-import { TopRead, localEpubs, useLocalEpub } from './ReadBook.jsx'
+import { OpenEpub, ReadButton, TopRead, localEpubs, useLocalEpub } from './ReadBook.jsx'
 
 // The book page's use: the top bar book button once the lookup is done, looking again after a file is added.
 function BookPage({ book, books = [book], onAdded = () => {} }) {
   const [again, setAgain] = useState(0)
   const epub = useLocalEpub(book, again, books)
-  return epub !== undefined && <TopRead session={{}} book={book} file={epub} onAdded={() => { setAgain(a => a + 1); onAdded() }} />
+  return epub !== undefined && <><TopRead session={{}} book={book} file={epub} onAdded={() => { setAgain(a => a + 1); onAdded() }} />{epub && <ReadButton file={epub} onRead={() => {}} />}</>
 }
 // keepBook that lists the kept file with the library book it was saved for.
 const keepAndList = () => keepBook.mockImplementation(async (file, meta) => {
@@ -99,11 +99,12 @@ it('finds a file added from Files for one of two editions with the same title', 
   expect(await screen.findByRole('button', { name: 'Get this book' })).toBeTruthy()
 })
 
-it('puts Read in the top bar when the library book has a local EPUB', async () => {
+it('swaps the top bar button for Read when the library book has a local EPUB', async () => {
   downloads.mockResolvedValue([{ name: 'Middlemarch.epub', meta: { title: 'Middlemarch', author: 'George Eliot' } }])
   render(<BookPage book={book} />)
   expect(await screen.findByRole('button', { name: 'Read Middlemarch.epub' })).toBeTruthy()
-  expect(useNativeButton).toHaveBeenCalledWith('read', expect.objectContaining({ anchor: 'topTrailing', label: 'Read', menu: [] }), expect.any(Function), expect.any(Function))
+  expect(screen.queryByRole('button', { name: 'Get this book' })).toBeNull()
+  expect(useNativeButton).toHaveBeenCalledWith('read', expect.objectContaining({ anchor: 'topTrailing', hidden: true }), expect.any(Function), expect.any(Function))
 })
 
 it('keeps the book button (and an open reader) when a saved position replaces the book', async () => {
@@ -113,4 +114,19 @@ it('keeps the book button (and an open reader) when a saved position replaces th
   rerender(<BookPage book={{ ...book, percentage: 0.4 }} />)
   expect(screen.getByRole('button', { name: 'Read Middlemarch.epub' })).toBe(button)
   expect(downloads).toHaveBeenCalledTimes(1)
+})
+
+it('keeps an EPUB opened from the Library card with the library book it opened as', async () => {
+  keepBook.mockResolvedValue('mm-1871.epub')
+  render(<OpenEpub session={{}} />)
+  expect(screen.getByRole('button', { name: /Open an EPUB/ })).toBeTruthy()
+  const file = new File(['epub'], 'mm-1871.epub')
+  fireEvent.change(screen.getByLabelText('Choose an EPUB'), { target: { files: [file] } })
+  await vi.waitFor(() => expect(keepBook).toHaveBeenCalledWith(file, { title: 'Middlemarch', author: 'George Eliot', document: 'book-id' }))
+})
+
+it('keeps nothing when the picked file is not an EPUB', () => {
+  render(<OpenEpub session={{}} />)
+  fireEvent.change(screen.getByLabelText('Choose an EPUB'), { target: { files: [new File(['x'], 'notes.pdf')] } })
+  expect(keepBook).not.toHaveBeenCalled()
 })

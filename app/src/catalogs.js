@@ -207,6 +207,19 @@ export const download = async (cat, entry, acq, progress = () => {}) =>
   })
 
 export const downloads = () => invoke('list_downloads')
+
+const epubCovers = new Map()
+// An image URL of the cover inside an EPUB on this phone, null when it has none.
+export function epubCover({ id, name, size }) {
+  const key = JSON.stringify([id, name, size])
+  if (!epubCovers.has(key)) {
+    epubCovers.set(key, invoke('epub_cover', { id, name }).then((data) => {
+      const bytes = data instanceof ArrayBuffer ? data : new Uint8Array(data)
+      return bytes.byteLength ? URL.createObjectURL(new Blob([bytes])) : null
+    }).catch(() => { epubCovers.delete(key); return null })) // Looked for again next time.
+  }
+  return epubCovers.get(key)
+}
 // book: { title, author, document } of the library book the file belongs to, saved so it is found again.
 // Pages that list the EPUBs on this phone look again on 'crosspoint-downloads-changed'.
 export async function keepBook(file, book = {}) {

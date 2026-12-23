@@ -10,6 +10,7 @@ import {
   FileText,
   Folder,
   Loader2,
+  Send as SendIcon,
   Trash2,
   X,
 } from 'lucide-react'
@@ -17,11 +18,13 @@ import { api, isApp } from './api.js'
 import { DEFAULT_HOST, connect, deleteFiles, folders, isBook, joinPath, listFiles, loadDevicePrefs, makeFolder, renameFile, saveDevicePrefs } from './device.js'
 import { downloads as listDownloads, getDownloadGeneration, plannedDownloadName, rememberReaderConnection, removeDownload, sendBook } from './catalogs.js'
 import { syncBooks } from './bookSync.js'
-import { ActionSheet, Card, EmptyState, filesOnly, folderLabel, notify, Tabs, Toggle } from './ui.jsx'
+import { ActionSheet, BackBar, Card, EmptyState, filesOnly, folderLabel, notify, Tabs, Toggle } from './ui.jsx'
+import { EReader } from './navIcons.js'
 import ConversionLog from './ConversionLog.jsx'
 import { importKind } from './importTypes.js'
 import { listImports, addImport, readImport, removeImport, clearQueuedCrossPaper } from './importQueue.js'
 import { ReadBook } from './ReadBook.jsx'
+import { sendEdition, useShowCrossPaper } from './CrossPaper.jsx'
 import Plugins from './Plugins.jsx'
 import ReaderFonts from './ReaderFonts.jsx'
 import ReaderSettings from './ReaderSettings.jsx'
@@ -67,29 +70,25 @@ function TransferGroup({ title, children }) {
   </section>
 }
 
-// One line under the tabs: is the reader there, and where files will land. Opens to the transfer settings.
-// `books` adds what only applies to sending books: the destination folder and the EPUB options.
-function Device({ prefs, setPrefs, device, onRetry, books, session, syncState }) {
+// One card at the top: is the reader there, and where files will land. Opens to its address.
+// `books` shows the folder books go to; Settings has the rest of the sending options.
+function Device({ prefs, setPrefs, device, onRetry, books, syncState }) {
   const [editing, setEditing] = useState(false)
   const [host, setHost] = useState(prefs.host)
-  const { state, status, error, dirs } = device
+  const { state, status, error } = device
   return (
-    <details className="group border-b border-stone-200">
-      <summary className="flex cursor-pointer list-none items-center gap-2.5 py-3 text-sm [&::-webkit-details-marker]:hidden">
-        {state === 'searching' ? (
-          <Loader2 className="size-3.5 shrink-0 animate-spin text-stone-400" />
-        ) : (
-          <span className={`mx-[3px] size-2 shrink-0 rounded-full ${state === 'ok' ? 'bg-brand-500' : 'bg-red-500'}`} />
-        )}
+    <details className="group mt-5 rounded-xl bg-surface px-5">
+      <summary className="flex cursor-pointer list-none items-center min-h-16 gap-3 py-3 text-base [&::-webkit-details-marker]:hidden">
+        <EReader className="size-7 shrink-0 text-stone-900" strokeWidth={1.5} />
         <span className="min-w-0 flex-1">
           <span className="block wrap-anywhere text-stone-500" role="status">
-            <span className="font-medium text-stone-900">
+            <span className="font-semibold text-stone-900">
               {state === 'searching' ? `Looking for ${prefs.host}…` : state === 'ok' ? `CrossPoint ${status.device ?? ''}`.trim() : 'Reader not found'}
             </span>
-            {state === 'ok' && books && ` · ${folderLabel(prefs.folder)}`}
           </span>
-          {state === 'ok' && syncState && <span className="block truncate text-xs/5 text-stone-500" role="status">{syncState}</span>}
-          {state === 'error' && <span className="block text-xs/5 text-stone-500">Open File Transfer on the same Wi-Fi.</span>}
+          {state === 'ok' && books && <span className="block truncate text-sm/5 text-stone-500">Books go to {folderLabel(prefs.folder)}</span>}
+          {state === 'ok' && syncState && <span className="block truncate text-sm/5 text-stone-500" role="status">{syncState}</span>}
+          {state === 'error' && <span className="block text-sm/5 text-stone-500">Open File Transfer on the same Wi-Fi.</span>}
         </span>
         {state === 'error' && (
           <button
@@ -102,7 +101,7 @@ function Device({ prefs, setPrefs, device, onRetry, books, session, syncState })
             Retry
           </button>
         )}
-        <span className="text-xs font-semibold text-brand-600">{state === 'error' ? 'Options' : books ? 'Transfer options' : 'Connection'}</span>
+        {state === 'searching' ? <Loader2 className="size-5 shrink-0 animate-spin text-stone-400" /> : state === 'ok' && <CircleCheck className="size-6 shrink-0 text-brand-600" strokeWidth={1.75} />}
         <ChevronDown className="size-4 shrink-0 text-stone-500 group-open:rotate-180" />
       </summary>
 
@@ -142,84 +141,99 @@ function Device({ prefs, setPrefs, device, onRetry, books, session, syncState })
           {state === 'ok' && <p className="py-3 font-mono text-xs wrap-anywhere text-stone-500">{status.ip ?? prefs.host} · firmware {status.version}</p>}
           {state === 'error' && error && <p role="alert" className="py-3 font-mono text-xs break-all text-stone-500">{error}</p>}
         </TransferGroup>
-        {books && <>
-          <TransferGroup title="Delivery">
-            <label className={settingRow}>
-              <span className="flex-1">Save to</span>
-              <select
-                value={prefs.folder}
-                onChange={(e) => setPrefs({ ...prefs, folder: e.target.value })}
-                className="h-11 max-w-[60%] min-w-0 bg-transparent text-stone-600"
-              >
-                {[...new Set(['/', ...dirs.map((d) => `/${d}`), prefs.folder])].map((f) => (
-                  <option key={f} value={f}>
-                    {folderLabel(f)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className={settingRow}>
-              <div className="min-w-0 flex-1">
-                <p>Sync books</p>
-                <p className="text-xs/5 text-stone-500">Send downloaded books once to each reader when connected.</p>
-              </div>
-              <Toggle label="Sync books" checked={!!prefs.syncBooks} onChange={(syncBooks) => setPrefs({ ...prefs, syncBooks, syncCrossPaper: syncBooks && !!prefs.syncCrossPaper })} />
-            </div>
-            {prefs.syncBooks && session && <div className={`${settingRow} pl-5`}>
-              <div className="min-w-0 flex-1">
-                <p>Sync CrossPaper</p>
-                <p className="text-xs/5 text-stone-500">Send today&apos;s edition once; articles added later won&apos;t update it.</p>
-              </div>
-              <Toggle label="Sync CrossPaper" checked={!!prefs.syncCrossPaper} onChange={(syncCrossPaper) => setPrefs({ ...prefs, syncCrossPaper })} />
-            </div>}
-          </TransferGroup>
-          <TransferGroup title="EPUB preparation">
-            <div className={settingRow}>
-              <div className="min-w-0 flex-1">
-                <p>Optimize EPUB</p>
-                <p className="text-xs/5 text-stone-500">Grayscale images sized for your reader, no embedded fonts.</p>
-              </div>
-              <Toggle label="Optimize EPUB" checked={prefs.optimize} onChange={(optimize) => setPrefs({ ...prefs, optimize })} />
-            </div>
-            {prefs.optimize && (
-              <label className={settingRow}>
-                Image quality
-                <input
-                  type="range"
-                  min="30"
-                  max="95"
-                  step="5"
-                  value={prefs.quality}
-                  onChange={(e) => setPrefs({ ...prefs, quality: Number(e.target.value) })}
-                  className="h-11 min-w-0 flex-1 accent-brand-500"
-                />
-                <span className="w-6 text-right font-mono text-xs text-stone-600">{prefs.quality}</span>
-              </label>
-            )}
-            {prefs.optimize && (
-              <div className={settingRow}>
-                <div className="min-w-0 flex-1">
-                  <p>Fix cover and details</p>
-                  <p className="text-xs/5 text-stone-500">Uploads the book to metadata.dev to repair its cover, title, author and file name.</p>
-                </div>
-                <Toggle label="Fix cover and details" checked={!!prefs.fixMetadata} onChange={(fixMetadata) => setPrefs({ ...prefs, fixMetadata })} />
-              </div>
-            )}
-            <div className={settingRow}>
-              <div className="min-w-0 flex-1">
-                <p>Rename from metadata</p>
-                <p className="text-xs/5 text-stone-500">Title - Author.epub</p>
-              </div>
-              <Toggle
-                label="Rename from book metadata"
-                checked={prefs.renameFromMetadata}
-                onChange={(renameFromMetadata) => setPrefs({ ...prefs, renameFromMetadata })}
-              />
-            </div>
-          </TransferGroup>
-        </>}
       </div>
     </details>
+  )
+}
+
+// How books are sent. Settings shows these; prefs are kept on this device.
+export function SendingOptions({ session }) {
+  const [prefs, setPrefsState] = useState(loadDevicePrefs)
+  const [dirs, setDirs] = useState([])
+  const setPrefs = (p) => {
+    setPrefsState(p)
+    saveDevicePrefs(p)
+  }
+  // The folders to choose from are the reader's own, when it is there.
+  useEffect(() => {
+    if (!isApp) return
+    let live = true
+    connect(prefs.host).then(({ base }) => folders(base)).then((d) => live && setDirs(d), () => {})
+    return () => { live = false }
+  }, [prefs.host])
+  return (
+    <Card className="mt-3 divide-y divide-stone-100 px-5 text-base text-stone-900">
+        <label className={settingRow}>
+          <span className="flex-1">Save to</span>
+          <select
+            value={prefs.folder}
+            onChange={(e) => setPrefs({ ...prefs, folder: e.target.value })}
+            className="h-11 max-w-[60%] min-w-0 bg-transparent text-stone-600"
+          >
+            {[...new Set(['/', ...dirs.map((d) => `/${d}`), prefs.folder])].map((f) => (
+              <option key={f} value={f}>
+                {folderLabel(f)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className={settingRow}>
+          <div className="min-w-0 flex-1">
+            <p>Sync books</p>
+            <p className="text-xs/5 text-stone-500">Send downloaded books once to each reader when connected.</p>
+          </div>
+          <Toggle label="Sync books" checked={!!prefs.syncBooks} onChange={(syncBooks) => setPrefs({ ...prefs, syncBooks, syncCrossPaper: syncBooks && !!prefs.syncCrossPaper })} />
+        </div>
+        {prefs.syncBooks && session && <div className={settingRow}>
+          <div className="min-w-0 flex-1">
+            <p>Sync CrossPaper</p>
+            <p className="text-xs/5 text-stone-500">Send today&apos;s edition once; articles added later won&apos;t update it.</p>
+          </div>
+          <Toggle label="Sync CrossPaper" checked={!!prefs.syncCrossPaper} onChange={(syncCrossPaper) => setPrefs({ ...prefs, syncCrossPaper })} />
+        </div>}
+        <div className={settingRow}>
+          <div className="min-w-0 flex-1">
+            <p>Optimize EPUB</p>
+            <p className="text-xs/5 text-stone-500">Grayscale images sized for your reader, no embedded fonts.</p>
+          </div>
+          <Toggle label="Optimize EPUB" checked={prefs.optimize} onChange={(optimize) => setPrefs({ ...prefs, optimize })} />
+        </div>
+        {prefs.optimize && (
+          <label className={settingRow}>
+            Image quality
+            <input
+              type="range"
+              min="30"
+              max="95"
+              step="5"
+              value={prefs.quality}
+              onChange={(e) => setPrefs({ ...prefs, quality: Number(e.target.value) })}
+              className="h-11 min-w-0 flex-1 accent-brand-500"
+            />
+            <span className="w-6 text-right font-mono text-xs text-stone-600">{prefs.quality}</span>
+          </label>
+        )}
+        {prefs.optimize && (
+          <div className={settingRow}>
+            <div className="min-w-0 flex-1">
+              <p>Fix cover and details</p>
+              <p className="text-xs/5 text-stone-500">Uploads the book to metadata.dev to repair its cover, title, author and file name.</p>
+            </div>
+            <Toggle label="Fix cover and details" checked={!!prefs.fixMetadata} onChange={(fixMetadata) => setPrefs({ ...prefs, fixMetadata })} />
+          </div>
+        )}
+        <div className={settingRow}>
+          <div className="min-w-0 flex-1">
+            <p>Rename from metadata</p>
+            <p className="text-xs/5 text-stone-500">Title - Author.epub</p>
+          </div>
+          <Toggle
+            label="Rename from book metadata"
+            checked={prefs.renameFromMetadata}
+            onChange={(renameFromMetadata) => setPrefs({ ...prefs, renameFromMetadata })}
+          />
+        </div>
+    </Card>
   )
 }
 
@@ -326,7 +340,7 @@ function Shelf({ prefs, ready, session }) {
 }
 
 // Browse and tidy the reader's SD card over its File Transfer server.
-function ReaderFiles({ base, onFoldersChanged }) {
+function ReaderFiles({ base }) {
   const [path, setPath] = useState('/')
   const [files, setFiles] = useState(null)
   const [listError, setListError] = useState(null)
@@ -348,12 +362,11 @@ function ReaderFiles({ base, onFoldersChanged }) {
     }
   }, [base, path, tick])
 
-  async function run(fn, foldersChanged) {
+  async function run(fn) {
     setBusy(true)
     try {
       await fn()
       setTick((t) => t + 1)
-      if (foldersChanged) onFoldersChanged()
     } finally {
       setBusy(false)
     }
@@ -364,7 +377,7 @@ function ReaderFiles({ base, onFoldersChanged }) {
   return (
     <section className="mt-10">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="font-display text-xl text-stone-900">On your reader</h2>
+        <h2 className="font-display text-xl text-stone-900">On Your E-Reader</h2>
         <button
           disabled={locked}
           onClick={() => setCreatingIn(path)}
@@ -439,7 +452,7 @@ function ReaderFiles({ base, onFoldersChanged }) {
           actionLabel="Create folder"
           pendingLabel="Creating…"
           onClose={() => setCreatingIn(null)}
-          onConfirm={(name) => run(() => makeFolder(base, creatingIn, name), true)}
+          onConfirm={(name) => run(() => makeFolder(base, creatingIn, name))}
         />
       )}
       {renaming && (
@@ -451,7 +464,7 @@ function ReaderFiles({ base, onFoldersChanged }) {
           actionLabel="Rename"
           pendingLabel="Renaming…"
           onClose={() => setRenaming(null)}
-          onConfirm={(name) => run(() => renameFile(base, renaming.path, name), renaming.isDirectory)}
+          onConfirm={(name) => run(() => renameFile(base, renaming.path, name))}
         />
       )}
       {deleting && (
@@ -461,7 +474,7 @@ function ReaderFiles({ base, onFoldersChanged }) {
           pendingLabel="Deleting…"
           danger
           onClose={() => setDeleting(null)}
-          onConfirm={() => run(() => deleteFiles(base, [deleting.path]), deleting.isDirectory)}
+          onConfirm={() => run(() => deleteFiles(base, [deleting.path]))}
         >
           {deleting.isDirectory ? 'Delete this folder from your reader? The folder must be empty.' : 'Delete this file from your reader?'}
         </ActionSheet>
@@ -475,15 +488,39 @@ let bookSyncQueue = Promise.resolve()
 
 const TABS = [
   ['', 'Books'],
-  ['settings', 'Settings'],
   ['fonts', 'Fonts'],
   ['wallpaper', 'Sleep screens'],
   ['plugins', 'Plugins'],
 ]
 
-export default function Send({ tab = '', session = null }) {
+// Today's edition, straight from Reader. CrossPaper itself opens from the Library.
+function SendCrossPaper({ session }) {
+  const [busy, setBusy] = useState(false)
+  const send = async () => {
+    setBusy(true)
+    try {
+      await sendEdition(session, await api.crossPaperEpub(session, 'today'))
+    } catch (e) {
+      notify({ error: true, title: e.message || "Couldn't build that edition" })
+    }
+    setBusy(false)
+  }
+  return (
+    <button type="button" onClick={send} disabled={busy} className={`${linkRow} w-full text-left`}>
+      <span className="flex-1">Send today&apos;s CrossPaper</span>
+      {busy ? <Loader2 className="size-4 animate-spin text-stone-400" /> : <SendIcon className="size-4 text-stone-400" />}
+    </button>
+  )
+}
+
+const title = 'font-display text-[2.125rem]/11 font-semibold text-title'
+const linkRow = 'flex min-h-13 items-center gap-3 px-5 py-3 text-base text-stone-900 active:bg-stone-100'
+
+// view: 'reader' (the tab) or 'send' (adding and sending files).
+export default function Send({ view = 'send', tab = '', session = null }) {
+  const paper = useShowCrossPaper()
   const [prefs, setPrefsState] = useState(loadDevicePrefs)
-  const [device, setDevice] = useState({ state: 'searching', dirs: [] })
+  const [device, setDevice] = useState({ state: 'searching' })
   const [attempt, setAttempt] = useState(0)
   const [files, setFiles] = useState([]) // { file, state: 'queued'|'sending'|'done'|'error', error }
   const [importCounts, setImportCounts] = useState({})
@@ -501,14 +538,14 @@ export default function Send({ tab = '', session = null }) {
   useEffect(() => {
     if (!isApp) return
     let live = true
-    setDevice({ state: 'searching', dirs: [] })
+    setDevice({ state: 'searching' })
     connect(prefs.host)
-      .then(async ({ base, status }) => {
-        if (live) rememberReaderConnection(prefs, { base, status })
-        const dirs = await folders(base).catch(() => [])
-        if (live) setDevice({ state: 'ok', base, status, dirs })
+      .then(({ base, status }) => {
+        if (!live) return
+        rememberReaderConnection(prefs, { base, status })
+        setDevice({ state: 'ok', base, status })
       })
-      .catch((e) => live && setDevice({ state: 'error', error: e.message, dirs: [] }))
+      .catch((e) => live && setDevice({ state: 'error', error: e.message }))
     return () => {
       live = false
     }
@@ -670,26 +707,47 @@ export default function Send({ tab = '', session = null }) {
 
   const busy = sending || files.some(item => item.state === 'sending' || activeImports.has(item.id))
   const pending = files.filter((f) => f.state !== 'done').length
+  // #/send/settings: links from older versions.
+  const settings = tab === 'settings'
+  const waiting = Object.values(importCounts).reduce((a, b) => a + b, 0) - (importCounts.crosspaper ?? 0)
+  const status = <Device prefs={prefs} setPrefs={setPrefs} device={device} onRetry={() => setAttempt((a) => a + 1)} books={view === 'send' && !tab} syncState={syncState} />
 
   return (
-    <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
-      <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight text-stone-900 md:mt-0 md:flex md:h-11 md:items-center md:text-4xl">Send to your reader</h1>
+    <div className="px-4 pt-4 pb-4 md:px-8 md:pt-6 lg:px-12">
+      {view === 'reader' && !settings ? <h1 className={title}>Reader</h1> : (
+        <>
+          <BackBar back="#/reader" label="Reader" />
+          <h1 className={title}>{settings ? 'E-Reader Settings' : 'Send'}</h1>
+        </>
+      )}
 
       {!isApp ? (
         <p className="mt-3 max-w-md text-sm/6 text-stone-500">
           Sending needs the CrossPoint Sync app: a browser can&apos;t reach your reader on the local network.
         </p>
+      ) : view === 'reader' || settings ? (
+        <div className="max-w-3xl">
+          {status}
+          {settings ? <ReaderSettings key={device.base ?? device.state} device={device} /> : (
+            <>
+              <Card className="mt-4 divide-y divide-stone-100">
+                <a href="#/reader/settings" className={linkRow}><span className="flex-1">E-reader settings</span><ChevronRight className="size-4 text-stone-400" /></a>
+                <a href="#/send" className={linkRow}><span className="flex-1">Send books and files</span>{waiting > 0 && <span className="text-stone-500 tabular-nums">{waiting} waiting</span>}<ChevronRight className="size-4 text-stone-400" /></a>
+                {session && paper && <SendCrossPaper session={session} />}
+              </Card>
+              {device.state === 'ok' && <ReaderFiles base={device.base} />}
+            </>
+          )}
+        </div>
       ) : (
         <>
-          <Tabs className="mt-5 max-md:gap-3" route="send" tabs={TABS.map(([key, label]) => [key, importCounts[key || 'books'] ? `${label} (${importCounts[key || 'books']})` : label])} tab={tab} />
+          <Tabs className="mt-4 md:max-w-xl" route="send" tabs={TABS.map(([key, label]) => [key, importCounts[key || 'books'] ? `${label} (${importCounts[key || 'books']})` : label])} tab={tab} />
           {tab === 'wallpaper' ? (
             <Wallpaper />
           ) : (
             <div className="max-w-3xl">
-              <Device prefs={prefs} setPrefs={setPrefs} device={device} onRetry={() => setAttempt((a) => a + 1)} books={!tab} session={session} syncState={syncState} />
-              {tab === 'settings' ? (
-                <ReaderSettings key={device.base ?? device.state} device={device} />
-              ) : tab === 'fonts' ? (
+              {status}
+              {tab === 'fonts' ? (
                 <ReaderFonts base={device.base} device={device.status?.device} />
               ) : tab === 'plugins' ? (
                 <Plugins base={device.base} />
@@ -719,7 +777,7 @@ export default function Send({ tab = '', session = null }) {
                       setDragging(false)
                       add(e.dataTransfer.files)
                     }}
-                    className={`mt-5 flex w-full items-center gap-3 rounded-xl border border-dashed p-4 text-left transition active:scale-[0.99] ${
+                    className={`mt-4 flex w-full items-center gap-3 rounded-xl border border-dashed p-5 text-left transition active:scale-[0.99] ${
                       dragging ? 'border-brand-400 bg-brand-50' : 'border-stone-300 md:hover:border-stone-400'
                     }`}
                   >
@@ -786,7 +844,6 @@ export default function Send({ tab = '', session = null }) {
                   )}
 
                   <Shelf session={session} prefs={prefs} ready={device.state === 'ok'} />
-                  {device.state === 'ok' && <ReaderFiles base={device.base} onFoldersChanged={() => folders(device.base).then((dirs) => setDevice((d) => ({ ...d, dirs })), () => {})} />}
                 </div>
               )}
             </div>

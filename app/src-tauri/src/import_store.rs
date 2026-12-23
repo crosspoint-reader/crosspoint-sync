@@ -39,10 +39,13 @@ pub fn list(root: &Path) -> io::Result<Vec<Entry>> {
   entries.sort_by(|a, b| a.id.cmp(&b.id));
   Ok(entries)
 }
-pub fn read(root: &Path, id: &str) -> io::Result<Vec<u8>> {
+pub fn path(root: &Path, id: &str) -> io::Result<PathBuf> {
   let dir = entry_dir(root, id)?;
   let entry = list(root)?.into_iter().find(|e| e.id == id).ok_or_else(invalid)?;
-  fs::read(dir.join(entry.name))
+  Ok(dir.join(entry.name))
+}
+pub fn read(root: &Path, id: &str) -> io::Result<Vec<u8>> {
+  fs::read(path(root, id)?)
 }
 pub fn remove(root: &Path, id: &str) -> io::Result<()> {
   let dir = entry_dir(root, id)?;

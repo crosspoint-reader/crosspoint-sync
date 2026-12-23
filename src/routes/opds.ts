@@ -160,7 +160,7 @@ export function opdsRoutes(db: DB, config: Config, http: HttpTransport): { api: 
     }
     withTransaction(db, () => {
       const kept = rows.map((r) => r.id).filter((id) => id !== null);
-      db.prepare(`DELETE FROM opds_sources WHERE user_id = ? AND id NOT IN (${kept.map(() => '?').join(',') || 'NULL'})`).run(userId, ...kept);
+      db.prepare(`DELETE FROM opds_sources WHERE user_id = ? AND id NOT IN (${kept.map(() => '?').join(',')})`).run(userId, ...kept);
       rows.forEach((r, position) => {
         if (r.id !== null) db.prepare('UPDATE opds_sources SET name = ?, url = ?, cred_enc = ?, position = ? WHERE id = ?').run(r.name, r.url, r.cred_enc, position, r.id);
         else db.prepare('INSERT INTO opds_sources (user_id, name, url, cred_enc, position, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(userId, r.name, r.url, r.cred_enc, position, nowSeconds());

@@ -54,7 +54,7 @@ export default function ImportedAssets({ kind, actionLabel, onAction, actionDisa
   if (!entries.length) return null
   return (
     <section className="mb-8">
-      <h3 className="font-display text-xl text-stone-900">Waiting to send</h3>
+      <h3 className="font-display text-xl text-stone-900">Waiting to Send</h3>
       {groupEntries && <p className="text-xs/5 text-stone-500">Styles from the same family send together.</p>}
       <div className="mt-1 divide-y divide-stone-200">
         {entries.map(entry => (

@@ -15,12 +15,12 @@ export default function FontLicenses() {
   }, [])
   return (
     <div className="max-w-2xl px-4 pt-6 pb-8 md:px-8 md:pt-6 lg:px-12">
-      <div className="mb-6 flex h-11 items-center md:mb-0">
+      <div className="back-bar mb-6 flex h-11 items-center md:mb-0">
         <a href="#/settings" className="native-hide flex h-11 items-center gap-1.5 text-sm font-medium text-stone-500">
           <ArrowLeft className="size-4" /> Settings
         </a>
       </div>
-      <h1 className="font-display text-3xl font-semibold tracking-tight text-stone-900 md:mt-3 md:text-4xl">Font licenses</h1>
+      <h1 className="font-display text-[2.125rem]/11 font-semibold text-title md:mt-3 md:text-4xl">Font Licenses</h1>
       {texts.map((text, i) => (
         <Card key={i} className="mt-4 p-4">
           <p className="text-xs/5 whitespace-pre-wrap wrap-anywhere text-stone-700">{text}</p>

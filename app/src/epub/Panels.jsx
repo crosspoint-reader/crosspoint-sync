@@ -51,7 +51,7 @@ export default function Panels({ panel, close, book, entry: current, links, go, 
         <form className="mb-4 flex gap-3" onSubmit={e => {
           e.preventDefault()
           const percentage = +percent / 100
-          go({ index: spine({ percentage }, book.chapters.length), position: { percentage } })
+          go({ index: spine({ percentage }, book.ends), position: { percentage } })
         }}>
           <input className={field} aria-label="Book percentage" placeholder="Book percentage" type="number" min="0" max="100" required value={percent} onChange={e => setPercent(e.target.value)} />
           <button className={action}>Go to %</button>

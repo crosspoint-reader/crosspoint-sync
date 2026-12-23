@@ -1,0 +1,32 @@
+// @vitest-environment jsdom
+import { expect, it } from 'vitest'
+import JSZip from 'jszip'
+import { openEpub, percentageAt, spine } from './read.js'
+
+const page = (text) => `<html xmlns="http://www.w3.org/1999/xhtml"><body><p>${text}</p></body></html>`
+async function book(texts) {
+  const zip = new JSZip()
+  zip.file('META-INF/container.xml', '<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>')
+  zip.file('book.opf', `<package><manifest>${texts.map((_, i) => `<item id="c${i}" href="${i}.xhtml"/>`).join('')}</manifest><spine>${texts.map((_, i) => `<itemref idref="c${i}"/>`).join('')}</spine></package>`)
+  texts.forEach((text, i) => zip.file(`${i}.xhtml`, page(text)))
+  return openEpub(await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }))
+}
+
+it('gives a place the percentage CrossPoint does: by chapter size, not chapter count', async () => {
+  // Four short pages before the text: by count, the text would start at 40%.
+  const texts = ['Cover', 'Title', 'Rights', 'Contents', ...Array(6).fill('x'.repeat(20000))]
+  const { ends } = await book(texts)
+  const sizes = texts.map((text) => page(text).length)
+  const total = sizes.reduce((a, b) => a + b)
+  const before = sizes.slice(0, 4).reduce((a, b) => a + b)
+  expect(percentageAt(ends, 4, 0)).toBeCloseTo(before / total)
+  expect(percentageAt(ends, 4, 0)).toBeLessThan(0.01)
+  expect(percentageAt(ends, 4, 0.5)).toBeCloseTo((before + sizes[4] / 2) / total)
+  expect(percentageAt(ends, 9, 1)).toBe(1)
+  // And back: a percentage alone finds the same chapter.
+  expect(spine({ percentage: percentageAt(ends, 4, 0.5) }, ends)).toBe(4)
+  expect(spine({ percentage: 0 }, ends)).toBe(0)
+  expect(spine({ percentage: 1 }, ends)).toBe(9)
+  // The chapter named in the place wins over its percentage.
+  expect(spine({ progress: '/body/DocFragment[6]/body/p[1]/text()[1].0', percentage: 0 }, ends)).toBe(5)
+})
