@@ -198,9 +198,17 @@ export async function processRow(db: DB, row: QueueRow, http: HttpTransport): Pr
   }
   // A new match may point at a book already read elsewhere: pull its place first, like Sync now.
   if (match && !wasMatched && pushesPosition && canPull) {
+    const pullMatch = getMatch(db, row.user_id, row.connector_id, row.document);
+    setFirstPullPending(db, row.user_id, row.connector_id, row.document, true);
     try {
       const applied = await pollConnector(db, row.user_id, row.connector_id, http,
         { document: row.document, throwOnError: true, firstContact: true, positionOnly: true });
+      // A discarded pull can't settle the match, even if a manual pick kept the same id.
+      const fresh = getAccount(db, row.user_id, row.connector_id);
+      const after = getMatch(db, row.user_id, row.connector_id, row.document);
+      if (!fresh?.enabled || fresh.status !== 'ok' || fresh.cred_enc !== account.cred_enc ||
+          after?.external_id !== match.externalId || after.source !== pullMatch?.source ||
+          after.external_edition !== pullMatch?.external_edition) return;
       setFirstPullPending(db, row.user_id, row.connector_id, row.document, false);
       if (applied > 0) {
         markDone(db, row); // the service's place won; pushing this event would move it back
@@ -211,8 +219,6 @@ export async function processRow(db: DB, row: QueueRow, http: HttpTransport): Pr
       failOperation(db, row, account, err, 'pull before first push failed');
       return;
     }
-    // Unlinked, replaced or matched again while the pull ran: this push would go to the old book.
-    if (getMatch(db, row.user_id, row.connector_id, row.document)?.external_id !== match.externalId) return;
   }
   // A position pulled from this service since the event was made (say, on first contact
   // from a progress request) is the newer one; pushing the event would move the service back.

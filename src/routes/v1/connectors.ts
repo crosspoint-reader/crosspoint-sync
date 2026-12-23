@@ -778,6 +778,7 @@ export function connectorRoutes(
       }
       // Leave a failed first pull pending so a queued device push cannot overwrite Reader's place.
       if (firstContact) setFirstPullPending(db, userId, conn.id, document, true);
+      const pullSource = getMatch(db, userId, conn.id, document)?.source;
       // Await both remote position and highlights before enqueueing any backfill.
       const applied = canPull ? await pollConnector(db, userId, conn.id, bounded, { document, signal, throwOnError: true, firstContact }) : 0;
       const fresh = getAccount(db, userId, conn.id);
@@ -790,7 +791,8 @@ export function connectorRoutes(
       const finalAccount = getAccount(db, userId, conn.id);
       const finalMatch = getMatch(db, userId, conn.id, document);
       if (!finalAccount?.enabled || finalAccount.status !== 'ok' || finalAccount.cred_enc !== account.cred_enc ||
-          (conn.matchBy !== 'document' && (finalMatch?.external_id !== match.externalId || finalMatch.external_edition !== (match.externalEdition ?? null)))) {
+          (conn.matchBy !== 'document' && (finalMatch?.external_id !== match.externalId || finalMatch.external_edition !== (match.externalEdition ?? null) ||
+            finalMatch.source !== pullSource))) {
         return c.json({ message: 'Service connection changed; try again' }, 409);
       }
       if (firstContact) setFirstPullPending(db, userId, conn.id, document, false);

@@ -440,6 +440,9 @@ describe('fan-out on progress sync', () => {
       method: 'PUT', headers,
       body: JSON.stringify({ items: [{ document: DOC, title: 'Obscure Book', author: 'Nobody' }] }),
     });
+    // An established match goes through normal push reconciliation. A new match pulls first.
+    const { id } = db.prepare('SELECT id FROM users').get() as { id: number };
+    saveMatch(db, id, 'readwise-reader', DOC, { externalId: '01bbb', confidence: 1 }, 'manual');
     await app.request('/syncs/progress', {
       method: 'PUT', headers,
       body: JSON.stringify({ document: DOC, progress: 'p', percentage: 0.3, device_id: 'd1' }),
