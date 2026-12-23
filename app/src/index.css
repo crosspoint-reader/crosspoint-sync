@@ -189,6 +189,8 @@ input, textarea, [contenteditable]:not([contenteditable="false"]) {
   -webkit-touch-callout: default;
 }
 img { -webkit-user-drag: none; }
+/* iOS lifts a held link, like a book's cover, and shows its address. */
+:root:not(.in-browser) a { -webkit-user-drag: none; }
 
 /* A sheet being typed in: hide the page behind it (see Sheet in ui.jsx). */
 .sheet-typing #root { visibility: hidden; }
