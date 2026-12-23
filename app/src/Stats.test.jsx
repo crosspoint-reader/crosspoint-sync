@@ -29,7 +29,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-it('excludes CrossPaper from finished Stats tiles and list until enabled', () => {
+it('excludes CrossPaper from finished Stats tiles until enabled', () => {
   const at = day('2026-09-29') / 1000
   const books = [
     { document: 'novel', title: 'A novel', status: 'finished' },
@@ -39,13 +39,11 @@ it('excludes CrossPaper from finished Stats tiles and list until enabled', () =>
     { document: 'novel', completed: true, finished_at: at },
     { document: 'paper', completed: true, finished_at: at },
   ] }
-  const { getAllByText, queryByText, rerender } = render(<Stats session={{}} books={books} activity={data} />)
+  const { getAllByText, rerender } = render(<Stats session={{}} books={books} activity={data} />)
   expect(getAllByText('Books finished')[0].nextElementSibling.textContent).toBe('1')
-  expect(queryByText('CrossPaper Sep 29 2026')).toBeNull()
   setIncludeCrossPaperInFinishedBooks(true, {})
   rerender(<Stats session={{}} books={books} activity={data} />)
   expect(getAllByText('Books finished')[0].nextElementSibling.textContent).toBe('2')
-  expect(queryByText('CrossPaper Sep 29 2026')).toBeTruthy()
 })
 
 it('leaves Stats unchanged without a current-year goal and adds progress only after opt-in', () => {
@@ -532,17 +530,4 @@ it('shows the covers of the three books finished last this year on the goal card
   const { getByText } = render(<Stats session={{}} books={books} activity={data} goals={{ goals: [{ year: 2026, target: 12, completed: 4 }] }} />)
   const card = getByText('4 of 12 books').parentElement.parentElement
   expect([...card.querySelectorAll('img')].map((i) => i.src)).toEqual(['fourth', 'third', 'second'].map((d) => `https://covers.test/${d}.jpg`))
-})
-
-it('links the paused and unfinished shelves with their counts, and every finished book from the Finished block', () => {
-  const books = [...'abcdef'].map((document) => ({ document, title: `Book ${document}`, status: 'finished' })).concat({ document: 'r', title: 'R', status: 'reading' })
-  const data = { books: books.slice(0, 6).map((b, i) => ({ document: b.document, completed: true, finished_at: 1000 + i })), days: [] }
-  const { getByRole, queryByRole, getAllByRole, rerender } = render(<Stats session={{}} books={books} activity={data} />)
-  expect(getByRole('link', { name: /^Paused/ }).textContent).toBe('Paused0')
-  expect(queryByRole('link', { name: /^Finished/ })).toBeNull()
-  expect(getAllByRole('link', { name: /^Book / })).toHaveLength(5)
-  expect(getByRole('link', { name: 'View all (6)' }).getAttribute('href')).toBe('#/stats/finished')
-  // Still reachable while reading activity is unavailable.
-  rerender(<Stats session={{}} books={books} />)
-  expect(getByRole('link', { name: 'View all (6)' })).toBeTruthy()
 })

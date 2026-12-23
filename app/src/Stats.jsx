@@ -5,7 +5,7 @@ import ShareSheet from './ShareSheet.jsx'
 import WeekGrid, { FALLBACK_PAGES, SHADES, ShadeLegend, UNKNOWN_SHADE, WEEKDAYS } from './WeekGrid.jsx'
 import { ReadingGoalCard } from './ReadingGoals.jsx'
 import { renderCalendarCard, renderStatsCard } from './shareCard.js'
-import { BackBar, Card, SHELVES, Cover, EmptyState, arrowButton, ProgressBar, ShareIcon, ViaHardcover, duration, pct } from './ui.jsx'
+import { BackBar, Card, Cover, EmptyState, arrowButton, ProgressBar, ShareIcon, ViaHardcover, duration, pct } from './ui.jsx'
 import { useNativeButton } from './tabbar.js'
 import { isPace, moodEmoji } from './moods.js'
 import { countFinishedBooks, includeInFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
@@ -509,31 +509,11 @@ function ReadingCalendar({ summary, activity, books = [] }) {
   )
 }
 
-// The latest finished books, and the way to the page with all of them.
-function Finished({ list = [], titles, books }) {
-  const total = books.filter((b) => b.status === 'finished').length
-  if (!list.length && !total) return null
-  return (
-    <Card className="mt-4 divide-y divide-stone-100 px-4">
-      <h2 className="py-3 font-display text-lg font-semibold text-stone-900">Finished</h2>
-      {list.slice(0, 5).map((b) => (
-        <a key={b.document} href={`#/book/${b.document}`} className="flex items-baseline justify-between gap-3 py-2.5">
-          <span className="truncate text-sm font-medium text-stone-800">{titles.get(b.document) ?? b.document}</span>
-          <span className="shrink-0 font-mono text-xs text-stone-500">
-            {b.finished_at ? new Date(b.finished_at * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'Date unknown'}
-          </span>
-        </a>
-      ))}
-      {total > 0 && <a href="#/stats/finished" className="block py-3 text-center text-sm font-semibold text-brand-600">View all ({total})</a>}
-    </Card>
-  )
-}
-
 function PagesAndBooks({ activity: all, books, includeCrossPaper, footer }) {
-  const titles = new Map(books.map((b) => [b.document, b.title || b.filename || 'Untitled book']))
+  const listed = new Set(books.map((b) => b.document))
   const counted = new Set(books.filter((b) => includeInFinishedBooks(b, includeCrossPaper)).map((b) => b.document))
   // Only books the library shows (metadata-less ones are hidden everywhere unless Settings shows them).
-  const shown = all.books.filter((b) => titles.has(b.document))
+  const shown = all.books.filter((b) => listed.has(b.document))
   const activity = { ...all, books: shown, pages_total: shown.reduce((n, b) => n + (b.pages_read ?? 0), 0) }
   const finished = activity.books.filter((b) => counted.has(b.document) && (b.completed || b.finished_at)).sort((a, b) => (b.finished_at ?? 0) - (a.finished_at ?? 0))
   const spans = finished.map((b) => b.days_to_finish).filter(Boolean)
@@ -554,8 +534,6 @@ function PagesAndBooks({ activity: all, books, includeCrossPaper, footer }) {
           Counting pages for {all.page_counts_pending} new {all.page_counts_pending === 1 ? 'book' : 'books'}…
         </p>
       )}
-      <Finished list={finished} titles={titles} books={books} />
-      <Shelves books={books} />
       <WeeklyPages days={activity.days} />
       <p className="mt-3 text-xs/5 text-stone-500">
         Pages are print-edition pages (your progress x the book&apos;s page count from Open Library), so they don&apos;t
@@ -861,21 +839,6 @@ function latestFinished(books, activity, includeCrossPaper) {
     .map((b) => info.get(b.document))
 }
 
-// The books you are not reading now, each shelf a page of its own.
-function Shelves({ books }) {
-  return (
-    <nav aria-label="Shelves">
-      <Card className="mt-5 divide-y divide-stone-100">
-        {SHELVES.filter((s) => s.id !== 'finished').map((s) => (
-          <a key={s.id} href={`#/stats/${s.id}`} className="flex min-h-13 items-center gap-3 px-5 py-3 text-base text-stone-900 active:bg-stone-100">
-            <span className="flex-1">{s.label}</span><span className="text-stone-500 tabular-nums">{books.filter((b) => b.status === s.id).length}</span><ChevronRight className="size-4 text-stone-400" />
-          </a>
-        ))}
-      </Card>
-    </nav>
-  )
-}
-
 export default function Stats({ session, tab = '', summary, activity, books, goals, activityError, activityLoading, activityUpdatedAt, onRetryActivity }) {
   const includeCrossPaper = useIncludeCrossPaperInFinishedBooks(session)
   const hasTime = hasReadingTime(summary)
@@ -934,11 +897,9 @@ export default function Stats({ session, tab = '', summary, activity, books, goa
           </button>
         )}
       </div>
-      {activity ? <PagesAndBooks activity={activity} books={books} includeCrossPaper={includeCrossPaper} footer={yearLink} /> : <>
-        {!activityError && <p className="py-6 text-sm text-stone-500">Loading…</p>}
-        <Finished books={books} />
-        <Shelves books={books} />
-      </>}
+      {activity
+        ? <PagesAndBooks activity={activity} books={books} includeCrossPaper={includeCrossPaper} footer={yearLink} />
+        : !activityError && <p className="py-6 text-sm text-stone-500">Loading…</p>}
       <WhatYouRead books={books} />
 
       {summary?.bookorbit?.excluded_sessions > 0 && (

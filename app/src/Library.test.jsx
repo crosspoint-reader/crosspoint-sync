@@ -5,7 +5,7 @@ import Library, { lastWeek } from './Library.jsx'
 import { setIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
 import { localDay } from './readingHistory.js'
 
-vi.mock('./api.js', () => ({ isApp: false, api: { cover: vi.fn(), setRating: vi.fn() } }))
+vi.mock('./api.js', () => ({ isApp: false, api: { cover: vi.fn(() => new Promise(() => {})), setRating: vi.fn() } }))
 import { api } from './api.js'
 vi.hoisted(() => {
   window.matchMedia = vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
@@ -153,11 +153,26 @@ describe('long lists', () => {
   })
 })
 
-it('opens a shelf as a page of its own, with a way back to Stats', () => {
+it('opens a shelf as a page of its own, with a way back to the Library', () => {
   const { getByRole, getByText } = render(<Library session={session} books={[finished, reading]} activity={{ books: [] }} tab="finished" />)
   expect(getByRole('heading', { level: 1 }).textContent).toBe('Finished')
   expect(getByText('Finished on CrossInk')).toBeTruthy()
-  expect(getByRole('link', { name: 'Stats' }).getAttribute('href')).toBe('#/stats')
+  expect(getByRole('link', { name: 'Library' }).getAttribute('href')).toBe('#/')
+})
+
+it('shows a tile for each shelf with books, its latest covers and its count', () => {
+  const book = (document, status, status_at) => ({ document, title: document, status, status_at, cover_url: `/${document}.jpg` })
+  const books = [reading, book('a', 'finished', 1), book('b', 'finished', 4), book('c', 'finished', 3), book('d', 'finished', 2), book('e', 'dnf', 1)]
+  const { getByRole, queryByRole, rerender } = render(<Library session={session} books={books} activity={{ books: [] }} />)
+  const tiles = [...getByRole('navigation', { name: 'Shelves' }).querySelectorAll('a')]
+  expect(tiles.map((a) => [a.getAttribute('aria-label'), a.getAttribute('href')])).toEqual([
+    ['Finished, 4 books', '#/library/finished'],
+    ['Did Not Finish, 1 book', '#/library/dnf'],
+  ])
+  // The latest cover is also the blurred background.
+  expect([...tiles[0].querySelectorAll('img')].map((img) => img.getAttribute('src'))).toEqual(['/b.jpg', '/b.jpg', '/c.jpg', '/d.jpg'])
+  rerender(<Library session={session} books={[reading]} activity={{ books: [] }} />)
+  expect(queryByRole('navigation', { name: 'Shelves' })).toBeNull()
 })
 
 describe('ratings on the Finished shelf', () => {

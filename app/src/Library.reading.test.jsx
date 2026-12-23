@@ -3,14 +3,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 vi.mock('./api.js', () => ({ isApp: true, api: { cover: vi.fn(() => new Promise(() => {})), setRating: vi.fn(), opdsSources: vi.fn() } }))
-vi.mock('./catalogs.js', async (original) => ({ ...await original(), downloads: vi.fn(), keepBook: vi.fn() }))
+vi.mock('./catalogs.js', async (original) => ({ ...await original(), downloads: vi.fn(), epubCover: vi.fn(async () => null), keepBook: vi.fn() }))
 vi.mock('./importQueue.js', async (original) => ({ ...await original(), listImports: vi.fn() }))
 vi.mock('./epub/Reader.jsx', () => ({ default: ({ file }) => <div role="dialog" aria-label="EPUB reader">Reading {file.name} as {file.document}</div> }))
 vi.hoisted(() => {
   window.matchMedia = vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
 })
 import { api } from './api.js'
-import { downloads } from './catalogs.js'
+import { downloads, epubCover } from './catalogs.js'
 import { listImports } from './importQueue.js'
 import Library from './Library.jsx'
 
@@ -84,18 +84,34 @@ it('gives a screen reader every cover in turn, with Read right after the middle 
   await waitFor(() => expect(Element.prototype.scrollIntoView.mock.contexts).toEqual([next.closest('li')]))
 })
 
-it('lists the files on this phone and the remote catalogs under the reading shelf', async () => {
+it('lists the files on this phone on their own page, and the remote catalogs in the Library', async () => {
   downloads.mockResolvedValue([{ name: 'Middlemarch.epub', meta: { title: 'Middlemarch', author: 'George Eliot' } }, { name: 'Loose.epub' }])
-  render(<Library session={{}} books={[here, away]} activity={{ books: [] }} />)
+  render(<Library session={{}} books={[here, away]} activity={{ books: [] }} tab="phone" />)
   // A synced book opens its page; a file no synced book matches opens in the reader.
   const loose = await screen.findByRole('button', { name: 'Read Loose' })
   expect(within(loose.parentElement).getByRole('link', { name: /Middlemarch/ }).getAttribute('href')).toBe('#/book/here')
   expect(within(loose.parentElement).queryByText('Kokoro')).toBeNull()
+  fireEvent.click(loose)
+  expect(await screen.findByRole('dialog', { name: 'EPUB reader' })).toBeTruthy()
+  cleanup()
+
+  render(<Library session={{}} books={[here, away]} activity={{ books: [] }} />)
+  expect((await screen.findByRole('link', { name: 'On This Phone, 2 books' })).getAttribute('href')).toBe('#/library/phone')
   expect(screen.getByRole('link', { name: 'Project Gutenberg' })).toBeTruthy()
   expect(api.opdsSources).not.toHaveBeenCalled()
   expect(screen.getByRole('link', { name: 'Add or edit catalogs' }).getAttribute('href')).toBe('#/browse/manage')
-  fireEvent.click(loose)
-  expect(await screen.findByRole('dialog', { name: 'EPUB reader' })).toBeTruthy()
+})
+
+it('shows the cover inside a file, unless the account has one', async () => {
+  downloads.mockResolvedValue([
+    { name: 'Middlemarch.epub', meta: { title: 'Middlemarch', author: 'George Eliot' } }, { name: 'Loose.epub' },
+    { name: 'Kokoro.epub', meta: { title: 'Kokoro', author: 'Natsume Soseki', cover: '/catalog.jpg' } },
+  ])
+  epubCover.mockImplementation(async (file) => (file.name === 'Kokoro.epub' ? null : `blob:${file.name}`))
+  const books = [{ ...here, cover_url: '/account.jpg' }, { ...away, cover_url: null }]
+  const { container } = render(<Library session={{}} books={books} activity={{ books: [] }} tab="phone" />)
+  await screen.findByRole('button', { name: 'Read Loose' })
+  expect([...container.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toEqual(['/account.jpg', 'blob:Loose.epub', '/catalog.jpg'])
 })
 
 it('offers Read in the carousel once a book opened from Files is kept for it', async () => {
@@ -111,7 +127,7 @@ it('offers Read in the carousel once a book opened from Files is kept for it', a
 it('drops a queued file from the list once it is sent', async () => {
   downloads.mockResolvedValue([])
   listImports.mockResolvedValue([{ id: 'q', name: 'Loose.epub', size: 1 }])
-  render(<Library session={{}} books={[here]} activity={{ books: [] }} />)
+  render(<Library session={{}} books={[here]} activity={{ books: [] }} tab="phone" />)
   await screen.findByRole('button', { name: 'Read Loose' })
   listImports.mockResolvedValue([])
   await act(async () => { window.dispatchEvent(new Event('crosspoint-imports-changed')) })
@@ -121,11 +137,11 @@ it('drops a queued file from the list once it is sent', async () => {
 it('keeps the EPUB reader and opener when the synced books change', async () => {
   downloads.mockResolvedValue([{ name: 'Loose.epub' }])
   const session = {}
-  const view = render(<Library session={session} books={[]} activity={{ books: [] }} />)
+  const view = render(<Library session={session} books={[]} activity={{ books: [] }} tab="phone" />)
   const input = screen.getByLabelText('Choose an EPUB')
   fireEvent.click(await screen.findByRole('button', { name: 'Read Loose' }))
   expect(await screen.findByRole('dialog', { name: 'EPUB reader' })).toBeTruthy()
-  view.rerender(<Library session={session} books={[here]} activity={{ books: [] }} />)
+  view.rerender(<Library session={session} books={[here]} activity={{ books: [] }} tab="phone" />)
   await act(async () => {})
   expect(screen.getByRole('dialog', { name: 'EPUB reader' })).toBeTruthy()
   expect(screen.getByLabelText('Choose an EPUB')).toBe(input)
@@ -141,7 +157,7 @@ it('a search also offers the remote catalogs', () => {
 it('opens each copy itself when a book has more than one on this phone', async () => {
   const meta = { title: 'Middlemarch', author: 'George Eliot' }
   downloads.mockResolvedValue([{ name: 'a.epub', meta }, { name: 'b.epub', meta }])
-  render(<Library session={{}} books={[here]} activity={{ books: [] }} />)
+  render(<Library session={{}} books={[here]} activity={{ books: [] }} tab="phone" />)
   const copies = await screen.findAllByRole('button', { name: 'Read Middlemarch' })
   expect(copies).toHaveLength(2)
   fireEvent.click(copies[1])

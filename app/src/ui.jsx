@@ -234,7 +234,7 @@ export const STATUS = [
   { id: 'finished', label: 'Finished', icon: CircleCheck },
   { id: 'dnf', label: 'Did Not Finish', icon: CircleX },
 ]
-// What you are not reading now: listed in Stats. Library shows the rest.
+// What you are not reading now: the Library's shelves.
 export const SHELVES = STATUS.filter((s) => s.id !== 'reading')
 
 // Small line above a page title.

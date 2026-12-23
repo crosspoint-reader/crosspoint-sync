@@ -3,11 +3,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { BookOpen, ChevronLeft, ChevronRight, Merge, Plus, Search, Smartphone, Star } from 'lucide-react'
 import { OpenEpub, ReadBook, ReaderSheet, catalogSearchHref, epubFiles, epubTitle, libraryBook, libraryMatchKey, localEpubs } from './ReadBook.jsx'
 import { isApp } from './api.js'
-import { loadCatalogs } from './catalogs.js'
+import { epubCover, loadCatalogs } from './catalogs.js'
 import { useShowCrossPaper } from './CrossPaper.jsx'
 import { StarRating, firstDuplicate, norm } from './Book.jsx'
 import { SHADES } from './WeekGrid.jsx'
-import { BackBar, Card, STATUS, Sheet, Cover, EmptyAction, EmptyState, ProgressBar, SearchField, SearchToggle, ago, arrowButton, duration, pct } from './ui.jsx'
+import { BackBar, Card, SHELVES, STATUS, Sheet, Cover, EmptyAction, EmptyState, ProgressBar, SearchField, SearchToggle, ago, arrowButton, duration, pct } from './ui.jsx'
 
 const h1 = 'pr-24 font-display text-[2.125rem]/11 font-semibold text-title'
 const h2 = 'font-display text-xl font-semibold text-stone-900'
@@ -111,7 +111,7 @@ function ReadingCarousel({ session, books, findEpub, onRead }) {
     </button>
   )
   return (
-    <div className={`carousel -mx-4 grid grid-cols-1 md:-mx-8 lg:-mx-12 ${books.some((b) => findEpub?.(b)) ? 'grid-rows-[calc(var(--cover)*1.5+2.25rem)_auto_3rem]' : 'grid-rows-[calc(var(--cover)*1.5+2.25rem)_auto]'}`}>
+    <div className={`carousel -mx-4 grid grid-cols-1 md:-mx-8 lg:-mx-12 ${books.some((b) => findEpub?.(b)) ? '-mb-3 grid-rows-[calc(var(--cover)*1.5+2.25rem)_auto_3rem]' : 'grid-rows-[calc(var(--cover)*1.5+2.25rem)_auto]'}`}>
       <ul ref={list} onScroll={place} onKeyDown={onKeyDown} onFocus={() => setInside(true)} onBlur={(e) => setInside(e.currentTarget.contains(e.relatedTarget))} className="isolate col-start-1 row-span-full row-start-1 flex snap-x snap-mandatory overflow-x-auto pt-4 [scrollbar-width:none] before:w-[calc(50%-var(--step)/2)] before:shrink-0 after:w-[calc(50%-var(--step)/2)] after:shrink-0">
         {order.map((b, i) => (
           <li key={b.document} className="carousel-item relative w-(--step) shrink-0 snap-center">
@@ -248,34 +248,85 @@ function sortForTab(list, tab, activity) {
   return [...list].sort((a, b) => key(b) - key(a))
 }
 
-// The foot of the Library in the app: books on this phone, CrossPaper, then the catalogs to find more in.
-function PhoneBooks({ session, books, onRead }) {
-  const paper = useShowCrossPaper()
+// The EPUBs on this phone with the covers inside them, once listed; none on the web.
+function usePhoneFiles() {
   const [files, setFiles] = useState(null)
-  // Only this phone's copy: syncing it here could race an edit in Catalogs, or add it to another account.
-  const [catalogs] = useState(loadCatalogs)
   useEffect(() => {
+    if (!isApp) return
     let live = true
-    const list = () => epubFiles().then((found) => live && setFiles(found))
+    const list = async () => {
+      const found = await epubFiles()
+      const covers = await Promise.all(found.map(epubCover))
+      if (live) setFiles(found.map((file, i) => ({ ...file, cover: covers[i] })))
+    }
     list()
     // A book opened from Files is kept while this page stays mounted.
     const events = ['crosspoint-downloads-changed', 'crosspoint-imports-changed']
     events.forEach((e) => window.addEventListener(e, list))
     return () => { live = false; events.forEach((e) => window.removeEventListener(e, list)) }
   }, [])
+  return files
+}
+
+const PHONE = { id: 'phone', label: 'On This Phone', icon: Smartphone }
+// What Cover and a list row need for a file: its library book, else what the file says about itself.
+const fileBook = (file, book) => ({ document: file.name, title: epubTitle(file), author: file.meta?.author, ...book, cover_url: book?.cover_url || file.cover || file.meta?.cover })
+
+// A tile for the books on this phone and for each shelf that has any, with its latest covers.
+function Shelves({ session, books, activity }) {
+  const files = usePhoneFiles()
+  const shelves = [
+    ...(isApp ? [{ ...PHONE, books: files?.map((f) => fileBook(f, libraryBook(books, f))) }] : []),
+    ...SHELVES.map((s) => ({ ...s, books: sortForTab(books.filter((b) => b.status === s.id), s.id, activity) })).filter((s) => s.books.length > 0),
+  ]
+  // The latest stands in front, the two before it lean out behind it, past the edges.
+  const places = ['z-1', '-translate-x-[56%] translate-y-[14%] scale-110 -rotate-6', 'translate-x-[56%] translate-y-[14%] scale-110 rotate-6']
+  return shelves.length > 0 && (
+    <nav aria-label="Shelves" className="mt-7">
+      <h2 className={h2}>Shelves</h2>
+      {/* Three fit on a phone, and the edge of a fourth shows that the row scrolls. */}
+      <ul className="-mx-4 mt-2 flex snap-x scroll-px-4 gap-3 overflow-x-auto px-4 py-1 [scrollbar-width:none] md:-mx-8 md:scroll-px-8 md:gap-6 md:px-8 lg:-mx-12 lg:scroll-px-12 lg:px-12">
+        {shelves.map((s) => {
+          const count = s.books && `${s.books.length} ${s.books.length === 1 ? 'book' : 'books'}`
+          return (
+            <li key={s.id} className="w-[29%] shrink-0 snap-start md:w-44">
+              <a href={`#/library/${s.id}`} aria-label={[s.label, count].filter(Boolean).join(', ')} className="group block rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+                <span aria-hidden="true" className="relative isolate grid aspect-square place-items-center overflow-hidden rounded-2xl bg-brand-100 transition-transform group-active:scale-[0.97] motion-reduce:transition-none">
+                  {s.books?.length === 0 && <s.icon className="size-7 text-brand-600" strokeWidth={1.75} />}
+                  {/* The colours of the front cover, as on a book's page. */}
+                  {s.books?.length > 0 && <>
+                    <span className="absolute -inset-1/4 blur-xl saturate-150"><Cover session={session} book={s.books[0]} small className="size-full bg-stone-400!" /></span>
+                    <span className="absolute inset-0 bg-surface/30" />
+                  </>}
+                  {s.books?.slice(0, 3).map((b, i) => (
+                    <span key={`${b.document} ${i}`} className={`absolute inset-x-[24%] top-[26%] transition-transform duration-300 motion-reduce:transition-none ${places[i]} ${i ? '' : 'md:group-hover:-translate-y-1.5'}`}>
+                      <Cover session={session} book={b} small className="w-full shadow-md!" />
+                    </span>
+                  ))}
+                </span>
+                <span aria-hidden="true" className="mt-2 block truncate text-sm font-semibold text-stone-900">{s.label}</span>
+                <span aria-hidden="true" className="block text-xs text-stone-500 tabular-nums">{count ?? '\u00a0'}</span>
+              </a>
+            </li>
+          )
+        })}
+      </ul>
+    </nav>
+  )
+}
+
+// The On This Phone page.
+function PhoneBooks({ session, books, onRead }) {
+  const files = usePhoneFiles()
   return (
     <>
-      <div className="mt-7 flex items-baseline justify-between gap-3">
-        <h2 className={h2}>On This Phone</h2>
-        {files?.length > 0 && <span className="text-sm text-stone-500 tabular-nums">{files.length}</span>}
-      </div>
       {files?.length > 0 && (
         <Card className="mt-3 py-1.5">
           {files.map((file) => {
             const book = libraryBook(books, file)
             // With several copies, the book's page can't tell which to read: open the file itself.
             const only = book && files.filter((f) => libraryBook(books, f) === book).length === 1
-            const cover = { document: file.name, title: epubTitle(file), author: file.meta?.author, cover_url: file.meta?.cover, ...book }
+            const cover = fileBook(file, book)
             const row = 'flex w-full items-center gap-3.5 px-5 py-2.5 text-left active:bg-stone-100'
             const inside = <>
               <Cover session={session} book={cover} small className="w-10" />
@@ -293,7 +344,17 @@ function PhoneBooks({ session, books, onRead }) {
       )}
       {files?.length === 0 && <p className="mt-2 text-sm/6 text-stone-500">Books you download or open here show up in this list.</p>}
       <OpenEpub session={session} />
+    </>
+  )
+}
 
+// The foot of the Library in the app: CrossPaper, then the catalogs to find more books in.
+function MoreBooks() {
+  const paper = useShowCrossPaper()
+  // Only this phone's copy: syncing it here could race an edit in Catalogs, or add it to another account.
+  const [catalogs] = useState(loadCatalogs)
+  return (
+    <>
       {paper && <>
         <h2 className={`mt-8 ${h2}`}>CrossPaper</h2>
         <Card className="mt-3">
@@ -328,7 +389,7 @@ export default function Library({ session, books, summary, activity, tab, onChan
     setSearching(!searching)
   }
   const q = norm(query)
-  const shelf = STATUS.find((s) => s.id === tab)
+  const shelf = [...STATUS, PHONE].find((s) => s.id === tab)
   const shown = q
     ? books.filter((b) => [b.title || b.filename, b.author].some((value) => norm(value).includes(q)))
     : sortForTab(books.filter((b) => b.status === (tab || 'reading')), tab || 'reading', activity)
@@ -362,7 +423,7 @@ export default function Library({ session, books, summary, activity, tab, onChan
   return (
     <div className="px-4 pt-4 pb-4 md:px-8 md:pt-6 lg:px-12">
       {reading && <ReaderSheet session={session} file={reading} onClose={() => setReading(null)} />}
-      {shelf && !searching && <BackBar {...(tab === 'reading' ? { back: '#/', label: 'Library' } : { back: '#/stats', label: 'Stats' })} />}
+      {shelf && !searching && <BackBar back="#/" label="Library" />}
       <h1 className={h1}>{!shelf || searching ? 'Library' : tab === 'reading' ? 'Currently Reading' : shelf.label}</h1>
       <SearchToggle open={searching} onToggle={toggleSearch} className={shelf ? 'right-3' : 'right-14'} />
       {searching && <SearchField value={query} onChange={setQuery} label="Search books" placeholder="Search title or author" />}
@@ -376,7 +437,7 @@ export default function Library({ session, books, summary, activity, tab, onChan
             </a></Card>
           )}
         </>
-      ) : shelf ? (rows || <div className="mt-4"><LibraryEmpty tab={tab} hasBooks={books.length > 0} /></div>) : (
+      ) : tab === 'phone' ? <PhoneBooks session={session} books={books} onRead={setReading} /> : shelf ? (rows || <div className="mt-4"><LibraryEmpty tab={tab} hasBooks={books.length > 0} /></div>) : (
         <>
           {dupe && (
             <a href={`#/book/${dupe.document}`} className="mt-4 flex items-center gap-2 rounded-xl bg-brand-50 px-4 py-3 text-sm text-brand-800 active:bg-brand-100">
@@ -400,7 +461,8 @@ export default function Library({ session, books, summary, activity, tab, onChan
             </section>
           ) : <div className="mt-5"><LibraryEmpty tab="reading" hasBooks={books.length > 0} /></div>}
           {(hasReadingTime(summary) || activity) && <Week summary={summary} activity={activity} />}
-          {isApp && <PhoneBooks session={session} books={books} onRead={setReading} />}
+          <Shelves session={session} books={books} activity={activity} />
+          {isApp && <MoreBooks />}
         </>
       )}
     </div>

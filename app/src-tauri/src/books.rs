@@ -170,6 +170,18 @@ pub async fn read_download(app: AppHandle, name: String) -> Res<tauri::ipc::Resp
   Ok(tauri::ipc::Response::new(bytes))
 }
 
+/// The cover inside an EPUB on this phone, empty when it has none. id: its entry in Send's queue, else it is a download.
+#[tauri::command]
+pub async fn epub_cover(app: AppHandle, name: String, id: Option<String>) -> Res<tauri::ipc::Response> {
+  let path = match id {
+    Some(id) => crate::import_store::path(&crate::imports::queue_dir(&app)?, &id).map_err(err)?,
+    None => books_dir(&app)?.join(safe_name(&name)?),
+  };
+  let file = fs::File::open(path).map_err(err)?;
+  let cover = tauri::async_runtime::spawn_blocking(move || crate::epub_name::cover(std::io::BufReader::new(file))).await.map_err(err)?;
+  Ok(tauri::ipc::Response::new(cover.unwrap_or_default()))
+}
+
 /// Resolve the same metadata filename that a downloaded EPUB would use on the reader.
 #[tauri::command]
 pub async fn planned_download_name(app: AppHandle, name: String, rename: bool) -> Res<String> {

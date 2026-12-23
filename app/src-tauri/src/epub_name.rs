@@ -5,7 +5,7 @@
 
 use quick_xml::events::Event;
 use quick_xml::Reader;
-use std::io::{Cursor, Read};
+use std::io::{Cursor, Read, Seek};
 use unicode_normalization::UnicodeNormalization;
 use zip::ZipArchive;
 
@@ -18,14 +18,72 @@ pub fn metadata_filename(epub: &[u8]) -> Option<String> {
   build_filename(&title, &author)
 }
 
-fn read(zip: &mut ZipArchive<Cursor<&[u8]>>, name: &str) -> Option<String> {
+/// The cover image inside an EPUB, or None when it names none. Reads only the parts it needs.
+pub fn cover(epub: impl Read + Seek) -> Option<Vec<u8>> {
+  let mut zip = ZipArchive::new(epub).ok()?;
+  let opf = opf_path(&mut zip)?;
+  let href = cover_href(&read(&mut zip, &opf)?)?;
+  // The href is relative to the OPF's folder.
+  let mut path: Vec<&str> = opf.split('/').collect();
+  path.pop();
+  for part in href.split('/') {
+    match part {
+      "." => {}
+      ".." => { path.pop(); }
+      _ => path.push(part),
+    }
+  }
+  let mut image = Vec::new();
+  zip.by_name(&path.join("/")).ok()?.take(MAX_COVER + 1).read_to_end(&mut image).ok()?;
+  (image.len() as u64 <= MAX_COVER).then_some(image)
+}
+
+const MAX_COVER: u64 = 16 * 1024 * 1024;
+
+// EPUB 3's cover-image, else the image EPUB 2's <meta name="cover"> names, else one called "cover".
+fn cover_href(opf: &str) -> Option<String> {
+  let mut reader = Reader::from_str(opf);
+  let mut named = String::new();
+  let mut images: Vec<(String, String, String)> = Vec::new(); // (id, href, properties)
+  loop {
+    match reader.read_event() {
+      Ok(Event::Start(e) | Event::Empty(e)) => {
+        let attr = |name: &[u8]| {
+          e.attributes()
+            .flatten()
+            .find(|a| a.key.local_name().as_ref() == name)
+            .map(|a| String::from_utf8_lossy(&a.value).replace("&amp;", "&"))
+            .unwrap_or_default()
+        };
+        match e.local_name().as_ref() {
+          b"meta" if attr(b"name") == "cover" => named = attr(b"content"),
+          b"item" if attr(b"media-type").starts_with("image/") && !attr(b"media-type").contains("svg") => {
+            images.push((attr(b"id"), attr(b"href"), attr(b"properties")));
+          }
+          _ => {}
+        }
+      }
+      Ok(Event::Eof) | Err(_) => break,
+      _ => {}
+    }
+  }
+  let href = &images
+    .iter()
+    .find(|i| i.2.split_whitespace().any(|p| p == "cover-image"))
+    .or_else(|| images.iter().find(|i| i.0 == named))
+    .or_else(|| images.iter().find(|i| format!("{} {}", i.0, i.1).to_lowercase().contains("cover")))?
+    .1;
+  crate::books::urlencoding_decode(href)
+}
+
+fn read(zip: &mut ZipArchive<impl Read + Seek>, name: &str) -> Option<String> {
   let mut buf = Vec::new();
   zip.by_name(name).ok()?.read_to_end(&mut buf).ok()?;
   Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
 // META-INF/container.xml's rootfile, else the first .opf in the archive.
-fn opf_path(zip: &mut ZipArchive<Cursor<&[u8]>>) -> Option<String> {
+fn opf_path(zip: &mut ZipArchive<impl Read + Seek>) -> Option<String> {
   let container = zip.file_names().find(|n| n.eq_ignore_ascii_case("meta-inf/container.xml")).map(String::from);
   if let Some(xml) = container.and_then(|c| read(zip, &c)) {
     let mut reader = Reader::from_str(&xml);
@@ -147,6 +205,24 @@ mod tests {
     </metadata></package>"#;
     // ':' is not filename-safe, same as the firmware's sanitizer.
     assert_eq!(metadata_filename(&epub(opf)).as_deref(), Some("Foundryside A Novel - Robert Jackson Bennett.epub"));
+  }
+
+  #[test]
+  fn finds_the_cover_image() {
+    let with = |opf: &str, name: &str| {
+      let mut z = zip::ZipWriter::new_append(Cursor::new(epub(opf))).unwrap();
+      z.start_file(name, SimpleFileOptions::default()).unwrap();
+      z.write_all(b"image").unwrap();
+      cover(z.finish().unwrap())
+    };
+    let epub3 = r#"<package><manifest><item id="cover-art" href="a.jpg" media-type="image/jpeg"/><item id="x" href="../my%20art.jpg" media-type="image/jpeg" properties="cover-image"/></manifest></package>"#;
+    assert_eq!(with(epub3, "my art.jpg").as_deref(), Some(&b"image"[..]));
+    let epub2 = r#"<package><metadata><meta name="cover" content="x"/></metadata><manifest><item id="x" href="img/a.png" media-type="image/png"/></manifest></package>"#;
+    assert_eq!(with(epub2, "OEBPS/img/a.png").as_deref(), Some(&b"image"[..]));
+    let unnamed = r#"<package><manifest><item id="p" href="cover.xhtml" media-type="application/xhtml+xml"/><item id="i" href="Cover.jpg" media-type="image/jpeg"/></manifest></package>"#;
+    assert_eq!(with(unnamed, "OEBPS/Cover.jpg").as_deref(), Some(&b"image"[..]));
+    let none = r#"<package><manifest><item id="i" href="map.jpg" media-type="image/jpeg"/></manifest></package>"#;
+    assert_eq!(with(none, "OEBPS/map.jpg"), None);
   }
 
   #[test]

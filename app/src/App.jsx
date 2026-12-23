@@ -11,7 +11,7 @@ import { listen } from '@tauri-apps/api/event'
 import { CloudOff, Eye, EyeOff, Loader2, Lock, Newspaper, Server, Settings as SettingsIcon, ShieldCheck, User } from 'lucide-react'
 import { useTheme } from './theme.js'
 import { DEFAULT_SERVER, syncShortcutsCache, api, hostedServer, isApp, lastServer, loadSession, login, logout, offline, cached, recover, register, saveSession, applySavedPosition } from './api.js'
-import { SHELVES, BackBar, ErrorNote, LoadCacheProvider, PageSkeleton, RefreshPill, SaveRecoveryToken, Toaster, segment, segments, useLoad, notify } from './ui.jsx'
+import { STATUS, BackBar, ErrorNote, LoadCacheProvider, PageSkeleton, RefreshPill, SaveRecoveryToken, Toaster, segment, segments, useLoad, notify } from './ui.jsx'
 import { ClippingsIcon, EReader, LibraryIcon, StatsIcon, android } from './navIcons.js'
 import Library from './Library.jsx'
 import Book from './Book.jsx'
@@ -629,7 +629,6 @@ function Home({ session, onSession, onLogout, theme }) {
   else if (error) page = <ErrorNote error={error} />
   else if (!books) page = <PageSkeleton route={route} />
   else if (route === 'clippings') page = <Clippings session={session} books={books} />
-  else if (route === 'stats' && SHELVES.some((s) => s.id === id)) page = <Library key={id} session={session} books={books} activity={activity} tab={id} onChange={reloadBooks} />
   else if (route === 'stats') page = (
     <Stats session={session} tab={id} summary={summary} activity={activity} books={books} goals={goals}
       activityError={activityError} activityLoading={activityLoading} activityUpdatedAt={activityUpdatedAt} onRetryActivity={reloadActivity} />
@@ -648,7 +647,7 @@ function Home({ session, onSession, onLogout, theme }) {
         }}
       />
     )
-  else if (route === 'library' && id === 'reading') page = <Library key={id} session={session} books={books} activity={activity} tab={id} onChange={reloadBooks} />
+  else if (route === 'library' && (STATUS.some((s) => s.id === id) || (isApp && id === 'phone'))) page = <Library key={id} session={session} books={books} activity={activity} tab={id} onChange={reloadBooks} />
   else page = <Library session={session} books={books} summary={summary} activity={activity} onChange={reloadBooks} />
 
   return (
