@@ -229,6 +229,18 @@ body::before {
 .toast-in { animation: toast-in 180ms ease-out; }
 @media (prefers-reduced-motion: reduce) { .toast-in { animation: none; } }
 
+/* A soft light gliding over a placeholder while its covers load. */
+.shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 25%, color-mix(in srgb, var(--color-surface) 55%, transparent) 50%, transparent 75%);
+  animation: shimmer 2.2s ease-in-out infinite;
+}
+@keyframes shimmer { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+[data-theme='dark'] .shimmer::after { background: linear-gradient(100deg, transparent 25%, rgb(255 255 255 / 0.08) 50%, transparent 75%); }
+@media (prefers-reduced-motion: reduce) { .shimmer::after { display: none; } }
+
 /* LogoLoader: the left page turns over the spine (x=256) and back; the right
    mark dims while the page covers it. */
 .cp-loader-page {

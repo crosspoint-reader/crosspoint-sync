@@ -45,6 +45,29 @@ function ReadingCard({ session, book, epub, onRead }) {
   )
 }
 
+const seen = new Set() // Covers shown before; they do not fade in again.
+// Shows the covers of books together once they are loaded. Until then a light glides over what lies behind them.
+function FadeIn({ books, className, children }) {
+  const key = books.map((b) => b.cover_url || b.document).join('\n')
+  const ref = useRef(null)
+  const [, redraw] = useState(null)
+  useEffect(() => {
+    if (!key || seen.has(key)) return
+    let live = true
+    const loading = [...ref.current.querySelectorAll('img')].filter((img) => !img.complete)
+    Promise.all(loading.map((img) => new Promise((done) => { img.addEventListener('load', done); img.addEventListener('error', done) }))).then(() => {
+      if (!live) return
+      seen.add(key)
+      redraw(key)
+    })
+    return () => { live = false }
+  }, [key])
+  return <>
+    {!seen.has(key) && <span aria-hidden="true" className="shimmer absolute inset-0 overflow-hidden rounded-[inherit]" />}
+    <span ref={ref} className={`block transition-opacity duration-300 motion-reduce:transition-none ${seen.has(key) ? '' : 'opacity-0'} ${className}`}>{children}</span>
+  </>
+}
+
 const scrollTimelines = globalThis.CSS?.supports?.('animation-timeline: view()')
 
 // The books you are reading: one in the middle, the others tucked behind it on both sides.
@@ -117,8 +140,8 @@ function ReadingCarousel({ session, books, findEpub, onRead }) {
         {order.map((b, i) => (
           <li key={b.document} className="carousel-item relative w-(--step) shrink-0 snap-center">
             {/* Tab enters the list at the middle cover, then goes through the others. */}
-            <a href={`#/book/${b.document}`} tabIndex={inside || i === at ? 0 : -1} onClick={(e) => onClick(e, i)} onFocus={(e) => onFocus(e, i)} aria-label={`${b.title || b.filename || 'Untitled book'}${b.author ? ` by ${b.author}` : ''}, ${b.history_only ? 'historical reading' : `${pct(b.percentage)} read`}`} className="mx-[calc((var(--step)-var(--cover))/2)] block rounded-md bg-stone-100 shadow-lg ring-offset-stone-50 outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2">
-              {covers[i]}
+            <a href={`#/book/${b.document}`} tabIndex={inside || i === at ? 0 : -1} onClick={(e) => onClick(e, i)} onFocus={(e) => onFocus(e, i)} aria-label={`${b.title || b.filename || 'Untitled book'}${b.author ? ` by ${b.author}` : ''}, ${b.history_only ? 'historical reading' : `${pct(b.percentage)} read`}`} className="relative mx-[calc((var(--step)-var(--cover))/2)] block rounded-md bg-stone-200 shadow-lg ring-offset-stone-50 outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2">
+              <FadeIn books={[b]} className="relative">{covers[i]}</FadeIn>
             </a>
             {/* In the list, so a screen reader gets it right after its book. */}
             {i === at && epub && <div className="absolute bottom-0 left-1/2 flex -translate-x-1/2"><ReadBook session={session} file={epub} onRead={onRead} /></div>}
@@ -288,40 +311,24 @@ const fileBook = (file, book) => ({ document: file.name, title: epubTitle(file),
 
 // The latest stands in front, the two before it lean out behind it, past the edges.
 const places = ['z-1', '-translate-x-[56%] translate-y-[14%] scale-110 -rotate-6', 'translate-x-[56%] translate-y-[14%] scale-110 rotate-6']
-const seen = new Set() // Tiles whose covers were shown before; they do not fade in again.
-
-// A shelf's latest covers. Grey shapes hold their place until all of them are loaded.
+// A shelf's latest covers.
 function ShelfCovers({ session, books }) {
   const latest = books.slice(0, 3)
-  const key = latest.map((b) => b.cover_url || b.document).join('\n')
-  const ref = useRef(null)
-  const [, redraw] = useState(null)
-  useEffect(() => {
-    if (!key || seen.has(key)) return
-    let live = true
-    const loading = [...ref.current.querySelectorAll('img')].filter((img) => !img.complete)
-    Promise.all(loading.map((img) => new Promise((done) => { img.addEventListener('load', done); img.addEventListener('error', done) }))).then(() => {
-      if (!live) return
-      seen.add(key)
-      redraw(key)
-    })
-    return () => { live = false }
-  }, [key])
   return (
     <span aria-hidden="true" className="relative isolate block aspect-square overflow-hidden rounded-2xl bg-stone-200 transition-transform group-active:scale-[0.97] motion-reduce:transition-none">
       <span className="absolute inset-x-[24%] top-[26%] aspect-[2/3] rounded-md bg-stone-300" />
-      {latest.length > 0 && (
-        <span ref={ref} className={`absolute inset-0 transition-opacity duration-300 motion-reduce:transition-none ${seen.has(key) ? '' : 'opacity-0'}`}>
+      <FadeIn books={latest} className="absolute inset-0">
+        {latest.length > 0 && <>
           {/* The colours of the front cover, as on a book's page. */}
           <span className="absolute -inset-1/4 blur-xl saturate-150"><Cover session={session} book={latest[0]} small className="size-full bg-stone-400!" /></span>
           <span className="absolute inset-0 bg-surface/30" />
-          {latest.map((b, i) => (
-            <span key={`${b.document} ${i}`} className={`absolute inset-x-[24%] top-[26%] transition-transform duration-300 motion-reduce:transition-none ${places[i]} ${i ? '' : 'md:group-hover:-translate-y-1.5'}`}>
-              <Cover session={session} book={b} small className="w-full shadow-md!" />
-            </span>
-          ))}
-        </span>
-      )}
+        </>}
+        {latest.map((b, i) => (
+          <span key={`${b.document} ${i}`} className={`absolute inset-x-[24%] top-[26%] transition-transform duration-300 motion-reduce:transition-none ${places[i]} ${i ? '' : 'md:group-hover:-translate-y-1.5'}`}>
+            <Cover session={session} book={b} small className="w-full shadow-md!" />
+          </span>
+        ))}
+      </FadeIn>
     </span>
   )
 }
