@@ -106,7 +106,7 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         CFBundleShortVersionString: 0.1.2
-        CFBundleVersion: "68"
+        CFBundleVersion: "69"
         CFBundleURLTypes:
           - CFBundleURLName: Reading widgets
             CFBundleURLSchemes: [crosspointsync]
@@ -184,7 +184,7 @@ targets:
       properties:
         CFBundleDisplayName: CrossPoint
         CFBundleShortVersionString: 0.1.2
-        CFBundleVersion: "68"
+        CFBundleVersion: "69"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
         # The widget fetches from the sync server itself; a self-hosted one on the LAN may be plain http.
@@ -220,7 +220,7 @@ targets:
       properties:
         CFBundleDisplayName: CrossPoint
         CFBundleShortVersionString: 0.1.2
-        CFBundleVersion: "68"
+        CFBundleVersion: "69"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).ShareViewController"
