@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { JSDOM } from 'jsdom'
 
@@ -12,6 +12,14 @@ vi.mock('./api.js', () => ({
   login: vi.fn(), register: vi.fn(), logout: vi.fn(async () => {}), saveSession: vi.fn(), syncShortcutsCache: vi.fn(),
   offline: new EventTarget(), api: {}, cached: {},
 }))
+vi.mock('./importQueue.js', async original => ({ ...await original(), watchImports: vi.fn(), readImport: vi.fn() }))
+vi.mock('./ReadBook.jsx', async () => {
+  const { useState } = await import('react')
+  return { ReaderSheet: ({ file }) => {
+    const [opened] = useState(() => file.marker)
+    return <div role="dialog" aria-label="EPUB reader">{opened}</div>
+  } }
+})
 vi.mock('./theme.js', () => ({ useTheme: () => ['system', vi.fn()] }))
 vi.mock('./widget.js', () => ({ clearWidget: vi.fn(), updateWidget: vi.fn() }))
 vi.mock('./tabbar.js', () => ({ nativeTabBar: false, mountTabBar: vi.fn(), selectNativeTab: vi.fn(), useNativeButton: vi.fn(), useSheet: vi.fn() }))
@@ -22,10 +30,39 @@ vi.mock('./Library.jsx', () => ({ default: () => null }))
 vi.mock('./Book.jsx', () => ({ default: () => null }))
 vi.mock('./Stats.jsx', () => ({ default: () => null }))
 vi.mock('./Clippings.jsx', () => ({ default: () => null }))
+const { watchImports, readImport } = await import('./importQueue.js')
 const { default: App } = await import('./App.jsx')
+let incoming
+beforeEach(() => {
+  watchImports.mockImplementation(onIncoming => { incoming = onIncoming; return () => {} })
+  readImport.mockImplementation(async entry => Object.assign(new File([entry.id], entry.name), { marker: entry.id }))
+})
 afterEach(() => {
   cleanup()
   localStorage.clear()
+  vi.clearAllMocks()
+})
+
+it('opens a shared EPUB in Guest mode', async () => {
+  location.hash = ''
+  render(<App />)
+  await act(async () => {})
+  fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }))
+
+  await act(async () => { incoming([{ id: 'guest-book', name: 'Guest.epub', size: 10 }]) })
+  expect(screen.getByRole('dialog', { name: 'EPUB reader' }).textContent).toBe('guest-book')
+})
+
+it('opens a fresh reader when another shared EPUB has the same filename', async () => {
+  location.hash = ''
+  render(<App />)
+  await act(async () => {})
+  fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }))
+
+  await act(async () => { incoming([{ id: 'first', name: 'Same.epub', size: 5 }]) })
+  expect(screen.getByRole('dialog', { name: 'EPUB reader' }).textContent).toBe('first')
+  await act(async () => { incoming([{ id: 'second', name: 'Same.epub', size: 6 }]) })
+  expect(screen.getByRole('dialog', { name: 'EPUB reader' }).textContent).toBe('second')
 })
 
 it('skips sign-in to Browse, Send and Settings, and remembers it until signing in', async () => {

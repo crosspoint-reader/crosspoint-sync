@@ -445,12 +445,18 @@ function useIncomingFiles(onRead) {
     const stop = watchImports(entries => {
       location.hash = importRoute(entries)
       const epub = newEpub(entries)
-      if (epub) readImport(epub).then(file => read.current(file), report)
+      if (epub) readImport(epub).then(file => read.current({ id: epub.id, file }), report)
     }, report)
     let live = true, unlisten
     listen('import-error', event => report(event.payload)).then(fn => { if (live) unlisten = fn; else fn() }).catch(report)
     return () => { live = false; stop(); unlisten?.() }
   }, [])
+}
+
+function IncomingReader({ reading, session, onClose }) {
+  if (!reading) return null
+  return <ReaderSheet key={reading.id} session={session} file={reading.file} onClose={onClose}
+    onOpen={session ? book => keepBook(reading.file, book).catch(() => {}) : undefined} />
 }
 
 function Home({ session, onSession, onLogout, theme }) {
@@ -648,7 +654,7 @@ function Home({ session, onSession, onLogout, theme }) {
         <Toaster />
         {page}
         {/* A copy kept with the book it opened as lets that book's page find it again. */}
-        {reading && <ReaderSheet session={session} file={reading} onClose={() => setReading(null)} onOpen={book => keepBook(reading, book).catch(() => {})} />}
+        <IncomingReader reading={reading} session={session} onClose={() => setReading(null)} />
       </main>
       <TabBar route={route} />
     </div>
@@ -656,7 +662,8 @@ function Home({ session, onSession, onLogout, theme }) {
 }
 
 function Guest({ theme, onSignIn }) {
-  useIncomingFiles()
+  const [reading, setReading] = useState(null)
+  useIncomingFiles(setReading)
   const [parts] = useHash()
   const [route, id] = parts
   const page = route === 'send' ? <Send tab={id ?? ''} />
@@ -669,6 +676,7 @@ function Guest({ theme, onSignIn }) {
         <main className="app-main relative mx-auto w-full min-w-0 max-w-xl pb-16 md:max-w-6xl md:pb-10">
           <Toaster />
           {page}
+          <IncomingReader reading={reading} onClose={() => setReading(null)} />
         </main>
         <TabBar route={route} nav={GUEST_NAV} />
       </div>
