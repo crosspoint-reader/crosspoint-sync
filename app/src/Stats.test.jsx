@@ -533,3 +533,11 @@ it('shows the covers of the three books finished last this year on the goal card
   const card = getByText('4 of 12 books').parentElement.parentElement
   expect([...card.querySelectorAll('img')].map((i) => i.src)).toEqual(['fourth', 'third', 'second'].map((d) => `https://covers.test/${d}.jpg`))
 })
+
+it('lists the shelves of books you are not reading now, with their counts', () => {
+  const books = [{ document: 'a', title: 'A', status: 'finished' }, { document: 'b', title: 'B', status: 'reading' }]
+  const { getByRole } = render(<Stats session={{}} books={books} activity={{ books: [], days: [] }} />)
+  const shelf = getByRole('link', { name: /^Finished/ })
+  expect([shelf.getAttribute('href'), shelf.textContent]).toEqual(['#/stats/finished', 'Finished1'])
+  expect(getByRole('link', { name: /^Paused/ }).textContent).toBe('Paused0')
+})

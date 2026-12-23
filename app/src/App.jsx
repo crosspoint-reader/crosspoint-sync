@@ -7,17 +7,18 @@ import { importRoute } from './importTypes.js'
 import { ReaderSheet } from './ReadBook.jsx'
 import { keepBook } from './catalogs.js'
 import { listen } from '@tauri-apps/api/event'
-import { ChartColumn, CloudOff, Compass, MessageSquareQuote, Eye, EyeOff, LibraryBig, Loader2, Lock, Newspaper, Send as SendIcon, Server, Settings as SettingsIcon, ShieldCheck, User } from 'lucide-react'
+import { CloudOff, Eye, EyeOff, Loader2, Lock, Newspaper, Server, Settings as SettingsIcon, ShieldCheck, User } from 'lucide-react'
 import { useTheme } from './theme.js'
 import { DEFAULT_SERVER, syncShortcutsCache, api, hostedServer, isApp, lastServer, loadSession, login, logout, offline, cached, recover, register, saveSession, applySavedPosition } from './api.js'
-import { ErrorNote, LoadCacheProvider, PageSkeleton, RefreshPill, SaveRecoveryToken, Toaster, useLoad, notify } from './ui.jsx'
+import { SHELVES, BackBar, ErrorNote, LoadCacheProvider, PageSkeleton, RefreshPill, SaveRecoveryToken, Toaster, segment, segments, useLoad, notify } from './ui.jsx'
+import { ClippingsIcon, EReader, LibraryIcon, StatsIcon, android } from './navIcons.js'
 import Library from './Library.jsx'
 import Book from './Book.jsx'
 import Stats from './Stats.jsx'
 import Send from './Send.jsx'
 import CrossPaper, { useShowCrossPaper } from './CrossPaper.jsx'
 import { syncCrossPaperFinishedPreference, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
-import Settings, { Matches } from './Settings.jsx'
+import Settings, { Matches, SETTINGS_PAGES } from './Settings.jsx'
 import FontLicenses from './FontLicenses.jsx'
 import Browse from './Browse.jsx'
 import Clippings from './Clippings.jsx'
@@ -105,7 +106,7 @@ function Login({ onLogin, onSkip }) {
         <img src={`${import.meta.env.BASE_URL}hero.jpg`} alt="" className="absolute inset-0 size-full object-cover" />
         <div className="absolute inset-0 bg-gradient-to-t from-brand-950/95 via-brand-950/40 to-transparent" />
         <div className="absolute inset-x-0 bottom-0 p-6 md:p-10">
-          <img src={`${import.meta.env.BASE_URL}logo.png`} alt="" className="size-12 rounded-xl ring-1 ring-white/20 md:size-14" />
+          <img src={`${import.meta.env.BASE_URL}logo.png`} alt="" className="size-12 rounded-lg ring-1 ring-white/20 md:size-14" />
           <h1 className="mt-4 font-display text-3xl/tight font-semibold tracking-tight text-white md:text-5xl/tight">CrossPoint Sync</h1>
           <p className="mt-2 hidden max-w-md text-base/7 text-white/75 md:block">
             Progress, clippings and reading stats from every CrossPoint and CrossInk reader, in one place.
@@ -126,7 +127,7 @@ function Login({ onLogin, onSkip }) {
         </p>
 
         {!hostedServer && (
-        <div className="mt-5 grid grid-cols-2 gap-1 rounded-2xl bg-stone-200/60 p-1">
+        <div className={`mt-5 ${segments}`}>
           {[
             [false, 'CrossPoint'],
             [true, 'Self-hosted'],
@@ -135,9 +136,7 @@ function Login({ onLogin, onSkip }) {
               key={label}
               type="button"
               onClick={() => setForm({ ...form, selfHosted: v })}
-              className={`h-10 rounded-xl text-sm font-semibold transition ${
-                form.selfHosted === v ? 'bg-raised text-stone-900 shadow-sm' : 'text-stone-500 active:bg-stone-200'
-              }`}
+              className={segment(form.selfHosted === v)}
             >
               {label}
             </button>
@@ -292,17 +291,19 @@ function useHash() {
   return [hash.replace(/^#\/?/, '').split('/'), from.current]
 }
 
-const BACK_LABELS = { stats: 'Stats', clippings: 'Clippings', browse: 'Browse', settings: 'Settings' }
+const BACK_LABELS = { stats: 'Stats', clippings: 'Clippings', browse: 'Catalogs', reader: 'Reader', settings: 'Settings' }
 const backTo = (hash) => ({ href: hash, label: BACK_LABELS[hash.replace(/^#\/?/, '').split('/')[0]] ?? 'Library' })
 
+// The e-reader itself: its books and settings, and sending to it.
+const READER = { href: '#/reader', label: 'Reader', icon: EReader, sf: 'tab-reader', active: (r) => ['reader', 'send'].includes(r) }
+
 const NAV = [
-  { href: '#/', label: 'Library', icon: LibraryBig, sf: 'books.vertical', active: (r) => !['stats', 'send', 'browse', 'clippings', 'settings', 'crosspaper'].includes(r) },
-  // Browse and Send need the app (catalog access and the reader on your Wi-Fi), so the web leaves them out.
-  ...(isApp ? [{ href: '#/browse', label: 'Browse', icon: Compass, sf: 'safari', active: (r) => r === 'browse' }] : []),
-  { href: '#/clippings', label: 'Clippings', icon: MessageSquareQuote, sf: 'quote.bubble', active: (r) => r === 'clippings' },
-  { href: '#/stats', label: 'Stats', icon: ChartColumn, sf: 'chart.bar', active: (r) => r === 'stats' },
-  // In the app CrossPaper lives inside Browse (its tab bar is full); the web gives it a place of its own.
-  ...(isApp ? [{ href: '#/send', label: 'Send', icon: SendIcon, sf: 'paperplane', active: (r) => r === 'send' }] : [{ href: '#/crosspaper', label: 'CrossPaper', icon: Newspaper, sf: 'newspaper', active: (r) => r === 'crosspaper' }]),
+  // Catalogs (Browse) and, in the app, CrossPaper open from the foot of the Library.
+  { href: '#/', label: 'Library', icon: LibraryIcon, sf: 'tab-library', active: (r) => !['stats', 'send', 'reader', 'clippings', 'settings', ...(isApp ? [] : ['crosspaper'])].includes(r) },
+  { href: '#/clippings', label: 'Clippings', icon: ClippingsIcon, sf: 'tab-clippings', active: (r) => r === 'clippings' },
+  { href: '#/stats', label: 'Stats', icon: StatsIcon, sf: 'tab-stats', active: (r) => r === 'stats' },
+  // Reader needs the app (it finds the reader on your Wi-Fi). The web gives CrossPaper that place.
+  isApp ? READER : { href: '#/crosspaper', label: 'CrossPaper', icon: Newspaper, sf: 'newspaper', active: (r) => r === 'crosspaper' },
 ]
 
 // The navigation without CrossPaper when Settings hides it.
@@ -313,8 +314,8 @@ function useVisibleNav(nav) {
 
 // Without an account: the tools that work on this device alone.
 const GUEST_NAV = [
-  { href: '#/browse', label: 'Browse', icon: Compass, sf: 'safari', active: (r) => !['send', 'settings'].includes(r) },
-  { href: '#/send', label: 'Send', icon: SendIcon, sf: 'paperplane', active: (r) => r === 'send' },
+  { href: '#/browse', label: 'Library', icon: LibraryIcon, sf: 'tab-library', active: (r) => !['reader', 'send', 'settings'].includes(r) },
+  READER,
   { href: '#/settings', label: 'Settings', icon: SettingsIcon, sf: 'gearshape', active: (r) => r === 'settings' },
 ]
 
@@ -360,7 +361,8 @@ function TabBar({ route, nav = NAV }) {
       <div className="mx-auto flex max-w-xl">
         {nav.map((n) => (
           <a key={n.href} href={n.href} className={cls(n.active(route))}>
-            <n.icon className="size-6" strokeWidth={1.75} />
+            {/* Android marks the current tab with a pill behind its icon. */}
+            <span className={android ? `rounded-full px-4 py-0.5 ${n.active(route) ? 'bg-brand-100' : ''}` : undefined}><n.icon className="size-6" strokeWidth={android ? 2 : 1.75} /></span>
             {n.label}
           </a>
         ))}
@@ -451,6 +453,16 @@ function useIncomingFiles(onRead) {
     listen('import-error', event => report(event.payload)).then(fn => { if (live) unlisten = fn; else fn() }).catch(report)
     return () => { live = false; stop(); unlisten?.() }
   }, [])
+}
+
+// In the app CrossPaper opens from the Library; the web has it in the navigation.
+function Paper({ session }) {
+  return (
+    <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
+      {isApp && <BackBar back="#/" label="Library" />}
+      <CrossPaper session={session} />
+    </div>
+  )
 }
 
 function Home({ session, onSession, onLogout, theme }) {
@@ -602,17 +614,16 @@ function Home({ session, onSession, onLogout, theme }) {
 
   let page
   if (route === 'settings' && id === 'licenses') page = <FontLicenses />
-  else if (route === 'settings') page = id && id !== 'goals' ? <Matches key={id} session={session} id={id} /> : <Settings session={session} theme={theme} onSession={onSession} onLogout={onLogout} focusGoals={id === 'goals'} />
-  else if (route === 'send' && isApp) page = <Send tab={id ?? ''} session={session} />
-  else if (route === 'crosspaper' && !isApp) page = (
-    <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
-      <CrossPaper session={session} />
-    </div>
-  )
+  else if (route === 'settings') page = id && !SETTINGS_PAGES.includes(id) ? <Matches key={id} session={session} id={id} /> : <Settings session={session} theme={theme} onSession={onSession} onLogout={onLogout} page={id} focusGoals={id === 'goals'} />
+  // One component for both, so the connection to the reader survives moving between them.
+  else if ((route === 'reader' || route === 'send') && isApp) page = <Send view={route} tab={id ?? ''} session={session} />
+  // #/browse/crosspaper: links shared with older versions.
+  else if (route === 'crosspaper' || (route === 'browse' && id === 'crosspaper')) page = <Paper session={session} />
   else if (route === 'browse' && isApp) page = <Browse parts={parts} session={session} />
   else if (error) page = <ErrorNote error={error} />
   else if (!books) page = <PageSkeleton route={route} />
   else if (route === 'clippings') page = <Clippings session={session} books={books} />
+  else if (route === 'stats' && SHELVES.some((s) => s.id === id)) page = <Library key={id} session={session} books={books} activity={activity} tab={id} onChange={reloadBooks} />
   else if (route === 'stats') page = (
     <Stats session={session} tab={id} summary={summary} activity={activity} books={books} goals={goals}
       activityError={activityError} activityLoading={activityLoading} activityUpdatedAt={activityUpdatedAt} onRetryActivity={reloadActivity} />
@@ -631,7 +642,7 @@ function Home({ session, onSession, onLogout, theme }) {
         }}
       />
     )
-  else page = <Library session={session} books={books} summary={summary} activity={activity} tab={route === 'library' ? id : undefined} onChange={reloadBooks} />
+  else page = <Library session={session} books={books} summary={summary} activity={activity} onChange={reloadBooks} />
 
   return (
     <div className="app-layout min-h-screen-safe md:flex md:pl-60 lg:pl-64">
@@ -643,7 +654,7 @@ function Home({ session, onSession, onLogout, theme }) {
           </div>
         )}
         {/* Settings opens from the Library only; sub-screens have a back link instead. */}
-        {(parts.length < 2 || route === 'library') && NAV[0].active(route) && <SettingsLink />}
+        {parts.length < 2 && NAV[0].active(route) && <SettingsLink />}
         <RefreshPill active={booksLoading && !!books && !pulling} />
         <Toaster />
         {page}
@@ -659,8 +670,9 @@ function Guest({ theme, onSignIn }) {
   useIncomingFiles()
   const [parts] = useHash()
   const [route, id] = parts
-  const page = route === 'send' ? <Send tab={id ?? ''} />
-    : route === 'settings' ? (id === 'licenses' ? <FontLicenses /> : <Settings theme={theme} onSignIn={onSignIn} />)
+  const page = route === 'reader' || route === 'send' ? <Send view={route} tab={id ?? ''} />
+    : route === 'crosspaper' || id === 'crosspaper' ? <Paper />
+    : route === 'settings' ? (id === 'licenses' ? <FontLicenses /> : <Settings theme={theme} onSignIn={onSignIn} page={id} />)
     : <Browse parts={route === 'browse' ? parts : ['browse']} />
   return (
     <LoadCacheProvider>

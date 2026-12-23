@@ -14,8 +14,8 @@ vi.mock('./api.js', () => ({
 }))
 vi.mock('./theme.js', () => ({ useTheme: () => ['system', vi.fn()] }))
 vi.mock('./widget.js', () => ({ clearWidget: vi.fn(), updateWidget: vi.fn() }))
-vi.mock('./tabbar.js', () => ({ nativeTabBar: false, mountTabBar: vi.fn(), selectNativeTab: vi.fn(), useNativeButton: vi.fn(), useSheet: vi.fn() }))
-vi.mock('./Settings.jsx', () => ({ default: ({ session, onSignIn }) => (session ? null : <button onClick={onSignIn}>Guest settings</button>), Matches: () => null }))
+vi.mock('./tabbar.js', () => ({ nativeTabBar: false, mountTabBar: vi.fn(), selectNativeTab: vi.fn(), useNativeButton: vi.fn(), useNativeBack: vi.fn(), useSheet: vi.fn() }))
+vi.mock('./Settings.jsx', () => ({ SETTINGS_PAGES: [], default: ({ session, onSignIn }) => (session ? null : <button onClick={onSignIn}>Guest settings</button>), Matches: () => null }))
 vi.mock('./Browse.jsx', () => ({ default: () => <p>Browse page</p> }))
 vi.mock('./Send.jsx', () => ({ default: () => <p>Send page</p> }))
 vi.mock('./Library.jsx', () => ({ default: () => null }))
@@ -28,13 +28,13 @@ afterEach(() => {
   localStorage.clear()
 })
 
-it('skips sign-in to Browse, Send and Settings, and remembers it until signing in', async () => {
+it('skips sign-in to the catalogs, Reader and Settings, and remembers it until signing in', async () => {
   location.hash = ''
   render(<App />)
   await act(async () => {})
   fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }))
   expect(screen.getByText('Browse page')).toBeTruthy()
-  expect(screen.getAllByRole('link').map((a) => a.textContent).filter((t) => ['Browse', 'Send', 'Settings', 'Library', 'Stats'].includes(t))).toEqual(['Browse', 'Send', 'Settings', 'Browse', 'Send', 'Settings'])
+  expect(screen.getAllByRole('link').map((a) => a.textContent).filter((t) => ['Library', 'Reader', 'Settings', 'Clippings', 'Stats'].includes(t))).toEqual(['Library', 'Reader', 'Settings', 'Library', 'Reader', 'Settings'])
 
   cleanup()
   render(<App />)

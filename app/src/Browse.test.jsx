@@ -66,7 +66,7 @@ it('removes only the confirmed catalog without using the WebView confirm dialog,
   cleanup()
   render(<Browse parts={['browse', 'manage']} />)
   expect(screen.queryByRole('button', { name: /^Remove / })).toBeNull()
-  expect(screen.getByRole('heading', { name: 'Add a catalog' })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'Add a Catalog' })).toBeTruthy()
 })
 
 it('keeps catalogs when removal is cancelled or closed', () => {
@@ -176,7 +176,7 @@ it('downloads from OPDS without claiming to send when book sync is enabled', asy
   expect(screen.getByRole('button', { name: 'Download' }).querySelector('svg.lucide-loader-circle')).toBeTruthy()
   expect(sendBook).not.toHaveBeenCalled()
   await act(async () => finish({ name: 'Book.epub' }))
-  expect(await screen.findByText('Downloaded. Send it any time from the Send tab.')).toBeTruthy()
+  expect(await screen.findByText('Downloaded. Send it any time from Reader.')).toBeTruthy()
   expect(sendBook).not.toHaveBeenCalled()
 })
 

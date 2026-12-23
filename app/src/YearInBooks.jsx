@@ -220,7 +220,7 @@ const TONE = { high: 'bg-brand-600', on: 'bg-brand-300' }
 // Type scale for this page: three roles, nothing in between.
 
 const T = {
-  lead: 'font-display text-[1.375rem]/[1.4] text-pretty text-stone-900',
+  lead: 'font-serif text-[1.375rem]/[1.4] text-pretty text-stone-900',
   body: 'text-[0.9375rem]/6 text-stone-600',
   meta: 'text-xs text-stone-500',
 }
@@ -400,15 +400,15 @@ export default function YearInBooks({ session, books, activity, summary, notice 
         {/* Set like a book's title page: the year is the title, the rest a subtitle. */}
         {/* Polite: switching the year reads the new title once. */}
         <h1 aria-live="polite">
-          <span className="block font-display text-[5.5rem] leading-[0.9] font-medium tracking-[-0.02em] text-stone-900">{year}</span>{' '}
-          <span className="mt-3 inline-block -rotate-1 font-hand text-3xl font-medium text-brand-600">Your year in books</span>
+          <span className="block font-serif text-[5.5rem] leading-[0.9] font-medium tracking-[-0.02em] text-stone-900">{year}</span>{' '}
+          <span className="mt-3 inline-block text-xl font-medium text-brand-600">Your year in books</span>
         </h1>
         {ribbon.length > 3 && <Ribbon key={year} session={session} books={ribbon} />}
         {n ? (
           <div role="img" aria-label={`${list(headline(y).map(([label, value]) => `${value} ${label}`))}.`} className={`flex justify-center ${ribbon.length > 3 ? '' : 'mt-8'}`}>
             {headline(y).map(([label, value]) => (
               <div key={label} className="w-1/3 max-w-40">
-                <p className="font-display text-2xl text-stone-900">{value}</p>
+                <p className="text-2xl font-semibold text-stone-900">{value}</p>
                 <p className="mt-0.5 text-sm text-stone-500">{label}</p>
               </div>
             ))}

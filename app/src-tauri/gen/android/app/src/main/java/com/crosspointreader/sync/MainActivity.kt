@@ -28,8 +28,8 @@ class MainActivity : TauriActivity() {
   companion object {
     private val importExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
     private const val DELIVERY_STATE = "crosspoint-import-delivery"
-    private const val PAPER = 0xFFFAF8F3.toInt()
-    private const val PAPER_DARK = 0xFF121110.toInt()
+    private const val PAPER = 0xFFf6f6f8.toInt()
+    private const val PAPER_DARK = 0xFF000000.toInt()
   }
 
   // Android drops incoming multicast unless the app holds a MulticastLock;

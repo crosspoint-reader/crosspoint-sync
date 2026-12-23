@@ -97,7 +97,6 @@ async function sharedLinks() {
   return links
 }
 
-// `aside` sits at the top right of the masthead: Browse puts its side switch there.
 function KagiNews({ session, settings, run }) {
   const [editing, setEditing] = useState(false)
   const [catalog, setCatalog] = useState(null)
@@ -190,7 +189,24 @@ function KagiNews({ session, settings, run }) {
   )
 }
 
-export default function CrossPaper({ session, aside }) {
+// Straight to the reader when it is reachable; otherwise the edition waits in Send.
+export async function sendEdition(session, file) {
+  try {
+    const prefs = loadDevicePrefs()
+    const connection = await readerConnection(prefs)
+    const sent = await sendFile(file, prefs, undefined, connection)
+    const deviceId = bookSyncReaderId(prefs, connection.status)
+    rememberSentBook({ ...prefs, deviceId }, file.name, sent)
+    notify({ title: 'Sent to your CrossPoint', detail: file.name })
+  } catch {
+    const queued = await addImport(file)
+    trackQueuedCrossPaper(session, file.name, queued.id)
+    notify({ error: true, title: "Couldn't reach your reader", detail: 'This edition is waiting in Send. Open File Transfer on your reader, then send it from there.' })
+    location.hash = '#/send'
+  }
+}
+
+export default function CrossPaper({ session }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [links, setLinks] = useState([])
@@ -216,7 +232,6 @@ export default function CrossPaper({ session, aside }) {
   if (!session) {
     return (
       <div className="max-w-3xl">
-        {aside && <div className="mb-4 flex justify-end">{aside}</div>}
         <EmptyState icon={Newspaper} title="CrossPaper needs an account">
           Sign in to save web pages and follow feeds, then read them as a daily paper on your reader.
         </EmptyState>
@@ -247,20 +262,7 @@ export default function CrossPaper({ session, aside }) {
     try {
       const file = await api.crossPaperEpub(session, date)
       if (isApp) {
-        // Straight to the reader when it is reachable; otherwise the edition waits in Send.
-        try {
-          const prefs = loadDevicePrefs()
-          const connection = await readerConnection(prefs)
-          const sent = await sendFile(file, prefs, undefined, connection)
-          const deviceId = bookSyncReaderId(prefs, connection.status)
-          rememberSentBook({ ...prefs, deviceId }, file.name, sent)
-          notify({ title: 'Sent to your CrossPoint', detail: file.name })
-        } catch {
-          const queued = await addImport(file)
-          trackQueuedCrossPaper(session, file.name, queued.id)
-          notify({ error: true, title: "Couldn't reach your reader", detail: 'This edition is waiting in Send. Open File Transfer on your reader, then send it from there.' })
-          location.hash = '#/send'
-        }
+        await sendEdition(session, file)
       } else {
         // A browser can't reach the reader on the local network, so the web saves the file.
         const href = URL.createObjectURL(file)
@@ -300,11 +302,10 @@ export default function CrossPaper({ session, aside }) {
       <section>
         <div className="flex items-center justify-between gap-3">
           <Eyebrow>CrossPaper</Eyebrow>
-          {aside}
         </div>
         {/* The masthead: a newspaper's double rule under the title. */}
         <div className="mt-1 flex items-center gap-1 border-b-[3px] border-double border-stone-900 pb-3">
-          <h1 className="font-display text-2xl tracking-tight text-stone-900 md:text-4xl">{new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} Edition</h1>
+          <h1 className="font-display text-2xl tracking-tight text-title md:text-4xl">{new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} Edition</h1>
           <button
             onClick={() => setHelp(!help)}
             aria-expanded={help}
@@ -355,7 +356,7 @@ export default function CrossPaper({ session, aside }) {
             {(all ? waiting : waiting.slice(0, FEW)).map((a) => (
               <li key={a.id} className="flex items-center gap-3 py-2.5">
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-display text-[0.95rem] text-stone-900">{a.title}</p>
+                  <p className="truncate text-[0.95rem] text-stone-900">{a.title}</p>
                   <p className="truncate text-xs text-stone-500">{a.section}</p>
                 </div>
                 {a.removable !== false && (
@@ -420,7 +421,7 @@ export default function CrossPaper({ session, aside }) {
                 <details>
                   <summary className="flex cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden">
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-display text-[0.95rem] text-stone-900">{dayName(date)}</p>
+                      <p className="truncate text-[0.95rem] text-stone-900">{dayName(date)}</p>
                       <p className="text-xs tabular-nums text-stone-500">{articles.length} {articles.length === 1 ? 'article' : 'articles'}</p>
                     </div>
                     <button

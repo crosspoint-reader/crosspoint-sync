@@ -211,13 +211,12 @@ it('Settings provides a Library back destination for both native and HTML naviga
   render(<Settings session={{ ...session, username: 'reader' }} theme={['system', vi.fn()]} onSession={vi.fn()} onLogout={vi.fn()} />)
   expect(screen.getByRole('link', { name: 'Back to Library' }).getAttribute('href')).toBe('#/')
   expect(useNativeBack).toHaveBeenCalledWith('#/')
-  await waitFor(() => expect(api.connectors).toHaveBeenCalled())
 })
 
 it('shows the recovery token and can create one', async () => {
   api.connectors.mockResolvedValue({ connectors: [] })
   api.newRecoveryToken.mockResolvedValue({ token: 'xp1_7_new' })
-  render(<Settings session={{ ...session, username: 'reader' }} theme={['system', vi.fn()]} onSession={vi.fn()} onLogout={vi.fn()} />)
+  render(<Settings page="account" session={{ ...session, username: 'reader' }} theme={['system', vi.fn()]} onSession={vi.fn()} onLogout={vi.fn()} />)
   fireEvent.click(await screen.findByRole('button', { name: 'Create recovery token' }))
   expect(await screen.findByText('xp1_7_new')).toBeTruthy()
   api.newRecoveryToken.mockResolvedValue({ token: 'xp1_7_newer' })
@@ -230,7 +229,7 @@ it('shows the recovery token and can create one', async () => {
 it('shows the new recovery token after a password change until it is saved', async () => {
   api.connectors.mockResolvedValue({ connectors: [] })
   api.changePassword.mockResolvedValue({ username: 'reader', token: 'xp1_7_after' })
-  render(<Settings session={{ ...session, username: 'reader' }} theme={['system', vi.fn()]} onSession={vi.fn()} onLogout={vi.fn()} />)
+  render(<Settings page="account" session={{ ...session, username: 'reader' }} theme={['system', vi.fn()]} onSession={vi.fn()} onLogout={vi.fn()} />)
   fireEvent.click(await screen.findByRole('button', { name: 'Change sync password' }))
   fireEvent.change(screen.getByPlaceholderText('New password'), { target: { value: 'secret1' } })
   fireEvent.change(screen.getByPlaceholderText(/again/i), { target: { value: 'secret1' } })
@@ -251,14 +250,13 @@ it('toggles Show books without metadata on this device', async () => {
   fireEvent.click(toggle)
   expect(setShowUntitled).toHaveBeenCalledWith(true)
   expect(toggle.getAttribute('aria-checked')).toBe('true')
-  await waitFor(() => expect(api.connectors).toHaveBeenCalled())
 })
 
 describe('service delivery status', () => {
   const reader = { ...session, username: 'reader' }
   const connector = (extra = {}) => ({ id: 'bookorbit', name: 'BookOrbit', linked: true,
     status: 'ok', queue: { pending: 0, dead: 0 }, ...extra })
-  const renderSettings = () => render(<Settings session={reader} theme={['system', vi.fn()]} onSession={vi.fn()} onLogout={vi.fn()} />)
+  const renderSettings = () => render(<Settings page="services" session={reader} theme={['system', vi.fn()]} onSession={vi.fn()} onLogout={vi.fn()} />)
 
   it('shows queued items and saved clipping failures in Settings', async () => {
     api.connectors.mockResolvedValue({ connectors: [connector({ queue: { pending: 2, dead: 1 },
@@ -305,7 +303,7 @@ describe('service delivery status', () => {
 describe('in-app destructive confirmations', () => {
   const reader = { ...session, username: 'reader' }
   const connector = { id: 'bookorbit', name: 'BookOrbit', linked: true, status: 'ok' }
-  const renderSettings = (onLogout = vi.fn()) => render(<Settings session={reader} theme={['system', vi.fn()]} onSession={vi.fn()} onLogout={onLogout} />)
+  const renderSettings = (onLogout = vi.fn(), page = 'account') => render(<Settings page={page} session={reader} theme={['system', vi.fn()]} onSession={vi.fn()} onLogout={onLogout} />)
 
   beforeEach(() => {
     env.isApp = true
@@ -318,8 +316,9 @@ describe('in-app destructive confirmations', () => {
   })
 
   it.each(['Cancel', 'Close'])('dismisses every confirmation with %s without requests', async (dismiss) => {
-    renderSettings()
-    for (const name of ['Unlink', 'Clear reading data', 'Delete account']) {
+    for (const [name, page] of [['Unlink', 'services'], ['Clear reading data', 'account'], ['Delete account', 'account']]) {
+      cleanup()
+      renderSettings(undefined, page)
       fireEvent.click(await screen.findByRole('button', { name, exact: true }))
       const dialog = screen.getByRole('dialog')
       if (name === 'Delete account') fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'reader' } })
@@ -335,7 +334,7 @@ describe('in-app destructive confirmations', () => {
 
   it('retries a failed unlink and refreshes the service list after success', async () => {
     api.unlinkConnector.mockRejectedValueOnce(new Error('Unlink failed'))
-    renderSettings()
+    renderSettings(undefined, 'services')
     fireEvent.click(await screen.findByRole('button', { name: 'Unlink', exact: true }))
     const dialog = screen.getByRole('dialog', { name: 'Unlink BookOrbit?' })
     expect(api.unlinkConnector).not.toHaveBeenCalled()
@@ -493,7 +492,7 @@ it('saves a display name with its case and spaces, falling back to the username 
   api.connectors.mockResolvedValue({ connectors: [] })
   api.profile.mockResolvedValue({ slug: null, display_name: null })
   api.setDisplayName.mockResolvedValue({})
-  render(<Settings session={{ ...session, username: 'reader' }} theme={['system', vi.fn()]} onSession={vi.fn()} onLogout={vi.fn()} />)
+  render(<Settings page="account" session={{ ...session, username: 'reader' }} theme={['system', vi.fn()]} onSession={vi.fn()} onLogout={vi.fn()} />)
   const input = await screen.findByRole('textbox', { name: 'Display name' })
   expect(input.getAttribute('placeholder')).toBe('reader')
   fireEvent.change(input, { target: { value: '  Jane Q. Reader ' } })
@@ -553,7 +552,7 @@ describe('Readwise', () => {
     api.connectors.mockResolvedValue(conns(...linked))
     api.linkConnector.mockResolvedValue({})
     api.unlinkConnector.mockResolvedValue({})
-    render(<Settings session={user} theme={['system', vi.fn()]} onSession={vi.fn()} onLogout={vi.fn()} />)
+    render(<Settings page="services" session={user} theme={['system', vi.fn()]} onSession={vi.fn()} onLogout={vi.fn()} />)
   }
   const toggle = (name) => screen.findByRole('switch', { name })
 
@@ -596,7 +595,7 @@ describe('Readwise', () => {
 
   it('keeps separate entries with a server that has no Readwise Books', async () => {
     api.connectors.mockResolvedValue({ connectors: conns('readwise-reader').connectors.slice(0, 1) })
-    render(<Settings session={user} theme={['system', vi.fn()]} onSession={vi.fn()} onLogout={vi.fn()} />)
+    render(<Settings page="services" session={user} theme={['system', vi.fn()]} onSession={vi.fn()} onLogout={vi.fn()} />)
     await screen.findByText('Readwise Reader')
     expect(screen.queryByRole('switch', { name: 'Readwise Reader' })).toBeNull()
   })

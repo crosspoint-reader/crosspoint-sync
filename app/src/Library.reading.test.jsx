@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 
 vi.mock('./api.js', () => ({ isApp: true, api: { cover: vi.fn(() => new Promise(() => {})), setRating: vi.fn() } }))
 vi.mock('./catalogs.js', async (original) => ({ ...await original(), downloads: vi.fn(), keepBook: vi.fn() }))
@@ -16,41 +16,41 @@ import Library from './Library.jsx'
 const here = { document: 'here', title: 'Middlemarch', author: 'George Eliot', status: 'reading', percentage: 0.6 }
 const away = { document: 'away', title: 'Kokoro', author: 'Natsume Soseki', status: 'reading', percentage: 0.3 }
 beforeEach(() => {
+  history.replaceState(null, '', '#/')
   downloads.mockResolvedValue([{ name: 'Middlemarch.epub', meta: { title: 'Middlemarch', author: 'George Eliot' } }])
   listImports.mockResolvedValue([])
 })
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
-it('reading cards offer Read only for a book with an EPUB on this phone', async () => {
-  const view = render(<Library session={{}} books={[here, away]} activity={{ books: [] }} />)
-  expect(await screen.findByRole('button', { name: 'Read Middlemarch.epub' })).toBeTruthy()
-  expect(screen.getAllByText('On this phone')).toHaveLength(1)
-  expect(screen.getAllByRole('button', { name: /^Read / })).toHaveLength(1)
-  expect(screen.getByRole('link', { name: 'Kokoro' }).getAttribute('href')).toBe('#/book/away')
-  // A saved position replaces a book object; the EPUBs on this phone are not listed again.
-  view.rerender(<Library session={{}} books={[{ ...here, percentage: 0.7 }, away]} activity={{ books: [] }} />)
-  await screen.findByRole('button', { name: 'Read Middlemarch.epub' })
-  expect(downloads).toHaveBeenCalledTimes(1)
-})
-
-it('shows Paused books as the same cards, with Read for an EPUB on this phone', async () => {
-  render(<Library session={{}} books={[{ ...here, status: 'paused' }]} activity={{ books: [] }} tab="paused" />)
-  expect(await screen.findByRole('button', { name: 'Read Middlemarch.epub' })).toBeTruthy()
-  expect(screen.getByText('Paused', { selector: 'p' })).toBeTruthy()
-  expect(screen.getByRole('link', { name: 'Middlemarch' }).getAttribute('href')).toBe('#/book/here')
-})
-
-it('keeps the EPUB reader open when a paused book resumes reading', async () => {
-  const paused = { ...here, status: 'paused' }
+it('shows the book read last as the large card, and the others as covers under it', async () => {
   const session = {}
-  const view = render(<Library session={session} books={[paused]} activity={{ books: [] }} tab="paused" />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Read Middlemarch.epub' }))
-  expect(await screen.findByRole('dialog', { name: 'EPUB reader' })).toBeTruthy()
-  view.rerender(<Library session={session} books={[{ ...paused, status: 'reading', percentage: 0.61 }]} activity={{ books: [] }} tab="paused" />)
-  expect(screen.getByRole('dialog', { name: 'EPUB reader' })).toBeTruthy()
+  const books = [{ ...here, timestamp: 100 }, { ...away, timestamp: 200 }]
+  const view = render(<Library session={session} books={books} activity={{ books: [] }} />)
+  expect(screen.getByRole('heading', { level: 2, name: 'Kokoro' })).toBeTruthy()
+  const others = within(screen.getByRole('region', { name: 'Also reading' }))
+  expect(others.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['#/book/here'])
+  expect(await others.findByRole('img', { name: 'On this phone' })).toBeTruthy()
+  const listed = downloads.mock.calls.length
+  // A saved position replaces a book object; the EPUBs on this phone are not listed again.
+  view.rerender(<Library session={session} books={[books[0], { ...books[1], percentage: 0.7 }]} activity={{ books: [] }} />)
+  await screen.findByText('70%')
+  expect(downloads).toHaveBeenCalledTimes(listed)
 })
 
-it('shows On this phone once a book opened from Files is kept for it', async () => {
+it('lists the files on this phone and the remote catalogs under the reading shelf', async () => {
+  downloads.mockResolvedValue([{ name: 'Middlemarch.epub', meta: { title: 'Middlemarch', author: 'George Eliot' } }, { name: 'Loose.epub' }])
+  render(<Library session={{}} books={[here, away]} activity={{ books: [] }} />)
+  // A synced book opens its page; a file no synced book matches opens in the reader.
+  const loose = await screen.findByRole('button', { name: 'Read Loose' })
+  expect(within(loose.parentElement).getByRole('link', { name: /Middlemarch/ }).getAttribute('href')).toBe('#/book/here')
+  expect(within(loose.parentElement).queryByText('Kokoro')).toBeNull()
+  expect(screen.getByRole('link', { name: 'Project Gutenberg' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Add or edit catalogs' }).getAttribute('href')).toBe('#/browse/manage')
+  fireEvent.click(loose)
+  expect(await screen.findByRole('dialog', { name: 'EPUB reader' })).toBeTruthy()
+})
+
+it('offers Read on the card once a book opened from Files is kept for it', async () => {
   downloads.mockResolvedValue([])
   render(<Library session={{}} books={[here]} activity={{ books: [] }} />)
   await act(async () => {})
@@ -58,4 +58,42 @@ it('shows On this phone once a book opened from Files is kept for it', async () 
   downloads.mockResolvedValue([{ name: 'Middlemarch.epub', meta: { title: 'Middlemarch', author: 'George Eliot' } }])
   act(() => { window.dispatchEvent(new Event('crosspoint-downloads-changed')) })
   expect(await screen.findByText('On this phone')).toBeTruthy()
+})
+
+it('keeps the EPUB reader and opener when the synced books change', async () => {
+  downloads.mockResolvedValue([{ name: 'Loose.epub' }])
+  const session = {}
+  const view = render(<Library session={session} books={[]} activity={{ books: [] }} />)
+  const input = screen.getByLabelText('Choose an EPUB')
+  fireEvent.click(await screen.findByRole('button', { name: 'Read Loose' }))
+  expect(await screen.findByRole('dialog', { name: 'EPUB reader' })).toBeTruthy()
+  view.rerender(<Library session={session} books={[here]} activity={{ books: [] }} />)
+  await act(async () => {})
+  expect(screen.getByRole('dialog', { name: 'EPUB reader' })).toBeTruthy()
+  expect(screen.getByLabelText('Choose an EPUB')).toBe(input)
+})
+
+it('a search also offers the remote catalogs', () => {
+  render(<Library session={{}} books={[here]} activity={{ books: [] }} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search books' }), { target: { value: 'Emma' } })
+  expect(screen.getByRole('link', { name: /Search remote catalogs/ }).getAttribute('href')).toBe('#/browse/search/Emma')
+})
+
+it('opens each copy itself when a book has more than one on this phone', async () => {
+  const meta = { title: 'Middlemarch', author: 'George Eliot' }
+  downloads.mockResolvedValue([{ name: 'a.epub', meta }, { name: 'b.epub', meta }])
+  render(<Library session={{}} books={[here]} activity={{ books: [] }} />)
+  expect(await screen.findAllByRole('button', { name: 'Read Middlemarch' })).toHaveLength(2)
+})
+
+it('shows the author and when a book was last read, on Reading and Paused', () => {
+  const book = { ...here, author: 'George Eliot', cover_url: 'cover.jpg', timestamp: Math.floor(Date.now() / 1000) - 3 * 3600 }
+  const view = render(<Library session={{}} books={[book]} activity={{ books: [] }} />)
+  expect(screen.getByText('George Eliot')).toBeTruthy()
+  expect(screen.getByText(/3h ago/)).toBeTruthy()
+  view.unmount()
+  render(<Library session={{}} books={[{ ...book, status: 'paused' }]} activity={{ books: [] }} tab="paused" />)
+  expect(screen.getByText('George Eliot')).toBeTruthy()
+  expect(screen.getByText(/3h ago/)).toBeTruthy()
 })

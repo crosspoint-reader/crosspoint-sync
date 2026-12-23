@@ -1,24 +1,22 @@
-import { hasReadingTime, readingStreak } from './readingHistory.js'
+import { hasReadingTime, localDay } from './readingHistory.js'
 import { useEffect, useMemo, useState } from 'react'
-import { BookOpen, ChevronRight, Merge, Search, Smartphone, Star } from 'lucide-react'
-import { ReadBook, ReaderSheet, libraryMatchKey, localEpubs } from './ReadBook.jsx'
+import { BookOpen, ChevronRight, Cloud, Merge, Plus, Search, Smartphone, Star } from 'lucide-react'
+import { OpenEpub, ReadBook, ReaderSheet, catalogSearchHref, epubFiles, epubTitle, libraryBook, libraryMatchKey, localEpubs } from './ReadBook.jsx'
 import { isApp } from './api.js'
-import { countFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
+import { loadCatalogs, pullCatalogs } from './catalogs.js'
+import { useShowCrossPaper } from './CrossPaper.jsx'
 import { StarRating, firstDuplicate, norm } from './Book.jsx'
-import { STATUS, Sheet, Cover, EmptyAction, EmptyState, ProgressBar, ago, duration, pct, useSwipeTabs } from './ui.jsx'
+import { SHADES } from './WeekGrid.jsx'
+import { BackBar, Card, SHELVES, STATUS, Sheet, Cover, EmptyAction, EmptyState, ProgressBar, SearchField, SearchToggle, ago, duration, pct } from './ui.jsx'
 
-function greeting() {
-  const now = new Date()
-  const h = now.getHours() + now.getMinutes() / 60
-  // 5am-noon morning, noon-4:30pm afternoon, 4:30-10pm evening; the small hours get their own.
-  if (h >= 5 && h < 12) return 'Good morning'
-  if (h >= 12 && h < 16.5) return 'Good afternoon'
-  if (h >= 16.5 && h < 22) return 'Good evening'
-  return 'Hello, night owl'
+const h1 = 'pr-24 font-display text-[2.125rem]/11 font-semibold text-title'
+const h2 = 'font-display text-xl font-semibold text-stone-900'
+
+// Whether the book's file is on this phone, or only its progress is synced.
+function Where({ here }) {
+  const Icon = here ? Smartphone : Cloud
+  return <Icon role="img" aria-label={here ? 'On this phone' : 'Synced stats only'} className={`size-4 shrink-0 ${here ? 'text-brand-600' : 'text-stone-500'}`} strokeWidth={1.75} />
 }
-
-// Reading and Paused books show as cards; the other shelves as rows.
-const CARD_TABS = ['reading', 'paused']
 
 // epub: the book's copy on this phone, if there is one.
 function ReadingCard({ session, book, epub, onRead }) {
@@ -51,6 +49,50 @@ function ReadingCard({ session, book, epub, onRead }) {
         </div>
       )}
     </div>
+  )
+}
+
+// A book you are also reading, under the large card.
+// here: true / false once the files on this phone are known, else undefined.
+function ShelfBook({ session, book, here }) {
+  return (
+    <a href={`#/book/${book.document}`} className="block w-28 shrink-0 snap-start rounded-md outline-none focus-visible:ring-2 focus-visible:ring-brand-500/60 md:w-32">
+      <Cover session={session} book={book} className="w-full" />
+      <span className="mt-2 block truncate text-sm font-medium text-stone-900">{book.title || book.filename || 'Untitled book'}</span>
+      <span className="block truncate text-xs text-stone-500">{book.author}</span>
+      <span className="mt-0.5 flex items-center justify-between gap-2 text-xs text-stone-600">
+        <span className="flex flex-wrap gap-x-2 tabular-nums">
+          <span>{book.history_only ? 'Reading history' : pct(book.percentage)}</span>
+          {book.timestamp && <span className="text-stone-500">{ago(book.timestamp)}</span>}
+        </span>
+        {here !== undefined && <Where here={here} />}
+      </span>
+    </a>
+  )
+}
+
+// Reading over the last seven days, today last: time where a reader reports it, else pages.
+export function lastWeek(summary, activity, now = new Date()) {
+  const timed = hasReadingTime(summary) && summary.daily?.length > 0
+  const byDay = new Map(timed ? summary.daily.map((d) => [d.date, d.seconds]) : (activity?.days ?? []).map((d) => [d.day, d.pages]))
+  const days = Array.from({ length: 7 }, (_, i) => byDay.get(localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6 + i, 12))) ?? 0)
+  const total = days.reduce((a, b) => a + b, 0)
+  return { days, label: timed ? duration(total) : `${total.toLocaleString()} page${total === 1 ? '' : 's'}` }
+}
+
+function Week({ summary, activity }) {
+  const { days, label } = lastWeek(summary, activity)
+  const most = Math.max(...days)
+  return (
+    <a href="#/stats" className="mt-7 block rounded-md">
+      <span className="flex items-baseline justify-between gap-3">
+        <span className="font-semibold text-stone-900">{label}</span>
+        <span className="text-sm text-stone-500">Last 7 days</span>
+      </span>
+      <span aria-hidden="true" className="mt-2.5 grid grid-cols-7 gap-1.5">
+        {days.map((v, i) => <span key={i} className={`h-2 rounded-full ${v ? SHADES[v >= most * 0.95 ? 4 : v >= most * 0.4 ? 2 : 1] : 'bg-stone-200'}`} />)}
+      </span>
+    </a>
   )
 }
 
@@ -107,8 +149,9 @@ function Row({ session, book, onChange }) {
     <div className="group relative flex items-center gap-3 py-3 active:bg-stone-100 md:flex-col md:items-stretch md:gap-2.5 md:py-0 md:active:bg-transparent">
       <Cover session={session} book={book} small className="w-12 transition md:w-full md:group-hover:-translate-y-0.5 md:group-hover:shadow-md" />
       <div className="min-w-0 flex-1">
-        <a href={`#/book/${book.document}`} className="block truncate font-display md:text-sm text-[0.95rem] font-semibold text-stone-900 outline-none after:absolute after:inset-0 focus-visible:underline">{book.title || book.filename || 'Untitled book'}</a>
+        <a href={`#/book/${book.document}`} className="block truncate md:text-sm text-[0.95rem] font-semibold text-stone-900 outline-none after:absolute after:inset-0 focus-visible:underline">{book.title || book.filename || 'Untitled book'}</a>
         <p className="truncate text-xs text-stone-500">{book.author}</p>
+        {book.status === 'paused' && book.timestamp && <p className="text-xs text-stone-500">{ago(book.timestamp)}</p>}
         {book.status === 'finished' ? null : book.history_only ? <p className="mt-2 text-xs text-stone-500">Historical reading</p> : <div className="mt-2 flex items-center gap-2">
           <ProgressBar value={book.percentage} className="flex-1" />
           <span className="w-9 text-right font-mono text-[0.7rem] text-stone-500">{pct(book.percentage)}</span>
@@ -132,33 +175,90 @@ function sortForTab(list, tab, activity) {
   return [...list].sort((a, b) => key(b) - key(a))
 }
 
-export default function Library({ session, books, summary, activity, tab: initialTab, onChange }) {
-  const includeCrossPaper = useIncludeCrossPaperInFinishedBooks(session)
-  const [reading, setReading] = useState(null)
-  const [tab, setTabState] = useState(STATUS.some((s) => s.id === initialTab) ? initialTab : 'reading')
-  const [query, setQuery] = useState('')
-  // The Library nav link (#/) keeps this page mounted: follow the URL back to Reading.
+// The foot of the Library in the app: books on this phone, CrossPaper, then the catalogs to find more in.
+function PhoneBooks({ session, books, onRead }) {
+  const paper = useShowCrossPaper()
+  const [files, setFiles] = useState(null)
+  const [catalogs, setCatalogs] = useState(loadCatalogs)
   useEffect(() => {
-    const on = () => {
-      const m = /^#\/library\/([\w-]+)$/.exec(location.hash)
-      if (m || location.hash === '#/' || location.hash === '') setTabState(STATUS.some((s) => s.id === m?.[1]) ? m[1] : 'reading')
-    }
-    addEventListener('hashchange', on)
-    return () => removeEventListener('hashchange', on)
-  }, [])
-  // In the URL (#/library/<tab>), so back from a book returns here. replaceState: switching
-  // tabs adds no history entries.
-  const setTab = (id) => {
-    setTabState(id)
-    history.replaceState(history.state, '', id === 'reading' ? '#/' : `#/library/${id}`)
+    let live = true
+    const list = () => epubFiles().then((found) => live && setFiles(found))
+    list()
+    // A book opened from Files is kept while this page stays mounted.
+    window.addEventListener('crosspoint-downloads-changed', list)
+    // The account's catalogs, as in Browse.
+    pullCatalogs(session).then((pulled) => live && pulled && setCatalogs(pulled), () => {})
+    return () => { live = false; window.removeEventListener('crosspoint-downloads-changed', list) }
+  }, [session])
+  return (
+    <>
+      <div className="mt-7 flex items-baseline justify-between gap-3">
+        <h2 className={h2}>On This Phone</h2>
+        {files?.length > 0 && <span className="text-sm text-stone-500 tabular-nums">{files.length}</span>}
+      </div>
+      {files?.length > 0 && (
+        <Card className="mt-3 py-1.5">
+          {files.map((file) => {
+            const book = libraryBook(books, file)
+            // With several copies, the book's page can't tell which to read: open the file itself.
+            const only = book && files.filter((f) => libraryBook(books, f) === book).length === 1
+            const cover = { document: file.name, title: epubTitle(file), author: file.meta?.author, cover_url: file.meta?.cover, ...book }
+            const row = 'flex w-full items-center gap-3.5 px-5 py-2.5 text-left active:bg-stone-100'
+            const inside = <>
+              <Cover session={session} book={cover} small className="w-10" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-base text-stone-900">{cover.title}</span>
+                <span className="block truncate text-sm text-stone-500">{cover.author}</span>
+              </span>
+            </>
+            // A book your account knows has a page of its own; any other file opens in the reader.
+            return only
+              ? <a key={file.id ?? file.name} href={`#/book/${book.document}`} className={row}>{inside}</a>
+              : <button key={file.id ?? file.name} type="button" aria-label={`Read ${cover.title}`} onClick={() => onRead(file)} className={row}>{inside}</button>
+          })}
+        </Card>
+      )}
+      {files?.length === 0 && <p className="mt-2 text-sm/6 text-stone-500">Books you download or open here show up in this list.</p>}
+      <OpenEpub session={session} />
+
+      {paper && <>
+        <h2 className={`mt-8 ${h2}`}>CrossPaper</h2>
+        <Card className="mt-3">
+          <a href="#/crosspaper" className="flex min-h-13 items-center gap-3 px-5 py-3 text-base text-stone-900 active:bg-stone-100">
+            <span className="flex-1">Today, feeds and past editions</span><ChevronRight className="size-4 text-stone-400" />
+          </a>
+        </Card>
+      </>}
+
+      <h2 className={`mt-8 ${h2}`}>Remote Catalogs</h2>
+      <Card className="mt-3 divide-y divide-stone-100">
+        {catalogs.map((c) => (
+          <a key={c.id} href={`#/browse/${c.id}`} className="flex min-h-13 items-center gap-3 px-5 py-3 text-base text-stone-900 active:bg-stone-100">
+            <span className="min-w-0 flex-1 truncate">{c.name}</span><ChevronRight className="size-4 text-stone-400" />
+          </a>
+        ))}
+        <a href="#/browse/manage" className="flex min-h-13 items-center gap-3 px-5 py-3 text-base text-brand-600 active:bg-stone-100">
+          <span className="flex-1">{catalogs.length ? 'Add or edit catalogs' : 'Add a catalog'}</span><Plus className="size-4" />
+        </a>
+      </Card>
+    </>
+  )
+}
+
+// tab: one of SHELVES, or none for the Library itself.
+export default function Library({ session, books, summary, activity, tab, onChange }) {
+  const [reading, setReading] = useState(null)
+  const [query, setQuery] = useState('')
+  const [searching, setSearching] = useState(false)
+  const toggleSearch = () => {
+    setQuery('')
+    setSearching(!searching)
   }
   const q = norm(query)
-  useSwipeTabs(q ? [] : STATUS.map((s) => s.id), tab, setTab)
-  const counts = Object.fromEntries(STATUS.map((s) => [s.id, books.filter((b) => b.status === s.id).length]))
-  const finishedCount = countFinishedBooks(books, includeCrossPaper)
+  const shelf = SHELVES.find((s) => s.id === tab)
   const shown = q
     ? books.filter((b) => [b.title || b.filename, b.author].some((value) => norm(value).includes(q)))
-    : sortForTab(books.filter((b) => b.status === tab), tab, activity)
+    : sortForTab(books.filter((b) => b.status === (tab || 'reading')), tab || 'reading', activity)
   // First book that looks like another synced copy of itself.
   // Only when the books change, not on every render.
   const dupe = useMemo(() => firstDuplicate(books), [books])
@@ -167,103 +267,61 @@ export default function Library({ session, books, summary, activity, tab: initia
   const [findEpub, setFindEpub] = useState(null)
   const bookIds = libraryMatchKey(books)
   useEffect(() => {
-    if (!isApp || !CARD_TABS.includes(tab)) return
+    if (!isApp || tab) return
     let live = true
     const list = () => localEpubs().then((find) => live && setFindEpub(() => find))
     list()
     // A book opened from Files is kept while this page stays mounted.
     window.addEventListener('crosspoint-downloads-changed', list)
     return () => { live = false; window.removeEventListener('crosspoint-downloads-changed', list) }
-  }, [tab, bookIds])
-  // Totals count only books the library shows, as Stats does: metadata-less
-  // syncs are hidden everywhere (unless Settings shows them), so they mustn't add a "finished" here (#18).
-  const listed = new Set(books.map((b) => b.document))
-  const read = (activity?.books ?? []).filter((b) => listed.has(b.document))
+  }, [tab, bookIds, reading])
+
+  const rows = shown.length > 0 && (
+    <div className="mt-4 divide-y divide-stone-200 md:mt-8 md:grid md:grid-cols-4 md:gap-x-6 md:gap-y-8 md:divide-y-0 lg:grid-cols-5 xl:grid-cols-6">
+      {shown.map((b) => <Row key={b.document} session={session} book={b} onChange={onChange} />)}
+    </div>
+  )
 
   return (
-    <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
+    <div className="px-4 pt-4 pb-4 md:px-8 md:pt-6 lg:px-12">
       {reading && <ReaderSheet session={session} file={reading} onClose={() => setReading(null)} />}
-      <p className="mb-1 inline-block -rotate-1 pr-12 font-hand text-2xl/7 text-brand-600">{greeting()}</p>
-      <h1 className="pr-12 font-display text-3xl font-semibold tracking-tight text-stone-900 md:text-4xl">Your library</h1>
-
-      {(hasReadingTime(summary) || activity) && (
-        <div className="mt-4 grid grid-cols-3 divide-x divide-stone-200 rounded-xl bg-surface py-3 text-center ring-1 ring-stone-950/5">
-          {(hasReadingTime(summary)
-            ? [
-                [readingStreak(summary, activity), 'day streak'],
-                [duration(summary.seconds).split(' ')[0], 'read'],
-                [finishedCount, 'finished'],
-              ]
-            : [
-                [counts.reading, 'reading'],
-                [read.reduce((n, b) => n + (b.pages_read ?? 0), 0).toLocaleString(), 'pages read'],
-                [finishedCount, 'finished'],
-              ]
-          ).map(([v, l]) => (
-            <div key={l}>
-              <p className="font-display text-xl font-semibold text-stone-900">{v}</p>
-              <p className="text-xs text-stone-500">{l}</p>
-            </div>
-          ))}
-        </div>
+      {shelf && !searching && <BackBar back="#/stats" label="Stats" />}
+      <h1 className={h1}>{shelf && !searching ? shelf.label : 'Library'}</h1>
+      <SearchToggle open={searching} onToggle={toggleSearch} className={shelf ? 'right-3' : 'right-14'} />
+      {searching && <SearchField value={query} onChange={setQuery} label="Search books" placeholder="Search title or author" />}
+      {q ? (
+        <>
+          <p role="status" className="mt-2 text-sm text-stone-500">{shown.length} book{shown.length === 1 ? '' : 's'} found</p>
+          {rows || <EmptyState compact icon={Search} title="No books match">Try another title or author.</EmptyState>}
+          {isApp && (
+            <Card className="mt-5"><a href={catalogSearchHref(query.trim())} className="flex min-h-13 items-center gap-3 px-5 py-3 text-base text-stone-900 active:bg-stone-100">
+              <span className="min-w-0 flex-1 truncate">Search remote catalogs for “{query.trim()}”</span><ChevronRight className="size-4 text-stone-400" />
+            </a></Card>
+          )}
+        </>
+      ) : shelf ? (rows || <div className="mt-4"><LibraryEmpty tab={tab} hasBooks={books.length > 0} /></div>) : (
+        <>
+          {dupe && (
+            <a href={`#/book/${dupe.document}`} className="mt-4 flex items-center gap-2 rounded-xl bg-brand-50 px-4 py-3 text-sm text-brand-800 active:bg-brand-100">
+              <Merge className="size-4 shrink-0" />
+              <span className="min-w-0 flex-1">
+                <span className="font-semibold">{dupe.title}</span> appears more than once. Merge the copies to keep progress together.
+              </span>
+              <ChevronRight className="size-4 shrink-0" />
+            </a>
+          )}
+          {shown.length > 0 ? (
+            <ReadingCard session={session} book={shown[0]} epub={findEpub?.(shown[0], books)} onRead={setReading} />
+          ) : <div className="mt-5"><LibraryEmpty tab="reading" hasBooks={books.length > 0} /></div>}
+          {shown.length > 1 && (
+            <section aria-label="Also reading" className="-mx-4 mt-5 flex snap-x scroll-px-4 gap-3.5 overflow-x-auto px-4 pt-0.5 pb-1 [scrollbar-width:none] md:mx-0 md:flex-wrap md:gap-6 md:overflow-visible md:px-0">
+              {shown.slice(1).map((book) => <ShelfBook key={book.document} session={session} book={book} here={findEpub ? !!findEpub(book, books) : undefined} />)}
+            </section>
+          )}
+          {(hasReadingTime(summary) || activity) && <Week summary={summary} activity={activity} />}
+          {isApp && <PhoneBooks session={session} books={books} onRead={setReading} />}
+        </>
       )}
-
-      {dupe && (
-        <a href={`#/book/${dupe.document}`} className="mt-4 flex items-center gap-2 rounded-xl bg-brand-50 px-4 py-3 text-sm text-brand-800 active:bg-brand-100">
-          <Merge className="size-4 shrink-0" />
-          <span className="min-w-0 flex-1">
-            <span className="font-semibold">{dupe.title}</span> appears more than once. Merge the copies to keep progress together.
-          </span>
-          <ChevronRight className="size-4 shrink-0" />
-        </a>
-      )}
-
-      <div className="relative mt-6 md:max-w-md">
-        <Search className="pointer-events-none absolute top-3.5 left-4 size-5 text-stone-400" />
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          aria-label="Search books"
-          placeholder="Search title or author"
-          autoCapitalize="none"
-          autoCorrect="off"
-          enterKeyHint="search"
-          className="h-12 w-full rounded-xl bg-surface pr-4 pl-12 text-base text-stone-900 ring-1 ring-stone-950/10 outline-none placeholder:text-stone-500 focus:ring-2 focus:ring-brand-500/60"
-        />
-      </div>
-      {q && <p role="status" className="mt-2 text-sm text-stone-500">{shown.length} book{shown.length === 1 ? '' : 's'} found</p>}
-
-      {!q && <div className="-mx-4 mt-5 md:mx-0 md:mt-8 md:px-0 flex gap-5 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
-        {STATUS.map((s) => (
-          <button
-            key={s.id}
-            onClick={() => setTab(s.id)}
-            aria-pressed={tab === s.id}
-            className={`flex min-h-11 shrink-0 items-center gap-1.5 border-b-2 py-2 text-sm font-medium transition ${
-              tab === s.id ? 'border-brand-500 text-brand-700' : 'border-transparent text-stone-500'
-            }`}
-          >
-            {s.label} <span className="ml-0.5 text-xs tabular-nums">{counts[s.id]}</span>
-          </button>
-        ))}
-      </div>}
-
-      {!q && CARD_TABS.includes(tab) && shown.map((book) => <ReadingCard key={book.document} session={session} book={book} epub={findEpub?.(book, books)} onRead={setReading} />)}
-
-      <div className="mt-4">
-        {(q || !CARD_TABS.includes(tab)) && shown.length > 0 && (
-          <div className="divide-y divide-stone-200 md:mt-8 md:grid md:grid-cols-4 md:gap-x-6 md:gap-y-8 md:divide-y-0 lg:grid-cols-5 xl:grid-cols-6">
-            {shown.map((b) => (
-              <Row key={b.document} session={session} book={b} onChange={onChange} />
-            ))}
-          </div>
-        )}
-        {shown.length === 0 && (q
-          ? <EmptyState compact icon={Search} title="No books match">Try another title or author.</EmptyState>
-          : <LibraryEmpty tab={tab} hasBooks={books.length > 0} />)}
-      </div>
-
     </div>
   )
 }
@@ -274,7 +332,6 @@ const EMPTY = {
     note: 'Your shelf is waiting',
     title: 'Nothing in progress',
     body: 'Open a book on your CrossPoint and it shows up here as it syncs.',
-    action: isApp ? ['#/browse', 'Find a book'] : null,
   },
   paused: {
     note: 'Taking a breather?',

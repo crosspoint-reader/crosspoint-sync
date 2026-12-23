@@ -21,7 +21,7 @@ it('opens the note editor from a book clipping and saves to that book', async ()
   loads['clips:book'] = [{ id: 'one', text: 'A passage', note: null, revision: 4, created_at: 1 }]
   api.saveClippingNote.mockResolvedValue({ note: 'My note', revision: 5 })
   render(<Book session={{}} book={book} books={[book]} onChange={vi.fn()} />)
-  fireEvent.click(screen.getByRole('button', { name: 'Add a note' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Add note' }))
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(screen.getByRole('textbox', { name: 'Your note' }).closest('article')).toBeTruthy()
   fireEvent.change(screen.getByRole('textbox', { name: 'Your note' }), { target: { value: 'My note' } })

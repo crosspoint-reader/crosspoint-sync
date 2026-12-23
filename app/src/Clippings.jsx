@@ -5,7 +5,7 @@ import { saveFile } from './shareCard.js'
 import { crossPaperCredit } from './crossPaperAttribution.js'
 import { ClipMenu, ClipShare, DeleteClip, hold, textWidth } from './Book.jsx'
 import ClippingNoteEditor, { AddNote, SavedNote } from './ClippingNoteEditor.jsx'
-import { ActionSheet, Cover, EmptyState, ErrorNote, ShareIcon, Spinner, useLoad } from './ui.jsx'
+import { ActionSheet, Cover, EmptyState, ErrorNote, SearchField, SearchToggle, ShareIcon, Spinner, useLoad } from './ui.jsx'
 
 const date = (unix) => unix && new Date(unix * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 
@@ -38,19 +38,19 @@ function headingSize(title) {
 function Clip({ session, clip, book, onShare, onDelete, onSaved, showBook, onMicroblog, sending }) {
   const [editing, setEditing] = useState(null)
   return (
-    <article className="group relative flex flex-col rounded-xl bg-surface shadow-sm ring-1 ring-stone-950/10 pointer-coarse:select-none [-webkit-touch-callout:none]" {...hold(() => onDelete(clip))}>
+    <article className="group relative flex flex-col rounded-xl bg-surface pointer-coarse:select-none [-webkit-touch-callout:none]" {...hold(() => onDelete(clip))}>
       <div className="p-5">
       <div className="-mt-3 -mr-3 flex items-center justify-between gap-2 text-left">
         <p className="min-w-0 py-3 text-xs text-pretty text-stone-500">{[clip.source ? crossPaperCredit(clip.source) : clip.chapter, date(clip.created_at)].filter(Boolean).join(' · ')}</p>
         <div className="flex shrink-0 items-center">
           <ClipMenu onDelete={() => onDelete(clip)} />
-          {!editing && !clip.note && <AddNote onClick={() => setEditing({})} />}
           <button onClick={() => onShare(clip)} aria-label="Share" title="Share" className="grid size-11 place-items-center rounded-full text-brand-600 active:bg-stone-100">
             <ShareIcon className="size-4.5" />
           </button>
         </div>
       </div>
-      <blockquote className={`font-display text-lg/relaxed text-stone-800 ${showBook ? 'md:px-3 md:text-xl/relaxed' : ''}`}>{clip.text}</blockquote>
+      <blockquote className={`font-serif text-lg/relaxed text-stone-900 ${showBook ? 'md:px-3 md:text-xl/relaxed' : ''}`}>{clip.text}</blockquote>
+      {!editing && !clip.note && <AddNote onClick={() => setEditing({})} />}
       {showBook && (
         <a href={`#/book/${book.document}`} className="mt-6 flex items-center gap-3 pr-5 text-left md:justify-center md:pr-0">
           <Cover session={session} book={book} small className="w-8" />
@@ -84,6 +84,11 @@ export default function Clippings({ session, books }) {
   const [postData, postError, reloadPosts] = useLoad(() => microblog ? api.microblogClippingPosts(session) : Promise.resolve({ items: [] }), [session, microblog])
   const [recreating, setRecreating] = useState(null)
   const [query, setQuery] = useState('')
+  const [searching, setSearching] = useState(false)
+  const toggleSearch = () => {
+    setQuery('')
+    setSearching(!searching)
+  }
   const [picked, setOnly] = useState(null) // document
   const [sharing, setSharing] = useState(null)
   const [deleting, setDeleting] = useState(null)
@@ -161,8 +166,10 @@ export default function Clippings({ session, books }) {
   }
 
   return (
-    <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
-      <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight text-stone-900 md:mt-0 md:flex md:h-11 md:items-center md:text-4xl">Clippings</h1>
+    <div className="px-4 pt-4 pb-4 md:px-8 md:pt-6 lg:px-12">
+      <h1 className="font-display text-[2.125rem]/11 font-semibold text-title md:flex md:h-11 md:items-center md:text-4xl">Clippings</h1>
+      {all.length > 0 && <SearchToggle open={searching} onToggle={toggleSearch} />}
+      {all.length > 0 && searching && <SearchField value={query} onChange={setQuery} label="Search clippings" />}
       {sendError && <p role="alert" className="mt-3 text-sm text-red-600">{sendError}</p>}
       {postError && microblog && <p role="alert" className="mt-3 text-sm text-red-600">Could not load Micro.blog post status: {postError.message}</p>}
       {note && <p role="status" className="mt-2 text-sm text-stone-600">{note}</p>}
@@ -193,25 +200,29 @@ export default function Clippings({ session, books }) {
         <>
           {daily && !q && !only && (
             <section className="mt-6 md:mt-10 md:text-center">
-              <p className="inline-block -rotate-1 font-hand text-xl text-brand-600">Clipping of the day</p>
+              <h2 className="font-display text-xl font-semibold text-stone-900">Clipping of the Day</h2>
               <div className="mt-2 md:mx-auto md:max-w-3xl">
                 <Clip key={`${daily.document}:${daily.id}`} session={session} clip={daily} book={byDoc.get(daily.document)} onShare={setSharing} onDelete={setDeleting} onSaved={savedNote} showBook onMicroblog={microblog ? addToMicroblog : null} sending={sending} />
               </div>
             </section>
           )}
 
-          <div className="mt-6 flex items-center gap-3">
-            <div className="relative min-w-0 flex-1">
-              <Search className="pointer-events-none absolute top-3.5 left-4 size-5 text-stone-400" />
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                aria-label="Search clippings"
-                placeholder="Search clippings"
-                enterKeyHint="search"
-                className="h-12 w-full rounded-xl bg-surface pr-4 pl-12 text-base text-stone-900 ring-1 ring-stone-950/10 outline-none placeholder:text-stone-400 focus:ring-2 focus:ring-brand-500/60"
-              />
-            </div>
+          <div className="mt-4 flex h-11 items-center gap-3 text-sm font-medium">
+            {counts.size > 1 && (
+              <div className="relative flex h-full items-center gap-1.5 rounded-lg text-stone-700 focus-within:ring-2 focus-within:ring-brand-500/60">
+                {only ? `1 of ${counts.size} books` : `All ${counts.size} books`}
+                <ChevronsUpDown aria-hidden="true" className="size-4 text-stone-500" />
+                {/* The native picker, invisible on top of the text. */}
+                <select aria-label="Filter clippings by book" value={only ?? ''} onChange={(e) => setOnly(e.target.value || null)} className="absolute inset-0 w-full cursor-pointer text-base opacity-0">
+                  <option value="">All books ({all.length})</option>
+                  {[...counts].map(([doc, n]) => (
+                    <option key={doc} value={doc}>{bookName(byDoc.get(doc))} ({n})</option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {only && <button type="button" onClick={() => setOnly(null)} className="h-full text-brand-600">Show all books</button>}
+            <div className="flex-1" />
             <details className="relative shrink-0">
               <summary aria-label="Export clippings" title="Export clippings" className="grid size-11 cursor-pointer list-none place-items-center rounded-full text-stone-600 hover:bg-stone-100 active:bg-stone-200 [&::-webkit-details-marker]:hidden">
                 <FileDown aria-hidden="true" className="size-5" strokeWidth={1.75} />
@@ -228,23 +239,6 @@ export default function Clippings({ session, books }) {
               </div>
             </details>
           </div>
-
-          {counts.size > 1 && (
-            <div className="mt-2 flex h-11 items-center justify-between text-sm font-medium">
-              <div className="relative flex h-full items-center gap-1.5 rounded-lg text-stone-700 focus-within:ring-2 focus-within:ring-brand-500/60">
-                {only ? `1 of ${counts.size} books` : `All ${counts.size} books`}
-                <ChevronsUpDown aria-hidden="true" className="size-4 text-stone-500" />
-                {/* The native picker, invisible on top of the text. */}
-                <select aria-label="Filter clippings by book" value={only ?? ''} onChange={(e) => setOnly(e.target.value || null)} className="absolute inset-0 w-full cursor-pointer text-base opacity-0">
-                  <option value="">All books ({all.length})</option>
-                  {[...counts].map(([doc, n]) => (
-                    <option key={doc} value={doc}>{bookName(byDoc.get(doc))} ({n})</option>
-                  ))}
-                </select>
-              </div>
-              {only && <button type="button" onClick={() => setOnly(null)} className="h-full text-brand-600">Show all books</button>}
-            </div>
-          )}
           {groups.length === 0 && (
             <EmptyState compact icon={Search} title="No clippings match">
               Try another word, or clear the book filter.
@@ -255,7 +249,7 @@ export default function Clippings({ session, books }) {
               <a href={`#/book/${book.document}`} className="flex items-center gap-4">
                 <Cover session={session} book={book} small className="w-12" />
                 <div className="min-w-0">
-                  <h2 className={`font-display font-semibold break-words text-pretty! text-stone-900 ${headingSize(bookName(book))}`}>{bookName(book)}</h2>
+                  <h2 className={`font-semibold break-words text-pretty! text-stone-900 ${headingSize(bookName(book))}`}>{bookName(book)}</h2>
                   <p className="mt-1 truncate text-sm text-stone-500">{book.author}</p>
                 </div>
               </a>

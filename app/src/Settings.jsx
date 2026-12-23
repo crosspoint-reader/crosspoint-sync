@@ -5,18 +5,32 @@ import MicroblogPosting from './MicroblogPosting.jsx'
 import ReadingGoals from './ReadingGoals.jsx'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { onOpenUrl } from '@tauri-apps/plugin-deep-link'
-import { ArrowLeft, ChevronRight, Copy, FileText, KeyRound, ListChecks, Loader2, LogOut, Monitor, Moon, RefreshCw, Search, Server, ShieldCheck, Sun, Trash2, UserX } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Copy, KeyRound, ListChecks, Loader2, LogOut, Monitor, Moon, RefreshCw, Search, Server, ShieldCheck, Sun, Trash2, UserX } from 'lucide-react'
 import SparkMD5 from 'spark-md5'
 import { api, isApp, setShowUntitled, showUntitled } from './api.js'
 import { pullCatalogs } from './catalogs.js'
 import { setShowCrossPaper, showCrossPaper } from './CrossPaper.jsx'
 import { setIncludeCrossPaperInFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
-import { ActionSheet, Bone, Card, copyText, EmptyState, notify, SaveRecoveryToken, Tabs, Toggle, useLoad } from './ui.jsx'
+import { ActionSheet, Bone, Card, copyText, EmptyState, notify, SaveRecoveryToken, segment, segments, Tabs, Toggle, useLoad } from './ui.jsx'
 import { saveFile, savedMessage } from './shareCard.js'
+import { SendingOptions } from './Send.jsx'
 import { useNativeBack } from './tabbar.js'
 
-function ReaderSettingsLink() {
-  return <Card className="mt-3"><a href="#/send/settings" className="flex items-center gap-3 px-4 py-3 text-sm font-medium text-stone-800"><Monitor className="size-5 text-stone-500" /><span className="flex-1">Reader settings</span><ChevronRight className="size-4 text-stone-400" /></a></Card>
+// Settings opens on the list; these open as pages from it. 'goals' is the list, scrolled to the goal.
+export const SETTINGS_PAGES = ['goals', 'account', 'services']
+
+const section = 'mt-8 font-display text-xl font-semibold text-stone-900'
+const row = 'flex min-h-13 w-full items-center gap-3 px-5 py-3 text-left text-base text-stone-900'
+const note = 'mt-2 px-5 text-xs/5 text-stone-500'
+
+function LinkRow({ href, children, value }) {
+  return (
+    <a href={href} className={`${row} active:bg-stone-100`}>
+      <span className="min-w-0 flex-1">{children}</span>
+      {value && <span className="truncate text-stone-500">{value}</span>}
+      <ChevronRight className="size-4 shrink-0 text-stone-400" />
+    </a>
+  )
 }
 
 // Appearance: follow the system, or force light or dark.
@@ -27,7 +41,7 @@ const THEMES = [
 ]
 function Appearance({ theme: [pref, setPref] }) {
   return (
-    <div className="grid grid-cols-3 gap-1 rounded-xl bg-stone-200/60 p-1" role="radiogroup" aria-label="Appearance">
+    <div className={segments} role="radiogroup" aria-label="Appearance">
       {THEMES.map(([v, label, Icon]) => (
         <button
           key={v}
@@ -35,9 +49,7 @@ function Appearance({ theme: [pref, setPref] }) {
           role="radio"
           aria-checked={pref === v}
           onClick={() => setPref(v)}
-          className={`flex h-10 items-center justify-center gap-1.5 rounded-lg text-sm font-semibold transition ${
-            pref === v ? 'bg-raised text-stone-900 shadow-sm' : 'text-stone-500 active:bg-stone-200'
-          }`}
+          className={segment(pref === v)}
         >
           <Icon className="size-4" strokeWidth={2} />
           {label}
@@ -794,7 +806,7 @@ function Services({ session, sub }) {
     <>
       {linked.length > 0 && (
         <>
-          <h3 className={sub}>Connected</h3>
+          <h2 className={sub}>Connected</h2>
           {cards(linked)}
         </>
       )}
@@ -815,7 +827,7 @@ function Services({ session, sub }) {
 function UntitledBooks() {
   const [on, setOn] = useState(showUntitled)
   return (
-    <label className="flex items-center gap-3 px-4 py-3 text-sm font-medium text-stone-800">
+    <label className={row}>
       <span className="flex-1">Show books without metadata</span>
       <Toggle
         checked={on}
@@ -836,8 +848,8 @@ function CrossPaperShown({ session }) {
   const [saving, setSaving] = useState(false)
   return (
     <>
-      <label className="flex items-center gap-3 px-4 py-3 text-sm font-medium text-stone-800">
-        <span className="flex-1">Show CrossPaper{isApp ? ' in Browse' : ''}</span>
+      <label className={row}>
+        <span className="flex-1">Show CrossPaper</span>
         <Toggle
           checked={on}
           label="Show CrossPaper"
@@ -847,7 +859,7 @@ function CrossPaperShown({ session }) {
           }}
         />
       </label>
-      {on && <label className="flex items-center gap-3 px-4 py-3 text-sm font-medium text-stone-800">
+      {on && <label className={row}>
         <span className="flex-1">Count CrossPaper editions as books</span>
         <Toggle checked={countFinished} label="Count CrossPaper editions as books" onChange={async (next) => {
           if (saving) return
@@ -891,7 +903,7 @@ function AutoPause({ session }) {
   }
   return (
     <Card className="mt-3 divide-y divide-stone-100">
-      <label className="flex items-center gap-3 px-4 py-3 text-sm font-medium text-stone-800">
+      <label className={row}>
         <span className="flex-1">Auto-pause idle books</span>
         {busy ? (
           <Loader2 className="size-5 animate-spin text-stone-400" />
@@ -900,7 +912,7 @@ function AutoPause({ session }) {
         )}
       </label>
       {data.days > 0 && (
-        <label className="flex items-center gap-3 px-4 py-3 text-sm font-medium text-stone-800">
+        <label className={row}>
           <span className="flex-1">Days without progress</span>
           <input
             type="number"
@@ -950,7 +962,7 @@ function Profile({ session }) {
   const button = 'flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-stone-100 text-sm font-semibold text-stone-800 active:bg-stone-200'
   return (
     <Card className="mt-3 divide-y divide-stone-100">
-      <label className="flex items-center gap-3 px-4 py-3 text-sm font-medium text-stone-800">
+      <label className={row}>
         <span className="shrink-0">Display name</span>
         <input
           type="text"
@@ -966,7 +978,7 @@ function Profile({ session }) {
           className="h-9 min-w-0 flex-1 rounded-lg bg-stone-100 px-3 text-right text-sm text-stone-900 outline-none focus:ring-2 focus:ring-brand-300"
         />
       </label>
-      <label className="flex items-center gap-3 px-4 py-3 text-sm font-medium text-stone-800">
+      <label className={row}>
         <span className="flex-1">Public profile</span>
         {busy ? (
           <Loader2 className="size-5 animate-spin text-stone-400" />
@@ -1248,88 +1260,102 @@ function Account({ session, onSession, onLogout }) {
   )
 }
 
-export default function Settings({ session, theme, onSession, onLogout, onSignIn, focusGoals = false }) {
-  useNativeBack('#/')
-  useEffect(() => { if (focusGoals) document.getElementById('reading-goals')?.scrollIntoView?.({ block: 'start' }) }, [focusGoals])
-  if (!session) return <GuestSettings theme={theme} onSignIn={onSignIn} />
-  const host = new URL(session.server).host
-  const section = 'mt-8 font-display text-xl font-semibold text-stone-900'
-  const sub = 'mt-5 text-xs font-semibold tracking-wide text-stone-500 uppercase'
-  const note = 'mt-2 px-1 text-xs/5 text-stone-500'
+// Every settings page: a back button in line with the title, as on the rest of the phone.
+function Page({ title, back = '#/', label = 'Library', children }) {
+  useNativeBack(back)
   return (
-    <div className="settings-page max-w-2xl px-4 pt-2 pb-8 md:px-8 md:pt-6 lg:max-w-none lg:px-12">
-      <div className="settings-header flex min-h-11 items-center gap-6">
-        <a href="#/" aria-label="Back to Library" className="native-hide grid size-11 shrink-0 place-items-center rounded-full text-brand-600 transition active:bg-stone-200/70 md:hidden">
+    <div className="settings-page max-w-2xl px-4 pt-4 pb-8 md:px-8 md:pt-6 lg:px-12">
+      <div className="settings-header flex min-h-11 items-center gap-3">
+        <a href={back} aria-label={`Back to ${label}`} className={`native-hide -ml-2 grid size-11 shrink-0 place-items-center rounded-full text-brand-600 transition active:bg-stone-200/70 ${back === '#/' ? 'md:hidden' : ''}`}>
           <ArrowLeft className="size-6" strokeWidth={2} />
         </a>
-        <h1 className="font-display text-3xl font-semibold tracking-tight text-stone-900 md:text-4xl">Settings</h1>
+        <h1 className="font-display text-[2.125rem]/11 font-semibold text-title">{title}</h1>
       </div>
-
-      <Card className="mt-6 flex items-center gap-3 p-4">
-        <div className="grid size-11 shrink-0 place-items-center rounded-full bg-brand-50 font-display text-lg font-semibold text-brand-700">
-          {session.username.slice(0, 1).toUpperCase()}
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className="truncate font-semibold text-stone-900">{session.username}</p>
-          <p className="truncate font-mono text-xs text-stone-500">{host}</p>
-        </div>
-      </Card>
-
-      {/* Four groups: Profile, Preferences, Sync, Account. Wide screens put the first two on
-          the left and the last two on the right; source order is the phone order. */}
-      <div className="lg:grid lg:grid-cols-2 lg:gap-x-12">
-        <div className="lg:min-w-0">
-          <h2 className={section}>Profile</h2>
-          <Profile session={session} />
-          <p className={note}>A public page with your reading stats and shelves. Turning it off and on makes a new link.</p>
-
-          <h2 className={section}>Preferences</h2>
-          <Card className="mt-3 divide-y divide-stone-100">
-            <UntitledBooks />
-            <CrossPaperShown session={session} />
-            {isApp && <CatalogsLink />}
-          </Card>
-          {isApp && <>
-            <h3 className={sub}>Reader</h3>
-            <ReaderSettingsLink />
-          </>}
-          <h3 className={sub}>Appearance</h3>
-          <div className="mt-2">
-            <Appearance theme={theme} />
-          </div>
-          <h3 className={sub}>Idle books</h3>
-          <AutoPause session={session} />
-          <p className={note}>Books with no progress for this long are marked Paused.</p>
-          <h3 id="reading-goals" className={sub}>Goals</h3>
-          <ReadingGoals session={session} />
-        </div>
-        <div className="lg:min-w-0">
-          <h2 className={section}>Sync</h2>
-          <Services session={session} sub={sub} />
-          <h3 className={sub}>CrossPoint OPDS</h3>
-          <CrossPointOpds session={session} />
-          <p className={note}>Combines all your catalogs into one OPDS feed you can access anywhere via CrossPoint Sync. Catalog logins are stored encrypted.</p>
-
-          <h2 className={section}>Account</h2>
-          <Account session={session} onSession={onSession} onLogout={onLogout} />
-          <h3 className={sub}>Import and export</h3>
-          <Fold title="Move to another server"><AccountTransfer session={session} /></Fold>
-          <Fold title="Import reading history"><HistoryImport session={session} /></Fold>
-          <Fold title="Reading history on your reader"><ReaderStats session={session} /></Fold>
-
-          <h2 className={section}>Legal</h2>
-          <LegalLinks />
-
-          <button
-            type="button"
-            onClick={onLogout}
-            className="mt-8 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-surface text-sm font-semibold text-red-600 ring-1 ring-stone-950/10 active:bg-stone-50"
-          >
-            <LogOut className="size-4" /> Sign out
-          </button>
-        </div>
-      </div>
+      {children}
     </div>
+  )
+}
+
+function ServicesPage({ session }) {
+  return (
+    <Page title="Services" back="#/settings" label="Settings">
+      <p className="mt-3 text-sm/6 text-stone-500">Link a service once and it stays up to date as you read.</p>
+      <Services session={session} sub={section} />
+    </Page>
+  )
+}
+
+function AccountPage({ session, onSession, onLogout }) {
+  return (
+    <Page title="Account" back="#/settings" label="Settings">
+      <p className="mt-3 truncate font-mono text-xs text-stone-500">{session.username} · {new URL(session.server).host}</p>
+      <h2 className={section}>Profile</h2>
+      <Profile session={session} />
+      <p className={note}>A public page with your reading stats and shelves. Turning it off and on makes a new link.</p>
+
+      <h2 className={section}>Security</h2>
+      <Account session={session} onSession={onSession} onLogout={onLogout} />
+
+      <h2 className={section}>Your Data</h2>
+      <Fold title="Import reading history"><HistoryImport session={session} /></Fold>
+      <Fold title="Reading history on your reader"><ReaderStats session={session} /></Fold>
+      <Fold title="Move to another server"><AccountTransfer session={session} /></Fold>
+
+      <button type="button" onClick={onLogout} className="mt-8 flex h-13 w-full items-center justify-center gap-2 rounded-xl bg-surface text-base font-medium text-red-600 active:bg-stone-100">
+        <LogOut className="size-4" /> Sign out
+      </button>
+    </Page>
+  )
+}
+
+export default function Settings({ session, theme, onSession, onLogout, onSignIn, page, focusGoals = false }) {
+  useEffect(() => { if (focusGoals) document.getElementById('reading-goals')?.scrollIntoView?.({ block: 'start' }) }, [focusGoals])
+  if (!session) return <GuestSettings theme={theme} onSignIn={onSignIn} />
+  if (page === 'account') return <AccountPage session={session} onSession={onSession} onLogout={onLogout} />
+  if (page === 'services') return <ServicesPage session={session} />
+  return (
+    <Page title="Settings">
+      <Card className="mt-5">
+        <a href="#/settings/account" className="flex items-center gap-3 px-5 py-4 active:bg-stone-100">
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-base font-semibold text-stone-900">{session.username}</span>
+            <span className="block truncate text-sm text-stone-500">Account, profile and your data</span>
+          </span>
+          <ChevronRight className="size-4 text-stone-400" />
+        </a>
+      </Card>
+      {isApp && <Card className="mt-4"><LinkRow href="#/reader/settings">E-reader settings</LinkRow></Card>}
+
+      <h2 className={section}>Appearance</h2>
+      <div className="mt-3"><Appearance theme={theme} /></div>
+
+      <h2 className={section}>Library</h2>
+      <Card className="mt-3 divide-y divide-stone-100">
+        <UntitledBooks />
+        {isApp && <LinkRow href="#/browse/manage">Catalogs</LinkRow>}
+      </Card>
+      <AutoPause session={session} />
+      <p className={note}>Books with no progress for this long are marked Paused.</p>
+
+      <h2 id="reading-goals" className={section}>Reading Goal</h2>
+      <ReadingGoals session={session} />
+
+      {isApp && <>
+        <h2 className={section}>Sending</h2>
+        <SendingOptions session={session} />
+      </>}
+
+      <h2 className={section}>CrossPaper</h2>
+      <Card className="mt-3 divide-y divide-stone-100"><CrossPaperShown session={session} /></Card>
+
+      <h2 className={section}>Sync</h2>
+      <Card className="mt-3"><LinkRow href="#/settings/services">Connected services</LinkRow></Card>
+      <CrossPointOpds session={session} />
+      <p className={note}>Combines all your catalogs into one OPDS feed you can access anywhere via CrossPoint Sync. Catalog logins are stored encrypted.</p>
+
+      <h2 className={section}>Legal</h2>
+      <Card className="mt-3"><LinkRow href="#/settings/licenses">Font licenses</LinkRow></Card>
+    </Page>
   )
 }
 
@@ -1361,7 +1387,7 @@ function CrossPointOpds({ session }) {
   })
   return (
     <Card className="mt-3 divide-y divide-stone-100">
-      <label className="flex items-center gap-3 px-4 py-3 text-sm font-medium text-stone-800">
+      <label className={row}>
         <span className="flex-1">Enable CrossPoint OPDS</span>
         {busy && !v ? <Loader2 className="size-5 animate-spin text-stone-400" /> : <Toggle checked={data.enabled} label="Enable CrossPoint OPDS" onChange={turn} />}
       </label>
@@ -1408,7 +1434,7 @@ function CrossPointOpds({ session }) {
 function Fold({ title, children }) {
   return (
     <details className="group mt-3">
-      <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 rounded-xl bg-surface px-4 text-sm font-medium text-stone-800 ring-1 ring-stone-950/5 [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 rounded-xl bg-surface px-5 text-base text-stone-900 [&::-webkit-details-marker]:hidden">
         <span className="flex-1">{title}</span>
         <ChevronRight className="size-4 text-stone-400 transition-transform group-open:rotate-90" />
       </summary>
@@ -1417,26 +1443,11 @@ function Fold({ title, children }) {
   )
 }
 
-function LegalLinks() {
-  return <Card className="mt-3"><a href="#/settings/licenses" className="flex items-center gap-3 px-4 py-3 text-sm font-medium text-stone-800 active:bg-stone-50"><FileText className="size-5 text-stone-500" strokeWidth={1.75} /><span className="flex-1">Font licenses</span><ChevronRight className="size-4 text-stone-400" /></a></Card>
-}
-
-function CatalogsLink() {
-  return (
-    <a href="#/browse/manage" className="flex items-center gap-3 px-4 py-3 text-sm font-medium text-stone-800 active:bg-stone-50">
-      <Server className="size-5 text-stone-500" strokeWidth={1.75} />
-      <span className="flex-1">Catalogs</span>
-      <ChevronRight className="size-4 text-stone-400" />
-    </a>
-  )
-}
-
 // Skipped sign-in: only what works without an account.
 function GuestSettings({ theme, onSignIn }) {
-  const section = 'mt-8 font-display text-xl font-semibold text-stone-900'
   return (
-    <div className="settings-page max-w-2xl px-4 pt-2 pb-8 md:px-8 md:pt-6 lg:px-12">
-      <h1 className="flex min-h-11 items-center font-display text-3xl font-semibold tracking-tight text-stone-900 md:text-4xl">Settings</h1>
+    <div className="settings-page max-w-2xl px-4 pt-4 pb-8 md:px-8 md:pt-6 lg:px-12">
+      <h1 className="flex min-h-11 items-center font-display text-[2.125rem]/11 font-semibold text-title md:text-4xl">Settings</h1>
       <Card className="mt-6 p-4">
         <p className="font-semibold text-stone-900">Not signed in</p>
         <p className="mt-1 text-sm/6 text-stone-500">Sign in or create an account to sync reading progress, clippings and stats from your reader.</p>
@@ -1445,24 +1456,21 @@ function GuestSettings({ theme, onSignIn }) {
         </button>
       </Card>
 
-      {isApp && (
-        <>
-          <h2 className={section}>Library</h2>
-          <Card className="mt-3">
-            <CatalogsLink />
-          </Card>
-          <h2 className={section}>Reader</h2>
-          <ReaderSettingsLink />
-        </>
-      )}
+      {isApp && <Card className="mt-4 divide-y divide-stone-100">
+        <LinkRow href="#/reader/settings">E-reader settings</LinkRow>
+        <LinkRow href="#/browse/manage">Catalogs</LinkRow>
+      </Card>}
 
       <h2 className={section}>Appearance</h2>
-      <div className="mt-3">
-        <Appearance theme={theme} />
-      </div>
+      <div className="mt-3"><Appearance theme={theme} /></div>
+
+      {isApp && <>
+        <h2 className={section}>Sending</h2>
+        <SendingOptions />
+      </>}
 
       <h2 className={section}>Legal</h2>
-      <LegalLinks />
+      <Card className="mt-3"><LinkRow href="#/settings/licenses">Font licenses</LinkRow></Card>
     </div>
   )
 }
@@ -1470,7 +1478,7 @@ function GuestSettings({ theme, onSignIn }) {
 // One service's matches: which book there each synced title maps to. Fix wrong
 // ones, pick one for books that didn't match, or stop syncing a book.
 export function Matches({ session, id }) {
-  useNativeBack('#/settings')
+  useNativeBack('#/settings/services')
   const [conns] = useLoad(() => api.connectors(session), [session], `connectors ${session.username}@${session.server}`)
   const [books, error, reload] = useLoad(() => api.review(session, id), [session, id])
   const [picking, setPicking] = useState(null)
@@ -1482,11 +1490,11 @@ export function Matches({ session, id }) {
   return (
     <div className="max-w-2xl px-4 pt-6 pb-8 md:px-8 md:pt-6 lg:px-12">
       <div className="mb-6 flex h-11 items-center md:mb-0">
-        <a href="#/settings" className="native-hide flex h-11 items-center gap-1.5 text-sm font-medium text-stone-500">
-          <ArrowLeft className="size-4" /> Settings
+        <a href="#/settings/services" className="native-hide flex h-11 items-center gap-1.5 text-sm font-medium text-stone-500">
+          <ArrowLeft className="size-4" /> Services
         </a>
       </div>
-      <h1 className="font-display text-3xl font-semibold tracking-tight text-stone-900 md:mt-3 md:text-4xl">{service} matches</h1>
+      <h1 className="font-display text-[2.125rem]/11 font-semibold text-title md:mt-3 md:text-4xl">{service} matches</h1>
       <p className="mt-1 text-sm/6 text-stone-500">Which book on {service} each title you read maps to. Fix any that matched wrong.</p>
       {readwise.length > 1 && <Tabs route="settings" tabs={readwise.map((c) => [c.id, c.name])} tab={id} />}
 
