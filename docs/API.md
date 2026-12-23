@@ -428,6 +428,8 @@ Item shape:
 - `para` optional — omit when the firmware has `paragraphIndex == UINT16_MAX`.
 - Page/word fields are layout hints, kept verbatim for CrossInk↔CrossInk restore; `para` + `text`
   are the portable anchors.
+- `source_order` is an optional zero-based or one-based order within a source reader's annotation list.
+  KOReader uses it for display order because its global page numbers are not CrossInk layout anchors.
 - `text` ≤ 4096 UTF-8 bytes, `chapter` ≤ 64 chars, `note` ≤ 4096 bytes.
 - `note` and `color` are preserved when omitted from updates.
 - No per-book cap server-side; the current firmware stores up to 256 active clippings per book.

@@ -574,7 +574,7 @@ export function mergedClippingsCte(documentCount = 0, byId = false): string {
     family_web_note_override AS web_note_override, family_web_note_revision AS web_note_revision,
     saved_color AS color, created_at, deleted,
     sync_updated_at AS updated_at, sync_revision AS revision, layout_signature, start_offset, end_offset,
-    source_document, source_json
+    source_document, source_json, source_order
   FROM candidates WHERE row_rank = 1
 )`;
 }

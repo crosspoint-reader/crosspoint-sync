@@ -235,6 +235,9 @@ function patchCachedClippingNote(session, document, id, result) {
 export function sortClippings(items) {
   const byCreation = (a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id)
   function sortSpine(group) {
+    if (group.every((clip) => clip.source_order != null)) {
+      return group.sort((a, b) => a.source_order - b.source_order || byCreation(a, b))
+    }
     const hasPage = group.every((clip) => clip.start_page != null)
     const hasWord = hasPage && group.every((clip) => clip.start_word != null)
     const remaining = group.sort((a, b) =>

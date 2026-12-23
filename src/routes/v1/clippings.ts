@@ -41,6 +41,7 @@ interface ClippingRow {
   end_offset: number | null;
   source_document: string | null;
   source_json: string | null;
+  source_order: number | null;
 }
 
 function uint(v: unknown, fallback?: number): number | undefined {
@@ -58,10 +59,10 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
     const rows = db
       .prepare(
         `${mergedClippingsCte()}
-         SELECT document, id, revision, spine_index, start_page, start_word, paragraph_index, start_offset, chapter_title, text, note, created_at, source_json
+         SELECT document, id, revision, spine_index, start_page, start_word, paragraph_index, start_offset, source_order, chapter_title, text, note, created_at, source_json
          FROM merged WHERE deleted = 0 ORDER BY created_at DESC, id LIMIT 5000`
       )
-      .all(user.id) as unknown as (Pick<ClippingRow, 'id' | 'revision' | 'spine_index' | 'start_page' | 'start_word' | 'paragraph_index' | 'start_offset' | 'chapter_title' | 'text' | 'note' | 'created_at' | 'source_json'> & { document: string })[];
+      .all(user.id) as unknown as (Pick<ClippingRow, 'id' | 'revision' | 'spine_index' | 'start_page' | 'start_word' | 'paragraph_index' | 'start_offset' | 'source_order' | 'chapter_title' | 'text' | 'note' | 'created_at' | 'source_json'> & { document: string })[];
     return c.json({
       items: rows.map((r) => {
         const source = sourceFromClipping(r);
@@ -74,6 +75,7 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
         start_word: r.start_word,
         para: r.paragraph_index,
         start_offset: r.start_offset,
+        source_order: r.source_order,
         chapter: r.chapter_title,
         text: r.text,
         note: r.note,
@@ -108,7 +110,7 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
         `${mergedClippingsCte(documents.length)}
          SELECT id, spine_index, start_page, end_page, page_count, start_word, end_word, word_count,
                 paragraph_index, chapter_title, text, note, color, created_at, deleted, updated_at,
-                revision, layout_signature, start_offset, end_offset, source_json
+                revision, layout_signature, start_offset, end_offset, source_order, source_json
          FROM merged WHERE document = ? AND ${revisionMode ? 'revision' : 'updated_at'} > ?
          ORDER BY ${revisionMode ? 'revision' : 'updated_at, id'} LIMIT ?`
       )
@@ -146,6 +148,7 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
         layout_signature: r.layout_signature,
         start_offset: r.start_offset,
         end_offset: r.end_offset,
+        ...(readerFormat ? {} : { source_order: r.source_order }),
         ...(source ? { source } : {}),
         };
       }),
@@ -246,9 +249,9 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
       `INSERT INTO clippings (user_id, document, id, spine_index, start_page, end_page, page_count,
                               start_word, end_word, word_count, paragraph_index, chapter_title, text,
                               note, reader_note, reader_note_known, web_note_override, web_note_revision, color, created_at, deleted, updated_at, layout_signature, start_offset, end_offset,
-                              source_document, source_json, revision)
+                              source_document, source_json, revision, source_order)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?,
-               ?, ?, (SELECT revision FROM clipping_sync_clock WHERE id = 1))
+               ?, ?, (SELECT revision FROM clipping_sync_clock WHERE id = 1), ?)
        ON CONFLICT(user_id, document, id) DO UPDATE SET
          spine_index = excluded.spine_index,
          start_page = excluded.start_page,
@@ -275,6 +278,7 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
          end_offset = excluded.end_offset,
          source_document = excluded.source_document,
          source_json = excluded.source_json,
+         source_order = COALESCE(excluded.source_order, clippings.source_order),
          revision = excluded.revision
        WHERE clippings.deleted = 0`
     );
@@ -317,6 +321,7 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
       const startOffset = o.start_offset == null ? null : uint(o.start_offset);
       const endOffset = o.end_offset == null ? null : uint(o.end_offset);
       const para = o.para === undefined || o.para === null ? null : uint(o.para);
+      const sourceOrder = o.source_order === undefined || o.source_order === null ? null : uint(o.source_order);
       if (
         layoutSignature === undefined || startOffset === undefined || endOffset === undefined ||
         ((startOffset === null) !== (endOffset === null)) ||
@@ -330,6 +335,7 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
         words === undefined ||
         createdAt === undefined ||
         para === undefined ||
+        sourceOrder === undefined ||
         typeof o.text !== 'string' ||
         o.text.length === 0 ||
         Buffer.byteLength(o.text) > MAX_TEXT
@@ -360,7 +366,7 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
           previous?.web_note_revision ?? 0,
           Object.hasOwn(o, 'color') ? color : (previous?.color ?? null),
           createdAt || now, nextUpdatedAt(), layoutSignature, startOffset, endOffset,
-          document, source ? JSON.stringify(source) : null, 1
+          document, source ? JSON.stringify(source) : null, sourceOrder, 1
         );
         if (result.changes) highlightIds.add(id);
       });
