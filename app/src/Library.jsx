@@ -311,11 +311,12 @@ const fileBook = (file, book) => ({ document: file.name, title: epubTitle(file),
 
 // The latest stands in front, the two before it lean out behind it, past the edges.
 const places = ['z-1', '-translate-x-[56%] translate-y-[14%] scale-110 -rotate-6', 'translate-x-[56%] translate-y-[14%] scale-110 rotate-6']
-// A shelf's latest covers.
+// A shelf's latest covers. A layer of its own (will-change), so Safari does not redraw the blur, which
+// blinks, when another tile is pressed or the carousel moves.
 function ShelfCovers({ session, books }) {
   const latest = books.slice(0, 3)
   return (
-    <span aria-hidden="true" className="relative isolate block aspect-square overflow-hidden rounded-2xl bg-stone-200 transition-transform group-active:scale-[0.97] motion-reduce:transition-none">
+    <span aria-hidden="true" className="relative isolate block aspect-square overflow-hidden rounded-2xl bg-stone-200 will-change-transform transition-transform group-active:scale-[0.97] motion-reduce:transition-none">
       <span className="absolute inset-x-[24%] top-[26%] aspect-[2/3] rounded-md bg-stone-300" />
       <FadeIn books={latest} className="absolute inset-0">
         {latest.length > 0 && <>
@@ -342,7 +343,7 @@ function Shelves({ session, books, activity }) {
     ...SHELVES.map((s) => ({ ...s, books: sortForTab(books.filter((b) => b.status === s.id), s.id, activity) })).filter((s) => s.books.length > 0),
   ]
   return shelves.length > 0 && (
-    <nav aria-label="Shelves" className="mt-7">
+    <nav aria-label="Shelves" className="mt-7 will-change-transform">
       <h2 className={h2}>Shelves</h2>
       {/* Three fit on a phone, and the edge of a fourth shows that the row scrolls. */}
       <ul className="-mx-4 mt-2 flex snap-x scroll-px-4 gap-3 overflow-x-auto px-4 py-1 [scrollbar-width:none] md:-mx-8 md:scroll-px-8 md:gap-6 md:px-8 lg:-mx-12 lg:scroll-px-12 lg:px-12">
