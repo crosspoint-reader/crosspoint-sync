@@ -617,7 +617,7 @@ test('a space wrapping before italic text on the next page cannot move a bookmar
     document.body.append(view)
     const readable = [view.firstChild.firstChild, view.lastChild.firstChild, view.querySelector('i').firstChild]
       .map((node, i) => ({ node, path: 'text' + i, start: i * 7 }))
-    return visiblePlace(view, { readable, illustrations: new Map(), count: 19 }, 0, 1).progress
+    return visiblePlace(view, { readable, illustrations: new Map(), count: 19 }, 0, [1]).progress
   })
   expect(progress).toBe('text0.0')
 })
@@ -633,9 +633,10 @@ test('keeps the same column when a percentage rounds just below a page boundary'
     document.body.append(view)
     const chapter = { root: '/body', readable: [], illustrations: new Map() }
     view.scrollLeft = 700
-    const saved = visiblePlace(view, chapter, 3, 52)
+    const ends = Array.from({ length: 52 }, (_, i) => (i + 1) / 52)
+    const saved = visiblePlace(view, chapter, 3, ends)
     view.scrollLeft = 0
-    restore(view, chapter, 3, 52, saved)
+    restore(view, chapter, 3, ends, saved)
     return view.scrollLeft
   })).toBe(700)
 })

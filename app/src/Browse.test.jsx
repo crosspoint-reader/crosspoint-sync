@@ -139,6 +139,16 @@ it('opens search from the icon, on every catalog screen', async () => {
   }
 })
 
+it('keeps the opened catalog when the account list gives it another id', async () => {
+  loadCatalogs.mockReturnValue(catalogs)
+  fetchFeed.mockResolvedValue(feed())
+  pullCatalogs.mockResolvedValueOnce(catalogs.map((c, i) => ({ ...c, id: String(42 + i) })))
+  render(<Browse parts={['browse', 'a']} session={{ server: 's', username: 'u' }} />)
+  await act(async () => {})
+  expect(screen.queryByRole('heading', { name: 'Remote Catalogs' })).toBeNull()
+  expect(screen.getByRole('heading', { level: 1, name: 'First catalog' })).toBeTruthy()
+})
+
 it('shows one empty state after all catalogs return no matches', async () => {
   loadCatalogs.mockReturnValue(catalogs)
   search.mockResolvedValue(feed())

@@ -965,6 +965,7 @@ function Manage({ session, catalogs, setCatalogs, onAccountCatalogs }) {
 
 export default function Browse({ parts, session }) {
   const [catalogs, setState] = useState(loadCatalogs)
+  const [linked] = useState(catalogs)
   // Signed in, catalogs open from the foot of the Library; a guest has only this page.
   const home = session ? { back: '#/', label: 'Library' } : { back: '#/browse', label: 'Catalogs' }
   const setCatalogs = (list) => {
@@ -989,7 +990,8 @@ export default function Browse({ parts, session }) {
   const [, id, kind, value] = parts
   if (id === 'manage') return <Manage session={session} catalogs={catalogs} setCatalogs={setCatalogs} onAccountCatalogs={setState} />
   if (id === 'search' && kind) return <SearchAll key={kind} home={home} catalogs={catalogs} query={decodeURIComponent(kind)} />
-  const cat = catalogs.find((c) => c.id === id)
+  // A link made before the account's list loaded has this phone's id for the catalog: find it by address.
+  const cat = catalogs.find((c) => c.id === id) ?? catalogs.find((c) => c.url === linked.find((l) => l.id === id)?.url)
   if (!cat) return <Storefront catalogs={catalogs} />
   const decoded = value && decodeURIComponent(value)
   if (kind === 'b') return <BookPage key={decoded} cat={cat} entryKey={decoded} session={session} />
