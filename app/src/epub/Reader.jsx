@@ -27,9 +27,11 @@ export default function Reader({ session, file, onClose, onOpen }) {
     async function open() {
       const data = file instanceof File ? await file.arrayBuffer() : file.id ? await (await readImport(file)).arrayBuffer() : await invoke('read_download', { name: file.name })
       const epub = await openEpub(data)
+      // Known before the first page is placed: the Duo's spreads start on the right.
+      const duo = await invoke('reader_is_duo').catch(() => false)
       const state = readerState(session, file.name, epub, session ? cached.books(session) ?? [] : [], file.document)
       if (!live) return
-      setBook({ ...epub, title: epub.title || file.name, state, initial: savedPlace(state.key) ?? state.fallback })
+      setBook({ ...epub, duo, title: epub.title || file.name, state, initial: savedPlace(state.key) ?? state.fallback })
       onOpen?.({ title: epub.title, author: epub.authors, document: state.metadata ? undefined : state.document })
     }
     open().catch(e => { if (live) setError(e.message || String(e)) })
@@ -49,12 +51,11 @@ const activeItems = key => marks(key).filter(item => !item.deleted)
 const steps = { ArrowLeft: -1, PageUp: -1, ArrowRight: 1, PageDown: 1 }
 
 function Pages({ book, close }) {
-  const { state, initial, chapters, ends, toc } = book
+  const { state, initial, chapters, ends, toc, duo } = book
   const total = chapters.length
   const view = useRef(null)
   const current = useRef(null)
   const visible = useRef(null)
-  const duoPage = useRef(null)
   const lastOffset = useRef(0)
   const lastSize = useRef(0)
   // A continuous-scroll save waiting for the scrolling to pause; closing saves it at once, while the text is still there.
@@ -65,7 +66,6 @@ function Pages({ book, close }) {
   const touch = useRef(null)
   const active = useRef(false)
   const [prefs, setPrefs] = useState(preferences)
-  const [duo, setDuo] = useState(false)
   const spread = prefs.spread && twoPageSupported(duo) && !prefs.continuous
   const touchTurns = !android || prefs.touch
   const [panel, setPanel] = useState('')
@@ -100,11 +100,6 @@ function Pages({ book, close }) {
   const marked = bookmarks.find(b => b.xpath === page.progress)
   active.current = !panel && !loading && !!current.current && !conflict
   useReadingTime(state, active)
-  useEffect(() => {
-    let live = true
-    invoke('reader_is_duo').then(value => { if (live) setDuo(value) }, () => {})
-    return () => { live = false }
-  }, [])
   useEffect(() => { window.dispatchEvent(new Event('reader-active')) }, [panel, loading, conflict])
 
   // Place the current chapter again at the place being read, e.g. after its layout changed.
@@ -173,23 +168,6 @@ function Pages({ book, close }) {
       if (!current.current?.readable || loading) return
       const opening = duoPages(box) && !lastDuoPages.current
       lastDuoPages.current = duoPages(box)
-      if (duo && !duoPages(box) && (!duoPage.current || box.clientWidth <= duoPage.current.width)) {
-        duoPage.current = { width: box.clientWidth, height: box.clientHeight }
-        box.style.setProperty('--duo-page-width', box.clientWidth + 'px')
-        box.style.setProperty('--duo-page-height', box.clientHeight + 'px')
-      }
-      if (duoPages(box)) {
-        const holder = box.parentElement
-        const holderStyle = getComputedStyle(holder)
-        const gap = parseFloat(getComputedStyle(box).columnGap) || 0
-        const availableWidth = holder.clientWidth - parseFloat(holderStyle.paddingLeft) - parseFloat(holderStyle.paddingRight)
-        const availableHeight = holder.clientHeight - parseFloat(holderStyle.paddingTop) - parseFloat(holderStyle.paddingBottom)
-        // Opened unfolded, the closed page size is unknown: split the open screen instead.
-        const { width, height } = duoPage.current ?? { width: (availableWidth - gap) / 2, height: availableHeight }
-        box.style.setProperty('--duo-page-width', width + 'px')
-        box.style.setProperty('--duo-page-height', height + 'px')
-        box.style.setProperty('--duo-scale', Math.min(1, availableWidth / (width * 2 + gap), availableHeight / height))
-      }
       if (opening) box.style.opacity = '0'
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {

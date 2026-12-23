@@ -1,11 +1,7 @@
 import { anchor, locate, percentageAt } from './read.js'
 
 // Columns follow the fractional width; whole-pixel clientWidth drifts a pixel every few pages.
-// Under the Duo's zoom the two differ by more than rounding, and clientWidth is kept.
-function width(view, style = getComputedStyle(view)) {
-  const exact = parseFloat(style.width)
-  return Math.abs(exact - view.clientWidth) < 1 ? exact : view.clientWidth
-}
+const width = (view, style = getComputedStyle(view)) => parseFloat(style.width) || view.clientWidth
 
 export function metrics(view) {
   const paged = view.classList.contains('paged')

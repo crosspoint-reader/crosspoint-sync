@@ -25,14 +25,6 @@
 @media (min-width: 900px) and (orientation: landscape) {
   .reader-page-frame.reader-spread { max-width: 72rem; }
   .reader-spread .reader-text.paged { column-width: auto; column-count: 2; column-gap: 2.5rem; }
-  .reader-duo-spread .reader-page-holder { align-items: center; justify-content: center; }
-  .reader-duo-spread .reader-text.paged {
-    flex: none;
-    width: calc(2 * var(--duo-page-width) + 2.5rem);
-    height: var(--duo-page-height);
-    column-width: var(--duo-page-width);
-    zoom: var(--duo-scale, 1);
-  }
   .reader-duo-spread .reader-text.paged::before { content: ''; display: block; height: var(--page-height); break-after: column; }
   .reader-spread .reader-text.paged.reader-odd::after { content: ''; display: block; height: var(--page-height); break-before: column; }
   .reader-spread .reader-text img { max-width: 100%; }
