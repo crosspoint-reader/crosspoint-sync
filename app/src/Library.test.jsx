@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
-import Library, { lastWeek } from './Library.jsx'
+import Library from './Library.jsx'
 import { setIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
-import { localDay } from './readingHistory.js'
 
 vi.mock('./api.js', () => ({ isApp: false, api: { cover: vi.fn(() => new Promise(() => {})), setRating: vi.fn() } }))
 import { api } from './api.js'
@@ -21,15 +20,6 @@ const openSearch = (view) => fireEvent.click(view.getByRole('button', { name: 'S
 beforeEach(() => history.replaceState(null, '', '#/'))
 
 describe('Library completion updates', () => {
-  it('adds up the last seven days, in time where a reader reports it and in pages otherwise', () => {
-    const now = new Date(2026, 11, 22, 9)
-    const activity = { books: [], days: [{ day: '2026-12-22', pages: 12 }, { day: '2026-12-16', pages: 8 }, { day: '2026-12-15', pages: 99 }] }
-    expect(lastWeek(null, activity, now)).toEqual({ days: [8, 0, 0, 0, 0, 0, 12], label: '20 pages' })
-    // A few seconds of device stats are not reading time.
-    expect(lastWeek({ devices: [{}], seconds: 7, daily: [{ date: '2026-12-22', seconds: 7 }] }, activity, now).label).toBe('20 pages')
-    expect(lastWeek({ devices: [{}], seconds: 9000, daily: [{ date: '2026-12-21', seconds: 5400 }] }, activity, now).label).toBe('1h 30m')
-  })
-
   it('shows every in-progress book, and finished ones only on their own page', () => {
     const { container, getByRole, rerender } = render(
       <Library session={session} books={[{ ...finished, status: 'reading' }, reading]} tab="reading" />,

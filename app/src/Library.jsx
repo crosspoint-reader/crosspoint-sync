@@ -1,4 +1,3 @@
-import { hasReadingTime, localDay } from './readingHistory.js'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { BookOpen, ChevronLeft, ChevronRight, Merge, Plus, Search, Smartphone, Star } from 'lucide-react'
 import { OpenEpub, ReadBook, ReaderSheet, catalogSearchHref, epubFiles, epubTitle, libraryBook, libraryMatchKey, localEpubs } from './ReadBook.jsx'
@@ -6,8 +5,7 @@ import { isApp } from './api.js'
 import { epubCover, loadCatalogs } from './catalogs.js'
 import { useShowCrossPaper } from './CrossPaper.jsx'
 import { StarRating, firstDuplicate, norm } from './Book.jsx'
-import { SHADES } from './WeekGrid.jsx'
-import { BackBar, Card, SHELVES, STATUS, Sheet, Cover, EmptyAction, EmptyState, ProgressBar, SearchField, SearchToggle, ago, arrowButton, duration, pct } from './ui.jsx'
+import { BackBar, Card, SHELVES, STATUS, Sheet, Cover, EmptyAction, EmptyState, ProgressBar, SearchField, SearchToggle, ago, arrowButton, pct } from './ui.jsx'
 
 const h1 = 'pr-24 font-display text-[2.125rem]/11 font-semibold text-title'
 const h2 = 'font-display text-xl font-semibold text-stone-900'
@@ -165,31 +163,6 @@ function ReadingCarousel({ session, books, findEpub, onRead }) {
         </div>
       </div>
     </div>
-  )
-}
-
-// Reading over the last seven days, today last: time where a reader reports it, else pages.
-export function lastWeek(summary, activity, now = new Date()) {
-  const timed = hasReadingTime(summary) && summary.daily?.length > 0
-  const byDay = new Map(timed ? summary.daily.map((d) => [d.date, d.seconds]) : (activity?.days ?? []).map((d) => [d.day, d.pages]))
-  const days = Array.from({ length: 7 }, (_, i) => byDay.get(localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6 + i, 12))) ?? 0)
-  const total = days.reduce((a, b) => a + b, 0)
-  return { days, label: timed ? duration(total) : `${total.toLocaleString()} page${total === 1 ? '' : 's'}` }
-}
-
-function Week({ summary, activity }) {
-  const { days, label } = lastWeek(summary, activity)
-  const most = Math.max(...days)
-  return (
-    <a href="#/stats" className="mt-7 block rounded-md">
-      <span className="flex items-baseline justify-between gap-3">
-        <span className="font-semibold text-stone-900">{label}</span>
-        <span className="text-sm text-stone-500">Last 7 days</span>
-      </span>
-      <span aria-hidden="true" className="mt-2.5 grid grid-cols-7 gap-1.5">
-        {days.map((v, i) => <span key={i} className={`h-2 rounded-full ${v ? SHADES[v >= most * 0.95 ? 4 : v >= most * 0.4 ? 2 : 1] : 'bg-stone-200'}`} />)}
-      </span>
-    </a>
   )
 }
 
@@ -428,7 +401,7 @@ function MoreBooks() {
 }
 
 // tab: a status, for the page listing its books, or none for the Library itself.
-export default function Library({ session, books, summary, activity, tab, onChange }) {
+export default function Library({ session, books, activity, tab, onChange }) {
   const [reading, setReading] = useState(null)
   const [query, setQuery] = useState('')
   const [searching, setSearching] = useState(false)
@@ -508,7 +481,6 @@ export default function Library({ session, books, summary, activity, tab, onChan
               <ReadingCarousel session={session} books={shown} findEpub={findEpub && ((b) => findEpub(b, books))} onRead={setReading} />
             </section>
           ) : <div className="mt-5"><LibraryEmpty tab="reading" hasBooks={books.length > 0} /></div>}
-          {(hasReadingTime(summary) || activity) && <Week summary={summary} activity={activity} />}
           <Shelves session={session} books={books} activity={activity} />
           {isApp && <MoreBooks />}
         </>

@@ -648,7 +648,7 @@ function Home({ session, onSession, onLogout, theme }) {
       />
     )
   else if (route === 'library' && (STATUS.some((s) => s.id === id) || (isApp && id === 'phone'))) page = <Library key={id} session={session} books={books} activity={activity} tab={id} onChange={reloadBooks} />
-  else page = <Library session={session} books={books} summary={summary} activity={activity} onChange={reloadBooks} />
+  else page = <Library session={session} books={books} activity={activity} onChange={reloadBooks} />
 
   return (
     <div className="app-layout min-h-screen-safe md:flex md:pl-60 lg:pl-64">
