@@ -15,7 +15,7 @@ export default function FontLicenses() {
   }, [])
   return (
     <div className="max-w-2xl px-4 pt-6 pb-8 md:px-8 md:pt-6 lg:px-12">
-      <div className="mb-6 flex h-11 items-center md:mb-0">
+      <div className="back-bar mb-6 flex h-11 items-center md:mb-0">
         <a href="#/settings" className="native-hide flex h-11 items-center gap-1.5 text-sm font-medium text-stone-500">
           <ArrowLeft className="size-4" /> Settings
         </a>
