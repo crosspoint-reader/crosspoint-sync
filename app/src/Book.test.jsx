@@ -236,6 +236,17 @@ it('saves the chosen status and refreshes the book', async () => {
   expect(api.setStatus).toHaveBeenCalledWith({}, 'book', 'finished')
 })
 
+it('moves the book to another status from the menu', async () => {
+  const onChange = vi.fn()
+  api.setStatus.mockResolvedValue({})
+  render(<Book session={{}} book={book} books={[book]} onChange={onChange} />)
+  fireEvent.click(screen.getByRole('button', { name: 'More' }))
+  expect(screen.getAllByRole('menuitem', { name: /^Move to/ }).map((item) => item.textContent.trim())).toEqual(['Move to Paused', 'Move to Finished', 'Move to Did Not Finish'])
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Move to Did Not Finish' }))
+  await waitFor(() => expect(onChange).toHaveBeenCalledOnce())
+  expect(api.setStatus).toHaveBeenCalledWith({}, 'book', 'dnf')
+})
+
 it('keeps the saved status and allows retry after a failed update', async () => {
   const onChange = vi.fn()
   api.setStatus.mockRejectedValue(new Error('Connection lost'))

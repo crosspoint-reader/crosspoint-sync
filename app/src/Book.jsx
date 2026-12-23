@@ -877,6 +877,13 @@ function BookMenu({ session, book, books, activity, onChange }) {
   const entries = [
     // A finished book's card needs no synced position, so history-only ones share too.
     (book.status === 'finished' || (book.status === 'reading' && !book.history_only)) && { id: 'share', title: 'Share', Icon: ShareIcon, sfSymbol: 'square.and.arrow.up', run: () => setOpen('share') },
+    ...STATUS.filter((s) => s.id !== book.status).map((s) => ({
+      id: s.id,
+      title: `Move to ${s.label}`,
+      Icon: s.icon,
+      sfSymbol: s.sfSymbol,
+      run: () => api.setStatus(session, book.document, s.id).then(onChange, (err) => notify({ error: true, title: "Couldn’t update reading status", detail: err.message })),
+    })),
     { id: 'edit', title: 'Edit details', Icon: PenLine, sfSymbol: 'pencil', run: () => setOpen('edit') },
     { id: 'cover', title: 'Change cover', Icon: ImageIcon, sfSymbol: 'photo', run: () => setOpen('cover') },
     { id: 'dates', title: 'Reading dates', Icon: CalendarDays, sfSymbol: 'calendar', run: () => setOpen('dates') },

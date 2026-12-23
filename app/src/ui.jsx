@@ -229,10 +229,10 @@ export function ActionSheet({ title, children, actionLabel, pendingLabel, onConf
 }
 
 export const STATUS = [
-  { id: 'reading', label: 'Reading', icon: BookOpen },
-  { id: 'paused', label: 'Paused', icon: Pause },
-  { id: 'finished', label: 'Finished', icon: CircleCheck },
-  { id: 'dnf', label: 'Did Not Finish', icon: CircleX },
+  { id: 'reading', label: 'Reading', icon: BookOpen, sfSymbol: 'book' },
+  { id: 'paused', label: 'Paused', icon: Pause, sfSymbol: 'pause' },
+  { id: 'finished', label: 'Finished', icon: CircleCheck, sfSymbol: 'checkmark.circle' },
+  { id: 'dnf', label: 'Did Not Finish', icon: CircleX, sfSymbol: 'xmark.circle' },
 ]
 // What you are not reading now: the Library's shelves.
 export const SHELVES = STATUS.filter((s) => s.id !== 'reading')
