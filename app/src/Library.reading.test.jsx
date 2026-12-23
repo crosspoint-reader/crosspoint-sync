@@ -102,6 +102,37 @@ it('lists the files on this phone on their own page, and the remote catalogs in 
   expect(screen.getByRole('link', { name: 'Add or edit catalogs' }).getAttribute('href')).toBe('#/browse/manage')
 })
 
+it('hides an empty shelf, and the Shelves section when all are empty', async () => {
+  const names = () => screen.queryAllByRole('link', { name: /, \d+ books?$/ }).map((a) => a.getAttribute('aria-label'))
+  downloads.mockResolvedValue([])
+  const { rerender } = render(<Library session={{}} books={[here]} activity={{ books: [] }} />)
+  await act(async () => {})
+  expect(screen.queryByRole('heading', { name: 'Shelves' })).toBeNull()
+  rerender(<Library session={{}} books={[here, { ...away, status: 'paused' }]} activity={{ books: [] }} />)
+  expect(names()).toEqual(['Paused, 1 book'])
+  downloads.mockResolvedValue([{ name: 'Loose.epub' }])
+  act(() => { window.dispatchEvent(new Event('crosspoint-downloads-changed')) })
+  await screen.findByRole('link', { name: 'On This Phone, 1 book' })
+  expect(names()).toEqual(['On This Phone, 1 book', 'Paused, 1 book'])
+})
+
+it('holds the place of the phone tile while the files are listed, when there were some last time', async () => {
+  localStorage.setItem('crosspoint-library-phone', 'true')
+  vi.resetModules() // A fresh start of the app: nothing is listed yet.
+  const { default: Fresh } = await import('./Library.jsx')
+  let list
+  downloads.mockReturnValue(new Promise((done) => { list = done }))
+  const mocked = await import('./catalogs.js')
+  mocked.downloads.mockReturnValue(downloads())
+  mocked.epubCover.mockResolvedValue(null)
+  ;(await import('./importQueue.js')).listImports.mockResolvedValue([])
+  render(<Fresh session={{}} books={[here]} activity={{ books: [] }} />)
+  expect(screen.getByRole('link', { name: 'On This Phone' })).toBeTruthy()
+  await act(async () => list([]))
+  await waitFor(() => expect(screen.queryByRole('heading', { name: 'Shelves' })).toBeNull())
+  expect(localStorage.getItem('crosspoint-library-phone')).toBe('false')
+})
+
 it('shows the cover inside a file, unless the account has one', async () => {
   downloads.mockResolvedValue([
     { name: 'Middlemarch.epub', meta: { title: 'Middlemarch', author: 'George Eliot' } }, { name: 'Loose.epub' },

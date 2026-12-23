@@ -104,6 +104,7 @@ function ReadingCarousel({ session, books, findEpub, onRead }) {
       if (document.activeElement === link && (!matchMedia('(hover: hover) and (pointer: fine)').matches || link.matches(':focus-visible'))) show(i)
     })
   }
+  const canRead = useRemembered('crosspoint-library-read', findEpub ? books.some((b) => findEpub(b)) : undefined)
   // aria-disabled, so the keyboard focus stays on the button at either end.
   const arrow = (step, label, Icon) => books.length > 1 && (
     <button type="button" aria-label={label} aria-disabled={!order[at + step]} onClick={() => show(at + step)} className={`${arrowButton} pointer-events-auto hidden! aria-disabled:opacity-30 md:grid!`}>
@@ -111,7 +112,7 @@ function ReadingCarousel({ session, books, findEpub, onRead }) {
     </button>
   )
   return (
-    <div className={`carousel -mx-4 grid grid-cols-1 md:-mx-8 lg:-mx-12 ${books.some((b) => findEpub?.(b)) ? '-mb-3 grid-rows-[calc(var(--cover)*1.5+2.25rem)_auto_3rem]' : 'grid-rows-[calc(var(--cover)*1.5+2.25rem)_auto]'}`}>
+    <div className={`carousel -mx-4 grid grid-cols-1 md:-mx-8 lg:-mx-12 ${canRead ? '-mb-3 grid-rows-[calc(var(--cover)*1.5+2.25rem)_auto_3rem]' : 'grid-rows-[calc(var(--cover)*1.5+2.25rem)_auto]'}`}>
       <ul ref={list} onScroll={place} onKeyDown={onKeyDown} onFocus={() => setInside(true)} onBlur={(e) => setInside(e.currentTarget.contains(e.relatedTarget))} className="isolate col-start-1 row-span-full row-start-1 flex snap-x snap-mandatory overflow-x-auto pt-4 [scrollbar-width:none] before:w-[calc(50%-var(--step)/2)] before:shrink-0 after:w-[calc(50%-var(--step)/2)] after:shrink-0">
         {order.map((b, i) => (
           <li key={b.document} className="carousel-item relative w-(--step) shrink-0 snap-center">
@@ -248,16 +249,29 @@ function sortForTab(list, tab, activity) {
   return [...list].sort((a, b) => key(b) - key(a))
 }
 
+// A yes or no that takes a moment to find out (undefined until then): the last answer holds
+// its place in the layout, so nothing moves when the new one arrives.
+function useRemembered(key, value) {
+  const [last] = useState(() => { try { return localStorage.getItem(key) === 'true' } catch { return false } })
+  useEffect(() => {
+    if (value !== undefined) try { localStorage.setItem(key, value) } catch { /* storage unavailable */ }
+  }, [key, value])
+  return value ?? last
+}
+
+let lastFiles = null // Shown at once when the Library opens again.
 // The EPUBs on this phone with the covers inside them, once listed; none on the web.
 function usePhoneFiles() {
-  const [files, setFiles] = useState(null)
+  const [files, setFiles] = useState(lastFiles)
   useEffect(() => {
     if (!isApp) return
     let live = true
     const list = async () => {
       const found = await epubFiles()
       const covers = await Promise.all(found.map(epubCover))
-      if (live) setFiles(found.map((file, i) => ({ ...file, cover: covers[i] })))
+      if (!live) return
+      lastFiles = found.map((file, i) => ({ ...file, cover: covers[i] }))
+      setFiles(lastFiles)
     }
     list()
     // A book opened from Files is kept while this page stays mounted.
@@ -268,19 +282,58 @@ function usePhoneFiles() {
   return files
 }
 
-const PHONE = { id: 'phone', label: 'On This Phone', icon: Smartphone }
+const PHONE = { id: 'phone', label: 'On This Phone' }
 // What Cover and a list row need for a file: its library book, else what the file says about itself.
 const fileBook = (file, book) => ({ document: file.name, title: epubTitle(file), author: file.meta?.author, ...book, cover_url: book?.cover_url || file.cover || file.meta?.cover })
 
-// A tile for the books on this phone and for each shelf that has any, with its latest covers.
+// The latest stands in front, the two before it lean out behind it, past the edges.
+const places = ['z-1', '-translate-x-[56%] translate-y-[14%] scale-110 -rotate-6', 'translate-x-[56%] translate-y-[14%] scale-110 rotate-6']
+const seen = new Set() // Tiles whose covers were shown before; they do not fade in again.
+
+// A shelf's latest covers. Grey shapes hold their place until all of them are loaded.
+function ShelfCovers({ session, books }) {
+  const latest = books.slice(0, 3)
+  const key = latest.map((b) => b.cover_url || b.document).join('\n')
+  const ref = useRef(null)
+  const [, redraw] = useState(null)
+  useEffect(() => {
+    if (!key || seen.has(key)) return
+    let live = true
+    const loading = [...ref.current.querySelectorAll('img')].filter((img) => !img.complete)
+    Promise.all(loading.map((img) => new Promise((done) => { img.addEventListener('load', done); img.addEventListener('error', done) }))).then(() => {
+      if (!live) return
+      seen.add(key)
+      redraw(key)
+    })
+    return () => { live = false }
+  }, [key])
+  return (
+    <span aria-hidden="true" className="relative isolate block aspect-square overflow-hidden rounded-2xl bg-stone-200 transition-transform group-active:scale-[0.97] motion-reduce:transition-none">
+      <span className="absolute inset-x-[24%] top-[26%] aspect-[2/3] rounded-md bg-stone-300" />
+      {latest.length > 0 && (
+        <span ref={ref} className={`absolute inset-0 transition-opacity duration-300 motion-reduce:transition-none ${seen.has(key) ? '' : 'opacity-0'}`}>
+          {/* The colours of the front cover, as on a book's page. */}
+          <span className="absolute -inset-1/4 blur-xl saturate-150"><Cover session={session} book={latest[0]} small className="size-full bg-stone-400!" /></span>
+          <span className="absolute inset-0 bg-surface/30" />
+          {latest.map((b, i) => (
+            <span key={`${b.document} ${i}`} className={`absolute inset-x-[24%] top-[26%] transition-transform duration-300 motion-reduce:transition-none ${places[i]} ${i ? '' : 'md:group-hover:-translate-y-1.5'}`}>
+              <Cover session={session} book={b} small className="w-full shadow-md!" />
+            </span>
+          ))}
+        </span>
+      )}
+    </span>
+  )
+}
+
+// A tile for the books on this phone and for each shelf; nothing for an empty one.
 function Shelves({ session, books, activity }) {
   const files = usePhoneFiles()
+  const onPhone = useRemembered('crosspoint-library-phone', files ? files.length > 0 : undefined)
   const shelves = [
-    ...(isApp ? [{ ...PHONE, books: files?.map((f) => fileBook(f, libraryBook(books, f))) }] : []),
+    ...(isApp && onPhone ? [{ ...PHONE, books: files?.map((f) => fileBook(f, libraryBook(books, f))) }] : []),
     ...SHELVES.map((s) => ({ ...s, books: sortForTab(books.filter((b) => b.status === s.id), s.id, activity) })).filter((s) => s.books.length > 0),
   ]
-  // The latest stands in front, the two before it lean out behind it, past the edges.
-  const places = ['z-1', '-translate-x-[56%] translate-y-[14%] scale-110 -rotate-6', 'translate-x-[56%] translate-y-[14%] scale-110 rotate-6']
   return shelves.length > 0 && (
     <nav aria-label="Shelves" className="mt-7">
       <h2 className={h2}>Shelves</h2>
@@ -290,20 +343,8 @@ function Shelves({ session, books, activity }) {
           const count = s.books && `${s.books.length} ${s.books.length === 1 ? 'book' : 'books'}`
           return (
             <li key={s.id} className="w-[29%] shrink-0 snap-start md:w-44">
-              <a href={`#/library/${s.id}`} aria-label={[s.label, count].filter(Boolean).join(', ')} className="group block rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
-                <span aria-hidden="true" className="relative isolate grid aspect-square place-items-center overflow-hidden rounded-2xl bg-brand-100 transition-transform group-active:scale-[0.97] motion-reduce:transition-none">
-                  {s.books?.length === 0 && <s.icon className="size-7 text-brand-600" strokeWidth={1.75} />}
-                  {/* The colours of the front cover, as on a book's page. */}
-                  {s.books?.length > 0 && <>
-                    <span className="absolute -inset-1/4 blur-xl saturate-150"><Cover session={session} book={s.books[0]} small className="size-full bg-stone-400!" /></span>
-                    <span className="absolute inset-0 bg-surface/30" />
-                  </>}
-                  {s.books?.slice(0, 3).map((b, i) => (
-                    <span key={`${b.document} ${i}`} className={`absolute inset-x-[24%] top-[26%] transition-transform duration-300 motion-reduce:transition-none ${places[i]} ${i ? '' : 'md:group-hover:-translate-y-1.5'}`}>
-                      <Cover session={session} book={b} small className="w-full shadow-md!" />
-                    </span>
-                  ))}
-                </span>
+              <a href={`#/library/${s.id}`} aria-label={count ? `${s.label}, ${count}` : s.label} className="group block rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+                <ShelfCovers session={session} books={s.books ?? []} />
                 <span aria-hidden="true" className="mt-2 block truncate text-sm font-semibold text-stone-900">{s.label}</span>
                 <span aria-hidden="true" className="block text-xs text-stone-500 tabular-nums">{count ?? '\u00a0'}</span>
               </a>
