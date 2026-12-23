@@ -7,7 +7,7 @@
         <item name="android:navigationBarColor">@color/paper</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
-        <!-- Android 12+ system splash: the icon mark on the icon green. -->
+        <!-- Android 12+ system splash: the app icon opened up. -->
         <item name="android:windowSplashScreenBackground">@color/icon_green</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_icon</item>
     </style>

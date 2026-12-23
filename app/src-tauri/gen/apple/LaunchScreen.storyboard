@@ -14,6 +14,9 @@
                         <rect key="frame" x="0.0" y="0.0" width="414" height="896"/>
                         <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                         <subviews>
+                            <imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleToFill" image="SplashBackground" translatesAutoresizingMaskIntoConstraints="NO" id="Bck-Im-001">
+                                <rect key="frame" x="0.0" y="0.0" width="414" height="896"/>
+                            </imageView>
                             <imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFit" image="SplashLogo" translatesAutoresizingMaskIntoConstraints="NO" id="Lgo-Im-001">
                                 <rect key="frame" x="135" y="368" width="144" height="160"/>
                                 <constraints>
@@ -25,6 +28,10 @@
                         <viewLayoutGuide key="safeArea" id="vDu-zF-Fre"/>
                         <color key="backgroundColor" red="0.42745098039215684" green="0.58823529411764708" blue="0.50588235294117645" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
                         <constraints>
+                            <constraint firstItem="Bck-Im-001" firstAttribute="top" secondItem="5EZ-qb-Rvc" secondAttribute="top" id="Bck-T-001"/>
+                            <constraint firstItem="Bck-Im-001" firstAttribute="bottom" secondItem="5EZ-qb-Rvc" secondAttribute="bottom" id="Bck-B-001"/>
+                            <constraint firstItem="Bck-Im-001" firstAttribute="leading" secondItem="5EZ-qb-Rvc" secondAttribute="leading" id="Bck-L-001"/>
+                            <constraint firstItem="Bck-Im-001" firstAttribute="trailing" secondItem="5EZ-qb-Rvc" secondAttribute="trailing" id="Bck-R-001"/>
                             <constraint firstItem="Lgo-Im-001" firstAttribute="centerX" secondItem="5EZ-qb-Rvc" secondAttribute="centerX" id="Lgo-X-001"/>
                             <constraint firstItem="Lgo-Im-001" firstAttribute="centerY" secondItem="5EZ-qb-Rvc" secondAttribute="centerY" id="Lgo-Y-001"/>
                         </constraints>
@@ -35,6 +42,7 @@
         </scene>
     </scenes>
     <resources>
+        <image name="SplashBackground" width="8" height="512"/>
         <image name="SplashLogo" width="144" height="160"/>
     </resources>
 </document>

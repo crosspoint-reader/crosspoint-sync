@@ -29,6 +29,8 @@ pub fn run() {
       #[cfg(target_os = "ios")]
       native_scroll(_app)?;
       #[cfg(target_os = "ios")]
+      hold_launch_screen(_app)?;
+      #[cfg(target_os = "ios")]
       refresh::install(_app)?;
       Ok(())
     })
@@ -59,6 +61,7 @@ pub fn run() {
       widget::update_widget,
       widget::update_shortcuts,
       set_appearance,
+      launch_ready,
       supports_native_chrome,
       reader_display,
       reader_is_duo,
@@ -105,6 +108,62 @@ fn native_scroll(app: &tauri::App) -> tauri::Result<()> {
     let _: () = msg_send![scroll, setAlwaysBounceVertical: true];
     let _: () = msg_send![view, setAllowsBackForwardNavigationGestures: true];
   })
+}
+
+#[cfg(target_os = "ios")]
+const LAUNCH_VIEW: isize = 0x4c41;
+
+// iOS removes the launch screen before the page has painted, which showed an empty screen in
+// between. A copy lies over everything (the native tab bar too) until the page calls
+// launch_ready, 3 seconds at most so a stuck page can never hide behind it (Android:
+// MainActivity's onCreate).
+#[cfg(target_os = "ios")]
+fn hold_launch_screen(app: &tauri::App) -> tauri::Result<()> {
+  use tauri::Manager;
+  let Some(window) = app.get_webview_window("main") else { return Ok(()) };
+  window.with_webview(|webview| unsafe {
+    use objc2::{class, msg_send, runtime::{AnyObject, NSObject}, sel};
+    use objc2_foundation::{NSRect, NSString};
+    let view = &*(webview.inner() as *const AnyObject);
+    let name = NSString::from_str("LaunchScreen");
+    let none: Option<&NSObject> = None;
+    let storyboard: *mut AnyObject = msg_send![class!(UIStoryboard), storyboardWithName: &*name, bundle: none];
+    let controller: *mut AnyObject = msg_send![storyboard, instantiateInitialViewController];
+    let launch: *mut AnyObject = msg_send![controller, view];
+    let bounds: NSRect = msg_send![view, bounds];
+    let _: () = msg_send![launch, setFrame: bounds];
+    let _: () = msg_send![launch, setAutoresizingMask: 18usize]; // flexible width and height
+    let _: () = msg_send![launch, setTag: LAUNCH_VIEW];
+    // Stays as iOS showed it when set_appearance then picks the other one for the app.
+    let traits: *mut AnyObject = msg_send![view, traitCollection];
+    let style: isize = msg_send![traits, userInterfaceStyle];
+    let _: () = msg_send![launch, setOverrideUserInterfaceStyle: style];
+    let win: *mut AnyObject = msg_send![view, window];
+    let host = if win.is_null() { view } else { &*win };
+    let _: () = msg_send![host, addSubview: launch];
+    let _: () = msg_send![launch, performSelector: sel!(removeFromSuperview), withObject: none, afterDelay: 3.0f64];
+  })
+}
+
+// The page has painted its first frame.
+#[tauri::command]
+fn launch_ready(window: tauri::WebviewWindow) -> Result<(), String> {
+  #[cfg(target_os = "ios")]
+  window
+    .with_webview(|webview| unsafe {
+      use objc2::{msg_send, runtime::AnyObject};
+      let view = &*(webview.inner() as *const AnyObject);
+      let win: *mut AnyObject = msg_send![view, window];
+      let host = if win.is_null() { view } else { &*win };
+      let launch: *mut AnyObject = msg_send![host, viewWithTag: LAUNCH_VIEW];
+      if !launch.is_null() {
+        let _: () = msg_send![launch, removeFromSuperview];
+      }
+    })
+    .map_err(|e| e.to_string())?;
+  #[cfg(not(target_os = "ios"))]
+  let _ = window;
+  Ok(())
 }
 
 // iOS: the page stops bouncing (so it can't pull to refresh) while a sheet is open;

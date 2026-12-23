@@ -105,12 +105,15 @@ export const useNativeBack = (to) =>
     typeof to === 'function' ? to() : (location.hash = to)
   )
 
+// The iOS launch screen waits for this, or the bar would flash over the splash.
+export let tabBarMounted
+
 // items: [{ id, title, sfSymbol }]; ids are hashes. Returns the unmount cleanup.
 export function mountTabBar(items, selectedId) {
   let live = true
   let listener
   let layoutListener
-  onTabBarLayoutChanged((insets) => {
+  tabBarMounted = onTabBarLayoutChanged((insets) => {
     if (!live) return
     for (const edge of ['top', 'right', 'bottom', 'left']) {
       document.documentElement.style.setProperty(`--native-inset-${edge}`, `${insets[edge]}px`)
@@ -120,7 +123,10 @@ export function mountTabBar(items, selectedId) {
   }).then(async (subscription) => {
     if (!live) { subscription.unregister(); return }
     layoutListener = subscription
-    await configureTabBar({ items, selectedId, tint: '#4a7a62', layout: 'adaptive' })
+    await Promise.all([
+      configureTabBar({ items, selectedId, tint: '#4a7a62', layout: 'adaptive' }),
+      sheets > 0 && hideTabBar().catch(() => {}),
+    ])
     if (!live) return
     ready = true
     document.documentElement.classList.add('native-adaptive')

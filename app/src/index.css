@@ -363,3 +363,33 @@ body::before {
     to { transform: translateX(calc(var(--gap) * -1)) perspective(30rem) rotateY(50deg) scale(0.88); }
   }
 }
+
+/* Splash.jsx: the app icon opened up, with its background from gen/apple/AppIcon.icon. The iOS launch
+   screen shows the same; Android's can only be one colour, so there the gradient fades in. */
+.splash {
+  --top: #79a48d; --bottom: #628b75; --flat: #6d9681; --slots: 0.75;
+  background: linear-gradient(var(--top), var(--bottom));
+}
+.splash-dark { --top: #1f1f1f; --bottom: #0e0e0f; --flat: #171717; --slots: 0.5; }
+.splash-flat::before { content: ""; position: absolute; inset: 0; background: var(--flat); opacity: 0; animation: splash-out 500ms; }
+/* Clear around the mark. */
+.splash-shelf { mask-image: radial-gradient(circle, transparent 7rem, black 15rem); animation: splash-in 450ms ease-out backwards; }
+.splash-shelf > div {
+  position: absolute; inset: calc(50% - 80vmax);
+  background: url("./splash-shelf.svg") center;
+  opacity: var(--slots);
+  transform: rotate(-16deg);
+  animation: splash-settle 900ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+/* The dark icon's lit windows (c-glow.svg). */
+.splash-dark .splash-mark::before {
+  --glow: rgb(121 214 161 / 0.55), rgb(121 214 161 / 0.3) 25%, rgb(121 214 161 / 0.12) 50%, rgb(121 214 161 / 0.03) 75%, transparent;
+  content: ""; position: absolute; inset: -60%;
+  background: radial-gradient(circle 91px at 37.6% 43.5%, var(--glow)), radial-gradient(circle 75px at 64.6% 61.5%, var(--glow));
+  animation: splash-in 450ms ease-out backwards;
+}
+.splash-leaving { opacity: 0; transition: opacity 240ms ease-out; }
+@keyframes splash-in { from { opacity: 0; } }
+@keyframes splash-out { from { opacity: 1; } }
+@keyframes splash-settle { from { transform: rotate(-18deg) translateY(24px) scale(1.035); } }
+@media (prefers-reduced-motion: reduce) { .splash-shelf > div { animation: none; } }

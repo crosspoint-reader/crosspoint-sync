@@ -1,0 +1,19 @@
+<!-- Empty book slots, repeated over the splash (index.css). Black and white only, so they tint any background. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="530" height="450" viewBox="0 0 530 450">
+  <defs>
+    <linearGradient id="a" x2=".5" y2="1"><stop stop-color="#fff" stop-opacity=".16"/><stop offset="1" stop-opacity=".1"/></linearGradient>
+    <linearGradient id="b" x2=".5" y2="1"><stop stop-opacity=".14"/><stop offset="1" stop-opacity=".2"/></linearGradient>
+    <linearGradient id="c" x2=".5" y2="1"><stop stop-color="#fff" stop-opacity=".26"/><stop offset="1" stop-color="#fff" stop-opacity=".04"/></linearGradient>
+    <g id="s" fill="none" stroke="#fff"><rect x=".5" y=".5" width="91" height="135" rx="3" stroke-opacity=".26"/><path d="M8.5 1V135" stroke-opacity=".2"/><path d="M16 14.5H76M16 24.5H76" stroke-opacity=".12"/></g>
+    <g id="p"><rect width="92" height="136" rx="3" fill="url(#a)"/><use xlink:href="#s"/></g>
+    <g id="d"><rect width="92" height="136" rx="3" fill="url(#b)"/><use xlink:href="#s" opacity=".6"/></g>
+    <g id="l"><rect width="92" height="136" rx="3" fill="url(#c)"/><use xlink:href="#s"/></g>
+    <g id="r"><use xlink:href="#d" x="7" y="34"/><use xlink:href="#l" x="7" y="184"/><use xlink:href="#p" x="7" y="334"/></g>
+    <g id="q"><use xlink:href="#l" x="7"/><use xlink:href="#p" x="7" y="150"/><use xlink:href="#d" x="7" y="300"/></g>
+  </defs>
+  <use xlink:href="#r"/><use xlink:href="#r" y="-450"/>
+  <use xlink:href="#q" x="106" y="-22"/><use xlink:href="#q" x="106" y="428"/>
+  <use xlink:href="#q" x="212" y="156"/><use xlink:href="#q" x="212" y="-294"/>
+  <use xlink:href="#r" x="318" y="14"/><use xlink:href="#r" x="318" y="-436"/>
+  <use xlink:href="#q" x="424" y="-10"/><use xlink:href="#q" x="424" y="440"/>
+</svg>
