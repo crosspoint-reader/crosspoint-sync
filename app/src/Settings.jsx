@@ -1587,11 +1587,12 @@ export function useMatchPicker({ session, id, name, book, onDone }) {
     setFailed(null)
   }
   const latest = useRef(0)
+  const saves = useRef(0)
   async function search(text) {
-    if (!text.trim()) return
     const run = ++latest.current
-    setResults(null)
     setSearchError(null)
+    if (!text.trim()) return setResults([])
+    setResults(null)
     try {
       const found = await api.searchConnector(session, id, text.trim())
       if (run === latest.current) setResults(found)
@@ -1605,9 +1606,10 @@ export function useMatchPicker({ session, id, name, book, onDone }) {
     if (!id) return
     if (book.title) search(book.title)
     else setResults([])
-    return () => { latest.current++ }
+    return () => { latest.current++; saves.current++ }
   }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
   async function choose(pick) {
+    const run = ++saves.current
     setBusy(true)
     setFailed(null)
     try {
@@ -1622,6 +1624,7 @@ export function useMatchPicker({ session, id, name, book, onDone }) {
         title: "Couldn't save the match",
         detail: e.message,
       })
+      if (run !== saves.current) return // another service is open by now
       setFailed(e.message)
       setBusy(false)
     }

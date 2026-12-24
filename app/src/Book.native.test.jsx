@@ -7,11 +7,11 @@ const load = vi.hoisted(() => {
   return { error: null, data: {} }
 })
 vi.mock('@tauri-apps/api/core', async () => ({ invoke: (await import('./nativeSheet.testing.js')).invoke }))
-vi.mock('./api.js', () => ({ isApp: false, untitled: () => false, api: { setDates: vi.fn(), setInfo: vi.fn(), deleteClipping: vi.fn(), merge: vi.fn(), searchConnector: vi.fn(), setMatch: vi.fn(), untitledBooks: vi.fn(), connectors: vi.fn().mockResolvedValue({ connectors: [] }) } }))
+vi.mock('./api.js', () => ({ isApp: false, untitled: () => false, api: { setDates: vi.fn(), setInfo: vi.fn(), deleteClipping: vi.fn(), merge: vi.fn(), searchConnector: vi.fn(), setMatch: vi.fn(), syncBook: vi.fn(), untitledBooks: vi.fn(), connectors: vi.fn().mockResolvedValue({ connectors: [] }) } }))
 vi.mock('./ui.jsx', async (original) => ({ ...await original(), useLoad: (fn, deps, memo) => [load.data[memo] ?? null, load.error, vi.fn(), false, null, vi.fn(), vi.fn()] }))
 vi.mock('./tabbar.js', () => ({ useSheet() {}, useNativeBack() {}, useNativeButton() {} }))
 vi.mock('./SpotifyCard.jsx', () => ({ default: () => null }))
-import { fire, row, setNative, sheet } from './nativeSheet.testing.js'
+import { fire, row, setNative, sheet, sheets } from './nativeSheet.testing.js'
 import Book, { DeleteClip } from './Book.jsx'
 import { api } from './api.js'
 
@@ -185,4 +185,64 @@ it('searches a service while you type and keeps only the last answer', async () 
   expect(row('result:old')).toBeUndefined()
   fire('onRow', 'none')
   await waitFor(() => expect(api.setMatch).toHaveBeenCalledWith({}, 'hardcover', 'book', null))
+})
+
+it('clearing the search takes its results away', async () => {
+  api.searchConnector.mockResolvedValue([{ externalId: '1', title: 'Middlemarch' }])
+  openMatch('Hardcover')
+  await waitFor(() => expect(row('result:1')).toBeTruthy())
+  fire('onField', 'q', '')
+  await waitFor(() => expect(row('result:1')).toBeUndefined())
+  expect(row('status')).toBeUndefined()
+})
+
+it('a save that ends late leaves the service that is open now alone', async () => {
+  const saves = {}
+  api.searchConnector.mockResolvedValue([{ externalId: '1', title: 'Middlemarch' }])
+  api.setMatch.mockImplementation((_, id) => new Promise((done, fail) => { saves[id] = { done, fail } }))
+  openMatch('Readwise')
+  const pick = async (id, title) => {
+    await waitFor(() => expect(sheet().title).toBe('Readwise'))
+    fire('onRow', id)
+    await waitFor(() => { expect(sheet().title).toBe(title); expect(row('result:1')).toBeTruthy() })
+    fire('onRow', 'result:1')
+    await waitFor(() => expect(row('result:1').disabled).toBe(true))
+  }
+  await pick('readwise-reader', 'Readwise Reader')
+  fire('onBack')
+  await pick('readwise-books', 'Readwise Books')
+  await act(async () => saves['readwise-reader'].fail(new Error('Reader is down')))
+  expect(row('error')).toBeUndefined()
+  expect(row('result:1').disabled).toBe(true)
+
+  fire('onBack')
+  await pick('readwise-reader', 'Readwise Reader')
+  await act(async () => saves['readwise-books'].done({}))
+  expect(sheet().title).toBe('Readwise Reader')
+})
+
+it('stays closed when a save ends after the sheet was closed', async () => {
+  let done
+  api.searchConnector.mockResolvedValue([{ externalId: '1', title: 'Middlemarch' }])
+  api.setMatch.mockImplementation(() => new Promise((resolve) => { done = resolve }))
+  openMatch('Readwise')
+  await waitFor(() => expect(sheet().title).toBe('Readwise'))
+  fire('onRow', 'readwise-books')
+  await waitFor(() => expect(row('result:1')).toBeTruthy())
+  fire('onRow', 'result:1')
+  fire('onDismiss')
+  const shown = sheets().length
+  await act(async () => done({}))
+  expect(sheets().length).toBe(shown)
+})
+
+it('a new match replaces the message of the last sync', async () => {
+  api.syncBook.mockRejectedValue(new Error('Hardcover is down'))
+  api.searchConnector.mockResolvedValue([{ externalId: '1', title: 'Middlemarch' }])
+  api.setMatch.mockResolvedValue({})
+  openMatch('Hardcover')
+  fireEvent.click(screen.getAllByRole('button', { name: 'Sync now' }).at(-1))
+  expect((await screen.findByRole('alert')).textContent).toBe('Hardcover is down')
+  fire('onRow', 'result:1')
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
 })

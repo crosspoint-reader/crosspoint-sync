@@ -1201,7 +1201,7 @@ function MatchSheet({ session, book, list, picked, onPick, onBack, onDone, onClo
       { id: 'q', kind: 'search', label: `Search ${title}`, placeholder: `Search ${title}`, value: match.q, keyboard: 'plain' },
       error && { id: 'error', kind: 'text', label: error, destructive: true },
       ...choices.map(({ id, pick, badge }) => ({ id, label: pick.title, detail: pick.author || undefined, badge, on: false, disabled: match.busy })),
-      !match.searchError && !match.results?.length && { id: 'status', kind: 'text', label: match.results ? 'No matches found.' : 'Searching…' },
+      match.q.trim() && !match.searchError && !match.results?.length && { id: 'status', kind: 'text', label: match.results ? 'No matches found.' : 'Searching…' },
       { id: 'none', label: "Don't sync this book", link: true, disabled: match.busy },
     ].filter(Boolean) : list.map((m) => ({ id: m.id, label: partName(m), detail: status(m) })),
   }, {
@@ -1209,7 +1209,7 @@ function MatchSheet({ session, book, list, picked, onPick, onBack, onDone, onClo
     onField: (_, v) => {
       match.setQ(v)
       clearTimeout(typing.current)
-      typing.current = setTimeout(() => match.search(v), 500)
+      typing.current = setTimeout(() => match.search(v), v.trim() ? 500 : 0)
     },
     onRow: (id) => {
       if (!picked) return onPick(id)
@@ -1345,7 +1345,9 @@ function Services({ session, book, onSync }) {
       {(picked || list) && (
         <MatchSheet session={session} book={book} list={list && readwise} picked={picked} onPick={setPicking} onBack={() => setPicking(list)} onClose={() => setPicking(null)}
           onDone={() => {
-            setPicking(list)
+            setPicking((now) => now === picking ? list : now) // the reader may have moved on during the save
+            setSyncResult(null)
+            setSyncError(null)
             reload()
             onSync() // the Spotify card follows a changed match
           }} />
