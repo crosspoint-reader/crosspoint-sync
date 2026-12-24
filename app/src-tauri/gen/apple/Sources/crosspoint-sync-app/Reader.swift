@@ -33,6 +33,8 @@ private func followReaderOrientations(_ controller: UIViewController) {
 @_cdecl("crosspoint_reader")
 public func readerDisplay(_ open: Bool, _ orientation: Int32) {
   func update() {
+    // Keep the screen on while reading. iOS ignores this while the app is in the background.
+    UIApplication.shared.isIdleTimerDisabled = open
     guard orientation >= 0 else { return }
     // Index 0 is Device: no lock.
     let modes: [UIInterfaceOrientationMask] = [[], .portrait, .landscapeRight, .portraitUpsideDown, .landscapeLeft]
