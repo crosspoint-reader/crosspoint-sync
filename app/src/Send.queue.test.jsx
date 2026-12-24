@@ -2,9 +2,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 vi.hoisted(() => { window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) })
-vi.mock('./api.js', () => ({ isApp: true }))
+vi.mock('./api.js', () => ({ isApp: true, api: { cover: async () => ({ url: null }) } }))
 vi.mock('./tabbar.js', () => ({ useSheet() {}, useNativeBack() {}, useNativeButton() {} }))
-vi.mock('./catalogs.js', () => ({ downloads: async () => [], getDownloadGeneration: vi.fn(() => 0), plannedDownloadName: vi.fn(async name => name), rememberReaderConnection: vi.fn(), sendBook: vi.fn(), removeDownload: vi.fn() }))
+vi.mock('./catalogs.js', () => ({ downloads: async () => [], epubCover: vi.fn(async () => null), getDownloadGeneration: vi.fn(() => 0), plannedDownloadName: vi.fn(async name => name), rememberReaderConnection: vi.fn(), sendBook: vi.fn(), removeDownload: vi.fn() }))
 vi.mock('./device.js', async original => ({ ...await original(), connect: async () => ({ base: 'http://reader', status: {} }), folders: async () => [], listFiles: async () => [] }))
 const store = vi.hoisted(() => ({ entries: [] }))
 vi.mock('./importQueue.js', () => ({
@@ -24,7 +24,8 @@ afterEach(() => { cleanup(); vi.restoreAllMocks() })
 it('restores same-name imports after leaving the tab and removes only the chosen entry', async () => {
   const view = render(<Send />)
   await waitFor(() => expect(screen.getAllByText('Shared.epub')).toHaveLength(2))
-  fireEvent.click(screen.getAllByRole('button', { name: 'Remove Shared.epub' })[0])
+  fireEvent.click(screen.getAllByRole('button', { name: 'More for Shared.epub' })[0])
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }))
   await waitFor(() => expect(screen.getAllByText('Shared.epub')).toHaveLength(1))
   view.unmount()
   render(<Send />)
@@ -68,7 +69,8 @@ it('does not resurrect a removed file when an older list response arrives late',
   let resolve
   vi.spyOn(queue, 'listImports').mockImplementationOnce(() => new Promise(done => { resolve = done }))
   window.dispatchEvent(new Event('crosspoint-imports-changed'))
-  fireEvent.click(screen.getByRole('button', { name: 'Remove Shared.epub' }))
+  fireEvent.click(screen.getByRole('button', { name: 'More for Shared.epub' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }))
   await waitFor(() => expect(screen.queryByText('Shared.epub')).toBeNull())
   resolve(stale)
   await new Promise(done => setTimeout(done, 20))
@@ -87,7 +89,8 @@ it('reloads a stale snapshot so another source incoming during removal is still 
  vi.spyOn(queue,'listImports').mockImplementationOnce(()=>new Promise(done=>{resolve=done}))
  window.dispatchEvent(new Event('crosspoint-imports-changed'))
  store.entries.push({id:'new',name:'Incoming.epub',size:4})
- fireEvent.click(screen.getByRole('button',{name:'Remove Shared.epub'}))
+ fireEvent.click(screen.getByRole('button',{name:'More for Shared.epub'}))
+ fireEvent.click(screen.getByRole('menuitem',{name:'Remove'}))
  await waitFor(()=>expect(screen.queryByText('Shared.epub')).toBeNull())
  resolve([{id:'new',name:'Incoming.epub',size:4}])
  await screen.findByText('Incoming.epub')

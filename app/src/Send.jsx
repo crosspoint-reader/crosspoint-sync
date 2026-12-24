@@ -1,29 +1,29 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  BookOpen,
   BookUp,
   ChevronDown,
   ChevronRight,
   FolderPlus,
   Pencil,
-  CircleAlert,
   CircleCheck,
   FileText,
   Folder,
   Loader2,
+  MoreHorizontal,
   Send as SendIcon,
   Trash2,
-  X,
 } from 'lucide-react'
 import { api, isApp } from './api.js'
 import { DEFAULT_HOST, connect, deleteFiles, folders, isBook, joinPath, listFiles, loadDevicePrefs, makeFolder, renameFile, saveDevicePrefs } from './device.js'
-import { downloads as listDownloads, getDownloadGeneration, plannedDownloadName, rememberReaderConnection, removeDownload, sendBook } from './catalogs.js'
+import { downloads as listDownloads, epubCover, getDownloadGeneration, plannedDownloadName, rememberReaderConnection, removeDownload, sendBook } from './catalogs.js'
 import { booksOnReader, syncBooks } from './bookSync.js'
-import { ActionSheet, BackBar, Card, EmptyState, filesOnly, folderLabel, notify, Tabs, Toggle } from './ui.jsx'
+import { ActionSheet, BackBar, Card, Cover, EmptyState, filesOnly, folderLabel, MenuList, notify, Tabs, Toggle } from './ui.jsx'
 import { EReader } from './navIcons.js'
 import ConversionLog from './ConversionLog.jsx'
 import { importKind } from './importTypes.js'
 import { listImports, addImport, readImport, removeImport, clearQueuedCrossPaper } from './importQueue.js'
-import { ReadBook } from './ReadBook.jsx'
+import { ReaderSheet, fileBook, isEpub, preloadReader } from './ReadBook.jsx'
 import { sendEdition, useShowCrossPaper } from './CrossPaper.jsx'
 import Plugins from './Plugins.jsx'
 import ReaderFonts from './ReaderFonts.jsx'
@@ -252,11 +252,69 @@ function Status({ state, error, progress, sentAs, fetched, saved }) {
   return null
 }
 
-function StatusIcon({ state }) {
-  if (state === 'sending') return <Loader2 className="size-5 animate-spin text-brand-500" />
-  if (state === 'done') return <CircleCheck className="size-5 text-brand-500" />
-  if (state === 'error') return <CircleAlert className="size-5 text-red-500" />
-  return null
+// One file in a card: its state, Send when onSend is given, and a menu with Read and remove.
+function FileRow({ session, file, title = file.name, job = {}, text, note, onSend, ready, removeLabel, onRemove }) {
+  const [menu, setMenu] = useState(null) // 'up' | 'down' while open
+  const [reading, setReading] = useState(false)
+  const [cover, setCover] = useState() // from inside the EPUB: undefined while looking, null when it has none
+  useEffect(() => { preloadReader() }, [])
+  useEffect(() => {
+    let live = true
+    if (isEpub(file)) epubCover(file).then((url) => live && setCover(url))
+    return () => { live = false }
+  }, [file.id, file.name, file.size])
+  const entries = [
+    isEpub(file) && { id: 'read', title: 'Read', Icon: BookOpen, run: () => setReading(true) },
+    onRemove && { id: 'remove', title: removeLabel, Icon: Trash2, destructive: true, run: onRemove },
+  ].filter(Boolean)
+  return (
+    <div className="py-3 pr-2 pl-5">
+      <ConversionLog entries={job.logs}>
+        {(details) => (
+          <div className="flex min-h-11 items-center gap-3">
+            {!isEpub(file) ? <FileText className="mx-2.5 size-5 shrink-0 text-stone-400" strokeWidth={1.75} />
+              : cover === undefined ? <div className="aspect-[2/3] w-10 shrink-0 rounded-md bg-stone-100" />
+                : <Cover session={session} book={fileBook({ ...file, cover })} tiny className="w-10" />}
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium text-stone-900">{title}</p>
+              <p className="flex min-w-0 items-center text-xs text-stone-500">
+                <span className="truncate">{job.state ? <Status {...job} /> : text}</span>
+                {note && <span className="shrink-0 whitespace-pre">{text ? ' · ' : ''}{note}</span>}
+                {details}
+              </p>
+            </div>
+            {job.state === 'sending' && <Loader2 className="mr-3 size-5 shrink-0 animate-spin text-brand-500" />}
+            {onSend && (
+              <button
+                disabled={!ready}
+                onClick={onSend}
+                className="h-9 shrink-0 rounded-xl bg-brand-500 px-4 text-sm font-semibold text-white transition active:scale-[0.98] disabled:opacity-50 md:hover:bg-brand-600"
+              >
+                Send
+              </button>
+            )}
+            {job.state !== 'sending' && entries.length > 0 && (
+              <div className="relative shrink-0">
+                <button
+                  type="button"
+                  aria-label={`More for ${title}`}
+                  aria-haspopup="menu"
+                  aria-expanded={!!menu}
+                  // Up in the lower half of the screen, where the tab bar would cover it.
+                  onClick={(e) => setMenu(e.currentTarget.getBoundingClientRect().top > window.innerHeight / 2 ? 'up' : 'down')}
+                  className="grid size-11 place-items-center rounded-full text-stone-600 active:bg-stone-100"
+                >
+                  <MoreHorizontal className="size-5" />
+                </button>
+                {menu && <MenuList entries={entries} onClose={() => setMenu(null)} width="w-44" place={menu === 'up' ? 'bottom-11' : 'top-11'} />}
+              </div>
+            )}
+          </div>
+        )}
+      </ConversionLog>
+      {reading && <ReaderSheet session={session} file={file} onClose={() => setReading(false)} />}
+    </div>
+  )
 }
 
 // Books downloaded from catalogs (Browse), ready to send.
@@ -286,59 +344,27 @@ function Shelf({ prefs, ready, session, onReader }) {
   return (
     <section className="mt-10">
       <h2 className="font-display text-xl text-stone-900">Downloaded</h2>
-      <div className="mt-1 divide-y divide-stone-200">
+      <Card className="mt-3 divide-y divide-stone-100">
         {books.map((b) => {
-          const job = jobs[b.name] ?? {}
-          const there = !job.state && onReader?.has(b.name)
+          const job = jobs[b.name]
+          const there = !job && onReader?.has(b.name)
           return (
-            <div key={b.name} className="py-3">
-              <ConversionLog entries={job.logs}>
-                {(details) => (
-                  <div className="flex items-center gap-3">
-                    {b.meta?.cover ? (
-                      <img src={b.meta.cover} alt="" className="aspect-[2/3] w-10 shrink-0 rounded object-cover ring-1 ring-stone-950/10" />
-                    ) : (
-                      <FileText className="size-5 shrink-0 text-stone-400" strokeWidth={1.75} />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-stone-900">{b.meta?.title ?? b.name}</p>
-                      <p className="flex min-w-0 items-center text-xs text-stone-500">
-                        <span className="truncate">
-                          {job.state ? <Status {...job} /> : there ? <span className="text-brand-600">On your reader</span> : [b.meta?.author, size(b.size)].filter(Boolean).join(' · ')}
-                        </span>
-                        {details}
-                      </p>
-                    </div>
-                    <ReadBook session={session} file={b} />
-                    {job.state && job.state !== 'error' ? (
-                      <StatusIcon state={job.state} />
-                    ) : (
-                      <>
-                        {there ? <StatusIcon state="done" /> : (
-                          <button
-                            disabled={!ready}
-                            onClick={() => send(b.name)}
-                            className="h-9 rounded-lg px-2 text-sm font-semibold text-brand-600 active:bg-stone-100 disabled:opacity-40"
-                          >
-                            Send
-                          </button>
-                        )}
-                        <button
-                          onClick={() => removeDownload(b.name).then(reload)}
-                          className="-mr-2 grid size-9 place-items-center rounded-full text-stone-400 active:bg-stone-100"
-                          aria-label={`Delete ${b.name}`}
-                        >
-                          <Trash2 className="size-4" />
-                        </button>
-                      </>
-                    )}
-                  </div>
-                )}
-              </ConversionLog>
-            </div>
+            <FileRow
+              key={b.name}
+              session={session}
+              file={b}
+              title={b.meta?.title}
+              job={job}
+              text={[b.meta?.author, !there && size(b.size)].filter(Boolean).join(' · ')}
+              note={there && 'On your reader'}
+              onSend={!there && (!job || job.state === 'error') && (() => send(b.name))}
+              ready={ready}
+              removeLabel="Delete"
+              onRemove={() => removeDownload(b.name).then(reload)}
+            />
           )
         })}
-      </div>
+      </Card>
     </section>
   )
 }
@@ -818,49 +844,26 @@ export default function Send({ view = 'send', tab = '', session = null }) {
                   )}
 
                   {files.length > 0 && (
-                    <div className="mt-2 divide-y divide-stone-200">
-                      {files.map(({ id, file, state, error, sentAs, fetched, saved, progress, logs }) => (
-                        <div key={id} className="py-3">
-                          <ConversionLog entries={logs}>
-                            {(details) => (
-                              <div className="flex items-center gap-3">
-                                <FileText className="size-5 shrink-0 text-stone-400" strokeWidth={1.75} />
-                                <div className="min-w-0 flex-1">
-                                  <p className="truncate text-sm font-medium text-stone-900">{file.name}</p>
-                                  <p className="flex min-w-0 items-center text-xs text-stone-500">
-                                    <span className="truncate">
-                                      {state === 'queued' ? size(file.size) : <Status state={state} error={error} sentAs={sentAs} fetched={fetched} saved={saved} progress={progress} />}
-                                    </span>
-                                    {details}
-                                  </p>
-                                </div>
-                                {(state === 'queued' || state === 'error') && <ReadBook session={session} file={file} />}
-                                {state === 'queued' || state === 'error' ? (
-                                  !busy && (
-                                    <button
-                                      onClick={() => remove({ id })}
-                                      className="-mr-2 grid size-9 place-items-center rounded-full text-stone-400 active:bg-stone-100"
-                                      aria-label={`Remove ${file.name}`}
-                                    >
-                                      <X className="size-4" />
-                                    </button>
-                                  )
-                                ) : (
-                                  <StatusIcon state={state} />
-                                )}
-                              </div>
-                            )}
-                          </ConversionLog>
-                        </div>
+                    <Card className="mt-4 divide-y divide-stone-100">
+                      {files.map(({ id, file, ...job }) => (
+                        <FileRow
+                          key={id}
+                          session={session}
+                          file={file}
+                          job={job.state === 'queued' ? undefined : job}
+                          text={size(file.size)}
+                          removeLabel="Remove"
+                          onRemove={!busy && job.state !== 'done' && (() => remove({ id }))}
+                        />
                       ))}
-                    </div>
+                    </Card>
                   )}
 
                   {pending > 0 && (
                     <button
                       disabled={busy || device.state !== 'ok'}
                       onClick={sendAll}
-                      className="mt-2 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand-500 text-base font-semibold text-white transition active:scale-[0.98] disabled:opacity-50 md:hover:bg-brand-600"
+                      className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand-500 text-base font-semibold text-white transition active:scale-[0.98] disabled:opacity-50 md:hover:bg-brand-600"
                     >
                       {sending ? <Loader2 className="size-5 animate-spin" /> : `Send ${pending} book${pending === 1 ? '' : 's'}`}
                     </button>

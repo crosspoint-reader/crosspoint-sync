@@ -56,7 +56,7 @@ it('finds a shared EPUB after keeping its copy while the Send queue still has th
 it('offers Files and an OPDS title search when the library book has no local EPUB', async () => {
   render(<BookPage book={book} />)
   fireEvent.click(await screen.findByRole('button', { name: 'Get this book' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Close book menu' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Close menu' }))
   expect(screen.queryByRole('menu')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Get this book' }))
   expect(screen.getByRole('menuitem', { name: 'Add from Files' })).toBeTruthy()
