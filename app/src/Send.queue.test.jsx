@@ -111,6 +111,15 @@ it('does not offer to send a waiting book that is already on the reader', async 
   await waitFor(() => expect(screen.queryByRole('button', { name: /^Send \d/ })).toBeNull())
 })
 
+it('tells waiting books with the same name apart', async () => {
+  store.onReader = [{ name: 'Renamed.epub', size: 4 }]
+  sendBook.mockResolvedValue({ name: 'Shared.epub' })
+  render(<Send />)
+  await screen.findByText('On your reader')
+  fireEvent.click(screen.getByRole('button', { name: 'Send 1 book' }))
+  await waitFor(() => expect(store.entries.map(e => e.id)).toEqual(['first']))
+})
+
 it('names a waiting book by the title and author inside it', async () => {
   store.entries = [{ id: 'pg', name: 'pg2814.epub', size: 4 }]
   epubDetails.mockResolvedValueOnce({ title: 'Dubliners', author: 'James Joyce' })

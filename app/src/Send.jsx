@@ -272,7 +272,7 @@ function FileRow({ session, file, remote, folder, copy, known, job = {}, badge, 
       epubCover(local).then((url) => live && setCover(url))
       if (!local.meta?.author) epubDetails(local).then((found) => live && setInside(found))
     }
-    return () => { live = false }
+    return () => { live = false; setCover(undefined); setInside(null) }
   }, [local?.id, local?.name, local?.size])
   // Books are named "Title - Author.epub" when they are sent.
   const [, namedTitle, namedAuthor] = (remote && /^(.+) - (.+)\.epub$/i.exec(file.name)) || []
@@ -314,7 +314,7 @@ function FileRow({ session, file, remote, folder, copy, known, job = {}, badge, 
                 {details}
               </p>
             </div>
-            {job.state === 'sending' && <Loader2 className="mr-3 size-5 shrink-0 animate-spin text-brand-500" />}
+            {job.state === 'sending' && <Loader2 role="status" aria-label={`${remote ? 'Copying' : 'Sending'} ${title}`} className="mr-3 size-5 shrink-0 animate-spin text-brand-500" />}
             {onSend && (
               <button
                 disabled={!ready}
@@ -350,7 +350,7 @@ function FileRow({ session, file, remote, folder, copy, known, job = {}, badge, 
 
 // Books downloaded from catalogs (Browse), ready to send.
 // onReader: the names of those already there, null until the reader was checked.
-function Shelf({ prefs, ready, session, onReader, onSent }) {
+function Shelf({ prefs, ready, session, onReader, onSent, onRemoved }) {
   const [books, setBooks] = useState(null)
   const [jobs, setJobs] = useState({}) // name -> { state, error, progress }
   const reload = () => listDownloads().then(setBooks, () => setBooks([]))
@@ -359,6 +359,10 @@ function Shelf({ prefs, ready, session, onReader, onSent }) {
     window.addEventListener('crosspoint-downloads-changed', reload)
     return () => window.removeEventListener('crosspoint-downloads-changed', reload)
   }, [])
+  // A book sent from here and then removed from the reader can be sent again.
+  useEffect(() => {
+    if (onReader) setJobs((all) => Object.fromEntries(Object.entries(all).filter(([name, job]) => job.state !== 'done' || job.fetched || job.saved || onReader.has(name))))
+  }, [onReader])
   if (!books?.length) return null
 
   async function send(name) {
@@ -391,7 +395,7 @@ function Shelf({ prefs, ready, session, onReader, onSent }) {
               badge={there && 'On your reader'}
               onSend={!there && (!job || job.state === 'error') && (() => send(b.name))}
               ready={ready}
-              onRemove={() => removeDownload(b.name).then(reload)}
+              onRemove={() => removeDownload(b.name).then(() => { onRemoved(b.name); reload() })}
             />
           )
         })}
@@ -403,16 +407,16 @@ function Shelf({ prefs, ready, session, onReader, onSent }) {
 // Every book on the reader. files: null while it is searched. onPhone: file -> the same book here.
 function ReaderBooks({ session, base, files, error, onPhone, onCopied, onRemoved }) {
   const [removing, setRemoving] = useState(null)
-  const [jobs, setJobs] = useState({}) // path -> { state, error, progress } or { copied: the download }
+  const [jobs, setJobs] = useState({}) // path -> { state, error, progress }
   const copy = (path, file, known) => {
     const set = (job) => setJobs((all) => ({ ...all, [path]: job }))
     const progress = (event) => set({ state: 'sending', progress: event })
     progress({ stage: 'downloading', done: 0, total: file.size })
     // The reader does one thing at a time.
     return bookSyncQueue = bookSyncQueue.catch(() => {}).then(() => copyToPhone(base, path, known, progress)).then((copied) => {
-      set({ copied })
+      set()
       notify({ title: 'Copied to your phone', detail: file.name })
-      onCopied()
+      onCopied(file, copied)
       return copied
     }, (e) => {
       set({ state: 'error', error: String(e) })
@@ -426,13 +430,13 @@ function ReaderBooks({ session, base, files, error, onPhone, onCopied, onRemoved
   return (
     <section className="mt-10">
       <h2 className="font-display text-xl text-stone-900">On Your E-Reader</h2>
-      {error ? <p className="mt-2 text-sm text-red-600">Couldn&apos;t load the books on your reader.</p>
+      {error ? <p role="alert" className="mt-2 text-sm text-red-600">Couldn&apos;t load the books on your reader.</p>
         : !rows ? <Loader2 role="status" aria-label="Loading the books on your reader" className="mx-auto my-6 size-5 animate-spin text-stone-400" />
           : !rows.length ? <EmptyState compact icon={BookOpen} title="No books on your reader yet" />
             : (
               <Card className="mt-3 divide-y divide-stone-100">
                 {rows.map(({ file, known, path }) => {
-                  const here = onPhone?.get(file) ?? jobs[path]?.copied
+                  const here = onPhone.get(file)
                   return <FileRow
                     key={path}
                     session={session}
@@ -657,14 +661,22 @@ export default function Send({ view = 'send', tab = '', session = null }) {
   const [sending, setSending] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [syncState, setSyncState] = useState(null)
-  const [onReader, setOnReader] = useState(null) // { base, all, files, downloads, onPhone } or { base, error } once searched
-  const [queuedThere, setQueuedThere] = useState(null) // name of a waiting file -> the same book on the reader
+  const [onReader, setOnReader] = useState(null) // { base, files, downloads, onPhone } or { base, error } once searched
+  const [queuedThere, setQueuedThere] = useState(null) // id of a waiting file -> the same book on the reader
   const [sends, setSends] = useState(0) // each change searches the reader again
   const bookSent = () => setSends((n) => n + 1)
   const removedFromReader = (file) => {
-    setOnReader((last) => last?.files ? { ...last, files: last.files.filter((f) => f !== file) } : last)
+    setOnReader((last) => last?.files ? {
+      ...last, files: last.files.filter((f) => f !== file), downloads: new Map([...last.downloads].filter(([, f]) => f !== file)),
+    } : last)
     bookSent() // a download that was this book can be sent again
   }
+  const changeOnPhone = (change) => setOnReader((last) => last?.files ? { ...last, onPhone: new Map(change([...last.onPhone])) } : last)
+  const copiedToPhone = (file, copy) => {
+    changeOnPhone((all) => [...all, [file, copy]])
+    bookSent()
+  }
+  const removedFromPhone = (name) => changeOnPhone((all) => all.filter(([, book]) => book.name !== name))
   const input = useRef(null)
   const queueRevision = useRef(0)
   const setPrefs = (p) => {
@@ -731,12 +743,12 @@ export default function Send({ view = 'send', tab = '', session = null }) {
     if (!isApp || !showsBooks || device.state !== 'ok') return
     let live = true
     bookSyncQueue = bookSyncQueue.catch(() => {}).then(async () => {
-      const files = await filesOnReader(device.base, (base, path) => listFiles(base, path, true), () => live)
+      const files = readableFiles(await filesOnReader(device.base, (base, path) => listFiles(base, path, true), () => live))
       if (!live) return
       const books = await listDownloads().catch(() => [])
       const downloads = await booksOnReader({ files, status: device.status, prefs, books, destinationName: plannedDownloadName })
       const onPhone = new Map(books.map((book) => [downloads.get(book.name), book]))
-      if (live) setOnReader({ base: device.base, all: files, files: readableFiles(files), downloads, onPhone })
+      if (live) setOnReader({ base: device.base, files, downloads, onPhone })
     }).catch(() => { // Send stays; the reader refuses a file it already has
       if (live) setOnReader((last) => last?.files && last.base === device.base ? last : { base: device.base, error: true })
     })
@@ -745,16 +757,16 @@ export default function Send({ view = 'send', tab = '', session = null }) {
 
   // Waiting files come and go without a new search of the reader.
   const found = onReader?.base === device.base ? onReader : null
-  const queued = JSON.stringify(files.map(({ file }) => ({ name: file.name, size: file.size })))
+  const queued = JSON.stringify(files.map(({ file: { id, name, size } }) => ({ id, name, size })))
   useEffect(() => {
-    if (!found?.all) { setQueuedThere(null); return }
+    if (!found?.files) { setQueuedThere(null); return }
     let live = true
-    booksOnReader({ files: found.all, status: device.status, prefs, books: JSON.parse(queued), destinationName: async () => null })
-      .then((names) => live && setQueuedThere(names))
+    booksOnReader({ files: found.files, status: device.status, prefs, books: JSON.parse(queued), destinationName: async () => null })
+      .then((there) => live && setQueuedThere(there))
     return () => { live = false }
-  }, [found?.all, queued])
-  const isThere = (item) => item.state === 'queued' && !!queuedThere?.has(item.file.name)
-  const onPhone = new Map([...files.filter(isThere).map(({ file }) => [queuedThere.get(file.name), file]), ...(found?.onPhone ?? [])])
+  }, [found?.files, queued])
+  const isThere = (item) => item.state === 'queued' && !!queuedThere?.has(item.file.id)
+  const onPhone = new Map([...files.filter(isThere).map(({ file }) => [queuedThere.get(file.id), file]), ...(found?.onPhone ?? [])])
 
   useEffect(() => {
     if (!isApp) return
@@ -988,8 +1000,8 @@ export default function Send({ view = 'send', tab = '', session = null }) {
                     </button>
                   )}
 
-                  <Shelf session={session} prefs={prefs} onReader={found?.downloads} onSent={bookSent} ready={device.state === 'ok'} />
-                  {device.state === 'ok' && <ReaderBooks session={session} base={device.base} files={found?.files} error={found?.error} onPhone={onPhone} onCopied={bookSent} onRemoved={removedFromReader} />}
+                  <Shelf session={session} prefs={prefs} onReader={found?.downloads} onSent={bookSent} onRemoved={removedFromPhone} ready={device.state === 'ok'} />
+                  {device.state === 'ok' && <ReaderBooks session={session} base={device.base} files={found?.files} error={found?.error} onPhone={onPhone} onCopied={copiedToPhone} onRemoved={removedFromReader} />}
                 </div>
               )}
             </div>

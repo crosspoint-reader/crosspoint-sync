@@ -520,7 +520,7 @@ it('says when the reader has no books, and when they cannot be loaded', async ()
   view.unmount()
   listFiles.mockRejectedValue(new Error('unavailable'))
   render(<Send />)
-  expect(await screen.findByText("Couldn't load the books on your reader.")).toBeTruthy()
+  expect((await screen.findByRole('alert')).textContent).toBe("Couldn't load the books on your reader.")
 })
 
 it('removes a book from the reader after a confirmation, and offers to send the download again', async () => {
@@ -543,6 +543,57 @@ it('removes a book from the reader after a confirmation, and offers to send the 
   expect(await screen.findByText('No books on your reader yet')).toBeTruthy()
   expect(deleteFiles).toHaveBeenLastCalledWith('http://192.0.2.1', ['/Books/Dubliners.epub'])
   await waitFor(() => expect(screen.getAllByRole('button', { name: 'Send' })).toHaveLength(2))
+})
+
+it('offers to send a book again that was sent and then removed from the reader, also when the reader is not checked again', async () => {
+  twoDownloads()
+  let onCard = []
+  listFiles.mockImplementation(async () => onCard)
+  sendBook.mockImplementation(async name => { onCard = [{ name, size: 3000 }]; return { name } })
+  render(<Send />)
+  await screen.findByText('No books on your reader yet')
+  fireEvent.click(screen.getAllByRole('button', { name: 'Send' })[0])
+  await screen.findByText('On your phone')
+  expect(screen.getAllByRole('button', { name: 'Send' })).toHaveLength(1)
+  listFiles.mockRejectedValue(new Error('unavailable'))
+  fireEvent.click(screen.getAllByRole('button', { name: 'More for Dubliners' })[1])
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }))
+  await waitFor(() => expect(screen.getAllByRole('button', { name: 'Send' })).toHaveLength(2))
+})
+
+it('does not take a deleted book in a hidden folder of the reader for the download', async () => {
+  twoDownloads()
+  listFiles.mockImplementation(async (_, path) => path === '/' ? [{ name: '.Trashes', isDirectory: true }] : [{ name: 'Dubliners.epub', size: 3000 }])
+  render(<Send />)
+  await screen.findByText('No books on your reader yet')
+  expect(screen.getAllByRole('button', { name: 'Send' })).toHaveLength(2)
+})
+
+it('offers to copy a book again once its copy on the phone is removed', async () => {
+  loadDevicePrefs.mockReturnValue({ host: 'reader.local', folder: '/', syncBooks: false })
+  plannedDownloadName.mockImplementation(async name => name)
+  downloads.mockResolvedValue([])
+  epubCover.mockResolvedValue('blob:emma')
+  removeDownload.mockImplementation(async () => { downloads.mockResolvedValue([]) })
+  copyToPhone.mockImplementation(async () => {
+    const copy = { name: 'Emma.epub', size: 4096, meta: { title: '' } }
+    downloads.mockResolvedValue([copy])
+    window.dispatchEvent(new Event('crosspoint-downloads-changed'))
+    return copy
+  })
+  listFiles.mockResolvedValue([{ name: 'Emma.epub', size: 4096 }])
+  const { container } = render(<Send />)
+  fireEvent.click(await screen.findByRole('button', { name: 'More for Emma' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Copy to phone' }))
+  await screen.findByText('On your phone')
+  await waitFor(() => expect(container.querySelectorAll('img[src="blob:emma"]')).toHaveLength(2))
+  fireEvent.click(screen.getAllByRole('button', { name: 'More for Emma' })[0])
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }))
+  await waitFor(() => expect(screen.queryByText('On your phone')).toBeNull())
+  await waitFor(() => expect(container.querySelector('img[src="blob:emma"]')).toBeNull())
+  fireEvent.click(screen.getByRole('button', { name: 'More for Emma' }))
+  expect(screen.getByRole('menuitem', { name: 'Copy to phone' })).toBeTruthy()
 })
 
 it('copies a book from the reader to the phone, and says so when that fails', async () => {
