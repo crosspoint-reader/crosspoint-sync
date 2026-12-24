@@ -145,7 +145,7 @@ it('keeps the opened catalog when the account list gives it another id', async (
   pullCatalogs.mockResolvedValueOnce(catalogs.map((c, i) => ({ ...c, id: String(42 + i) })))
   render(<Browse parts={['browse', 'a']} session={{ server: 's', username: 'u' }} />)
   await act(async () => {})
-  expect(screen.queryByRole('heading', { name: 'Remote Catalogs' })).toBeNull()
+  expect(screen.queryByRole('heading', { name: 'Online Catalogs' })).toBeNull()
   expect(screen.getByRole('heading', { level: 1, name: 'First catalog' })).toBeTruthy()
 })
 

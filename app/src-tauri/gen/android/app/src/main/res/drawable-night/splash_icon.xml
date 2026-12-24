@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ splash: the dark icon's mark (app/src/splash-mark-dark.svg), as large as the
+     system's 192dp circle in a 288dp icon allows. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="288dp" android:height="288dp"
+    android:viewportWidth="1024" android:viewportHeight="1024">
+    <group android:scaleX="1.4" android:scaleY="1.4" android:translateX="153.6" android:translateY="155">
+        <path android:strokeWidth="3.6" android:strokeLineJoin="round" android:pathData="M98 104.97A26 26 0 0 1 137.4 82.69L256 154L374.6 82.69A26 26 0 0 1 414 104.97L414 405.03A26 26 0 0 1 374.6 427.31L256 356L137.4 427.31A26 26 0 0 1 98 405.03Z">
+            <aapt:attr name="android:fillColor"><gradient android:startX="0" android:startY="79" android:endX="0" android:endY="431"><item android:offset="0" android:color="#33CFEEDD"/><item android:offset="1" android:color="#0ACFEEDD"/></gradient></aapt:attr>
+            <aapt:attr name="android:strokeColor"><gradient android:startX="0" android:startY="79" android:endX="0" android:endY="431"><item android:offset="0" android:color="#F2E9FFF3"/><item android:offset="0.6" android:color="#59E9FFF3"/><item android:offset="1" android:color="#2EE9FFF3"/></gradient></aapt:attr>
+        </path>
+        <path android:fillColor="#79D6A1" android:pathData="M123 104L242 175L242 319L123 248ZM281 342.5L388 278L388 408Z"/>
+        <path android:strokeWidth="3" android:strokeLineJoin="round" android:pathData="M123 104L242 175L242 319L123 248ZM281 342.5L388 278L388 408Z">
+            <aapt:attr name="android:fillColor"><gradient android:startX="0" android:startY="104" android:endX="0" android:endY="408"><item android:offset="0" android:color="#F2C4F7D9"/><item android:offset="0.5" android:color="#D97CCF9F"/><item android:offset="1" android:color="#B34F9F73"/></gradient></aapt:attr>
+            <aapt:attr name="android:strokeColor"><gradient android:startX="0" android:startY="104" android:endX="0" android:endY="408"><item android:offset="0" android:color="#FFE9FFF3"/><item android:offset="0.6" android:color="#99E9FFF3"/><item android:offset="1" android:color="#80E9FFF3"/></gradient></aapt:attr>
+        </path>
+    </group>
+</vector>

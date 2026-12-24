@@ -1,0 +1,9 @@
+{
+  "images" : [
+    {"filename": "iphone-light.png", "idiom": "iphone", "scale": "1x"},
+    {"filename": "iphone-dark.png", "idiom": "iphone", "scale": "1x", "appearances": [{"appearance": "luminosity", "value": "dark"}]},
+    {"filename": "ipad-light.png", "idiom": "ipad", "scale": "1x"},
+    {"filename": "ipad-dark.png", "idiom": "ipad", "scale": "1x", "appearances": [{"appearance": "luminosity", "value": "dark"}]}
+  ],
+  "info" : { "author" : "xcode", "version" : 1 }
+}

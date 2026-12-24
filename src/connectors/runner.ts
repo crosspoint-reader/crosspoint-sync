@@ -197,12 +197,13 @@ export async function processRow(db: DB, row: QueueRow, http: HttpTransport): Pr
     setFirstPullPending(db, row.user_id, row.connector_id, row.document, true);
   }
   // A new match may point at a book already read elsewhere: pull its place first, like Sync now.
-  if (match && !wasMatched && pushesPosition && canPull) {
+  // Audiobookshelf's furthest place wins, so look there before every push: a lower one would move it back.
+  if (match && (!wasMatched || row.connector_id === 'audiobookshelf') && pushesPosition && canPull) {
     const pullMatch = getMatch(db, row.user_id, row.connector_id, row.document);
-    setFirstPullPending(db, row.user_id, row.connector_id, row.document, true);
+    if (!wasMatched) setFirstPullPending(db, row.user_id, row.connector_id, row.document, true);
     try {
       const applied = await pollConnector(db, row.user_id, row.connector_id, http,
-        { document: row.document, throwOnError: true, firstContact: true, positionOnly: true });
+        { document: row.document, throwOnError: true, firstContact: !wasMatched, positionOnly: true });
       // A discarded pull can't settle the match, even if a manual pick kept the same id.
       const fresh = getAccount(db, row.user_id, row.connector_id);
       const after = getMatch(db, row.user_id, row.connector_id, row.document);
@@ -215,7 +216,7 @@ export async function processRow(db: DB, row: QueueRow, http: HttpTransport): Pr
         return;
       }
     } catch (err) {
-      setFirstPullPending(db, row.user_id, row.connector_id, row.document, true);
+      if (!wasMatched) setFirstPullPending(db, row.user_id, row.connector_id, row.document, true);
       failOperation(db, row, account, err, 'pull before first push failed');
       return;
     }

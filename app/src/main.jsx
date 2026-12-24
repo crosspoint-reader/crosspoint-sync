@@ -1,7 +1,10 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { invoke } from '@tauri-apps/api/core'
 import App from './App.jsx'
-import { initializeNavigation } from './tabbar.js'
+import Splash from './Splash.jsx'
+import { isApp } from './api.js'
+import { initializeNavigation, tabBarMounted } from './tabbar.js'
 // Fonts ship with the app (Android's WebView couldn't load them from Google Fonts).
 import '@fontsource-variable/inter'
 import '@fontsource/lora/400.css'
@@ -28,9 +31,14 @@ initializeNavigation().then(() => {
   createRoot(document.getElementById('root')).render(
     <StrictMode>
       <App />
+      <Splash />
     </StrictMode>
   )
 
-  // Android keeps the system splash up until the app has painted its first frame.
-  requestAnimationFrame(() => requestAnimationFrame(() => window.CrossPointTheme?.ready?.()))
+  // Android and iOS keep the system splash up until the app has painted its first frame.
+  requestAnimationFrame(() => requestAnimationFrame(async () => {
+    window.CrossPointTheme?.ready?.()
+    await tabBarMounted
+    if (isApp) invoke('launch_ready').catch(() => {})
+  }))
 })

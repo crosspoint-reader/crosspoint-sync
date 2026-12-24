@@ -93,6 +93,7 @@ targets:
             public.filename-extension: cpfont
             public.mime-type: application/vnd.crosspoint.cpfont
         LSRequiresIPhoneOS: true
+        CFBundleDisplayName: CrossPoint
         UILaunchStoryboardName: LaunchScreen
         UIRequiredDeviceCapabilities: [arm64, metal]
         UISupportedInterfaceOrientations:
@@ -105,7 +106,7 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         CFBundleShortVersionString: 0.1.2
-        CFBundleVersion: "67"
+        CFBundleVersion: "74"
         CFBundleURLTypes:
           - CFBundleURLName: Reading widgets
             CFBundleURLSchemes: [crosspointsync]
@@ -181,9 +182,9 @@ targets:
     info:
       path: CrossPointWidget/Info.plist
       properties:
-        CFBundleDisplayName: CrossPoint Sync
+        CFBundleDisplayName: CrossPoint
         CFBundleShortVersionString: 0.1.2
-        CFBundleVersion: "67"
+        CFBundleVersion: "74"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
         # The widget fetches from the sync server itself; a self-hosted one on the LAN may be plain http.
@@ -217,9 +218,9 @@ targets:
     info:
       path: CrossPointShare/Info.plist
       properties:
-        CFBundleDisplayName: CrossPoint Sync
+        CFBundleDisplayName: CrossPoint
         CFBundleShortVersionString: 0.1.2
-        CFBundleVersion: "67"
+        CFBundleVersion: "74"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).ShareViewController"

@@ -19,10 +19,11 @@ import { isApp } from './api.js'
 export let nativeTabBar = false
 let ready = false
 export async function initializeNavigation() {
-  if (isApp && /iPhone/.test(navigator.userAgent)) {
-    nativeTabBar = await invoke('supports_native_chrome').catch(() => false)
-  }
+  // An iPad's user agent says Mac. It gets the native sheets, not the tab bar.
+  const native = isApp && !/Android/.test(navigator.userAgent) && await invoke('supports_native_chrome').catch(() => false)
+  nativeTabBar = native && /iPhone/.test(navigator.userAgent)
   document.documentElement.classList.toggle('native-chrome', nativeTabBar)
+  document.documentElement.classList.toggle('native-sheets', native)
 }
 
 let sheets = 0
@@ -105,12 +106,15 @@ export const useNativeBack = (to) =>
     typeof to === 'function' ? to() : (location.hash = to)
   )
 
+// The iOS launch screen waits for this, or the bar would flash over the splash.
+export let tabBarMounted
+
 // items: [{ id, title, sfSymbol }]; ids are hashes. Returns the unmount cleanup.
 export function mountTabBar(items, selectedId) {
   let live = true
   let listener
   let layoutListener
-  onTabBarLayoutChanged((insets) => {
+  tabBarMounted = onTabBarLayoutChanged((insets) => {
     if (!live) return
     for (const edge of ['top', 'right', 'bottom', 'left']) {
       document.documentElement.style.setProperty(`--native-inset-${edge}`, `${insets[edge]}px`)
@@ -120,7 +124,10 @@ export function mountTabBar(items, selectedId) {
   }).then(async (subscription) => {
     if (!live) { subscription.unregister(); return }
     layoutListener = subscription
-    await configureTabBar({ items, selectedId, tint: '#4a7a62', layout: 'adaptive' })
+    await Promise.all([
+      configureTabBar({ items, selectedId, tint: '#4a7a62', layout: 'adaptive' }),
+      sheets > 0 && hideTabBar().catch(() => {}),
+    ])
     if (!live) return
     ready = true
     document.documentElement.classList.add('native-adaptive')
@@ -144,13 +151,14 @@ export const selectNativeTab = (id) => selectTab(id).catch(() => {})
 
 // Call in any full-screen sheet: the native bar and buttons step aside, and
 // pull-to-refresh pauses.
-export function useSheet() {
+export function useSheet(open = true) {
   useEffect(() => {
+    if (!open) return
     sheets++
     sync()
     return () => {
       sheets--
       sync()
     }
-  }, [])
+  }, [open])
 }

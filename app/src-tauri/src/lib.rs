@@ -29,6 +29,8 @@ pub fn run() {
       #[cfg(target_os = "ios")]
       native_scroll(_app)?;
       #[cfg(target_os = "ios")]
+      show_splash(_app)?;
+      #[cfg(target_os = "ios")]
       refresh::install(_app)?;
       Ok(())
     })
@@ -59,10 +61,13 @@ pub fn run() {
       widget::update_widget,
       widget::update_shortcuts,
       set_appearance,
+      launch_ready,
       supports_native_chrome,
       reader_display,
       reader_is_duo,
       set_page_scroll,
+      present_sheet,
+      dismiss_sheet,
       refresh::end_refresh,
     ])
     .build(tauri::generate_context!())
@@ -107,6 +112,27 @@ fn native_scroll(app: &tauri::App) -> tauri::Result<()> {
   })
 }
 
+// gen/apple/Sources/crosspoint-sync-app/Splash.swift
+#[cfg(target_os = "ios")]
+extern "C" {
+  fn crosspoint_show_splash(webview: *const std::ffi::c_void);
+  fn crosspoint_hide_splash();
+}
+
+#[cfg(target_os = "ios")]
+fn show_splash(app: &tauri::App) -> tauri::Result<()> {
+  use tauri::Manager;
+  let Some(window) = app.get_webview_window("main") else { return Ok(()) };
+  window.with_webview(|webview| unsafe { crosspoint_show_splash(webview.inner() as _) })
+}
+
+// The page has painted its first frame.
+#[tauri::command]
+fn launch_ready() {
+  #[cfg(target_os = "ios")]
+  unsafe { crosspoint_hide_splash() }
+}
+
 // iOS: the page stops bouncing (so it can't pull to refresh) while a sheet is open;
 // CSS overflow:hidden already stops it scrolling. Not setScrollEnabled: that also
 // freezes the sheet's own scroller, cutting off sheets taller than the screen.
@@ -124,6 +150,35 @@ fn set_page_scroll(window: tauri::WebviewWindow, enabled: bool) -> Result<(), St
     .map_err(|e| e.to_string())?;
   #[cfg(not(target_os = "ios"))]
   let _ = (window, enabled);
+  Ok(())
+}
+
+// gen/apple/Sources/crosspoint-sync-app/NativeSheet.swift. Called only where supports_native_chrome.
+#[tauri::command]
+fn present_sheet(window: tauri::WebviewWindow, sheet: String) -> Result<(), String> {
+  #[cfg(target_os = "ios")]
+  {
+    extern "C" { fn crosspoint_present_sheet(webview: *const std::ffi::c_void, json: *const std::ffi::c_char); }
+    let json = std::ffi::CString::new(sheet).map_err(|e| e.to_string())?;
+    window
+      .with_webview(move |webview| unsafe { crosspoint_present_sheet(webview.inner() as _, json.as_ptr()) })
+      .map_err(|e| e.to_string())?;
+  }
+  #[cfg(not(target_os = "ios"))]
+  let _ = (window, sheet);
+  Ok(())
+}
+
+#[tauri::command]
+fn dismiss_sheet(window: tauri::WebviewWindow, id: String) -> Result<(), String> {
+  #[cfg(target_os = "ios")]
+  {
+    extern "C" { fn crosspoint_dismiss_sheet(id: *const std::ffi::c_char); }
+    let id = std::ffi::CString::new(id).map_err(|e| e.to_string())?;
+    window.with_webview(move |_| unsafe { crosspoint_dismiss_sheet(id.as_ptr()) }).map_err(|e| e.to_string())?;
+  }
+  #[cfg(not(target_os = "ios"))]
+  let _ = (window, id);
   Ok(())
 }
 

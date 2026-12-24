@@ -2,8 +2,10 @@ import SparkMD5 from 'spark-md5'
 import { api, readerKey, loadSession, cacheSavedPosition } from '../api.js'
 
 const normalize = value => value?.trim().normalize().toLowerCase() || ''
+// The document a file gets in your account once you read it.
+export const fileDocument = name => SparkMD5.hash(name)
 export function matchBook(books, { name, title, author }) {
-  const id = SparkMD5.hash(name)
+  const id = fileDocument(name)
   const exact = books.filter(b => b.filename === name || b.document === id)
   if (exact.length) return exact.length === 1 ? exact[0] : null
   // A book without an author matches only a file without one.
@@ -15,7 +17,7 @@ export function matchBook(books, { name, title, author }) {
 export function readerState(session, filename, book, library, documentId) {
   const { title, authors, language } = book
   const match = documentId ? library.find(b => b.document === documentId) : matchBook(library, { name: filename, title, author: authors })
-  const document = documentId || match?.document || SparkMD5.hash(filename)
+  const document = documentId || match?.document || fileDocument(filename)
   const key = readerKey(session, document)
   const metadata = match || documentId ? undefined : { filename, title, authors, language }
   const fallback = match && !match.history_only && Number.isFinite(match.percentage) ? {

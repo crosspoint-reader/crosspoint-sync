@@ -1,6 +1,0 @@
-<!-- Launch screen mark: the icon's glyph alone, cropped to its bounds, no background.
-     Regenerate the iOS splash: for s in 1 2 3; do rsvg-convert -w $((144*s)) splash-mark.svg > ../gen/apple/Assets.xcassets/SplashLogo.imageset/splash@${s}x.png; done -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="98 79 316 352" width="316" height="352">
-  <path fill="#fff" d="M123 104L242 175L242 319L123 248ZM281 342.5L388 278L388 408Z"/>
-  <path fill="#000" fill-rule="evenodd" d="M98 104.97A26 26 0 0 1 137.4 82.69L256 154L374.6 82.69A26 26 0 0 1 414 104.97L414 405.03A26 26 0 0 1 374.6 427.31L256 356L137.4 427.31A26 26 0 0 1 98 405.03ZM123 104L242 175L242 319L123 248ZM281 342.5L388 278L388 408Z"/>
-</svg>

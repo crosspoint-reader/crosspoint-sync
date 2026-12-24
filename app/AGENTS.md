@@ -19,8 +19,13 @@
   keep the HTML button with `native-hide`. Every action must work in both.
   Without a `TabBar` (like `Login`), use only the HTML button, no `native-hide`.
 - Don't imitate glass in CSS, and don't copy iOS looks to Android.
-- Dialogs use `Sheet`, or call `useSheet`: it hides the native bar and turns off
-  pull to refresh.
+- iPhone and iPad with iOS 26+: sheets are native too. Android, older iOS and the
+  web show the HTML `Sheet`.
+- `ActionSheet` does both. If its text holds a control, also pass `rows`.
+- For any other sheet, call `useNativeSheet` (`src/nativeSheet.js`) and render
+  `Sheet` only when it returns false. `NativeSheet.swift` lists the row types.
+- An HTML dialog without `Sheet` calls `useSheet`: it hides the native bar and
+  turns off pull to refresh. Native sheets don't need it: iOS blocks the page.
 - Android bridges (share, files, widget, theme, refresh) are in `MainActivity.kt`.
   Check that a bridge exists before calling it.
 - Check iOS 26 and Android, or say which one you didn't test.

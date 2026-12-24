@@ -1,11 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { BookOpen, ChevronLeft, ChevronRight, Merge, Plus, Search, Smartphone, Star } from 'lucide-react'
-import { OpenEpub, ReadBook, ReaderSheet, catalogSearchHref, epubFiles, epubTitle, libraryBook, libraryMatchKey, localEpubs } from './ReadBook.jsx'
+import { OpenEpub, ReadBook, ReaderSheet, catalogSearchHref, fileBook, libraryBook, libraryMatchKey, localEpubs, usePhoneFiles } from './ReadBook.jsx'
 import { isApp } from './api.js'
-import { epubCover, loadCatalogs } from './catalogs.js'
+import { loadCatalogs } from './catalogs.js'
 import { useShowCrossPaper } from './CrossPaper.jsx'
-import { StarRating, firstDuplicate, norm } from './Book.jsx'
-import { BackBar, Card, SHELVES, STATUS, Sheet, Cover, EmptyAction, EmptyState, ProgressBar, SearchField, SearchToggle, ago, arrowButton, pct } from './ui.jsx'
+import { RATING_WORDS, StarRating, firstDuplicate, norm, useRating } from './Book.jsx'
+import { nativeSheets, useNativeSheet } from './nativeSheet.js'
+import { BackBar, Card, FadeIn, SHELVES, STATUS, Sheet, Cover, EmptyAction, EmptyState, ProgressBar, SearchField, SearchToggle, ago, arrowButton, pct } from './ui.jsx'
 
 const h1 = 'pr-24 font-display text-[2.125rem]/11 font-semibold text-title'
 const h2 = 'font-display text-xl font-semibold text-stone-900'
@@ -41,29 +42,6 @@ function ReadingCard({ session, book, epub, onRead }) {
       )}
     </div>
   )
-}
-
-const seen = new Set() // Covers shown before; they do not fade in again.
-// Shows the covers of books together once they are loaded. Until then a light glides over what lies behind them.
-function FadeIn({ books, className, children }) {
-  const key = books.map((b) => b.cover_url || b.document).join('\n')
-  const ref = useRef(null)
-  const [, redraw] = useState(null)
-  useEffect(() => {
-    if (!key || seen.has(key)) return
-    let live = true
-    const loading = [...ref.current.querySelectorAll('img')].filter((img) => !img.complete)
-    Promise.all(loading.map((img) => new Promise((done) => { img.addEventListener('load', done); img.addEventListener('error', done) }))).then(() => {
-      if (!live) return
-      seen.add(key)
-      redraw(key)
-    })
-    return () => { live = false }
-  }, [key])
-  return <>
-    {!seen.has(key) && <span aria-hidden="true" className="shimmer absolute inset-0 overflow-hidden rounded-[inherit]" />}
-    <span ref={ref} className={`block transition-opacity duration-300 motion-reduce:transition-none ${seen.has(key) ? '' : 'opacity-0'} ${className}`}>{children}</span>
-  </>
 }
 
 const scrollTimelines = globalThis.CSS?.supports?.('animation-timeline: view()')
@@ -133,8 +111,8 @@ function ReadingCarousel({ session, books, findEpub, onRead }) {
     </button>
   )
   return (
-    <div className={`carousel -mx-4 grid grid-cols-1 md:-mx-8 lg:-mx-12 ${canRead ? '-mb-3 grid-rows-[calc(var(--cover)*1.5+2.25rem)_auto_3rem]' : 'grid-rows-[calc(var(--cover)*1.5+2.25rem)_auto]'}`}>
-      <ul ref={list} onScroll={place} onKeyDown={onKeyDown} onFocus={() => setInside(true)} onBlur={(e) => setInside(e.currentTarget.contains(e.relatedTarget))} className="isolate col-start-1 row-span-full row-start-1 flex snap-x snap-mandatory overflow-x-auto pt-4 [scrollbar-width:none] before:w-[calc(50%-var(--step)/2)] before:shrink-0 after:w-[calc(50%-var(--step)/2)] after:shrink-0">
+    <div className={`carousel -mx-4 grid grid-cols-1 md:-mx-8 lg:-mx-12 ${canRead ? '-mb-3 grid-rows-[calc(var(--cover)*1.5+2.75rem)_auto_3rem]' : 'grid-rows-[calc(var(--cover)*1.5+2.75rem)_auto]'}`}>
+      <ul ref={list} onScroll={place} onKeyDown={onKeyDown} onFocus={() => setInside(true)} onBlur={(e) => setInside(e.currentTarget.contains(e.relatedTarget))} className="isolate col-start-1 row-span-full row-start-1 flex snap-x snap-mandatory overflow-x-auto pt-6 [scrollbar-width:none] before:w-[calc(50%-var(--step)/2)] before:shrink-0 after:w-[calc(50%-var(--step)/2)] after:shrink-0">
         {order.map((b, i) => (
           <li key={b.document} className="carousel-item relative w-(--step) shrink-0 snap-center">
             {/* Tab enters the list at the middle cover, then goes through the others. */}
@@ -183,6 +161,22 @@ function MiniStars({ value }) {
   )
 }
 
+// The native rating row sends 1–5, or 0 when the current star is tapped again.
+export function NativeRatingSheet({ session, book, title, onChange, onClose }) {
+  const { value, whole, error, rate } = useRating(session, book, onChange)
+  useNativeSheet(useId(), {
+    title,
+    rows: [
+      { id: 'rating', kind: 'rating', label: 'How was it?', value: String(whole ?? 0), detail: whole ? `${value === whole ? '' : `${value} of 5 · `}${RATING_WORDS[whole - 1]}` : 'Tap to rate' },
+      error && { id: 'error', kind: 'text', label: `Couldn't save your rating: ${error}`, destructive: true },
+    ].filter(Boolean),
+  }, {
+    onField: (_, v) => { const n = Number(v); if (n ? n !== whole : whole) rate(n || whole) },
+    onDismiss: onClose,
+  })
+  return null
+}
+
 // Finished and abandoned books show your rating (or a "Rate" button) on the author line.
 // Rating happens in a sheet with the book page's full-size stars.
 function RowRating({ session, book, onChange }) {
@@ -190,6 +184,7 @@ function RowRating({ session, book, onChange }) {
   const [open, setOpen] = useState(false)
   useEffect(() => setRating(book.user_rating || null), [book.user_rating])
   const title = book.title || 'this book'
+  const rated = (next, here) => { setRating(next); if (next && here) setOpen(false); onChange?.() }
   return (
     <>
       <button
@@ -202,12 +197,14 @@ function RowRating({ session, book, onChange }) {
       >
         {rating ? <MiniStars value={rating} /> : <><Star className="size-3.5 text-stone-400" strokeWidth={1.75} />Rate</>}
       </button>
-      {open && (
+      {open && (nativeSheets() ? (
+        <NativeRatingSheet session={session} book={{ ...book, user_rating: rating }} title={title} onChange={rated} onClose={() => setOpen(false)} />
+      ) : (
         <Sheet title={title} onClose={() => setOpen(false)}>
           <p className="text-sm text-stone-500">How was it?</p>
-          <StarRating session={session} book={{ ...book, user_rating: rating }} onChange={(next, here) => { setRating(next); if (next && here) setOpen(false); onChange?.() }} />
+          <StarRating session={session} book={{ ...book, user_rating: rating }} onChange={rated} />
         </Sheet>
-      )}
+      ))}
     </>
   )
 }
@@ -215,8 +212,7 @@ function RowRating({ session, book, onChange }) {
 // The books of a shelf: cards on a phone, covers side by side on a wider screen.
 const shelfGrid = 'mt-4 grid grid-cols-1 gap-3 md:mt-8 md:grid-cols-4 md:gap-x-6 md:gap-y-8 lg:grid-cols-5 xl:grid-cols-6'
 
-// onOpen: for a file your account does not know. It has no page and no progress, so the row opens it.
-function Row({ session, book, onChange, onOpen }) {
+function Row({ session, book, onChange }) {
   const rate = book.status === 'finished' || book.status === 'dnf'
   const title = book.title || book.filename || 'Untitled book'
   const link = 'block truncate md:text-sm text-[0.95rem] font-semibold text-stone-900 outline-none after:absolute after:inset-0 focus-visible:underline'
@@ -225,14 +221,13 @@ function Row({ session, book, onChange, onOpen }) {
     <div className="group relative flex items-center gap-3 rounded-xl bg-surface p-3 active:bg-stone-100 md:flex-col md:items-stretch md:gap-2.5 md:rounded-none md:bg-transparent md:p-0 md:active:bg-transparent">
       <Cover session={session} book={book} small className="w-12 transition md:w-full md:group-hover:-translate-y-0.5 md:group-hover:shadow-md" />
       <div className="min-w-0 flex-1">
-        {onOpen
-          ? <button type="button" aria-label={`Read ${title}`} onClick={onOpen} className={`w-full text-left ${link}`}>{title}</button>
-          : <a href={`#/book/${book.document}`} className={link}>{title}</a>}
+        <a href={`#/book/${book.document}`} className={link}>{title}</a>
         <p className="truncate text-xs text-stone-500">{book.author}</p>
         {['reading', 'paused'].includes(book.status) && book.timestamp && <p className="text-xs text-stone-500">{ago(book.timestamp)}</p>}
-        {onOpen || book.status === 'finished' ? null : book.history_only ? <p className="mt-2 text-xs text-stone-500">Historical reading</p> : <div className="mt-2 flex items-center gap-2">
+        {/* A file you have not read yet has no progress. */}
+        {book.status === 'finished' || book.percentage === undefined ? null : book.history_only ? <p className="mt-2 text-xs text-stone-500">Historical reading</p> : <div className="mt-2 flex items-center gap-2">
           <ProgressBar value={book.percentage} className="flex-1" />
-          <span className="w-9 text-right font-mono text-[0.7rem] text-stone-500">{pct(book.percentage)}</span>
+          <span className="font-mono text-[0.7rem] text-stone-500">{pct(book.percentage)}</span>
         </div>}
       </div>
       {rate && <RowRating session={session} book={book} onChange={onChange} />}
@@ -263,32 +258,7 @@ function useRemembered(key, value) {
   return value ?? last
 }
 
-let lastFiles = null // Shown at once when the Library opens again.
-// The EPUBs on this phone with the covers inside them, once listed; none on the web.
-function usePhoneFiles() {
-  const [files, setFiles] = useState(lastFiles)
-  useEffect(() => {
-    if (!isApp) return
-    let live = true
-    const list = async () => {
-      const found = await epubFiles()
-      const covers = await Promise.all(found.map(epubCover))
-      if (!live) return
-      lastFiles = found.map((file, i) => ({ ...file, cover: covers[i] }))
-      setFiles(lastFiles)
-    }
-    list()
-    // A book opened from Files is kept while this page stays mounted.
-    const events = ['crosspoint-downloads-changed', 'crosspoint-imports-changed']
-    events.forEach((e) => window.addEventListener(e, list))
-    return () => { live = false; events.forEach((e) => window.removeEventListener(e, list)) }
-  }, [])
-  return files
-}
-
 const PHONE = { id: 'phone', label: 'On This Phone' }
-// What Cover and a list row need for a file: its library book, else what the file says about itself.
-const fileBook = (file, book) => ({ document: file.name, title: epubTitle(file), author: file.meta?.author, ...book, cover_url: book?.cover_url || file.cover || file.meta?.cover })
 
 // The latest stands in front, the two before it lean out behind it, past the edges.
 const places = ['z-1', '-translate-x-[56%] translate-y-[14%] scale-110 -rotate-6', 'translate-x-[56%] translate-y-[14%] scale-110 rotate-6']
@@ -350,17 +320,14 @@ function Shelves({ session, books, activity }) {
 }
 
 // The On This Phone page.
-function PhoneBooks({ session, books, onRead }) {
+function PhoneBooks({ session, books }) {
   const files = usePhoneFiles()
   return (
     <>
       {files?.length > 0 && (
         <div className={shelfGrid}>
-          {files.map((file) => {
-            const book = libraryBook(books, file)
-            // Without its status a book shows neither stars nor a date, only how far it is.
-            return <Row key={file.id ?? file.name} session={session} book={{ ...fileBook(file, book), status: undefined }} onOpen={book ? undefined : () => onRead(file)} />
-          })}
+          {/* Without its status a book shows neither stars nor a date, only how far it is. */}
+          {files.map((file) => <Row key={file.id ?? file.name} session={session} book={{ ...fileBook(file, libraryBook(books, file)), status: undefined }} />)}
         </div>
       )}
       {files?.length === 0 && <p className="mt-2 text-sm/6 text-stone-500">Books you download or open here show up in this list.</p>}
@@ -385,7 +352,7 @@ function MoreBooks() {
         </Card>
       </>}
 
-      <h2 className={`mt-8 ${h2}`}>Remote Catalogs</h2>
+      <h2 className={`mt-8 ${h2}`}>Online Catalogs</h2>
       <Card className="mt-3 divide-y divide-stone-100">
         {catalogs.map((c) => (
           <a key={c.id} href={`#/browse/${c.id}`} className="flex min-h-13 items-center gap-3 px-5 py-3 text-base text-stone-900 active:bg-stone-100">
@@ -454,11 +421,11 @@ export default function Library({ session, books, activity, tab, onChange }) {
           {rows || <EmptyState compact icon={Search} title="No books match">Try another title or author.</EmptyState>}
           {isApp && (
             <Card className="mt-5"><a href={catalogSearchHref(query.trim())} className="flex min-h-13 items-center gap-3 px-5 py-3 text-base text-stone-900 active:bg-stone-100">
-              <span className="min-w-0 flex-1 truncate">Search remote catalogs for “{query.trim()}”</span><ChevronRight className="size-4 text-stone-400" />
+              <span className="min-w-0 flex-1 truncate">Search online catalogs for “{query.trim()}”</span><ChevronRight className="size-4 text-stone-400" />
             </a></Card>
           )}
         </>
-      ) : tab === 'phone' ? <PhoneBooks session={session} books={books} onRead={setReading} /> : shelf ? (rows || <div className="mt-4"><LibraryEmpty tab={tab} hasBooks={books.length > 0} /></div>) : (
+      ) : tab === 'phone' ? <PhoneBooks session={session} books={books} /> : shelf ? (rows || <div className="mt-4"><LibraryEmpty tab={tab} hasBooks={books.length > 0} /></div>) : (
         <>
           {dupe && (
             <a href={`#/book/${dupe.document}`} className="mt-4 flex items-center gap-2 rounded-xl bg-brand-50 px-4 py-3 text-sm text-brand-800 active:bg-brand-100">

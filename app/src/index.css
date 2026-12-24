@@ -189,6 +189,8 @@ input, textarea, [contenteditable]:not([contenteditable="false"]) {
   -webkit-touch-callout: default;
 }
 img { -webkit-user-drag: none; }
+/* iOS lifts a held link, like a book's cover, and shows its address. */
+:root:not(.in-browser) a { -webkit-user-drag: none; }
 
 /* A sheet being typed in: hide the page behind it (see Sheet in ui.jsx). */
 .sheet-typing #root { visibility: hidden; }
@@ -244,7 +246,9 @@ body::before {
 @media (prefers-reduced-motion: reduce) { .shimmer::after { display: none; } }
 
 /* LogoLoader: the left page turns over the spine (x=256) and back; the right
-   mark dims while the page covers it. */
+   mark dims while the page covers it. Colors from the light and dark app icons. */
+.cp-loader { --loader-book: #00350f; --loader-rim: transparent; --loader-page: #d3fff7; --loader-glow: #4fc98a; }
+[data-theme='dark'] .cp-loader { --loader-book: #26332c; --loader-rim: #7d9488; --loader-page: #8fe3b3; --loader-glow: #79d6a1; }
 .cp-loader-page {
   transform-box: view-box;
   transform-origin: 256px 0;
@@ -275,7 +279,7 @@ body::before {
   .native-chrome .settings-header { padding-left: 12px; }
   /* The hidden back row lines up with the navigation bar that replaces it. */
   .native-adaptive .book-page,
-  .native-adaptive:not(.native-rail) :has(> .back-bar) { padding-top: 0; }
+  .native-adaptive:not(.native-rail) :has(> :is(.back-bar, .settings-header)) { padding-top: 0; }
   /* 24px from the button to the title's letters: about 10 of them are its line height. */
   .native-adaptive:not(.native-rail) .back-bar + h1 { margin-top: -10px; }
 }
@@ -363,3 +367,33 @@ body::before {
     to { transform: translateX(calc(var(--gap) * -1)) perspective(30rem) rotateY(50deg) scale(0.88); }
   }
 }
+
+/* Splash.jsx (Android): the app icon opened up, with its background from gen/apple/AppIcon.icon. The
+   system's splash can only be one colour, so the gradient fades in. iOS draws the same in Splash.swift. */
+.splash {
+  --top: #79a48d; --bottom: #628b75; --flat: #6d9681; --slots: 0.75;
+  background: linear-gradient(var(--top), var(--bottom));
+}
+.splash-dark { --top: #1f1f1f; --bottom: #0e0e0f; --flat: #171717; --slots: 0.5; }
+.splash::before { content: ""; position: absolute; inset: 0; background: var(--flat); opacity: 0; animation: splash-out 500ms; }
+/* Clear around the mark. */
+.splash-shelf { mask-image: radial-gradient(circle, transparent 7rem, black 15rem); animation: splash-in 450ms ease-out backwards; }
+.splash-shelf > div {
+  position: absolute; inset: calc(50% - 80vmax);
+  background: url("./splash-shelf.svg") center;
+  opacity: var(--slots);
+  transform: rotate(-16deg);
+  animation: splash-settle 900ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+/* The dark icon's lit windows (c-glow.svg). */
+.splash-dark .splash-mark::before {
+  --glow: rgb(121 214 161 / 0.55), rgb(121 214 161 / 0.3) 25%, rgb(121 214 161 / 0.12) 50%, rgb(121 214 161 / 0.03) 75%, transparent;
+  content: ""; position: absolute; inset: -60%;
+  background: radial-gradient(circle 91px at 37.6% 43.5%, var(--glow)), radial-gradient(circle 75px at 64.6% 61.5%, var(--glow));
+  animation: splash-in 450ms ease-out backwards;
+}
+.splash-leaving { opacity: 0; transition: opacity 240ms ease-out; }
+@keyframes splash-in { from { opacity: 0; } }
+@keyframes splash-out { from { opacity: 1; } }
+@keyframes splash-settle { from { transform: rotate(-18deg) translateY(24px) scale(1.035); } }
+@media (prefers-reduced-motion: reduce) { .splash-shelf > div { animation: none; } }

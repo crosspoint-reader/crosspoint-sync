@@ -10,4 +10,6 @@
     <color name="paper">#FFf6f6f8</color>
     <color name="paper_dark">#FF000000</color>
     <color name="icon_green">#FF6D9681</color>
+    <!-- The middle of the dark splash's gradient (index.css); the light one's is icon_green. -->
+    <color name="splash_dark">#FF171717</color>
 </resources>

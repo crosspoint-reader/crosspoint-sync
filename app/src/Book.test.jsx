@@ -244,12 +244,15 @@ it('reports a Readwise failure while syncing the other service', async () => {
   delete loads['matches book']
 })
 
-it('shows an error both Readwise services share only once', async () => {
-  loads['matches book'] = [readerMatch, booksMatch]
-  api.syncBook.mockRejectedValue(new Error('Unavailable'))
+it('shows a shared Readwise failure once and still reloads the matches', async () => {
+  loads['matches book'] = [{ ...readerMatch, matched: false, source: 'none' }, { ...booksMatch, matched: false, source: 'none' }]
+  const reload = loadActions.reloads['matches book'] = vi.fn()
+  api.syncBook.mockRejectedValue(new Error('Readwise did not answer'))
   render(<Book session={{}} book={book} books={[book]} onChange={vi.fn()} />)
   fireEvent.click(screen.getByRole('button', { name: 'Sync now' }))
-  expect((await screen.findByRole('alert')).textContent).toBe('Unavailable')
+  expect((await screen.findByRole('alert')).textContent).toBe('Readwise did not answer')
+  expect(reload).toHaveBeenCalledOnce()
+  delete loadActions.reloads['matches book']
   delete loads['matches book']
 })
 
@@ -328,6 +331,23 @@ it('saves the chosen status and refreshes the book', async () => {
   fireEvent.change(screen.getByLabelText('Reading status'), { target: { value: 'finished' } })
   await waitFor(() => expect(onChange).toHaveBeenCalledOnce())
   expect(api.setStatus).toHaveBeenCalledWith({}, 'book', 'finished')
+})
+
+it('says when a book has no synced position', () => {
+  render(<Book session={{}} book={{ ...book, history_only: true }} books={[book]} onChange={vi.fn()} />)
+  expect(screen.getByText('Historical reading · No synced position')).toBeTruthy()
+  expect(screen.queryByText('62%')).toBeNull()
+})
+
+it('moves the book to another status from the menu', async () => {
+  const onChange = vi.fn()
+  api.setStatus.mockResolvedValue({})
+  render(<Book session={{}} book={book} books={[book]} onChange={onChange} />)
+  fireEvent.click(screen.getByRole('button', { name: 'More' }))
+  expect(screen.getAllByRole('menuitem', { name: /^Move to/ }).map((item) => item.textContent.trim())).toEqual(['Move to Paused', 'Move to Finished', 'Move to Did Not Finish'])
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Move to Did Not Finish' }))
+  await waitFor(() => expect(onChange).toHaveBeenCalledOnce())
+  expect(api.setStatus).toHaveBeenCalledWith({}, 'book', 'dnf')
 })
 
 it('keeps the saved status and allows retry after a failed update', async () => {

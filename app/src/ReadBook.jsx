@@ -1,10 +1,11 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { BookOpen, FolderOpen, Plus, Search } from 'lucide-react'
 import { MenuList, filesOnly, notify } from './ui.jsx'
-import { downloads, keepBook } from './catalogs.js'
-import { listImports } from './importQueue.js'
+import { isApp } from './api.js'
+import { downloads, epubCover, keepBook, removeDownload } from './catalogs.js'
+import { listImports, removeImport } from './importQueue.js'
 import { useNativeButton } from './tabbar.js'
-import { matchBook } from './epub/position.js'
+import { fileDocument, matchBook } from './epub/position.js'
 
 const loadReader = () => import('./epub/Reader.jsx')
 const Reader = lazy(loadReader)
@@ -65,17 +66,105 @@ export function OpenEpub({ session }) {
   </>
 }
 
+const isSameFile = (a, b) => a.name === b.name && a.size === b.size
 // Every EPUB on this phone: downloaded or opened here, and those waiting to be sent.
 export async function epubFiles() {
   const kept = await downloads().catch(() => [])
   const queued = await listImports().catch(() => [])
   // A shared EPUB stays in Send's queue after its copy is kept for reading.
-  return [...kept, ...queued.filter(f => !kept.some(copy => copy.name === f.name && copy.size === f.size))].filter(isEpub)
+  return [...kept, ...queued.filter(f => !kept.some(copy => isSameFile(copy, f)))].filter(isEpub)
 }
 export const epubTitle = file => file.meta?.title || file.name.replace(/\.epub$/i, '')
 // The library book a file on this phone belongs to, if there is one.
 export const libraryBook = (books, file) =>
   file.meta?.document ? books.find(b => b.document === file.meta.document) : matchBook(books, { name: file.name, ...file.meta })
+
+// Covers picked by hand, by document. The library lists a book's cover only once it is read, so this keeps
+// the picked one for a file you have not read yet.
+const PICKED = 'crosspoint-picked-covers'
+const pickedCovers = () => { try { return JSON.parse(localStorage.getItem(PICKED)) ?? {} } catch { return {} } }
+// url: null goes back to the file's own cover.
+export function rememberCover(document, url) {
+  try { localStorage.setItem(PICKED, JSON.stringify({ ...pickedCovers(), [document]: url ?? undefined })) } catch { /* storage unavailable */ }
+}
+
+// What Cover, a list row and the book page need for a file: its library book, else what the file says about itself.
+// A book in the library (it has a status) has its cover there; for others the file's own comes before one the server found.
+export function fileBook(file, book) {
+  const document = fileDocument(file.name)
+  return {
+    document, author: file.meta?.author, ...book, title: book?.title || book?.filename || epubTitle(file),
+    cover_url: (book?.status && book.cover_url) || pickedCovers()[document] || file.cover || file.meta?.cover || book?.cover_url,
+  }
+}
+let lastFiles = null // Shown at once when the Library opens again.
+// The EPUBs on this phone with the covers inside them, once listed; none on the web.
+export function usePhoneFiles() {
+  const [files, setFiles] = useState(lastFiles)
+  useEffect(() => {
+    if (!isApp) return
+    let live = true
+    const list = async () => {
+      const found = await epubFiles()
+      const covers = await Promise.all(found.map(epubCover))
+      if (!live) return
+      lastFiles = found.map((file, i) => ({ ...file, cover: covers[i] }))
+      setFiles(lastFiles)
+    }
+    list()
+    // A book opened from Files is kept while this page stays mounted.
+    const events = ['crosspoint-downloads-changed', 'crosspoint-imports-changed']
+    events.forEach((e) => window.addEventListener(e, list))
+    return () => { live = false; events.forEach((e) => window.removeEventListener(e, list)) }
+  }, [])
+  return files
+}
+
+// The library, where a book on this phone has the cover inside its file until the server knows one.
+export function usePhoneCovers(books) {
+  const files = usePhoneFiles()
+  return useMemo(() => {
+    if (!books || !files) return books
+    const covers = new Map(files.map((f) => [libraryBook(books, f)?.document, f.cover || f.meta?.cover]))
+    return books.map((b) => (b.cover_url || !covers.get(b.document) ? b : { ...b, cover_url: covers.get(b.document) }))
+  }, [books, files])
+}
+// The EPUB on this phone that your account does not know yet, by its document: undefined while looking, null when there is none.
+export function useNewFile(document) {
+  const [file, setFile] = useState()
+  useEffect(() => {
+    setFile(undefined)
+    if (!document) return
+    let live = true
+    const find = async () => {
+      const found = (await epubFiles()).find(f => fileDocument(f.name) === document)
+      const cover = found && await epubCover(found)
+      if (live) setFile(found ? { ...found, cover } : null)
+    }
+    find()
+    return () => { live = false }
+  }, [document])
+  return file
+}
+
+export const isCopyOf = (book, books) => f => (libraryBook(books, f)?.document ?? fileDocument(f.name)) === book.document
+// Every copy of a book on this phone, also one that waits in Send beside its kept copy.
+// strict: fails when the files cannot be listed, instead of finding none.
+export async function bookFiles(book, books, strict = false) {
+  const list = files => strict ? files : files.catch(() => [])
+  const kept = (await list(downloads())).filter(isEpub).filter(isCopyOf(book, books))
+  const queued = (await list(listImports())).filter(f => isEpub(f) && (isCopyOf(book, books)(f) || kept.some(copy => isSameFile(copy, f))))
+  // Send's first: some are found only by their kept copy, also when removing is tried again.
+  return [...queued, ...kept]
+}
+export async function removeFiles(files) {
+  try {
+    for (const f of files) await (f.id ? removeImport(f.id) : removeDownload(f.name))
+  } finally {
+    // A file can be gone even when removing it reports an error.
+    window.dispatchEvent(new Event('crosspoint-downloads-changed'))
+  }
+}
 
 // Lists the EPUBs on this phone once; the result finds a book's copy, or null when there is none or more than one.
 export async function localEpubs() {

@@ -334,7 +334,9 @@ async function pullProgress(
     throw new ConnectorOperationError(`Audiobookshelf progress request failed (${status})`, status === 429 || status >= 500, status === 401 || status === 403);
   }
   const lu = typeof p?.lastUpdate === 'number' ? p.lastUpdate : 0;
-  if (!p || lu <= sinceMs) return null;
+  // An older record still counts when we haven't seen its place yet: the furthest place wins, not the newest.
+  const seen = ctx ? getMatchSnapshot<AbsSides>(ctx.db, ctx.userId, 'audiobookshelf', m.externalId) : null;
+  if (!p || (lu <= sinceMs && (!ctx || (seen && !movedSince(seen, p))))) return null;
   const hasAudio = typeof p.duration === 'number' && p.duration > 0;
   const finished = !!p.isFinished;
   const change = (percentage: number, extra: Partial<InboundChange> = {}): InboundChange => ({
@@ -352,19 +354,17 @@ async function pullProgress(
   const readerUnmoved = ebookPct === null || (ours !== null && Math.abs(ebookPct - ours.percentage) < 0.000001);
 
   if (!hasAudio) {
-    if (ebookPct === null) return change(typeof p.progress === 'number' ? p.progress : 0);
+    const sides: AbsSides = { listen: listenedFraction(p), ebook: ebookPct };
+    const remember = (ch: InboundChange) => { observed.set(ch, sides); return ch; };
+    if (ebookPct === null) return remember(change(sides.listen));
     if (readerUnmoved && !finished) return null;
     const spot = cfi ? await absReadingSpot(http, c, m, cfi, ctx, ours) : null;
     // Opening ABS's reader at our spot saves the start of its page: not a move.
     if (spot?.samePage && !finished) return null;
-    return change(ebookPct, spot ? { progress: spot.xpath } : {});
+    return remember(change(ebookPct, spot ? { progress: spot.xpath } : {}));
   }
 
-  // The listening side, exact to the second. currentTime is what players save;
-  // `progress` is derived from it and can lag behind.
-  const listened = typeof p.currentTime === 'number' && p.currentTime > 0
-    ? p.currentTime / p.duration
-    : typeof p.progress === 'number' ? p.progress : 0;
+  const listened = listenedFraction(p);
   if (!ctx) return change(listened, { precise: true });
   // "Not the right spot?" calibration: listening % -> reading %.
   const listenPct = audioToText(Math.max(0, Math.min(1, listened)), getMatchAnchor(ctx.db, ctx.userId, 'audiobookshelf', m.externalId));
@@ -376,7 +376,6 @@ async function pullProgress(
   // An item with both: each side moved if it changed since we last saw or set it,
   // since the side that didn't move keeps an older spot (we don't push back to ABS
   // what ABS sent us). Before we have seen both, compare against our position.
-  const seen = getMatchSnapshot<AbsSides>(ctx.db, ctx.userId, 'audiobookshelf', m.externalId);
   const listenMove = seen ? Math.abs(listened - seen.listen) : Math.abs(listenPct - ours.percentage);
   const readMove = !cfi || ebookPct === null ? 0
     : seen?.ebook != null ? Math.abs(ebookPct - seen.ebook)
@@ -400,6 +399,20 @@ const PRECISE_MOVE = 0.0001;
 
 /** Both sides of an ABS progress record: listening fraction and reader ebookProgress. */
 interface AbsSides { listen: number; ebook: number | null }
+
+/** The listening side, exact to the second. currentTime is what players save;
+ *  `progress` is derived from it and can lag behind. */
+function listenedFraction(p: any): number {
+  return p.duration > 0 && typeof p.currentTime === 'number' && p.currentTime > 0
+    ? p.currentTime / p.duration
+    : typeof p.progress === 'number' ? p.progress : 0;
+}
+
+/** Whether either side of an ABS record left the place we last saw or pushed. */
+function movedSince(seen: AbsSides, p: any): boolean {
+  return Math.abs(listenedFraction(p) - seen.listen) > PRECISE_MOVE ||
+    (typeof p.ebookProgress === 'number' && Math.abs(p.ebookProgress - (seen.ebook ?? 0)) > 0.000001);
+}
 
 /** The sides each pulled change was read from, saved once fan-in stores the change. */
 const observed = new WeakMap<InboundChange, AbsSides>();

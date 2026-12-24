@@ -5,7 +5,7 @@ import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link'
 import { widgetRoute } from './widgetLinks.js'
 import { newEpub, readImport, watchImports } from './importQueue.js'
 import { importRoute } from './importTypes.js'
-import { ReaderSheet } from './ReadBook.jsx'
+import { ReaderSheet, usePhoneCovers } from './ReadBook.jsx'
 import { keepBook } from './catalogs.js'
 import { listen } from '@tauri-apps/api/event'
 import { CloudOff, Eye, EyeOff, Loader2, Lock, Newspaper, Server, Settings as SettingsIcon, ShieldCheck, User } from 'lucide-react'
@@ -510,6 +510,7 @@ function Home({ session, onSession, onLogout, theme }) {
   const [route, id] = parts
   // Start from the saved copies so launch paints the library at once, then refresh.
   const [books, error, reloadBooks, booksLoading, , updateBooks] = useLoad(() => api.books(session), [session], undefined, () => cached.books(session))
+  const shownBooks = usePhoneCovers(books)
   const [summary, , reloadSummary] = useLoad(() => api.summary(session), [session], undefined, () => cached.summary(session))
   const [goals, , reloadGoals] = useLoad(() => api.readingGoals(session), [session], undefined, () => cached.readingGoals(session))
   useEffect(() => {
@@ -634,16 +635,17 @@ function Home({ session, onSession, onLogout, theme }) {
   else if (route === 'browse' && isApp) page = <Browse parts={parts} session={session} />
   else if (error) page = <ErrorNote error={error} />
   else if (!books) page = <PageSkeleton route={route} />
-  else if (route === 'clippings') page = <Clippings session={session} books={books} />
+  else if (route === 'clippings') page = <Clippings session={session} books={shownBooks} />
   else if (route === 'stats') page = (
-    <Stats session={session} tab={id} summary={summary} activity={activity} books={books} goals={goals}
+    <Stats session={session} tab={id} summary={summary} activity={activity} books={shownBooks} goals={goals}
       activityError={activityError} activityLoading={activityLoading} activityUpdatedAt={activityUpdatedAt} onRetryActivity={reloadActivity} />
   )
   else if (route === 'book') page = (
       <Book
         session={session}
-        book={books.find((b) => b.document === id)}
-        books={books}
+        id={id}
+        book={shownBooks.find((b) => b.document === id)}
+        books={shownBooks}
         back={backTo(from)}
         activity={activity?.books.find((b) => b.document === id)}
         onChange={() => {
@@ -653,8 +655,8 @@ function Home({ session, onSession, onLogout, theme }) {
         }}
       />
     )
-  else if (route === 'library' && (STATUS.some((s) => s.id === id) || (isApp && id === 'phone'))) page = <Library key={id} session={session} books={books} activity={activity} tab={id} onChange={reloadBooks} />
-  else page = <Library session={session} books={books} activity={activity} onChange={reloadBooks} />
+  else if (route === 'library' && (STATUS.some((s) => s.id === id) || (isApp && id === 'phone'))) page = <Library key={id} session={session} books={shownBooks} activity={activity} tab={id} onChange={reloadBooks} />
+  else page = <Library session={session} books={shownBooks} activity={activity} onChange={reloadBooks} />
 
   return (
     <div className="app-layout min-h-screen-safe md:flex md:pl-60 lg:pl-64">

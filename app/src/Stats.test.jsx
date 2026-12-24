@@ -346,7 +346,7 @@ describe('reading grids', () => {
     fireEvent.click(getByRole('button', { name: 'Month' }))
     const before = getByLabelText('Wed, Sep 30: 5 pages').className
     rerender(<Stats {...props} summary={summary} />)
-    expect(getByRole('button', { name: 'Month' }).className).toContain('bg-raised')
+    expect(getByRole('button', { name: 'Month' }).className).toContain('text-stone-900')
     expect(getByLabelText('Wed, Sep 30: 5 pages · 1h 10m reading time').className).toBe(before)
     rerender(<Stats {...props} summary={{ ...summary }} />)
     expect(getByLabelText('Wed, Sep 30: 5 pages · 1h 10m reading time').className).toBe(before)

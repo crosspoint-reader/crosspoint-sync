@@ -1,8 +1,7 @@
 <!doctype html>
 <!-- One store image: a caption plus a real app screenshot in a device frame,
      optionally with a crop of that screenshot enlarged as a callout.
-     make-assets.mjs opens this with ?spec={layout, dev, shot, callShot, cards, crop, kick, head, icon}.
-     callShot: the screenshot the callout crops from, when it isn't shot.
+     make-assets.mjs opens this with ?spec={layout, dev, shot, cards, crop, kick, head, icon}.
      cards: {name: [screenshot, crop]}, standalone UI cards for the App Store header and search layouts. -->
 <html><head><meta charset="utf-8">
 <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500&family=Inter:wght@400;500&family=Lora:wght@600&display=block" rel="stylesheet">
@@ -31,7 +30,7 @@ h1 { font-family:Lora; font-weight:600; font-size:var(--h,76px); line-height:1.1
 .ios .scr { position:relative; border-radius:calc(var(--U) * var(--sr)) }
 .iphone { --bz:10; --sr:62; --or:72 }
 .ipad { --bz:28; --sr:18; --or:46 }
-.sbar { position:absolute; inset:0 0 auto; background:#fafaf9; display:grid; align-items:center; color:#000; font-weight:600; letter-spacing:-0.01em }
+.sbar { position:absolute; inset:0 0 auto; display:grid; align-items:center; color:#000; font-weight:600; letter-spacing:-0.01em }
 .iphone .sbar { height:calc(var(--U) * 59); grid-template-columns:1fr calc(var(--U) * 126) 1fr; justify-items:center; font-size:calc(var(--U) * 17) }
 .ipad .sbar { height:calc(var(--U) * 24); grid-template-columns:auto 1fr auto; padding:0 calc(var(--U) * 22); font-size:calc(var(--U) * 13.5) }
 .sbar .ic { display:flex; align-items:center; gap:0.35em }
@@ -59,7 +58,7 @@ const BIG = '--k:80px;--h:100px'
 const FLAT = 'border-top-left-radius:0;border-top-right-radius:0'
 const cap = (style, cls = '') => `<div class="cap ${cls}" style="${style}"><div class="kick">${s.kick}</div><h1>${s.head}</h1></div>`
 // height: show only the top of the screen (a device running off the canvas).
-// iPhone Duo shots come from Simulator with its device frame already on: place them as they are.
+// iPhone Duo shots come with their device frame already on: place them as they are.
 const dev = (style, height, src = s.shot) => s.dev === 'duo' ? `<img class="framed" style="position:absolute;${style}" src="${src}">` : IOS ? iosDev(style, height, src) : `<div class="dev" style="${D};${style}"><div class="scr"${height ? ` style="height:${height}px"` : ''}><img src="${src}"></div></div>`
 // iPhone 6.9" / iPad 13": status bar, Dynamic Island, home indicator, side buttons. Widths in points, bezel included.
 const IOS = { iphone: 460, ipad: 1088 }[s.dev]
@@ -80,12 +79,12 @@ const BUTTONS = {
 }
 function iosDev(style, height, src) {
   const u = (n) => `calc(var(--U) * ${n})`
-  const bar = s.dev === 'iphone' ? `<div class="sbar"><span>9:41</span><span></span>${ICONS}</div><div class="island"></div>`
+  const bar = s.dev === 'iphone' ? `<div class="sbar"${src.includes('-book.') ? ' style="color:#fff"' : ''}><span>9:41</span><span></span>${ICONS}</div><div class="island"></div>`
     : `<div class="sbar"><span>9:41&ensp;Mon Oct 19</span><span></span>${ICONS}</div>`
   // height is a cap: a shorter capture shows whole (the home indicator is hidden below if it's cut off).
   return `<div class="dev ios ${s.dev}" style="${style}"><div class="scr"${height ? ` style="max-height:${height}px"` : ''}><img src="${src}">${bar}<div class="home"></div></div>${BUTTONS[s.dev](u)}</div>`
 }
-const call = (style, src = s.callShot ?? s.shot, crop = s.crop) =>
+const call = (style, src = s.shot, crop = s.crop) =>
   `<div class="call" data-crop="${crop}" style="${style};aspect-ratio:${crop[2]}/${crop[3]}"><img src="${src}"></div>`
 // A standalone UI card: one of spec.cards, {name: [screenshot, crop]}.
 const card = (name, style) => call(style, ...s.cards[name])
@@ -109,7 +108,7 @@ const layouts = {
     : dev(`left:110px;top:-30px;width:860px;${FLAT}`, 1240 + X) + cap(`top:${1440 + X}px`),
   'p-tiltcall': () => cap('top:110px') + dev('left:200px;top:540px;width:800px;transform:rotate(6deg)') + call(`left:40px;top:${1120 + X * 0.6}px;width:860px;transform:rotate(-3deg)`),
   'p-paper': () => paper() + cap('top:120px;right:260px', 'left') + dev(`left:380px;top:${620 + X * 0.15}px;width:780px;transform:rotate(-6deg)`) + call(`left:50px;top:${900 + X * 0.3}px;width:800px`),
-  'p-split': () => dev('left:80px;top:110px;width:780px;transform:rotate(-4deg)', 1180 + XD) + call(`left:280px;top:${1060 + XD}px;width:760px;transform:rotate(2deg)`) + cap(`top:${1490 + XD}px;right:120px`, 'left'),
+  'p-split': () => dev(`left:80px;top:${s.dev === 'duo' ? 80 : 110}px;width:${s.dev === 'duo' ? 710 : 780}px;transform:rotate(-4deg)`, 1180 + XD) + call(`left:280px;top:${1060 + XD}px;width:700px;transform:rotate(2deg)`) + cap(`top:${1490 + XD}px;right:120px`, 'left'),
   // 10-inch tablet, 2560x1440
   'l-left': () => cap(`left:150px;right:auto;top:470px;width:760px;${BIG}`, 'left') + dev('left:1000px;top:170px;width:1700px'),
   'l-right': () => dev('left:-160px;top:200px;width:1700px') + cap(`left:1680px;right:auto;top:480px;width:760px;${BIG}`, 'left'),
@@ -120,15 +119,15 @@ const layouts = {
   // around it. Search result card 1920x1280 (3840x2560): the centered 1084x515 safe area is x 418-1502,
   // y 382-897; the caption sits up and left of it by choice, so check it in App Store Connect's Preview.
   // Every card stays whole inside the canvas.
-  header: () => card('book', 'left:40px;top:60px;width:500px;transform:rotate(-3deg)')
-    + card('quote', 'left:50px;top:400px;width:480px;transform:rotate(2deg)')
-    + card('chart', 'left:1380px;top:50px;width:500px;transform:rotate(3deg)')
-    + card('services', 'left:1390px;top:440px;width:490px;transform:rotate(-2deg)')
+  header: () => card('book', 'left:60px;top:40px;width:430px;transform:rotate(-3deg)')
+    + card('quote', 'left:60px;top:480px;width:460px;transform:rotate(2deg)')
+    + card('chart', 'left:1410px;top:45px;width:450px;transform:rotate(3deg)')
+    + card('conn', 'left:1420px;top:380px;width:430px;transform:rotate(-2deg)')
     + `<div class="cap" style="left:560px;right:560px;top:262px;--k:48px;--h:62px"><div class="kick">${s.kick}</div><h1>${s.head}</h1></div>`,
   search: () => `<div class="cap left" style="left:260px;right:auto;top:250px;width:760px;--k:58px;--h:100px"><div class="kick">${s.kick}</div><h1>${s.head}</h1></div>`
     + card('quote', 'left:200px;top:680px;width:720px;transform:rotate(-1.5deg)')
-    + card('days', 'left:1130px;top:70px;width:700px;transform:rotate(2deg)')
-    + card('book', 'left:1120px;top:830px;width:730px;transform:rotate(-2deg)'),
+    + card('days', 'left:1180px;top:60px;width:620px;transform:rotate(2deg)')
+    + card('book', 'left:1170px;top:680px;width:640px;transform:rotate(-2deg)'),
   // The same two placements with the services CrossPoint Sync syncs to (spec.logos: [{src, name}]).
   'header-logos': () => {
     const at = [[90, 70], [330, 150], [130, 330], [380, 420], [110, 590], [1450, 90], [1700, 170], [1480, 400], [1720, 520]]
@@ -146,7 +145,7 @@ const layouts = {
   // Landing page art (assets/landing), drawn without captions: the page sets its own headings.
   // Feature tiles 1600x800 and 1000x800: an iPhone running off the bottom, with UI cards beside it.
   'land-book': () => dev('left:140px;top:80px;width:440px') + card('book', 'left:700px;top:90px;width:560px;transform:rotate(-2deg)')
-    + card('services', 'left:900px;top:430px;width:600px;transform:rotate(2deg)'),
+    + card('conn', 'left:900px;top:430px;width:600px;transform:rotate(2deg)'),
   'land-quote': () => paper() + dev('left:500px;top:110px;width:420px;transform:rotate(-6deg)') + card('quote', 'left:60px;top:250px;width:560px'),
   'land-stats': () => dev('left:470px;top:90px;width:420px;transform:rotate(6deg)') + card('chart', 'left:60px;top:380px;width:580px;transform:rotate(-3deg)'),
   // Feature graphic, 1024x500
