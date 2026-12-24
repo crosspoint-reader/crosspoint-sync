@@ -342,6 +342,29 @@ export function Cover({ session, book, small = false, tiny = false, moves = fals
   )
 }
 
+const seen = new Set() // Covers shown before; they do not fade in again.
+// Shows the covers of books together once they are loaded. Until then a light glides over what lies behind them.
+export function FadeIn({ books, className, children }) {
+  const key = books.map((b) => b.cover_url || b.document).join('\n')
+  const ref = useRef(null)
+  const [, redraw] = useState(null)
+  useEffect(() => {
+    if (!key || seen.has(key)) return
+    let live = true
+    const loading = [...ref.current.querySelectorAll('img')].filter((img) => !img.complete)
+    Promise.all(loading.map((img) => new Promise((done) => { img.addEventListener('load', done); img.addEventListener('error', done) }))).then(() => {
+      if (!live) return
+      seen.add(key)
+      redraw(key)
+    })
+    return () => { live = false }
+  }, [key])
+  return <>
+    {!seen.has(key) && <span aria-hidden="true" className="shimmer absolute inset-0 overflow-hidden rounded-[inherit]" />}
+    <span ref={ref} className={`block transition-opacity duration-300 motion-reduce:transition-none ${seen.has(key) ? '' : 'opacity-0'} ${className}`}>{children}</span>
+  </>
+}
+
 // The app icon's glowing mark with its left page turning over the spine: the app's loader.
 export function LogoLoader({ className = 'size-10' }) {
   return (

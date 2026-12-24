@@ -5,7 +5,7 @@ import { isApp } from './api.js'
 import { loadCatalogs } from './catalogs.js'
 import { useShowCrossPaper } from './CrossPaper.jsx'
 import { StarRating, firstDuplicate, norm } from './Book.jsx'
-import { BackBar, Card, SHELVES, STATUS, Sheet, Cover, EmptyAction, EmptyState, ProgressBar, SearchField, SearchToggle, ago, arrowButton, pct } from './ui.jsx'
+import { BackBar, Card, FadeIn, SHELVES, STATUS, Sheet, Cover, EmptyAction, EmptyState, ProgressBar, SearchField, SearchToggle, ago, arrowButton, pct } from './ui.jsx'
 
 const h1 = 'pr-24 font-display text-[2.125rem]/11 font-semibold text-title'
 const h2 = 'font-display text-xl font-semibold text-stone-900'
@@ -41,29 +41,6 @@ function ReadingCard({ session, book, epub, onRead }) {
       )}
     </div>
   )
-}
-
-const seen = new Set() // Covers shown before; they do not fade in again.
-// Shows the covers of books together once they are loaded. Until then a light glides over what lies behind them.
-function FadeIn({ books, className, children }) {
-  const key = books.map((b) => b.cover_url || b.document).join('\n')
-  const ref = useRef(null)
-  const [, redraw] = useState(null)
-  useEffect(() => {
-    if (!key || seen.has(key)) return
-    let live = true
-    const loading = [...ref.current.querySelectorAll('img')].filter((img) => !img.complete)
-    Promise.all(loading.map((img) => new Promise((done) => { img.addEventListener('load', done); img.addEventListener('error', done) }))).then(() => {
-      if (!live) return
-      seen.add(key)
-      redraw(key)
-    })
-    return () => { live = false }
-  }, [key])
-  return <>
-    {!seen.has(key) && <span aria-hidden="true" className="shimmer absolute inset-0 overflow-hidden rounded-[inherit]" />}
-    <span ref={ref} className={`block transition-opacity duration-300 motion-reduce:transition-none ${seen.has(key) ? '' : 'opacity-0'} ${className}`}>{children}</span>
-  </>
 }
 
 const scrollTimelines = globalThis.CSS?.supports?.('animation-timeline: view()')
