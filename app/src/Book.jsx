@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { ArrowLeft, CalendarDays, MoreHorizontal, PenLine, Split, Trash2, Image as ImageIcon, Loader2, Merge, Quote, Search, Smartphone, Star, X } from 'lucide-react'
 import { api, isApp, readerKey, untitled } from './api.js'
 import { renderCard, renderProgressCard } from './shareCard.js'
@@ -7,6 +7,7 @@ import { isPace, moodEmoji } from './moods.js'
 import ShareSheet from './ShareSheet.jsx'
 import ClippingNoteEditor, { AddNote, SavedNote } from './ClippingNoteEditor.jsx'
 import { useNativeBack, useNativeButton } from './tabbar.js'
+import { useDataUrls, useNativeSheet } from './nativeSheet.js'
 import { ReadButton, ReaderSheet, TopRead, bookFiles, catalogSearchHref, fileBook, rememberCover, removeFiles, useLocalEpub, useNewFile } from './ReadBook.jsx'
 import { savedPlace } from './epub/position.js'
 import SpotifyCard from './SpotifyCard.jsx'
@@ -19,7 +20,7 @@ const date = (unix, opts) =>
 // CrossInk stats dates are calendar dates sent as UTC midnight: show them in UTC so they don't slip a day.
 const calendarDate = (unix) => date(unix, { timeZone: 'UTC' })
 
-const RATING_WORDS = ['Not for me', 'It was okay', 'Liked it', 'Really liked it', 'Loved it']
+export const RATING_WORDS = ['Not for me', 'It was okay', 'Liked it', 'Really liked it', 'Loved it']
 
 // One queue per book, outside the component: closing and reopening a rating sheet must not
 // let a newer save overtake an older one, since the server keeps whichever arrives last.
@@ -36,19 +37,13 @@ function saveRating(session, key, document, rating) {
   return save
 }
 
-// The user's own rating: tap a star to set it, tap the same star again to clear it.
-// Imported halves and quarters show as partly filled stars. One Tab stop; arrow keys
-// move between stars, Enter or Space saves. Only a mouse hover previews: focus (keyboard,
-// VoiceOver) must not look like a saved rating.
-// centered: on a phone the stars stand in the middle, with the label below them.
-export function StarRating({ session, book, onChange, centered = false }) {
+// Saves the user's rating, rolling back on failure. Shared by StarRating and the native rating sheet.
+export function useRating(session, book, onChange) {
   // 0 is no rating: StoryGraph exports unrated books as 0.
   const saved = book.user_rating || null
   const [value, setValue] = useState(saved)
-  const [hover, setHover] = useState(null)
-  const [pop, setPop] = useState(null)
   const [announce, setAnnounce] = useState('')
-  const stars = useRef([])
+  const [error, setError] = useState(null) // also a toast, which a native sheet covers
   const saving = useRef(0)
   const docShown = useRef(book.document)
   docShown.current = book.document
@@ -62,13 +57,11 @@ export function StarRating({ session, book, onChange, centered = false }) {
   }, [book.document, saved])
   // Leaving the book or closing the sheet: late results must not touch what is shown next.
   useEffect(() => () => { saving.current++ }, [book.document])
-  const shown = hover ?? value ?? 0
   const whole = value === null ? null : Math.max(1, Math.floor(value))
   async function rate(n) {
     const next = whole === n ? null : n // the checked star clears, also for an imported 3.5
-    setHover(null) // a tap leaves focus (and WebKit's emulated hover) on the star
     setValue(next)
-    setPop(next)
+    setError(null)
     const seq = ++saving.current
     const doc = book.document
     const key = ratingKey(session, doc)
@@ -91,11 +84,30 @@ export function StarRating({ session, book, onChange, centered = false }) {
       if (!latest) return
       // A save from a closed sheet may have landed since this sheet opened.
       const back = accepted.has(key) ? accepted.get(key) : confirmed.current
-      if (here) setValue(back)
+      if (here) { setValue(back); setError(err.message) }
       if (accepted.has(key)) onChange?.(back, false)
       notify({ error: true, title: "Couldn't save your rating", detail: err.message })
     }
   }
+  return { value, whole, announce, error, rate }
+}
+
+// The user's own rating: tap a star to set it, tap the same star again to clear it.
+// Imported halves and quarters show as partly filled stars. One Tab stop; arrow keys
+// move between stars, Enter or Space saves. Only a mouse hover previews: focus (keyboard,
+// VoiceOver) must not look like a saved rating.
+// centered: on a phone the stars stand in the middle, with the label below them.
+export function StarRating({ session, book, onChange, centered = false }) {
+  const { value, whole, announce, rate } = useRating(session, book, onChange)
+  const [hover, setHover] = useState(null)
+  const [pop, setPop] = useState(null)
+  const stars = useRef([])
+  function tap(n) {
+    setHover(null) // a tap leaves focus (and WebKit's emulated hover) on the star
+    setPop(whole === n ? null : n)
+    rate(n)
+  }
+  const shown = hover ?? value ?? 0
   function onKeyDown(e) {
     const at = stars.current.indexOf(document.activeElement) + 1
     const to = { ArrowRight: at + 1, ArrowUp: at + 1, ArrowLeft: at - 1, ArrowDown: at - 1, Home: 1, End: 5 }[e.key]
@@ -122,7 +134,7 @@ export function StarRating({ session, book, onChange, centered = false }) {
               aria-checked={whole === n}
               aria-label={whole === n ? `${n} star${n > 1 ? 's' : ''}, ${RATING_WORDS[n - 1]}, tap again to clear` : `Rate ${n} star${n > 1 ? 's' : ''}, ${RATING_WORDS[n - 1]}`}
               onMouseEnter={() => setHover(n)}
-              onClick={() => rate(n)}
+              onClick={() => tap(n)}
               className={`relative grid size-11 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-brand-500/60 motion-safe:transition motion-safe:active:scale-90`}
             >
               <Star aria-hidden className="size-6 text-star-empty" strokeWidth={1.5} />
@@ -368,16 +380,29 @@ export function ClipMenu({ onDelete }) {
 
 export function DeleteClip({ session, clip, document, onDone, onClose }) {
   const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null) // also a toast, which a native sheet covers
   async function remove() {
     setBusy(true)
+    setError(null)
     try {
       await api.deleteClipping(session, document, clip.id)
       onDone()
     } catch (e) {
       setBusy(false)
+      setError(e.message)
       notify({ error: true, title: "Couldn't delete the clip", detail: e.message })
     }
   }
+  const native = useNativeSheet(useId(), {
+    title: 'Delete this clip?',
+    rows: [
+      { id: 'clip', kind: 'text', label: clip.text.length > 160 ? clip.text.slice(0, 160).trimEnd() + '…' : clip.text },
+      error && { id: 'error', kind: 'text', label: error, destructive: true },
+      { id: 'delete', kind: 'submit', label: 'Delete', destructive: true, disabled: busy },
+      { id: 'cancel', label: 'Cancel', button: true },
+    ].filter(Boolean),
+  }, { onSubmit: remove, onRow: onClose, onDismiss: onClose })
+  if (native) return null
   return (
     <Sheet title="Delete this clip?" onClose={onClose}>
       <blockquote className="mt-3 line-clamp-3 border-l-2 border-brand-300 pl-3 font-serif text-[0.95rem]/relaxed text-stone-600 italic">{clip.text}</blockquote>
@@ -510,16 +535,46 @@ function CoverPicker({ session, book, onDone, onClose }) {
   const [url, setUrl] = useState('')
   const [items, error] = useLoad(() => api.coverCandidates(session, book.document, search), [session, book.document, search])
   const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(null)
   async function choose(patch) {
     setBusy(true)
+    setFailed(null)
     try {
       await api.setInfo(session, book.document, patch)
       rememberCover(book.document, patch.cover_url)
       onDone()
+    } catch (e) {
+      setFailed(e.message)
+      notify({ error: true, title: "Couldn't change the cover", detail: e.message })
     } finally {
       setBusy(false)
     }
   }
+  const link = /^https?:\/\//.test(url.trim()) && url.trim()
+  const images = useDataUrls(items?.map((c) => c.url) ?? [])
+  const loaded = items?.filter((c) => images[c.url]) ?? []
+  const native = useNativeSheet(useId(), {
+    title: 'Choose a cover',
+    rows: [
+      { id: 'q', kind: 'search', label: `Search a different title (${book.title})`, placeholder: `Search a different title (${book.title})`, value: q, keyboard: 'plain' },
+      (failed || error) && { id: 'error', kind: 'text', label: failed || error.message || "Couldn't load covers", destructive: true },
+      items?.length === 0 && { id: 'empty', kind: 'text', label: 'No covers found', detail: 'Try another search, or paste an image link.' },
+      loaded.length > 0 && { id: 'covers', kind: 'grid', label: 'Covers', items: loaded.map((c) => ({ id: `cover:${c.url}`, image: images[c.url], label: c.source })) },
+      { id: 'url', kind: 'textfield', label: 'Or paste an image link', placeholder: 'Or paste an image link', value: url, keyboard: 'url', actionLabel: 'Use' },
+      { id: 'auto', label: 'Use automatic cover', link: true, disabled: busy },
+    ].filter(Boolean),
+  }, {
+    onField: (id, v) => (id === 'q' ? setQ(v) : setUrl(v)),
+    onRow: (id) => !busy && (id !== 'url' || link) && choose({ cover_url: id === 'auto' ? null : id === 'url' ? link : id.slice('cover:'.length) }),
+    onDismiss: onClose,
+  })
+  // The native search runs as you type, after a pause.
+  useEffect(() => {
+    if (!native) return
+    const t = setTimeout(() => setSearch(q.trim()), 500)
+    return () => clearTimeout(t)
+  }, [native, q])
+  if (native) return null
   return (
     <Sheet title="Choose a cover" onClose={onClose}>
       <form
@@ -582,6 +637,31 @@ function MergePicker({ session, book, books, onDone, onClose }) {
   // Matched the way duplicates are, so any script, width or case finds the book.
   const q = norm(query)
   const shown = q ? others.filter((b) => [b.title, b.author, b.filename].some((v) => norm(v).includes(q))) : others
+  const covers = useDataUrls(shown.slice(0, 30).map((b) => b.cover_url).filter(Boolean)) // the first screens only
+  const native = useNativeSheet(useId(), !selected && {
+    title: 'Merge duplicate books',
+    rows: [
+      { id: 'text', kind: 'text', label: 'Choose another copy of this book to merge. The farthest-along reading position is kept, whichever copy it comes from. Clippings and service matches are combined.' },
+      { id: 'stats', kind: 'toggle', label: 'Combine reading stats (time, pages, sessions)', on: stats },
+      { id: 'query', kind: 'search', label: 'Search books', placeholder: 'Search title, author or file', value: query, keyboard: 'plain' },
+      shown.length === 0 && { id: 'empty', kind: 'text', label: 'No book matches.' },
+      ...shown.map((b) => ({
+        id: `book:${b.document}`,
+        label: b.title || b.filename || 'Untitled book',
+        detail: [b.author, pct(b.percentage), b.device, !b.title && !b.filename && b.timestamp && `synced ${ago(b.timestamp)}`].filter(Boolean).join(' · '),
+        image: covers[b.cover_url],
+        badge: looksLikeSame(book, b) ? 'Likely duplicate' : undefined,
+      })),
+    ].filter(Boolean),
+  }, {
+    onField: (id, v) => (id === 'stats' ? setStats(v === 'true') : setQuery(v)),
+    // From all books: a tap can arrive after a search has hidden its row.
+    onRow: (id) => {
+      const copy = others.find((b) => `book:${b.document}` === id)
+      if (copy) setSelected({ book: copy, stats })
+    },
+    onDismiss: onClose,
+  })
   if (selected) {
     return (
       <ActionSheet title={`Merge with "${selected.book.title || selected.book.filename || 'Untitled book'}"?`} actionLabel="Merge" pendingLabel="Merging…" onClose={() => setSelected(null)} onConfirm={async () => {
@@ -593,6 +673,7 @@ function MergePicker({ session, book, books, onDone, onClose }) {
       </ActionSheet>
     )
   }
+  if (native) return null
   return (
     <Sheet title="Merge duplicate books" onClose={onClose}>
       <p className="mt-2 text-sm/6 text-stone-500">
@@ -659,7 +740,7 @@ function DatesSheet({ session, book, activity: a, onDone, onClose }) {
     }
   }
   function save(e) {
-    e.preventDefault()
+    e?.preventDefault()
     if (form.start_date && form.finished_date && form.start_date > form.finished_date) {
       return setError('The start date is after the finish date.')
     }
@@ -680,12 +761,28 @@ function DatesSheet({ session, book, activity: a, onDone, onClose }) {
       />
     </label>
   )
+  const help = "Dates you set here win over your reader's. Setting a finish date marks the book finished. Only the start and finish days are added to your reading grid."
+  const manual = a?.start_manual || a?.finish_manual
+  const native = useNativeSheet(useId(), {
+    title: 'Reading dates',
+    rows: [
+      { id: 'help', kind: 'text', label: help },
+      { id: 'start_date', kind: 'datetime', label: 'Started', value: form.start_date },
+      { id: 'finished_date', kind: 'datetime', label: 'Finished', value: form.finished_date },
+      error && { id: 'error', kind: 'text', label: error, destructive: true },
+      manual && { id: 'reader', label: "Use reader's dates", disabled: saving },
+      { id: 'save', kind: 'submit', check: true, label: 'Save', disabled: saving },
+    ].filter(Boolean),
+  }, {
+    onField: (id, v) => setForm((f) => ({ ...f, [id]: v })),
+    onRow: (id) => id === 'reader' && send({ start_date: null, finished_date: null }),
+    onSubmit: () => save(),
+    onDismiss: onClose,
+  })
+  if (native) return null
   return (
     <Sheet title="Reading dates" onClose={onClose}>
-      <p className="mt-1 text-sm text-stone-500">
-        Dates you set here win over your reader&apos;s. Setting a finish date marks the book finished.
-        Only the start and finish days are added to your reading grid.
-      </p>
+      <p className="mt-1 text-sm text-stone-500">{help}</p>
       <form onSubmit={save} className="mt-4 space-y-3">
         <div className="grid grid-cols-2 gap-3">
           {input('start_date', 'Started')}
@@ -697,7 +794,7 @@ function DatesSheet({ session, book, activity: a, onDone, onClose }) {
           </p>
         )}
         <div className="flex gap-2 pt-1">
-          {(a?.start_manual || a?.finish_manual) && (
+          {manual && (
             <button
               type="button"
               disabled={saving}
@@ -789,18 +886,20 @@ function EditDetailsSheet({ session, book: current, onDone, onClose }) {
   const [year, setYear] = useState(book.release_year ?? '')
   const [pages, setPages] = useState(book.page_count ?? '')
   const [saving, setSaving] = useState(false)
+  const [error, setError] = useState(null) // also a toast, which a native sheet covers
+  const fail = (title, detail) => { setError(detail ?? title); notify({ error: true, title, detail }) }
   const shownDescription = description ?? about?.description ?? ''
 
   async function save(e) {
-    e.preventDefault()
+    e?.preventDefault()
     const titleChanged = title.trim() !== (book.title ?? '')
-    if (titleChanged && !title.trim()) return notify({ error: true, title: 'A title is needed' })
+    if (titleChanged && !title.trim()) return fail('A title is needed')
     const n = String(position).trim() === '' ? null : Number(String(position).replace(',', '.'))
-    if (n !== null && !(n >= 0 && n <= 10000)) return notify({ error: true, title: 'The series number is from 0 to 10000' })
+    if (n !== null && !(n >= 0 && n <= 10000)) return fail('The series number is from 0 to 10000')
     const y = String(year).trim() === '' ? null : parseInt(year, 10)
-    if (y !== null && !(y >= 1 && y <= 9999)) return notify({ error: true, title: 'Enter a release year' })
+    if (y !== null && !(y >= 1 && y <= 9999)) return fail('Enter a release year')
     const p = String(pages).trim() === '' ? null : parseInt(pages, 10)
-    if (p !== null && !(p > 0 && p <= 100000)) return notify({ error: true, title: 'Enter the number of pages' })
+    if (p !== null && !(p > 0 && p <= 100000)) return fail('Enter the number of pages')
 
     const patch = {}
     if (titleChanged) patch.title = title.trim()
@@ -813,15 +912,53 @@ function EditDetailsSheet({ session, book: current, onDone, onClose }) {
     if (!Object.keys(patch).length) return onClose()
 
     setSaving(true)
+    setError(null)
     try {
       await api.setInfo(session, book.document, patch)
       notify(patch.title !== undefined || patch.author !== undefined ? { title: 'Saved', detail: 'Looking up the cover and details again.' } : { title: 'Saved' })
       onDone()
     } catch (err) {
-      notify({ error: true, title: "Couldn't save", detail: err.message })
+      fail("Couldn't save", err.message)
       setSaving(false)
     }
   }
+
+  // Each field keeps the web form's input rules.
+  const setters = {
+    title: setTitle,
+    author: setAuthor,
+    description: (v) => setDescription(v.slice(0, 6000)),
+    series: (v) => setSeries(v.slice(0, 200)),
+    position: (v) => setPosition(v.replace(/[^\d.,]/g, '')),
+    year: (v) => setYear(v.replace(/\D/g, '').slice(0, 4)),
+    pages: (v) => setPages(v.replace(/\D/g, '')),
+  }
+  const native = useNativeSheet(useId(), {
+    title: 'Edit details',
+    full: true,
+    rows: [
+      { id: 'title', kind: 'textfield', label: 'Title', value: title },
+      { id: 'author', kind: 'textfield', label: 'Author', value: author },
+      ...LIST_FIELDS.map((f) => ({ id: f.key, kind: 'chips', label: f.label, value: JSON.stringify(lists[f.key]), max: f.max, placeholder: f.placeholder })),
+      { id: 'description', kind: 'textarea', label: 'Description', value: shownDescription, max: 6000 },
+      { id: 'series', kind: 'textfield', label: 'Series', value: series, max: 200 },
+      { id: 'position', kind: 'textfield', label: 'Number', value: String(position), placeholder: 'e.g. 2', keyboard: 'decimal' },
+      { id: 'year', kind: 'textfield', label: 'Release year', value: String(year), placeholder: 'e.g. 1945', keyboard: 'number', max: 4 },
+      { id: 'pages', kind: 'textfield', label: 'Print pages', value: String(pages), placeholder: 'e.g. 384', keyboard: 'number' },
+      error && { id: 'error', kind: 'text', label: error, destructive: true },
+      { id: 'save', kind: 'submit', check: true, label: 'Save', disabled: saving },
+    ].filter(Boolean),
+  }, {
+    onField: (id, v) => {
+      if (setters[id]) return setters[id](v)
+      // Chips: trimmed, at most 64 characters, no repeats in any case.
+      const items = JSON.parse(v).map((i) => i.trim().slice(0, 64)).filter(Boolean)
+      setLists((l) => ({ ...l, [id]: items.filter((i, n) => items.findIndex((o) => o.toLowerCase() === i.toLowerCase()) === n) }))
+    },
+    onSubmit: () => save(),
+    onDismiss: onClose,
+  })
+  if (native) return null
 
   const label = 'block text-sm font-medium text-stone-700'
   return (

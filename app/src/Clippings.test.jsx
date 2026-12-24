@@ -3,10 +3,12 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 vi.hoisted(() => { window.scrollTo = vi.fn(); window.matchMedia = vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) })
 vi.mock('./api.js', async (original) => ({ ...await original(), isApp: false, cached: { clippings: () => null }, api: { allClippings: vi.fn(), clippings: vi.fn(), connectors: vi.fn(), addMicroblogClipping: vi.fn(), microblogClippingPosts: vi.fn(), recreateMicroblogPost: vi.fn(), microblogDestinations: vi.fn(), saveClippingNote: vi.fn() } }))
+vi.mock('@tauri-apps/api/core', async () => ({ invoke: (await import('./nativeSheet.testing.js')).invoke }))
 vi.mock('./tabbar.js', () => ({ useSheet() {}, useNativeBack() {}, useNativeButton() {} }))
 vi.mock('./ui.jsx', async (original) => ({ ...await original(), Cover: () => null }))
 import Clippings from './Clippings.jsx'
 import { api } from './api.js'
+import { fire, invoke, row, setNative } from './nativeSheet.testing.js'
 import { LoadCacheProvider, useLoad } from './ui.jsx'
 
 const session = { server: 'https://sync.test', username: 'reader', key: 'secret' }
@@ -349,6 +351,34 @@ it('lets the reader choose the current clippings blog when recreating a post', a
   fireEvent.click(screen.getByRole('button', { name: 'Recreate post' }))
   await waitFor(() => expect(api.recreateMicroblogPost).toHaveBeenCalledWith(session, 'book', 'current'))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+})
+it('chooses the blog for a recreated post in the native sheet', async () => {
+  setNative(true)
+  invoke.mockResolvedValue()
+  try {
+    api.microblogClippingPosts.mockResolvedValue({ items: [deletedPost] })
+    render(<Clippings session={session} books={books} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Recreate clippings post' }))
+    await waitFor(() => expect(row('current')).toMatchObject({ detail: 'New (https://new.micro.blog/)', on: false, disabled: false }))
+    expect(row('original').on).toBe(true)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    fire('onRow', 'current')
+    await waitFor(() => expect(row('current').on).toBe(true))
+    fire('onSubmit', 'submit')
+    await waitFor(() => expect(api.recreateMicroblogPost).toHaveBeenCalledWith(session, 'book', 'current'))
+  } finally { setNative(false) }
+})
+it('marks a blog that could not load as an error in the native sheet', async () => {
+  setNative(true)
+  invoke.mockResolvedValue()
+  try {
+    api.microblogClippingPosts.mockResolvedValue({ items: [deletedPost] })
+    api.microblogDestinations.mockRejectedValue(new Error('Offline'))
+    render(<Clippings session={session} books={books} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Recreate clippings post' }))
+    await waitFor(() => expect(row('failed')).toMatchObject({ destructive: true }))
+    expect(row('retry')).toBeTruthy()
+  } finally { setNative(false) }
 })
 it('keeps the previous blog usable when the current clippings blog is unavailable', async () => {
   api.microblogClippingPosts.mockResolvedValue({ items: [deletedPost] })
