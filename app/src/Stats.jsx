@@ -456,14 +456,14 @@ function ReadingCalendar({ summary, activity, books = [] }) {
         >
           <ShareIcon className="size-5" strokeWidth={1.75} />
         </button>
-        <div className="grid w-full grid-cols-3 gap-1 rounded-xl bg-stone-200/60 p-1 sm:w-auto">
+        <div className="grid w-full grid-cols-3 gap-1 sm:w-auto">
           {SCALES.map(([v, l]) => (
             <button
               key={v}
               type="button"
               onClick={() => pick(v)}
-              className={`h-8 rounded-lg px-3 text-xs font-semibold whitespace-nowrap transition ${
-                scale === v ? 'bg-raised text-stone-900 shadow-sm' : 'text-stone-500 active:bg-stone-200'
+              className={`h-8 rounded-full px-3 text-xs font-semibold whitespace-nowrap transition ${
+                scale === v ? 'bg-stone-200/70 text-stone-900' : 'text-stone-600 active:bg-stone-200'
               }`}
             >
               {l}
