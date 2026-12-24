@@ -290,24 +290,35 @@ function RecreateClippingsPost({ session, post, onClose, onDone }) {
   const [busy, setBusy] = useState(false)
   const currentBlog = blogs?.items?.find((b) => b.uid === blogs.selected)
   const original = post.destination || post.url
+  const intro = 'This republishes this book’s collected clippings. Future clippings for this book will update the replacement on the chosen blog.'
+  const currentName = currentBlog ? `${currentBlog.name} (${currentBlog.uid})` : blogs ? 'Choose an available blog in Settings first.' : 'Loading…'
+  const same = currentBlog?.uid === post.destination && 'The current clippings blog is also the previous blog.'
+  const rows = [
+    { id: 'text', kind: 'text', label: intro },
+    { id: 'original', label: 'Previous blog', detail: original, on: target === 'original', disabled: busy },
+    currentBlog?.uid !== post.destination && { id: 'current', label: 'Current clippings blog', detail: currentName, on: target === 'current', disabled: busy || !currentBlog },
+    same && { id: 'same', kind: 'text', label: same },
+    error && { id: 'failed', kind: 'text', label: 'Could not load the current clippings blog.', destructive: true },
+    error && { id: 'retry', label: 'Retry', button: true },
+  ].filter(Boolean)
   return (
-    <ActionSheet title="Recreate clippings post?" actionLabel="Recreate post" pendingLabel="Queuing…" onClose={onClose} onConfirm={async () => {
+    <ActionSheet title="Recreate clippings post?" actionLabel="Recreate post" pendingLabel="Queuing…" rows={rows} onRow={(id) => id === 'retry' ? reload() : setTarget(id)} onClose={onClose} onConfirm={async () => {
       setBusy(true)
       try {
         await api.recreateMicroblogPost(session, post.document, target)
         onDone()
       } finally { setBusy(false) }
     }}>
-      This republishes this book’s collected clippings. Future clippings for this book will update the replacement on the chosen blog.
+      {intro}
       <label className="mt-3 flex items-start gap-2">
         <input type="radio" name="recreate-blog" value="original" checked={target === 'original'} disabled={busy} onChange={() => setTarget('original')} className="mt-1" />
         <span className="break-all">Previous blog: {original}</span>
       </label>
       {currentBlog?.uid !== post.destination && <label className="mt-3 flex items-start gap-2">
         <input type="radio" name="recreate-blog" value="current" checked={target === 'current'} disabled={busy || !currentBlog} onChange={() => setTarget('current')} className="mt-1" />
-        <span className="break-all">Current clippings blog: {currentBlog ? `${currentBlog.name} (${currentBlog.uid})` : blogs ? 'Choose an available blog in Settings first.' : 'Loading…'}</span>
+        <span className="break-all">Current clippings blog: {currentName}</span>
       </label>}
-      {currentBlog?.uid === post.destination && <span className="mt-3 block">The current clippings blog is also the previous blog.</span>}
+      {same && <span className="mt-3 block">{same}</span>}
       {error && <span className="mt-3 block">Could not load the current clippings blog. <button type="button" onClick={reload} className="font-medium text-brand-600">Retry</button></span>}
     </ActionSheet>
   )

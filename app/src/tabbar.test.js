@@ -17,7 +17,7 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.clearAllMocks()
   vi.unstubAllGlobals()
-  document.documentElement.classList.remove('native-chrome')
+  document.documentElement.classList.remove('native-chrome', 'native-sheets')
 })
 
 it.each([
@@ -25,8 +25,8 @@ it.each([
   ['iOS 26 with compatibility user agent', true, 'iPhone OS 18_6', true, true],
   ['iPhone browser', false, 'iPhone OS 26_0', true, false],
   ['Android app', true, 'Android', true, false],
-  ['iPad app', true, 'iPad OS 26_0', true, false],
-])('%s chooses the appropriate navigation', async (_, isApp, ua, supported, expected) => {
+  ['iPad app', true, 'Macintosh', true, false, true],
+])('%s chooses the appropriate navigation', async (_, isApp, ua, supported, expected, sheets = expected) => {
   vi.resetModules()
   env.isApp = isApp
   vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(ua)
@@ -36,7 +36,8 @@ it.each([
   await nav.initializeNavigation()
   expect(nav.nativeTabBar).toBe(expected)
   expect(document.documentElement.classList.contains('native-chrome')).toBe(expected)
-  if (isApp && ua.includes('iPhone')) expect(invoke).toHaveBeenCalledWith('supports_native_chrome')
+  expect(document.documentElement.classList.contains('native-sheets')).toBe(sheets)
+  if (isApp && ua !== 'Android') expect(invoke).toHaveBeenCalledWith('supports_native_chrome')
   else expect(invoke).not.toHaveBeenCalled()
 })
 

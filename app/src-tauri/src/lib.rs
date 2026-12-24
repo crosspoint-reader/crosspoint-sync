@@ -66,6 +66,8 @@ pub fn run() {
       reader_display,
       reader_is_duo,
       set_page_scroll,
+      present_sheet,
+      dismiss_sheet,
       refresh::end_refresh,
     ])
     .build(tauri::generate_context!())
@@ -148,6 +150,35 @@ fn set_page_scroll(window: tauri::WebviewWindow, enabled: bool) -> Result<(), St
     .map_err(|e| e.to_string())?;
   #[cfg(not(target_os = "ios"))]
   let _ = (window, enabled);
+  Ok(())
+}
+
+// gen/apple/Sources/crosspoint-sync-app/NativeSheet.swift. Called only where supports_native_chrome.
+#[tauri::command]
+fn present_sheet(window: tauri::WebviewWindow, sheet: String) -> Result<(), String> {
+  #[cfg(target_os = "ios")]
+  {
+    extern "C" { fn crosspoint_present_sheet(webview: *const std::ffi::c_void, json: *const std::ffi::c_char); }
+    let json = std::ffi::CString::new(sheet).map_err(|e| e.to_string())?;
+    window
+      .with_webview(move |webview| unsafe { crosspoint_present_sheet(webview.inner() as _, json.as_ptr()) })
+      .map_err(|e| e.to_string())?;
+  }
+  #[cfg(not(target_os = "ios"))]
+  let _ = (window, sheet);
+  Ok(())
+}
+
+#[tauri::command]
+fn dismiss_sheet(window: tauri::WebviewWindow, id: String) -> Result<(), String> {
+  #[cfg(target_os = "ios")]
+  {
+    extern "C" { fn crosspoint_dismiss_sheet(id: *const std::ffi::c_char); }
+    let id = std::ffi::CString::new(id).map_err(|e| e.to_string())?;
+    window.with_webview(move |_| unsafe { crosspoint_dismiss_sheet(id.as_ptr()) }).map_err(|e| e.to_string())?;
+  }
+  #[cfg(not(target_os = "ios"))]
+  let _ = (window, id);
   Ok(())
 }
 
