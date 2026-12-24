@@ -153,6 +153,7 @@ export async function bookFiles(book, books) {
 }
 export async function removeFiles(files) {
   for (const f of files) await (f.id ? removeImport(f.id) : removeDownload(f.name))
+  window.dispatchEvent(new Event('crosspoint-downloads-changed'))
 }
 
 // Lists the EPUBs on this phone once; the result finds a book's copy, or null when there is none or more than one.

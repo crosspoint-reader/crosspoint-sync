@@ -120,6 +120,31 @@ it('keeps the file of a library book when the account could not be reached', asy
   await waitFor(() => expect(removeDownload).toHaveBeenCalledExactlyOnceWith('Emma.epub'))
 })
 
+it('removes only the file of a library book, so the page stays without Read', async () => {
+  const book = { document: 'emma', title: 'Emma', author: 'Jane Austen', status: 'reading', percentage: 0.5, timestamp: 1 }
+  render(<Book session={session} id="emma" book={book} books={[book]} onChange={vi.fn()} />)
+  await screen.findByRole('button', { name: 'Read Emma.epub' })
+  fireEvent.click(screen.getByRole('button', { name: 'More' }))
+  fireEvent.click(screen.getByText('Remove from phone'))
+  expect(screen.getByRole('dialog').textContent).toContain('It stays in your library')
+  expect(removeDownload).not.toHaveBeenCalled()
+  downloads.mockResolvedValueOnce([{ name: 'Emma.epub', meta: { title: 'Emma', author: 'Jane Austen' } }]).mockResolvedValue([])
+  fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Read Emma.epub' })).toBeNull())
+  expect(removeDownload).toHaveBeenCalledExactlyOnceWith('Emma.epub')
+  expect(api.removeBook).not.toHaveBeenCalled()
+  expect(screen.getByRole('heading', { name: 'Emma' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'More' }))
+  expect(screen.queryByText('Remove from phone')).toBeNull()
+})
+
+it('offers only Remove from library for a file that was never read', async () => {
+  render(<Book session={session} id={id} books={[]} onChange={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'More' }))
+  expect(screen.getByText('Remove from library')).toBeTruthy()
+  expect(screen.queryByText('Remove from phone')).toBeNull()
+})
+
 it('shows how far a file was read without a connection', async () => {
   localStorage.setItem(`reader/${id}`, JSON.stringify({ progress: '/', percentage: 0.4, pending: true }))
   render(<Book session={session} id={id} books={[]} onChange={vi.fn()} />)

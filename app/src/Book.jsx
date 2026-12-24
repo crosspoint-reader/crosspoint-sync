@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, CalendarDays, MoreHorizontal, PenLine, Split, Trash2, Image as ImageIcon, Loader2, Merge, Quote, Search, Star, X } from 'lucide-react'
+import { ArrowLeft, CalendarDays, MoreHorizontal, PenLine, Split, Trash2, Image as ImageIcon, Loader2, Merge, Quote, Search, Smartphone, Star, X } from 'lucide-react'
 import { api, isApp, readerKey, untitled } from './api.js'
 import { renderCard, renderProgressCard } from './shareCard.js'
 import { crossPaperCredit } from './crossPaperAttribution.js'
@@ -870,8 +870,9 @@ function EditDetailsSheet({ session, book: current, onDone, onClose }) {
   )
 }
 
+// file: its EPUB on this phone, if there is one. onFileRemoved: look for it again.
 // onRemoved: the book is gone, so its page must not load it again.
-function BookMenu({ session, book, books, activity, onChange, onRemoved }) {
+function BookMenu({ session, book, books, activity, file, onChange, onFileRemoved, onRemoved }) {
   const [action, setAction] = useState(null)
   const [open, setOpen] = useState(null) // 'share' | 'edit' | 'cover' | 'dates' | 'merge'
   const [menu, setMenu] = useState(false)
@@ -899,6 +900,8 @@ function BookMenu({ session, book, books, activity, onChange, onRemoved }) {
       sfSymbol: 'arrow.triangle.branch',
       run: () => setAction({ kind: 'separate', aliases: [...book.aliases] }),
     },
+    // Without a status the file is all there is of the book.
+    file && book.status && { id: 'remove-file', title: 'Remove from phone', Icon: Smartphone, sfSymbol: 'iphone.slash', run: () => setAction({ kind: 'file' }) },
     { id: 'remove', title: 'Remove from library', Icon: Trash2, sfSymbol: 'trash', destructive: true, run: async () => setAction({ kind: 'remove', document: book.document, title: book.title, unread: !book.status, files: isApp ? await bookFiles(book, books) : [] }) },
   ].filter(Boolean)
   useNativeButton(
@@ -932,10 +935,10 @@ function BookMenu({ session, book, books, activity, onChange, onRemoved }) {
       {menu && <MenuList entries={entries} onClose={() => setMenu(false)} />}
       {action && (
         <ActionSheet
-          title={action.kind === 'separate' ? 'Separate merged copies?' : `Remove "${action.title || 'this book'}" from your library?`}
+          title={action.kind === 'separate' ? 'Separate merged copies?' : action.kind === 'file' ? `Remove "${book.title || 'this book'}" from this phone?` : `Remove "${action.title || 'this book'}" from your library?`}
           actionLabel={action.kind === 'separate' ? 'Separate' : 'Remove'}
           pendingLabel={action.kind === 'separate' ? 'Separating…' : 'Removing…'}
-          danger={action.kind === 'remove'}
+          danger={action.kind !== 'separate'}
           onClose={() => setAction(null)}
           onConfirm={async () => {
             if (action.kind === 'separate') {
@@ -945,6 +948,9 @@ function BookMenu({ session, book, books, activity, onChange, onRemoved }) {
                 setAction((current) => ({ ...current, aliases: current.aliases.filter((id) => id !== alias) }))
               }
               onChange()
+            } else if (action.kind === 'file') {
+              await removeFiles(await bookFiles(book, books))
+              onFileRemoved()
             } else {
               // An unread book has nothing in the account to lose, so its file goes without a connection too.
               await api.removeBook(session, action.document).catch((err) => { if (!action.unread) throw err })
@@ -957,6 +963,7 @@ function BookMenu({ session, book, books, activity, onChange, onRemoved }) {
         >
           {action.kind === 'separate'
             ? 'Future syncs from the separated copies will show as their own books.'
+            : action.kind === 'file' ? 'It stays in your library with its progress, clippings and stats. To read it here again, you need to add the file again.'
             : `${action.files.length ? 'Its file on this phone, progress' : 'Its progress'}, clippings and stats are deleted. A reader that still has it will sync it again.`}
         </ActionSheet>
       )}
@@ -1239,7 +1246,7 @@ export default function Book({ session, id, book: known, books, activity, back =
           </a>
           <div className="ml-auto flex items-center gap-2 [&_.native-hide]:bg-surface">
             {epub !== undefined && <TopRead key={book.document} session={session} book={book} file={epub} onAdded={() => setAdded((n) => n + 1)} />}
-            <BookMenu key={`menu-${book.document}`} session={session} book={book} books={books} activity={activity} onChange={synced} onRemoved={onChange} />
+            <BookMenu key={`menu-${book.document}`} session={session} book={book} books={books} activity={activity} file={epub} onChange={synced} onFileRemoved={() => setAdded((n) => n + 1)} onRemoved={onChange} />
           </div>
         </div>
         <div data-theme="dark" className="relative mt-2 flex flex-col items-center text-center md:flex-row md:gap-8 md:text-left">
