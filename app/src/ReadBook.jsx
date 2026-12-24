@@ -66,12 +66,13 @@ export function OpenEpub({ session }) {
   </>
 }
 
+const isSameFile = (a, b) => a.name === b.name && a.size === b.size
 // Every EPUB on this phone: downloaded or opened here, and those waiting to be sent.
 export async function epubFiles() {
   const kept = await downloads().catch(() => [])
   const queued = await listImports().catch(() => [])
   // A shared EPUB stays in Send's queue after its copy is kept for reading.
-  return [...kept, ...queued.filter(f => !kept.some(copy => copy.name === f.name && copy.size === f.size))].filter(isEpub)
+  return [...kept, ...queued.filter(f => !kept.some(copy => isSameFile(copy, f)))].filter(isEpub)
 }
 export const epubTitle = file => file.meta?.title || file.name.replace(/\.epub$/i, '')
 // The library book a file on this phone belongs to, if there is one.
@@ -146,13 +147,23 @@ export function useNewFile(document) {
   return file
 }
 
+export const isCopyOf = (book, books) => f => (libraryBook(books, f)?.document ?? fileDocument(f.name)) === book.document
 // Every copy of a book on this phone, also one that waits in Send beside its kept copy.
-export async function bookFiles(book, books) {
-  const all = [...await downloads().catch(() => []), ...await listImports().catch(() => [])].filter(isEpub)
-  return all.filter(f => (libraryBook(books, f)?.document ?? fileDocument(f.name)) === book.document)
+// strict: fails when the files cannot be listed, instead of finding none.
+export async function bookFiles(book, books, strict = false) {
+  const list = files => strict ? files : files.catch(() => [])
+  const kept = (await list(downloads())).filter(isEpub).filter(isCopyOf(book, books))
+  const queued = (await list(listImports())).filter(f => isEpub(f) && (isCopyOf(book, books)(f) || kept.some(copy => isSameFile(copy, f))))
+  // Send's first: some are found only by their kept copy, also when removing is tried again.
+  return [...queued, ...kept]
 }
 export async function removeFiles(files) {
-  for (const f of files) await (f.id ? removeImport(f.id) : removeDownload(f.name))
+  try {
+    for (const f of files) await (f.id ? removeImport(f.id) : removeDownload(f.name))
+  } finally {
+    // A file can be gone even when removing it reports an error.
+    window.dispatchEvent(new Event('crosspoint-downloads-changed'))
+  }
 }
 
 // Lists the EPUBs on this phone once; the result finds a book's copy, or null when there is none or more than one.

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 
 vi.hoisted(() => {
+  Object.defineProperty(navigator, 'userAgent', { value: 'iPhone', configurable: true })
   window.matchMedia = vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
 })
 vi.mock('./api.js', () => ({ isApp: true, untitled: () => false, readerKey: (s, document) => `reader/${document}`, api: { addBook: vi.fn(), removeBook: vi.fn(async () => ({})), setInfo: vi.fn(async () => ({})), coverCandidates: vi.fn(), cover: vi.fn(() => new Promise(() => {})), connectors: vi.fn().mockResolvedValue({ connectors: [] }) } }))
@@ -118,6 +119,91 @@ it('keeps the file of a library book when the account could not be reached', asy
   expect(removeDownload).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
   await waitFor(() => expect(removeDownload).toHaveBeenCalledExactlyOnceWith('Emma.epub'))
+})
+
+it('removes only the file of a library book, so the page stays without Read', async () => {
+  const book = { document: 'emma', title: 'Emma', author: 'Jane Austen', status: 'reading', percentage: 0.5, timestamp: 1 }
+  render(<Book session={session} id="emma" book={book} books={[book]} onChange={vi.fn()} />)
+  await screen.findByRole('button', { name: 'Read Emma.epub' })
+  fireEvent.click(screen.getByRole('button', { name: 'More' }))
+  fireEvent.click(await screen.findByText('Remove from phone'))
+  expect(screen.getByRole('dialog').textContent).toContain('It stays in your library')
+  expect(removeDownload).not.toHaveBeenCalled()
+  downloads.mockResolvedValueOnce([{ name: 'Emma.epub', meta: { title: 'Emma', author: 'Jane Austen' } }]).mockResolvedValue([])
+  fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Read Emma.epub' })).toBeNull())
+  expect(removeDownload).toHaveBeenCalledExactlyOnceWith('Emma.epub')
+  expect(api.removeBook).not.toHaveBeenCalled()
+  expect(screen.getByRole('heading', { name: 'Emma' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'More' }))
+  await waitFor(() => expect(screen.queryByText('Remove from phone')).toBeNull())
+})
+
+it('removes every copy when there are two and Read cannot choose one', async () => {
+  const meta = { title: 'Emma', author: 'Jane Austen' }
+  downloads.mockResolvedValue([{ name: 'Emma.epub', meta }, { name: 'Emma (2).epub', meta }])
+  const book = { document: 'emma', ...meta, status: 'reading', percentage: 0.5, timestamp: 1 }
+  render(<Book session={session} id="emma" book={book} books={[book]} onChange={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'More' }))
+  fireEvent.click(await screen.findByText('Remove from phone'))
+  expect(screen.queryByRole('button', { name: /^Read / })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+  await waitFor(() => expect(removeDownload.mock.calls).toEqual([['Emma.epub'], ['Emma (2).epub']]))
+})
+
+const askToRemove = async (book, from = 'phone') => {
+  render(<Book session={session} id={book.document} book={book} books={[book]} onChange={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'More' }))
+  fireEvent.click(await screen.findByText(`Remove from ${from}`))
+}
+const emma = { document: 'emma', title: 'Emma', author: 'Jane Austen', status: 'reading', percentage: 0.5, timestamp: 1 }
+
+it('names the computer and the folder the file is deleted from on desktop', async () => {
+  const phone = navigator.userAgent
+  Object.defineProperty(navigator, 'userAgent', { value: 'Macintosh', configurable: true })
+  try {
+    await askToRemove(emma, 'computer')
+    expect(screen.getByRole('dialog').textContent).toContain('from this computer?')
+    expect(screen.getByRole('dialog').textContent).toContain('deleted from the folder Books/CrossPoint Sync')
+  } finally {
+    Object.defineProperty(navigator, 'userAgent', { value: phone, configurable: true })
+  }
+})
+
+it.each([['the files', downloads], ["Send's files", listImports]])('says so and removes nothing when %s cannot be listed', async (_, list) => {
+  await askToRemove(emma)
+  list.mockRejectedValueOnce(new Error('Folder unavailable'))
+  fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+  expect(await screen.findByText('Folder unavailable')).toBeTruthy()
+  expect(removeDownload).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+  await waitFor(() => expect(removeDownload).toHaveBeenCalledExactlyOnceWith('Emma.epub'))
+})
+
+it('removes the copy in Send of a file that has another name than the book', async () => {
+  downloads.mockResolvedValue([{ name: 'scan.epub', size: 9, meta: { title: 'Emma', document: 'emma' } }])
+  listImports.mockResolvedValueOnce([]).mockResolvedValue([{ id: '1', name: 'scan.epub', size: 9 }, { id: '2', name: 'other.epub', size: 9 }])
+  await askToRemove(emma)
+  fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+  await waitFor(() => expect(removeDownload).toHaveBeenCalledExactlyOnceWith('scan.epub'))
+  expect(removeImport).toHaveBeenCalledExactlyOnceWith('1')
+  listImports.mockResolvedValue([])
+})
+
+it('takes Read away when the file is gone although removing it failed', async () => {
+  await askToRemove(emma)
+  expect(await screen.findByRole('button', { name: 'Read Emma.epub', hidden: true })).toBeTruthy()
+  removeDownload.mockImplementationOnce(async () => { downloads.mockResolvedValue([]); throw new Error('Index not saved') })
+  fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+  expect(await screen.findByText('Index not saved')).toBeTruthy()
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Read Emma.epub', hidden: true })).toBeNull())
+})
+
+it('offers only Remove from library for a file that was never read', async () => {
+  render(<Book session={session} id={id} books={[]} onChange={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'More' }))
+  expect(screen.getByText('Remove from library')).toBeTruthy()
+  expect(screen.queryByText('Remove from phone')).toBeNull()
 })
 
 it('shows how far a file was read without a connection', async () => {
