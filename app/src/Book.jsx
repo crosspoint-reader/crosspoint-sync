@@ -1230,7 +1230,7 @@ export default function Book({ session, id, book: known, books, activity, back =
   if (!book) return <p className="py-16 text-center text-sm text-stone-500">Book not found.</p>
   const title = book.title || book.filename || 'Untitled book'
   // Where the progress comes from; a finished book needs no bar.
-  const source = book.history_only ? 'Historical reading' : known ? `${book.device || book.device_id} · ${ago(book.timestamp)}` : 'On this phone'
+  const source = book.history_only ? 'Historical reading · No synced position' : known ? `${book.device || book.device_id} · ${ago(book.timestamp)}` : 'On this phone'
   const progress = !book.history_only && book.status !== 'finished'
   return (
     <div className="book-page px-4 pt-6 pb-6 md:px-8 md:pt-6 lg:px-12">
@@ -1282,8 +1282,9 @@ export default function Book({ session, id, book: known, books, activity, back =
           {epub && <ReadButton file={epub} onRead={setReading} />}
           {reading && <ReaderSheet session={session} file={reading} onClose={() => setReading(null)} />}
           <Card className="mt-4 px-5 py-1.5">
-            <StatusPicker session={session} book={book} onChange={onChange}>{progress ? pct(book.percentage) : source}</StatusPicker>
-            {progress && <><ProgressBar value={book.percentage} className="mt-1" /><p className="my-2.5 truncate text-sm text-stone-500">{source}</p></>}
+            <StatusPicker session={session} book={book} onChange={onChange}>{progress ? pct(book.percentage) : !book.history_only && source}</StatusPicker>
+            {progress && <ProgressBar value={book.percentage} className="mt-1 mb-2.5" />}
+            {(progress || book.history_only) && <p className="mb-2.5 truncate text-sm text-stone-500">{source}</p>}
           </Card>
           {wide && <Stats session={session} doc={book.document} aliases={book.aliases} activity={activity} wide revision={revision} />}
           <About session={session} book={book} revision={revision} />
