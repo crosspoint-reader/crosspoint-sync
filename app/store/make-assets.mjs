@@ -161,8 +161,8 @@ try {
     execFileSync('magick', [path.join(OUT, name), '-alpha', 'off', `PNG24:${path.join(OUT, name)}`])
   }
   await renderIcon(browser, icon)
-  // Landing page art, written straight into assets/landing as WebP: feature tiles from the iPhone
-  // captures, and a CrossPaper front page as the reader draws it.
+  // Website art, written straight into assets: the link preview (og.jpg), and in assets/landing, as WebP,
+  // feature tiles from the iPhone captures and a CrossPaper front page as the reader draws it.
   const LANDING = path.join(ROOT, 'assets/landing')
   const webp = (src, name, ...resize) => execFileSync('magick', [src, ...resize, '-quality', '82', path.join(LANDING, `${name}.webp`)])
   for (const [name, w, h, spec] of [
@@ -173,6 +173,8 @@ try {
     await frame(browser, w, h, spec, `landing-${name}.png`, 1.5)
     webp(path.join(OUT, `landing-${name}.png`), name)
   }
+  await frame(browser, 1200, 630, { layout: 'og', dev: 'iphone', shot: raw('iphone-library'), icon: pathToFileURL(path.join(ROOT, 'assets/logo.png')).href, kick: 'read on every device', head: 'Your reading, in sync everywhere', text: 'Your e-reader’s progress, highlights and stats on your phone, the web and the services you use.' }, 'og.jpg')
+  copyFileSync(path.join(OUT, 'og.jpg'), path.join(ROOT, 'assets/og.jpg'))
   const paper = path.join(TMP, 'crosspaper.jpg')
   execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e',
     "import { writeFileSync } from 'node:fs'; import { renderCover } from './src/render/crosspaper-cover.ts'; writeFileSync(process.argv[1], renderCover({ name: 'CrossPaper', date: process.argv[2] }))",

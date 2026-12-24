@@ -39,7 +39,7 @@ export const metaTags = (title: string, description = SITE_DESCRIPTION) =>
 <meta property="og:image" content="${OG_IMAGE}">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="CrossPoint Sync: your reading, in sync everywhere. The CrossPoint Sync library on the web.">
+<meta property="og:image:alt" content="CrossPoint Sync: your reading, in sync everywhere. The CrossPoint Sync library on a phone.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="${title}">
 <meta name="twitter:description" content="${description}">
@@ -281,7 +281,7 @@ try {
     <p>Your library, highlights and reading habits, on your phone and the web.</p></div>
   <div class="cards">
     <article class="card big">
-      <img class="art" src="${basePath}/landing/book.webp" alt="A book's page in the app, with its progress and its Hardcover link" width="2400" height="1200" loading="lazy">
+      <img class="art" src="${basePath}/landing/book.webp" alt="A book's page in the app with its progress, beside the covers of the books being read" width="2400" height="1200" loading="lazy">
       <div><h3>Every book, with its story</h3>
         <p>Open any book for its cover, description, moods and how long it took you.</p></div>
       <ul class="points">
