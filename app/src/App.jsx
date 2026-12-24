@@ -8,10 +8,10 @@ import { importRoute } from './importTypes.js'
 import { ReaderSheet, usePhoneCovers } from './ReadBook.jsx'
 import { keepBook } from './catalogs.js'
 import { listen } from '@tauri-apps/api/event'
-import { CloudOff, Eye, EyeOff, Loader2, Lock, Newspaper, Server, Settings as SettingsIcon, ShieldCheck, User } from 'lucide-react'
+import { Eye, EyeOff, Loader2, Lock, Newspaper, Server, Settings as SettingsIcon, ShieldCheck, User } from 'lucide-react'
 import { useTheme } from './theme.js'
 import { DEFAULT_SERVER, syncShortcutsCache, api, hostedServer, isApp, lastServer, loadSession, login, logout, offline, cached, recover, register, saveSession, applySavedPosition } from './api.js'
-import { STATUS, BackBar, ErrorNote, LoadCacheProvider, PageSkeleton, RefreshPill, SaveRecoveryToken, Toaster, segment, segments, useLoad, notify } from './ui.jsx'
+import { STATUS, BackBar, ErrorNote, LoadCacheProvider, OfflineContext, PageSkeleton, RefreshPill, SaveRecoveryToken, Toaster, segment, segments, useLoad, notify } from './ui.jsx'
 import { ClippingsIcon, EReader, LibraryIcon, StatsIcon, android } from './navIcons.js'
 import Library from './Library.jsx'
 import Book from './Book.jsx'
@@ -495,7 +495,7 @@ function Home({ session, onSession, onLogout, theme }) {
   }, [])
   useEffect(() => { syncShortcutsCache(session) }, [session])
   const [parts, from] = useHash()
-  // Offline: api.js serves the last saved copy and says so; show a slim notice until the network is back.
+  // Offline: api.js serves the last saved copy and says so; the pages show a note until the network is back.
   const [isOffline, setOffline] = useState(false)
   useEffect(() => {
     const on = () => setOffline(true)
@@ -662,16 +662,11 @@ function Home({ session, onSession, onLogout, theme }) {
     <div className="app-layout min-h-screen-safe md:flex md:pl-60 lg:pl-64">
       <Sidebar route={route} session={session} />
       <main className="app-main relative mx-auto w-full min-w-0 max-w-xl pb-16 md:max-w-6xl md:pb-10">
-        {isOffline && (
-          <div className="sticky top-[env(safe-area-inset-top)] z-30 flex items-center justify-center gap-2 bg-stone-800 px-4 py-2 text-xs font-medium text-stone-100">
-            <CloudOff className="size-3.5" /> Offline. Showing what was saved on this device.
-          </div>
-        )}
         {/* Settings opens from the Library only; sub-screens have a back link instead. */}
         {parts.length < 2 && NAV[0].active(route) && <SettingsLink />}
         <RefreshPill active={booksLoading && !!books && !pulling} />
         <Toaster />
-        {page}
+        <OfflineContext.Provider value={isOffline}>{page}</OfflineContext.Provider>
         {/* A copy kept with the book it opened as lets that book's page find it again. */}
         <IncomingReader reading={reading} session={session} onClose={() => setReading(null)} />
       </main>

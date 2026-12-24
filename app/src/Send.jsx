@@ -18,7 +18,7 @@ import { api, isApp } from './api.js'
 import { DEFAULT_HOST, connect, deleteFiles, folders, isBook, joinPath, listFiles, loadDevicePrefs, makeFolder, renameFile, saveDevicePrefs } from './device.js'
 import { downloads as listDownloads, getDownloadGeneration, plannedDownloadName, rememberReaderConnection, removeDownload, sendBook } from './catalogs.js'
 import { syncBooks } from './bookSync.js'
-import { ActionSheet, BackBar, Card, EmptyState, filesOnly, folderLabel, notify, Tabs, Toggle } from './ui.jsx'
+import { ActionSheet, BackBar, Card, EmptyState, filesOnly, folderLabel, notify, OfflineNote, Tabs, Toggle } from './ui.jsx'
 import { EReader } from './navIcons.js'
 import ConversionLog from './ConversionLog.jsx'
 import { importKind } from './importTypes.js'
@@ -720,6 +720,7 @@ export default function Send({ view = 'send', tab = '', session = null }) {
           <h1 className={title}>{settings ? 'E-Reader Settings' : 'Send'}</h1>
         </>
       )}
+      <OfflineNote stale={false} />
 
       {!isApp ? (
         <p className="mt-3 max-w-md text-sm/6 text-stone-500">

@@ -5,7 +5,7 @@ import { saveFile } from './shareCard.js'
 import { crossPaperCredit } from './crossPaperAttribution.js'
 import { ClipMenu, ClipShare, DeleteClip, hold, textWidth } from './Book.jsx'
 import ClippingNoteEditor, { AddNote, SavedNote } from './ClippingNoteEditor.jsx'
-import { ActionSheet, Cover, EmptyState, ErrorNote, SearchField, SearchToggle, ShareIcon, Spinner, useLoad } from './ui.jsx'
+import { ActionSheet, Cover, EmptyState, ErrorNote, OfflineNote, SearchField, SearchToggle, ShareIcon, Spinner, useLoad } from './ui.jsx'
 
 const date = (unix) => unix && new Date(unix * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 
@@ -168,6 +168,7 @@ export default function Clippings({ session, books }) {
   return (
     <div className="px-4 pt-4 pb-4 md:px-8 md:pt-6 lg:px-12">
       <h1 className="font-display text-[2.125rem]/11 font-semibold text-title md:flex md:h-11 md:items-center md:text-4xl">Clippings</h1>
+      <OfflineNote error={!items && error} />
       {all.length > 0 && <SearchToggle open={searching} onToggle={toggleSearch} />}
       {all.length > 0 && searching && <SearchField value={query} onChange={setQuery} label="Search clippings" />}
       {sendError && <p role="alert" className="mt-3 text-sm text-red-600">{sendError}</p>}
@@ -187,7 +188,7 @@ export default function Clippings({ session, books }) {
       </section>}
 
       {error && !items ? (
-        <ErrorNote error={error} />
+        !error.unreachable && <ErrorNote error={error} />
       ) : !items ? (
         <Spinner />
       ) : all.length === 0 ? (

@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useId, useRef, useState } from 'react'
-import { ArrowLeft, BookOpen, ChevronLeft, CircleAlert, CircleCheck, CircleX, Copy, Pause, Search, Share, Share2, X } from 'lucide-react'
+import { ArrowLeft, BookOpen, ChevronLeft, CircleAlert, CircleCheck, CircleX, CloudOff, Copy, Pause, Search, Share, Share2, X } from 'lucide-react'
 import { api, isApp } from './api.js'
 import { coverBlob } from './coverCache.js'
 import { useNativeBack, useNativeButton, useSheet } from './tabbar.js'
@@ -450,7 +450,22 @@ export function Spinner() {
   )
 }
 
+// What a request without a connection says: in the app, then in browsers.
+const RAW_CONNECTION_ERROR = /(: )?(error sending request for url.*|Failed to fetch|Load failed)$/s
+export const lostConnection = (text) => RAW_CONNECTION_ERROR.test(text)
+export function plainError(text) {
+  if (!lostConnection(text)) return text
+  const rest = text.replace(/^(Type)?Error: /, '').replace(RAW_CONNECTION_ERROR, '')
+  return rest ? `${rest}.` : 'Can’t connect.'
+}
+
+// After "Couldn't load …": the server's own words. A lost connection has none worth showing.
+export const reason = (error) => error.unreachable ? '' : ` (${error.message})`
+
+export const NOTHING_SAVED = 'Can’t connect. Nothing is saved here yet.'
+
 export function ErrorNote({ error }) {
+  if (error.unreachable) return <ConnectionLine className="my-12 justify-center">{NOTHING_SAVED}</ConnectionLine>
   return <p className="my-12 text-center text-sm text-stone-500">{error.message}</p>
 }
 
@@ -571,7 +586,7 @@ export const pct = (p) => `${Math.round(p * 100)}%`
 // <Toaster /> in the shell shows the latest one above the tab bar.
 const toasts = new EventTarget()
 export function notify(toast) {
-  toasts.dispatchEvent(new CustomEvent('toast', { detail: { id: Date.now() + Math.random(), ...toast } }))
+  toasts.dispatchEvent(new CustomEvent('toast', { detail: { id: Date.now() + Math.random(), ...toast, title: plainError(toast.title), detail: plainError(toast.detail) } }))
 }
 
 export const folderLabel = (folder) => (!folder || folder === '/' ? 'SD Card Root' : folder)
@@ -664,6 +679,26 @@ export function PageSkeleton({ route }) {
       )}
     </div>
   )
+}
+
+// Whether the server can't be reached (no internet, or it is down) and the pages show their last saved copy; set by App.
+export const OfflineContext = createContext(false)
+
+// Under a page's title, where it can't cover the buttons at the top.
+export function ConnectionLine({ role = 'status', className = 'mt-1', children }) {
+  return (
+    <div role={role} className={`flex items-center gap-1.5 text-sm text-stone-500 ${className}`}>
+      <CloudOff aria-hidden="true" className="size-4 shrink-0" />
+      {children}
+    </div>
+  )
+}
+
+// stale={false}: nothing on the page gets old. error: why the page has nothing to show.
+export function OfflineNote({ className, stale = true, error }) {
+  const offline = useContext(OfflineContext)
+  if (error?.unreachable) return <ConnectionLine className={className}>{NOTHING_SAVED}</ConnectionLine>
+  return offline && <ConnectionLine className={className}>{stale ? 'Can’t connect. This may be out of date.' : 'Can’t reach the sync server.'}</ConnectionLine>
 }
 
 // Background refresh: the turning-page mark, floating and centered at the

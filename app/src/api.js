@@ -151,7 +151,8 @@ async function call(session, path, init = {}, keepOffline = true, { offlineFallb
   } catch (e) {
     if (readingGet) assertReadingVersion(version, reading)
     const saved = isGet && version === sessionVersion && localStorage.getItem(key)
-    if (!saved || !offlineFallback) throw e
+    // The app's native fetch can reject with a plain string.
+    if (!saved || !offlineFallback) throw Object.assign(e instanceof Error ? e : new Error(String(e)), { unreachable: true })
     offline.dispatchEvent(new Event('offline'))
     const data = JSON.parse(saved)
     offlineCopies.add(data)

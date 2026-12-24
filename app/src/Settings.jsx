@@ -11,7 +11,7 @@ import { api, isApp, setShowUntitled, showUntitled } from './api.js'
 import { pullCatalogs } from './catalogs.js'
 import { setShowCrossPaper, showCrossPaper } from './CrossPaper.jsx'
 import { setIncludeCrossPaperInFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
-import { ActionSheet, Bone, Card, copyText, EmptyState, notify, SaveRecoveryToken, segment, segments, Tabs, Toggle, useLoad } from './ui.jsx'
+import { ActionSheet, Bone, Card, copyText, EmptyState, notify, OfflineNote, reason, SaveRecoveryToken, segment, segments, Tabs, Toggle, useLoad } from './ui.jsx'
 import { saveFile, savedMessage } from './shareCard.js'
 import { SendingOptions } from './Send.jsx'
 import { useNativeBack } from './tabbar.js'
@@ -782,7 +782,7 @@ function Services({ session, sub }) {
     const timer = setTimeout(() => reloadRef.current(), 5000)
     return () => clearTimeout(timer)
   }, [pending, loading, data])
-  if (error && !data) return <p className="py-4 text-sm text-stone-500">Couldn&apos;t load services ({error.message}).</p>
+  if (error && !data) return <p className="py-4 text-sm text-stone-500">Couldn&apos;t load services{reason(error)}.</p>
   if (!data) return <Loader2 className="mx-auto my-6 size-5 animate-spin text-stone-400" />
   if (data.encryption === 'disabled') {
     return <p className="py-4 text-sm text-stone-500">This server can&apos;t store service logins (no TOKEN_ENC_KEY is set).</p>
@@ -881,7 +881,7 @@ function AutoPause({ session }) {
   const [data, error, reload] = useLoad(() => api.autoPause(session), [session], `auto-pause ${session.username}@${session.server}`)
   const [draft, setDraft] = useState(null) // the typed days while editing, else the saved value shows
   const [busy, setBusy] = useState(false)
-  if (error && !data) return <p className="py-4 text-sm text-stone-500">Couldn&apos;t load this setting ({error.message}).</p>
+  if (error && !data) return <p className="py-4 text-sm text-stone-500">Couldn&apos;t load this setting{reason(error)}.</p>
   if (!data) return <Loader2 className="mx-auto my-6 size-5 animate-spin text-stone-400" />
   const save = async (next) => {
     setDraft(null)
@@ -938,7 +938,7 @@ function Profile({ session }) {
   const [data, error, reload] = useLoad(() => api.profile(session), [session], `profile ${session.username}@${session.server}`)
   const [busy, setBusy] = useState(false)
   const [name, setName] = useState(null) // the typed name while editing, else the saved one shows
-  if (error && !data) return <p className="py-4 text-sm text-stone-500">Couldn&apos;t load your profile ({error.message}).</p>
+  if (error && !data) return <p className="py-4 text-sm text-stone-500">Couldn&apos;t load your profile{reason(error)}.</p>
   if (!data) return <Loader2 className="mx-auto my-6 size-5 animate-spin text-stone-400" />
   const saveName = async () => {
     const next = name?.trim() || null
@@ -1279,6 +1279,7 @@ function Page({ title, back = '#/', label = 'Library', children }) {
         </a>
         <h1 className="font-display text-[2.125rem]/11 font-semibold text-title">{title}</h1>
       </div>
+      <OfflineNote stale={false} />
       {children}
     </div>
   )
@@ -1372,7 +1373,7 @@ export function CrossPointOpds({ session, onCatalogs }) {
   const [data, error, reload] = useLoad(() => api.opdsSources(session), [session], `opds-sources ${session.username}@${session.server}`)
   const [v, setV] = useState(null) // the form while adding
   const [busy, setBusy] = useState(false)
-  if (error && !data) return <p className="py-4 text-sm text-stone-500">Couldn&apos;t load your catalogs ({error.message}).</p>
+  if (error && !data) return <p className="py-4 text-sm text-stone-500">Couldn&apos;t load your catalogs{reason(error)}.</p>
   if (!data) return <Loader2 className="mx-auto my-6 size-5 animate-spin text-stone-400" />
   const run = async (work) => {
     setBusy(true)
@@ -1510,7 +1511,7 @@ export function Matches({ session, id }) {
       {readwise.length > 1 && <Tabs route="settings" tabs={readwise.map((c) => [c.id, c.name])} tab={id} />}
 
       {error && !books ? (
-        <p className="py-6 text-sm text-stone-500">Couldn&apos;t load matches ({error.message}).</p>
+        <p className="py-6 text-sm text-stone-500">Couldn&apos;t load matches{reason(error)}.</p>
       ) : !books ? (
         <Card className="mt-4 divide-y divide-stone-100">
           {[0, 1, 2, 3].map((i) => (

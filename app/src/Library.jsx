@@ -6,7 +6,7 @@ import { loadCatalogs } from './catalogs.js'
 import { useShowCrossPaper } from './CrossPaper.jsx'
 import { RATING_WORDS, StarRating, firstDuplicate, norm, useRating } from './Book.jsx'
 import { nativeSheets, useNativeSheet } from './nativeSheet.js'
-import { BackBar, Card, FadeIn, SHELVES, STATUS, Sheet, Cover, EmptyAction, EmptyState, ProgressBar, SearchField, SearchToggle, ago, arrowButton, pct } from './ui.jsx'
+import { BackBar, Card, FadeIn, SHELVES, STATUS, OfflineNote, Sheet, Cover, EmptyAction, EmptyState, ProgressBar, SearchField, SearchToggle, ago, arrowButton, pct } from './ui.jsx'
 
 const h1 = 'pr-24 font-display text-[2.125rem]/11 font-semibold text-title'
 const h2 = 'font-display text-xl font-semibold text-stone-900'
@@ -413,6 +413,7 @@ export default function Library({ session, books, activity, tab, onChange }) {
       {reading && <ReaderSheet session={session} file={reading} onClose={() => setReading(null)} />}
       {shelf && !searching && <BackBar back="#/" label="Library" />}
       <h1 className={h1}>{!shelf || searching ? 'Library' : tab === 'reading' ? 'Currently Reading' : shelf.label}</h1>
+      <OfflineNote />
       <SearchToggle open={searching} onToggle={toggleSearch} className={shelf ? 'right-3' : 'right-14'} />
       {searching && <SearchField value={query} onChange={setQuery} label="Search books" placeholder="Search title or author" />}
       {q ? (
