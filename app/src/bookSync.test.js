@@ -410,6 +410,21 @@ it('finds downloads that reached the reader another way, by name, by the name th
   expect([...found.keys()]).toEqual(['First.epub', 'pg2814.epub', 'Sent.epub', 'Renamed.epub'])
 })
 
+it('takes a book of the same size for the same one only when no other has that size', async () => {
+  const book = (name, size) => ({ name, size, folder: '/' })
+  const there = async (books, files) => [...(await booksOnReader({ files, prefs, books, destinationName: async () => null, readHistory: () => ({}) })).keys()]
+  expect(await there([book('a.epub', 5)], [book('b.epub', 5)])).toEqual(['a.epub'])
+  expect(await there([book('a.epub', 5)], [book('b.epub', 5), book('c.epub', 5)])).toEqual([])
+  expect(await there([book('a.epub', 5), book('b.epub', 5)], [book('c.epub', 5)])).toEqual([])
+  expect(await there([book('a.epub', 5), book('b.epub', 5)], [book('b.epub', 5)])).toEqual(['b.epub'])
+})
+
+it('works out the name of a download only when its known names are not on the reader', async () => {
+  const destinationName = vi.fn(async () => null)
+  await booksOnReader({ files: [{ name: 'Known.epub', size: 1, folder: '/' }], prefs, books: [{ name: 'Known.epub', size: 1 }, { name: 'Other.epub', size: 2 }], destinationName, readHistory: () => ({}) })
+  expect(destinationName.mock.calls.map(([name]) => name)).toEqual(['Other.epub'])
+})
+
 it('lists the books in all folders of the reader, without its own files', async () => {
   const folder = name => ({ name, isDirectory: true })
   const file = name => ({ name, size: 1 })

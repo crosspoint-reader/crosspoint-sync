@@ -404,7 +404,9 @@ function Shelf({ prefs, ready, session, onReader, onSent, onRemoved }) {
   )
 }
 
-// Every book on the reader. files: null while it is searched. onPhone: file -> the same book here.
+const pathOf = (file) => joinPath(file.folder, file.name)
+
+// Every book on the reader. files: null while it is searched. onPhone: path -> the same book here.
 function ReaderBooks({ session, base, files, error, onPhone, onCopied, onRemoved }) {
   const [removing, setRemoving] = useState(null)
   const [jobs, setJobs] = useState({}) // path -> { state, error, progress }
@@ -416,7 +418,7 @@ function ReaderBooks({ session, base, files, error, onPhone, onCopied, onRemoved
     return bookSyncQueue = bookSyncQueue.catch(() => {}).then(() => copyToPhone(base, path, known, progress)).then((copied) => {
       set()
       notify({ title: 'Copied to your phone', detail: file.name })
-      onCopied(file, copied)
+      onCopied(path, copied)
       return copied
     }, (e) => {
       set({ state: 'error', error: String(e) })
@@ -425,7 +427,7 @@ function ReaderBooks({ session, base, files, error, onPhone, onCopied, onRemoved
   }
   const rows = useMemo(() => {
     const library = (session && cached.books(session)) || []
-    return files?.map((file) => ({ file, known: libraryBook(library, file), path: joinPath(file.folder, file.name) }))
+    return files?.map((file) => ({ file, known: libraryBook(library, file), path: pathOf(file) }))
   }, [session, files])
   return (
     <section className="mt-10">
@@ -436,7 +438,7 @@ function ReaderBooks({ session, base, files, error, onPhone, onCopied, onRemoved
             : (
               <Card className="mt-3 divide-y divide-stone-100">
                 {rows.map(({ file, known, path }) => {
-                  const here = onPhone.get(file)
+                  const here = onPhone.get(path)
                   return <FileRow
                     key={path}
                     session={session}
@@ -448,7 +450,7 @@ function ReaderBooks({ session, base, files, error, onPhone, onCopied, onRemoved
                     folder={folderLabel(file.folder)}
                     badge={here && 'On your phone'}
                     onCopy={!here && isBook(file) && (() => copy(path, file, known))}
-                    onRemove={(title) => setRemoving({ title, path, file })}
+                    onRemove={(title) => setRemoving({ title, path })}
                   />
                 })}
               </Card>
@@ -462,7 +464,7 @@ function ReaderBooks({ session, base, files, error, onPhone, onCopied, onRemoved
           onClose={() => setRemoving(null)}
           onConfirm={async () => {
             await deleteFiles(base, [removing.path])
-            onRemoved(removing.file)
+            onRemoved(removing.path)
           }}
         >
           {`This deletes ${removing.path} from your reader.`}
@@ -665,15 +667,15 @@ export default function Send({ view = 'send', tab = '', session = null }) {
   const [queuedThere, setQueuedThere] = useState(null) // id of a waiting file -> the same book on the reader
   const [sends, setSends] = useState(0) // each change searches the reader again
   const bookSent = () => setSends((n) => n + 1)
-  const removedFromReader = (file) => {
+  const removedFromReader = (path) => {
     setOnReader((last) => last?.files ? {
-      ...last, files: last.files.filter((f) => f !== file), downloads: new Map([...last.downloads].filter(([, f]) => f !== file)),
+      ...last, files: last.files.filter((f) => pathOf(f) !== path), downloads: new Map([...last.downloads].filter(([, f]) => pathOf(f) !== path)),
     } : last)
     bookSent() // a download that was this book can be sent again
   }
   const changeOnPhone = (change) => setOnReader((last) => last?.files ? { ...last, onPhone: new Map(change([...last.onPhone])) } : last)
-  const copiedToPhone = (file, copy) => {
-    changeOnPhone((all) => [...all, [file, copy]])
+  const copiedToPhone = (path, copy) => {
+    changeOnPhone((all) => [...all, [path, copy]])
     bookSent()
   }
   const removedFromPhone = (name) => changeOnPhone((all) => all.filter(([, book]) => book.name !== name))
@@ -745,9 +747,13 @@ export default function Send({ view = 'send', tab = '', session = null }) {
     bookSyncQueue = bookSyncQueue.catch(() => {}).then(async () => {
       const files = readableFiles(await filesOnReader(device.base, (base, path) => listFiles(base, path, true), () => live))
       if (!live) return
-      const books = await listDownloads().catch(() => [])
+      const books = await listDownloads().catch(() => null)
+      if (!books) { // What was found before still counts.
+        if (live) setOnReader((last) => ({ downloads: new Map(), onPhone: new Map(), ...(last?.files && last.base === device.base && last), base: device.base, files }))
+        return
+      }
       const downloads = await booksOnReader({ files, status: device.status, prefs, books, destinationName: plannedDownloadName })
-      const onPhone = new Map(books.map((book) => [downloads.get(book.name), book]))
+      const onPhone = new Map(books.filter((book) => downloads.has(book.name)).map((book) => [pathOf(downloads.get(book.name)), book]))
       if (live) setOnReader({ base: device.base, files, downloads, onPhone })
     }).catch(() => { // Send stays; the reader refuses a file it already has
       if (live) setOnReader((last) => last?.files && last.base === device.base ? last : { base: device.base, error: true })
@@ -766,7 +772,7 @@ export default function Send({ view = 'send', tab = '', session = null }) {
     return () => { live = false }
   }, [found?.files, queued])
   const isThere = (item) => item.state === 'queued' && !!queuedThere?.has(item.file.id)
-  const onPhone = new Map([...files.filter(isThere).map(({ file }) => [queuedThere.get(file.id), file]), ...(found?.onPhone ?? [])])
+  const onPhone = new Map([...files.filter(isThere).map(({ file }) => [pathOf(queuedThere.get(file.id)), file]), ...(found?.onPhone ?? [])])
 
   useEffect(() => {
     if (!isApp) return

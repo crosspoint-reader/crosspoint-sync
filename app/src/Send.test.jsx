@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 vi.hoisted(() => {
   window.matchMedia = vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
@@ -594,6 +594,65 @@ it('offers to copy a book again once its copy on the phone is removed', async ()
   await waitFor(() => expect(container.querySelector('img[src="blob:emma"]')).toBeNull())
   fireEvent.click(screen.getByRole('button', { name: 'More for Emma' }))
   expect(screen.getByRole('menuitem', { name: 'Copy to phone' })).toBeTruthy()
+})
+
+it('keeps showing a copied book as on the phone when the books here cannot be listed again', async () => {
+  loadDevicePrefs.mockReturnValue({ host: 'reader.local', folder: '/', syncBooks: false })
+  plannedDownloadName.mockImplementation(async name => name)
+  downloads.mockResolvedValue([])
+  listFiles.mockResolvedValue([{ name: 'Emma.epub', size: 4096 }])
+  copyToPhone.mockImplementation(async () => {
+    downloads.mockRejectedValue(new Error('unavailable'))
+    return { name: 'Emma.epub', size: 4096, meta: { title: '' } }
+  })
+  render(<Send />)
+  fireEvent.click(await screen.findByRole('button', { name: 'More for Emma' }))
+  const before = listFiles.mock.calls.length
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Copy to phone' }))
+  await screen.findByText('On your phone')
+  await waitFor(() => expect(listFiles.mock.calls.length).toBeGreaterThan(before))
+  await act(() => new Promise(resolve => setTimeout(resolve, 20)))
+  expect(screen.getByText('On your phone')).toBeTruthy()
+})
+
+it('removes a book whose list was refreshed while the confirmation was open', async () => {
+  twoDownloads()
+  const onCard = [{ name: 'Dubliners.epub', size: 3000 }]
+  listFiles.mockImplementation(async () => [...onCard])
+  sendBook.mockImplementation(async name => { onCard.push({ name, size: 4000 }); return { name } })
+  deleteFiles.mockImplementationOnce(async () => { listFiles.mockRejectedValue(new Error('unavailable')) })
+  render(<Send />)
+  await screen.findByText('On your reader')
+  fireEvent.click(screen.getAllByRole('button', { name: 'More for Dubliners' })[1])
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Send', hidden: true }))
+  await waitFor(() => expect(screen.getAllByText('On your phone')).toHaveLength(2))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }))
+  await waitFor(() => expect(screen.getAllByText('On your phone')).toHaveLength(1))
+})
+
+it('shows a book as on the phone when the list was refreshed while it waited to be copied', async () => {
+  twoDownloads()
+  const onCard = [{ name: 'Persuasion.epub', size: 5000 }]
+  listFiles.mockImplementation(async () => [...onCard])
+  let refresh
+  sendBook.mockImplementation(async name => {
+    onCard.push({ name, size: 3000 })
+    listFiles.mockImplementationOnce(() => new Promise(resolve => { refresh = () => resolve([...onCard]) }))
+    return { name }
+  })
+  copyToPhone.mockImplementation(async () => {
+    listFiles.mockRejectedValue(new Error('unavailable'))
+    return { name: 'Persuasion.epub', size: 5000, meta: { title: '' } }
+  })
+  render(<Send />)
+  await screen.findByRole('button', { name: 'More for Persuasion' })
+  fireEvent.click(screen.getAllByRole('button', { name: 'Send' })[0])
+  await waitFor(() => expect(refresh).toBeTruthy())
+  fireEvent.click(screen.getByRole('button', { name: 'More for Persuasion' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Copy to phone' }))
+  await act(async () => refresh())
+  await waitFor(() => expect(screen.getAllByText('On your phone')).toHaveLength(2))
 })
 
 it('copies a book from the reader to the phone, and says so when that fails', async () => {

@@ -66,14 +66,22 @@ export const readableFiles = (files) => files
 // The books that are already among the reader's files, however they got there: id, or name without one -> its file there.
 export async function booksOnReader({ files, status, prefs, books, destinationName, readHistory = () => storedHistory(bookSyncReaderId(prefs, status)) }) {
   const names = new Map(files.map(file => [readerName(file.name), file]))
-  // Another app may have named the file differently: an EPUB of the same size is taken for the same book.
-  const sizes = new Map(files.filter(file => /\.epub$/i.test(file.name)).map(file => [file.size, file]))
+  const named = name => names.get(readerName(name ?? ''))
+  // Another app may have named the file differently: the only EPUB of a size on both sides is taken for the same book.
+  const bySize = all => {
+    const sizes = new Map()
+    for (const file of all) if (/\.epub$/i.test(file.name) && file.size > 0) sizes.set(file.size, sizes.has(file.size) ? null : file)
+    return sizes
+  }
+  const there = bySize(files)
+  const here = bySize(books)
   const history = readHistory()
   const found = new Map()
   for (const { id, name, size } of books) {
     if (!/\.(epub|md|txt)$/i.test(name)) continue
-    const known = [name, history[`manual:${name}`]?.name, history[name]?.name, await destinationName(name, prefs).catch(() => null)]
-    const file = known.map(n => n && names.get(readerName(n))).find(Boolean) ?? (/\.epub$/i.test(name) && size > 0 && sizes.get(size))
+    const file = named(name) ?? named(history[`manual:${name}`]?.name) ?? named(history[name]?.name)
+      ?? named(await destinationName(name, prefs).catch(() => null)) // reads the whole EPUB, so only when needed
+      ?? (here.get(size) && there.get(size))
     if (file) found.set(id ?? name, file)
   }
   return found
