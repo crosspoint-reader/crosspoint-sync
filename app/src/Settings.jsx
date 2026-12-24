@@ -1533,7 +1533,7 @@ export function Matches({ session, id }) {
                     {b.author && `${b.author} · `}
                     {b.matched ? (
                       <span className="text-emerald-700">{b.source === 'manual' ? 'Matched by you' : 'Matched'}</span>
-                    ) : b.source === 'manual' ? (
+                    ) : isOff(b) ? (
                       'Not syncing'
                     ) : (
                       <span className="text-amber-700">Not matched</span>
@@ -1555,6 +1555,7 @@ export function Matches({ session, id }) {
                   id={id}
                   name={name}
                   book={b}
+                  off={isOff(b)}
                   onDone={() => {
                     setPicking(null)
                     reload()
@@ -1569,8 +1570,11 @@ export function Matches({ session, id }) {
   )
 }
 
+// Set by the user not to sync to the service.
+export const isOff = (m) => !!m && !m.matched && m.source === 'manual'
+
 // Finds and saves a book's match on a service. Without an id it waits: the native sheet picks the service first.
-export function useMatchPicker({ session, id, name, book, onDone }) {
+export function useMatchPicker({ session, id, name, book, off, onDone }) {
   const [reading] = useLoad(() => (id ? api.candidates(session, id).catch(() => []) : Promise.resolve([])), [session, id], `candidates ${id}`)
   const [q, setQ] = useState(book.title ?? '')
   const [searchError, setSearchError] = useState(null)
@@ -1608,14 +1612,15 @@ export function useMatchPicker({ session, id, name, book, onDone }) {
     else setResults([])
     return () => { latest.current++; saves.current++ }
   }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
+  // pick: a book there, or null to turn syncing this book off, or on again.
   async function choose(pick) {
     const run = ++saves.current
     setBusy(true)
     setFailed(null)
     try {
-      await api.setMatch(session, id, book.document, pick)
+      await (off && !pick ? api.clearMatch(session, id, book.document) : api.setMatch(session, id, book.document, pick))
       notify({
-        title: pick ? `Matched to ${pick.title}` : `${book.title || 'Book'} won't sync to ${name}`,
+        title: pick ? `Matched to ${pick.title}` : off ? `${book.title || 'Book'} syncs to ${name} again` : `${book.title || 'Book'} won't sync to ${name}`,
       })
       onDone()
     } catch (e) {
@@ -1629,11 +1634,11 @@ export function useMatchPicker({ session, id, name, book, onDone }) {
       setBusy(false)
     }
   }
-  return { reading, q, setQ, search, searchError, results, busy, failed, choose }
+  return { reading, q, setQ, search, searchError, results, busy, failed, choose, toggle: off ? 'Sync this book again' : "Don't sync this book" }
 }
 
-export function Picker({ session, id, name, book, onDone }) {
-  const { reading, q, setQ, search, searchError, results, busy, choose } = useMatchPicker({ session, id, name, book, onDone })
+export function Picker({ session, id, name, book, off, onDone }) {
+  const { reading, q, setQ, search, searchError, results, busy, choose, toggle } = useMatchPicker({ session, id, name, book, off, onDone })
   const rows = (list) =>
     list.map((c) => (
       <button
@@ -1683,7 +1688,7 @@ export function Picker({ session, id, name, book, onDone }) {
         </button>
       </form>
       <button type="button" disabled={busy} onClick={() => choose(null)} className="mt-2 w-full py-2 text-sm font-medium text-stone-500">
-        Don&apos;t sync this book
+        {toggle}
       </button>
     </div>
   )

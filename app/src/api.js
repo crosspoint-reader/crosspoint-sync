@@ -830,6 +830,8 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(pick ? { external_id: pick.externalId, external_edition: pick.edition ?? null, title: pick.title, author: pick.author } : { external_id: null }),
     }),
+  // Undo "don't sync this book".
+  clearMatch: (s, id, doc) => call(s, `/api/v1/connectors/${id}/matches/${doc}`, { method: 'DELETE' }),
   // Days without progress before a book auto-pauses: { days } (0 = never).
   autoPause: (s) => call(s, '/api/v1/account/auto-pause'),
   setAutoPause: (s, days) => call(s, '/api/v1/account/auto-pause', { method: 'PUT', body: JSON.stringify({ days }) }),
