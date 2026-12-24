@@ -1100,7 +1100,7 @@ function Services({ session, book, onSync }) {
                   </div>
                   {targets.length > 0 && (
                     <button type="button" disabled={!!syncing} onClick={() => sync(row)}
-                      className="relative inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-stone-100 px-3.5 text-sm font-semibold text-brand-700 before:absolute before:inset-x-0 before:-inset-y-1 disabled:opacity-60">
+                      className="relative inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold text-brand-600 ring-1 ring-brand-200 before:absolute before:inset-x-0 before:-inset-y-1 active:bg-brand-50 disabled:opacity-60">
                       {syncing === id && <Loader2 aria-hidden="true" className="size-4 animate-spin" />}
                       {syncing === id ? 'Syncing…' : 'Sync now'}
                     </button>
