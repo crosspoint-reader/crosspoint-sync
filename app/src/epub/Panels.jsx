@@ -1,24 +1,31 @@
-import { useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { ChevronDown, Pencil, Trash2 } from 'lucide-react'
 import { Sheet } from '../ui.jsx'
-import { Preferences } from './preferences.jsx'
+import { nativeSheets, useNativeSheet } from '../nativeSheet.js'
+import { Preferences, fontLabels, preferenceRows, preferenceValue } from './preferences.jsx'
 import { spine } from './read.js'
 
 const action = 'min-h-11 text-sm font-semibold text-brand-700 disabled:opacity-50'
 const field = 'h-11 min-w-0 flex-1 rounded-xl bg-surface px-3 text-base ring-1 ring-stone-950/10'
 
+const number = text => +text.replace(',', '.') // a native keyboard types the region's decimal comma
+const percentOk = text => text.trim() !== '' && number(text) >= 0 && number(text) <= 100
+const markLabel = item => item.name || item.summary || 'Bookmark'
+const percentLabel = item => Math.round(item.percentage * 100) + '%'
+const nameFits = name => new TextEncoder().encode(name).length <= 128
+
 function MarkRow({ item, edit, go }) {
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState(item.name || '')
-  const label = item.name || item.summary || 'Bookmark'
+  const label = markLabel(item)
   return <div className="flex items-center gap-1 border-b border-stone-200 py-2">
     {editing ? <form className="flex min-w-0 flex-1 gap-2" onSubmit={e => { e.preventDefault(); edit({ ...item, name }); setEditing(false) }}>
       <input aria-label="Bookmark name" autoFocus value={name} onChange={e => setName(e.target.value)} className={field} />
-      <button className={action} disabled={new TextEncoder().encode(name).length > 128}>Save</button>
+      <button className={action} disabled={!nameFits(name)}>Save</button>
     </form> : <>
       <button className="min-h-11 min-w-0 flex-1 text-left text-sm wrap-anywhere" onClick={() => go(item)}>
         <span className="line-clamp-3">{label}</span>
-        <span className="text-xs text-stone-500">{Math.round(item.percentage * 100) + '%'}</span>
+        <span className="text-xs text-stone-500">{percentLabel(item)}</span>
       </button>
       <button aria-label="Rename bookmark" className="grid size-11 place-items-center" onClick={() => { setName(item.name || ''); setEditing(true) }}><Pencil className="size-4" /></button>
     </>}
@@ -40,18 +47,74 @@ function Preview({ link, book, go }) {
   </div>
 }
 
-// Each reader panel opens as the app's bottom sheet.
+// Each reader panel opens as the app's bottom sheet, or the native sheet on iPhone.
 export default function Panels({ panel, close, book, entry: current, links, go, prefs, fonts, change, bookmarks, edit, duo }) {
   const [percent, setPercent] = useState('')
   const [more, setMore] = useState(false)
+  const [labels, setLabels] = useState()
+  const fontKey = fonts.join('\n')
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fonts is a new array on every render
+  useEffect(() => { if (nativeSheets() && panel === 'Appearance') fontLabels(fonts).then(setLabels) }, [panel, fontKey])
+  // Native only: a link's preview { link, text }, or a bookmark { mark, name } with rename and remove.
+  const [page, setPage] = useState(null)
+  const goPercent = text => {
+    const percentage = number(text) / 100
+    go({ index: spine({ percentage }, book.ends), position: { percentage } })
+  }
+  const mark = page?.mark && bookmarks.find(b => b.id === page.mark.id)
+  const rows = !nativeSheets() ? [] : page?.link ? [
+    { id: 'preview', kind: 'text', label: page.text ?? '' },
+    { id: 'go', label: page.link.label },
+  ] : mark ? [
+    { id: 'go', label: markLabel(mark), detail: percentLabel(mark) },
+    { id: 'name', kind: 'textfield', label: 'Bookmark name', value: page.name },
+    { id: 'save', kind: 'submit', check: true, label: 'Save', disabled: !nameFits(page.name) },
+    { id: 'remove', label: 'Remove bookmark', destructive: true, button: true },
+  ] : panel === 'Appearance' ? preferenceRows(prefs, fonts, duo, labels)
+    : panel === 'Contents' ? [
+      { id: 'percent', kind: 'textfield', label: 'Book percentage', placeholder: 'Book percentage', value: percent, keyboard: 'decimal', actionLabel: 'Go to %' },
+      ...book.toc.map((entry, i) => ({ id: 'toc-' + i, label: entry.label, ...(entry === current && { sfSymbol: 'checkmark' }) })),
+    ]
+    : panel === 'Links and footnotes' ? (links.length ? links.map((link, i) => ({ id: 'link-' + i, label: link.label })) : [{ id: 'empty', kind: 'text', label: 'No links in this chapter.' }])
+    : bookmarks.length ? bookmarks.map(item => ({ id: 'mark-' + item.id, label: markLabel(item), detail: percentLabel(item) }))
+    : [{ id: 'empty', kind: 'text', label: 'Use the bookmark button to save a place.' }]
+  async function open(link) {
+    setPage({ link })
+    let text
+    try { text = await book.preview(link) } catch (e) { text = e.message }
+    setPage(p => p?.link === link ? { link, text } : p)
+  }
+  const native = useNativeSheet(useId(), { title: panel, rows, back: !!page }, {
+    onRow: id => {
+      if (id === 'percent') { if (percentOk(percent)) goPercent(percent) }
+      else if (id === 'go') go(page.link ?? mark)
+      else if (id === 'remove') { edit({ id: mark.id, deleted: 1 }); setPage(null) }
+      else if (id.startsWith('toc-')) go(book.toc[+id.slice(4)])
+      else if (id.startsWith('link-')) open(links[+id.slice(5)])
+      else if (id.startsWith('mark-')) {
+        const item = bookmarks.find(b => 'mark-' + b.id === id)
+        setPage({ mark: item, name: item.name || '' })
+      }
+    },
+    onField: (id, value) => {
+      if (id === 'percent') setPercent(value)
+      else if (id === 'name') setPage(p => ({ ...p, name: value }))
+      else change({ ...prefs, [id]: preferenceValue(id, value) })
+    },
+    onSubmit: () => {
+      if (nameFits(page.name)) { edit({ ...mark, name: page.name }); setPage(null) }
+    },
+    onBack: () => setPage(null),
+    onDismiss: close,
+  })
+  if (native) return null
   return <Sheet title={panel} onClose={close} onBack={more ? () => setMore(false) : undefined}>
     <div className="mt-3">
       {panel === 'Appearance' && <Preferences prefs={prefs} fonts={fonts} change={change} duo={duo} more={more} setMore={setMore} />}
       {panel === 'Contents' && <>
         <form className="mb-4 flex gap-3" onSubmit={e => {
           e.preventDefault()
-          const percentage = +percent / 100
-          go({ index: spine({ percentage }, book.ends), position: { percentage } })
+          goPercent(percent)
         }}>
           <input className={field} aria-label="Book percentage" placeholder="Book percentage" type="number" min="0" max="100" required value={percent} onChange={e => setPercent(e.target.value)} />
           <button className={action}>Go to %</button>

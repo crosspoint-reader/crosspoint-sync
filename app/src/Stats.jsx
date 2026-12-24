@@ -643,6 +643,17 @@ function StatsShare({ summary, activity, books, onClose, includeCrossPaper }) {
       renderKey={`${period}-${back}-${p.to}-${pages}-${finished.length}-${seconds}-${readingStreak(summary, activity)}-${moods.join()}`}
       onClose={onClose}
       render={() => renderStatsCard({ heading, tiles, covers, chart, moods })}
+      controls={{
+        rows: [
+          { id: 'period', kind: 'segmented', label: '', value: period, options: PERIODS.map(([value, label]) => ({ value, label })) },
+          { id: 'back', kind: 'stepper', label: 'Period', detail: p.name, value: String(-back), min: earlier.to < first ? -back : -back - 1, max: 0,
+            options: [{ value: 'earlier', label: 'Earlier', sfSymbol: 'chevron.left' }, { value: 'later', label: 'Later', sfSymbol: 'chevron.right' }] },
+        ],
+        onField: (id, value) => {
+          if (id === 'period') { setPeriod(value); setBack(0) }
+          else setBack(-value)
+        },
+      }}
     >
       <div className="mt-4 grid grid-cols-3 gap-1 rounded-xl bg-stone-200/60 p-1" role="radiogroup" aria-label="Period">
         {PERIODS.map(([v, label]) => (
