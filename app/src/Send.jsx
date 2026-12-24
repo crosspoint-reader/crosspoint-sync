@@ -11,12 +11,13 @@ import {
   Folder,
   Loader2,
   MoreHorizontal,
+  Smartphone,
   Send as SendIcon,
   Trash2,
 } from 'lucide-react'
 import { api, cached, isApp } from './api.js'
 import { DEFAULT_HOST, connect, deleteFiles, folders, isBook, joinPath, listFiles, loadDevicePrefs, makeFolder, renameFile, saveDevicePrefs } from './device.js'
-import { downloads as listDownloads, epubCover, epubDetails, getDownloadGeneration, plannedDownloadName, rememberReaderConnection, removeDownload, sendBook } from './catalogs.js'
+import { copyToPhone, downloads as listDownloads, epubCover, epubDetails, getDownloadGeneration, plannedDownloadName, rememberReaderConnection, removeDownload, sendBook } from './catalogs.js'
 import { booksOnReader, filesOnReader, readableFiles, syncBooks } from './bookSync.js'
 import { ActionSheet, BackBar, Card, Cover, EmptyState, filesOnly, folderLabel, MenuList, notify, Tabs, Toggle } from './ui.jsx'
 import { EReader } from './navIcons.js'
@@ -256,28 +257,33 @@ function Status({ state, error, progress, sentAs, fetched, saved }) {
 const TYPES = /\.(epub|xtch?|txt|md|acsm)$/i
 const withoutType = (name) => name.replace(TYPES, '')
 
-// One file in a card: title, author, then format, size and note (while it is sent, its state), Send when onSend is given, and a menu with Read and remove.
-// book: for a file that is only on the reader, so there is nothing here to open or look into.
-function FileRow({ session, file, book, job = {}, note, onSend, ready, onRemove }) {
+// One file in a card: title, author, then format, size and note (while it is sent, its state), Send when onSend is given, and a menu with Read, copy and remove.
+// remote: the file is on the reader. copy: the same book on this phone, known: in the library, if there.
+function FileRow({ session, file, remote, copy, known, job = {}, note, onSend, ready, onCopy, onRemove }) {
   const [menu, setMenu] = useState(null) // the button's place on the screen while open
-  const [reading, setReading] = useState(false)
+  const [reading, setReading] = useState(null) // the file on this phone that is open
   const [cover, setCover] = useState() // from inside the EPUB: undefined while looking, null when it has none
   const [inside, setInside] = useState(null) // title and author from inside the EPUB
+  const local = remote ? copy : file
   useEffect(() => { preloadReader() }, [])
   useEffect(() => {
     let live = true
-    if (!book && isEpub(file)) {
-      epubCover(file).then((url) => live && setCover(url))
-      if (!file.meta?.author) epubDetails(file).then((found) => live && setInside(found))
+    if (local && isEpub(local)) {
+      epubCover(local).then((url) => live && setCover(url))
+      if (!local.meta?.author) epubDetails(local).then((found) => live && setInside(found))
     }
     return () => { live = false }
-  }, [file.id, file.name, file.size])
-  const title = withoutType(book?.title || file.meta?.title || inside?.title || file.name)
-  const author = book?.author || file.meta?.author || inside?.author
+  }, [local?.id, local?.name, local?.size])
+  // Books are named "Title - Author.epub" when they are sent.
+  const [, namedTitle, namedAuthor] = (remote && /^(.+) - (.+)\.epub$/i.exec(file.name)) || []
+  const title = withoutType(known?.title || local?.meta?.title || inside?.title || namedTitle || file.name)
+  const author = known?.author || local?.meta?.author || inside?.author || (title === namedTitle ? namedAuthor : undefined)
   const info = [TYPES.exec(file.name)?.[1].toUpperCase(), size(file.size), note].filter(Boolean).join(' · ')
   const entries = [
-    !book && isEpub(file) && { id: 'read', title: 'Read', Icon: BookOpen, sfSymbol: 'book', run: () => setReading(true) },
-    onRemove && { id: 'remove', title: 'Remove', Icon: Trash2, sfSymbol: 'trash', destructive: true, run: onRemove },
+    // Only a file on this phone can be opened.
+    isEpub(file) && { id: 'read', title: 'Read', Icon: BookOpen, sfSymbol: 'book', run: async () => setReading(local ?? await onCopy()) },
+    onCopy && { id: 'copy', title: 'Copy to phone', Icon: Smartphone, sfSymbol: 'iphone', run: onCopy },
+    onRemove && { id: 'remove', title: 'Remove', Icon: Trash2, sfSymbol: 'trash', destructive: true, run: () => onRemove(title) },
   ].filter(Boolean)
   const close = () => setMenu(null)
   const native = useNativeSheet(useId(), menu && {
@@ -290,8 +296,8 @@ function FileRow({ session, file, book, job = {}, note, onSend, ready, onRemove 
         {(details) => (
           <div className="flex min-h-11 items-center gap-3">
             {!isEpub(file) ? <FileText className="mx-2.5 size-5 shrink-0 text-stone-400" strokeWidth={1.75} />
-              : !book && cover === undefined ? <div className="aspect-[2/3] w-10 shrink-0 rounded-md bg-stone-100" />
-                : <Cover session={session} book={book ?? fileBook({ ...file, cover, meta: { ...file.meta, title, author } })} tiny className="w-10" />}
+              : local && cover === undefined ? <div className="aspect-[2/3] w-10 shrink-0 rounded-md bg-stone-100" />
+                : <Cover session={session} book={fileBook({ ...file, cover, meta: { ...file.meta, title, author } }, known)} tiny className="w-10" />}
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium text-stone-900">{title}</p>
               {author && <p className="truncate text-xs text-stone-600">{author}</p>}
@@ -329,7 +335,7 @@ function FileRow({ session, file, book, job = {}, note, onSend, ready, onRemove 
           </div>
         )}
       </ConversionLog>
-      {reading && <ReaderSheet session={session} file={file} onClose={() => setReading(false)} />}
+      {reading && <ReaderSheet session={session} file={reading} onClose={() => setReading(null)} />}
     </div>
   )
 }
@@ -342,6 +348,8 @@ function Shelf({ prefs, ready, session, onReader, onSent }) {
   const reload = () => listDownloads().then(setBooks, () => setBooks([]))
   useEffect(() => {
     reload()
+    window.addEventListener('crosspoint-downloads-changed', reload)
+    return () => window.removeEventListener('crosspoint-downloads-changed', reload)
   }, [])
   if (!books?.length) return null
 
@@ -384,12 +392,28 @@ function Shelf({ prefs, ready, session, onReader, onSent }) {
   )
 }
 
-// Every book on the reader. files: null while it is searched.
-function ReaderBooks({ session, base, files, error, onRemoved }) {
+// Every book on the reader. files: null while it is searched. onPhone: file -> the same book here.
+function ReaderBooks({ session, base, files, error, onPhone, onCopied, onRemoved }) {
   const [removing, setRemoving] = useState(null)
+  const [jobs, setJobs] = useState({}) // path -> { state, error, progress } or { copied: the download }
+  const copy = (path, file, known) => {
+    const set = (job) => setJobs((all) => ({ ...all, [path]: job }))
+    const progress = (event) => set({ state: 'sending', progress: event })
+    progress({ stage: 'downloading', done: 0, total: file.size })
+    // The reader does one thing at a time.
+    return bookSyncQueue = bookSyncQueue.catch(() => {}).then(() => copyToPhone(base, path, known, progress)).then((copied) => {
+      set({ copied })
+      notify({ title: 'Copied to your phone', detail: file.name })
+      onCopied()
+      return copied
+    }, (e) => {
+      set({ state: 'error', error: String(e) })
+      notify({ error: true, title: "Couldn't copy that book", detail: String(e) })
+    })
+  }
   const rows = useMemo(() => {
     const library = (session && cached.books(session)) || []
-    return files?.map((file) => ({ file, book: fileBook(file, libraryBook(library, file)) }))
+    return files?.map((file) => ({ file, known: libraryBook(library, file), path: joinPath(file.folder, file.name) }))
   }, [session, files])
   return (
     <section className="mt-10">
@@ -399,16 +423,21 @@ function ReaderBooks({ session, base, files, error, onRemoved }) {
           : !rows.length ? <EmptyState compact icon={BookOpen} title="No books on your reader yet" />
             : (
               <Card className="mt-3 divide-y divide-stone-100">
-                {rows.map(({ file, book }) => (
-                  <FileRow
-                    key={`${file.folder}/${file.name}`}
+                {rows.map(({ file, known, path }) => {
+                  const here = onPhone?.get(file) ?? jobs[path]?.copied
+                  return <FileRow
+                    key={path}
                     session={session}
                     file={file}
-                    book={book}
-                    note={folderLabel(file.folder)}
-                    onRemove={() => setRemoving({ title: withoutType(book.title), path: joinPath(file.folder, file.name), file })}
+                    remote
+                    copy={here}
+                    known={known}
+                    job={jobs[path]}
+                    note={[here && 'On your phone', folderLabel(file.folder)].filter(Boolean).join(' · ')}
+                    onCopy={!here && isBook(file) && (() => copy(path, file, known))}
+                    onRemove={(title) => setRemoving({ title, path, file })}
                   />
-                ))}
+                })}
               </Card>
             )}
       {removing && (
@@ -619,7 +648,7 @@ export default function Send({ view = 'send', tab = '', session = null }) {
   const [sending, setSending] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [syncState, setSyncState] = useState(null)
-  const [onReader, setOnReader] = useState(null) // { base, all, files, downloads } or { base, error } once searched
+  const [onReader, setOnReader] = useState(null) // { base, all, files, downloads, onPhone } or { base, error } once searched
   const [queuedThere, setQueuedThere] = useState(null) // the names of waiting files that are on the reader
   const [sends, setSends] = useState(0) // each change searches the reader again
   const bookSent = () => setSends((n) => n + 1)
@@ -695,8 +724,10 @@ export default function Send({ view = 'send', tab = '', session = null }) {
     bookSyncQueue = bookSyncQueue.catch(() => {}).then(async () => {
       const files = await filesOnReader(device.base, (base, path) => listFiles(base, path, true), () => live)
       if (!live) return
-      const downloads = await booksOnReader({ files, status: device.status, prefs, books: await listDownloads().catch(() => []), destinationName: plannedDownloadName })
-      if (live) setOnReader({ base: device.base, all: files, files: readableFiles(files), downloads })
+      const books = await listDownloads().catch(() => [])
+      const downloads = await booksOnReader({ files, status: device.status, prefs, books, destinationName: plannedDownloadName })
+      const onPhone = new Map(books.map((book) => [downloads.get(book.name), book]))
+      if (live) setOnReader({ base: device.base, all: files, files: readableFiles(files), downloads, onPhone })
     }).catch(() => { // Send stays; the reader refuses a file it already has
       if (live) setOnReader((last) => last?.files && last.base === device.base ? last : { base: device.base, error: true })
     })
@@ -948,7 +979,7 @@ export default function Send({ view = 'send', tab = '', session = null }) {
                   )}
 
                   <Shelf session={session} prefs={prefs} onReader={found?.downloads} onSent={bookSent} ready={device.state === 'ok'} />
-                  {device.state === 'ok' && <ReaderBooks session={session} base={device.base} files={found?.files} error={found?.error} onRemoved={removedFromReader} />}
+                  {device.state === 'ok' && <ReaderBooks session={session} base={device.base} files={found?.files} error={found?.error} onPhone={found?.onPhone} onCopied={bookSent} onRemoved={removedFromReader} />}
                 </div>
               )}
             </div>

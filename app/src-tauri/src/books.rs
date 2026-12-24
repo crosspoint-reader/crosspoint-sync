@@ -107,6 +107,8 @@ pub async fn opds_image(url: String, auth: Option<Auth>) -> Res<String> {
 pub async fn download_book(
   app: AppHandle,
   url: String,
+  // The name to save under; by default the server or the entry gives it.
+  name: Option<String>,
   mime: Option<String>,
   auth: Option<Auth>,
   meta: BookMeta,
@@ -123,7 +125,10 @@ pub async fn download_book(
   .await
   .map_err(err)?;
 
-  let name = download_name(&url, mime.as_deref(), ct.as_deref(), cd.as_deref(), &meta);
+  let name = match name {
+    Some(name) => safe_name(&name)?,
+    None => download_name(&url, mime.as_deref(), ct.as_deref(), cd.as_deref(), &meta),
+  };
   let dir = books_dir(&app)?;
   let name = unique_name(&dir, &name);
   fs::write(dir.join(&name), &bytes).map_err(err)?;

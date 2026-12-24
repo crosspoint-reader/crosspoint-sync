@@ -8,7 +8,7 @@ vi.hoisted(() => {
 vi.mock('@tauri-apps/api/core', async (original) => ({ ...await original(), invoke: (await import('./nativeSheet.testing.js')).invoke }))
 vi.mock('./api.js', () => ({ isApp: true, api: { crossPaperEpub: vi.fn(), cover: async () => ({ url: null }) }, cached: { books: vi.fn() } }))
 vi.mock('./tabbar.js', () => ({ useSheet() {}, useNativeBack() {}, useNativeButton() {} }))
-vi.mock('./catalogs.js', () => ({ downloads: vi.fn(async () => []), epubCover: vi.fn(async () => null), epubDetails: vi.fn(async () => null), getDownloadGeneration: vi.fn(() => 0), plannedDownloadName: vi.fn(async name => name), rememberReaderConnection: vi.fn(), removeDownload: vi.fn(), sendBook: vi.fn() }))
+vi.mock('./catalogs.js', () => ({ copyToPhone: vi.fn(), downloads: vi.fn(async () => []), epubCover: vi.fn(async () => null), epubDetails: vi.fn(async () => null), getDownloadGeneration: vi.fn(() => 0), plannedDownloadName: vi.fn(async name => name), rememberReaderConnection: vi.fn(), removeDownload: vi.fn(), sendBook: vi.fn() }))
 vi.mock('./bookSync.js', async (original) => ({ ...await original(), syncBooks: vi.fn(async () => ({ sent: [], failed: [] })) }))
 vi.mock('./device.js', async (original) => ({
   ...await original(),
@@ -23,7 +23,7 @@ import { connect, folders, listFiles, deleteFiles, renameFile, makeFolder, loadD
 import { syncBooks } from './bookSync.js'
 import { sendEdition } from './CrossPaper.jsx'
 import { api, cached } from './api.js'
-import { downloads, epubCover, epubDetails, plannedDownloadName, rememberReaderConnection, removeDownload, sendBook } from './catalogs.js'
+import { copyToPhone, downloads, epubCover, epubDetails, plannedDownloadName, rememberReaderConnection, removeDownload, sendBook } from './catalogs.js'
 import * as importQueue from './importQueue.js'
 import { fire, setNative, sheet } from './nativeSheet.testing.js'
 
@@ -509,7 +509,7 @@ it('lists the books in every folder of the reader, with title and author from th
   render(<Send session={{ server: 'https://sync.example', username: 'maya' }} />)
   expect(await screen.findByText('EPUB · 3 KB · /Books/Joyce')).toBeTruthy()
   fireEvent.click(await screen.findByRole('button', { name: 'Send' }))
-  expect(await screen.findByText('EPUB · 4 KB · SD Card Root')).toBeTruthy()
+  expect(await screen.findByText('EPUB · 4 KB · On your phone · SD Card Root')).toBeTruthy()
 })
 
 it('says when the reader has no books, and when they cannot be loaded', async () => {
@@ -531,7 +531,7 @@ it('removes a book from the reader after a confirmation, and offers to send the 
   await screen.findByText(/On your reader$/)
   const menus = () => screen.getAllByRole('button', { name: 'More for Dubliners' }) // on the phone, on the reader
   fireEvent.click(menus()[1])
-  expect(screen.getAllByRole('menuitem').map(item => item.textContent.trim())).toEqual(['Remove'])
+  expect(screen.getAllByRole('menuitem').map(item => item.textContent.trim())).toEqual(['Read', 'Remove']) // it is on the phone
   fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }))
   expect(deleteFiles).not.toHaveBeenCalled()
   const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' })
@@ -542,4 +542,69 @@ it('removes a book from the reader after a confirmation, and offers to send the 
   expect(await screen.findByText('No books on your reader yet')).toBeTruthy()
   expect(deleteFiles).toHaveBeenLastCalledWith('http://192.0.2.1', ['/Books/Dubliners.epub'])
   await waitFor(() => expect(screen.getAllByRole('button', { name: 'Send' })).toHaveLength(2))
+})
+
+it('copies a book from the reader to the phone, and says so when that fails', async () => {
+  loadDevicePrefs.mockReturnValue({ host: 'reader.local', folder: '/', syncBooks: false })
+  plannedDownloadName.mockImplementation(async name => name)
+  downloads.mockResolvedValue([])
+  listFiles.mockImplementation(async (_, path) => path === '/' ? [{ name: 'Books', isDirectory: true }] : [{ name: 'Emma.epub', size: 4096 }, { name: 'Comic.xtc', size: 9 }])
+  render(<Send />)
+  const pick = async (book, action) => {
+    fireEvent.click(await screen.findByRole('button', { name: `More for ${book}` }))
+    fireEvent.click(screen.getByRole('menuitem', { name: action }))
+  }
+  fireEvent.click(await screen.findByRole('button', { name: 'More for Comic' }))
+  expect(screen.queryByRole('menuitem', { name: 'Copy to phone' })).toBeNull() // the phone cannot open it
+  fireEvent.click(screen.getByRole('button', { name: 'Close menu' }))
+  copyToPhone.mockRejectedValueOnce('Connection lost')
+  await pick('Emma', 'Copy to phone')
+  expect(await screen.findByText(/Connection lost/)).toBeTruthy()
+  let finish
+  copyToPhone.mockImplementation((base, path, book, progress) => new Promise(resolve => { progress({ stage: 'downloading', done: 1024, total: 4096 }); finish = resolve }))
+  await pick('Emma', 'Copy to phone')
+  expect(await screen.findByText('Downloading 25%')).toBeTruthy()
+  expect(copyToPhone).toHaveBeenLastCalledWith('http://192.0.2.1', '/Books/Emma.epub', null, expect.any(Function))
+  downloads.mockResolvedValue([{ name: 'Emma.epub', size: 4096, meta: { title: '' } }])
+  window.dispatchEvent(new Event('crosspoint-downloads-changed'))
+  finish({ name: 'Emma.epub', size: 4096, meta: { title: '' } })
+  expect(await screen.findByText('EPUB · 4 KB · On your phone · /Books')).toBeTruthy()
+  expect(await screen.findByText('Downloaded')).toBeTruthy()
+})
+
+it('takes title and author of a book on the reader from its copy on the phone, else from its file name', async () => {
+  loadDevicePrefs.mockReturnValue({ host: 'reader.local', folder: '/', syncBooks: false })
+  plannedDownloadName.mockImplementation(async name => name)
+  downloads.mockResolvedValue([{ name: 'pg158.epub', size: 4000 }])
+  epubDetails.mockImplementation(async file => file.name === 'pg158.epub' ? { title: 'Emma', author: 'Jane Austen' } : null)
+  epubCover.mockResolvedValue('blob:emma')
+  listFiles.mockResolvedValue([{ name: 'renamed.epub', size: 4000 }, { name: 'Walden - Henry Thoreau.epub', size: 5000 }])
+  const { container } = render(<Send />)
+  expect(await screen.findByRole('button', { name: 'More for Walden' })).toBeTruthy()
+  expect(screen.getAllByText('Henry Thoreau')).toHaveLength(2) // the title page and the row
+  await waitFor(() => expect(screen.getAllByText('Jane Austen')).toHaveLength(2)) // on the phone, on the reader
+  expect(container.querySelectorAll('img[src="blob:emma"]')).toHaveLength(2)
+})
+
+it('reads a book on the reader from its copy on the phone, made first when there is none', async () => {
+  loadDevicePrefs.mockReturnValue({ host: 'reader.local', folder: '/', syncBooks: false })
+  plannedDownloadName.mockImplementation(async name => name)
+  downloads.mockResolvedValue([{ name: 'pg158.epub', size: 4000 }])
+  listFiles.mockResolvedValue([{ name: 'Emma.epub', size: 4000 }, { name: 'Walden.epub', size: 5000 }])
+  const read = async (book) => {
+    fireEvent.click(await screen.findByRole('button', { name: `More for ${book}` }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Read' }))
+  }
+  const view = render(<Send />)
+  await read('Emma')
+  expect(await screen.findByText('Reading pg158.epub')).toBeTruthy()
+  expect(copyToPhone).not.toHaveBeenCalled()
+  view.unmount()
+  render(<Send />)
+  copyToPhone.mockRejectedValueOnce('Connection lost').mockResolvedValueOnce({ name: 'Walden.epub', size: 5000, meta: { title: '' } })
+  await read('Walden')
+  await screen.findByText(/Connection lost/)
+  expect(screen.queryByText(/^Reading/)).toBeNull()
+  await read('Walden')
+  expect(await screen.findByText('Reading Walden.epub')).toBeTruthy()
 })

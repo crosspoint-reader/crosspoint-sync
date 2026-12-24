@@ -63,17 +63,18 @@ export const readableFiles = (files) => files
   .filter(({ name, folder }) => /\.(epub|xtch?|txt|md)$/i.test(name) && !/^(crash_report|reset_report|my clippings)\.txt$/i.test(name) && !/\/\.|^\/fonts(\/|$)/i.test(`${folder}/${name}`))
   .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
 
-// The names of the downloads that are already among the reader's files, however they got there.
+// The names of the downloads that are already among the reader's files, however they got there, each with its file there.
 export async function booksOnReader({ files, status, prefs, books, destinationName, readHistory = () => storedHistory(bookSyncReaderId(prefs, status)) }) {
-  const names = new Set(files.map(file => readerName(file.name)))
+  const names = new Map(files.map(file => [readerName(file.name), file]))
   // Another app may have named the file differently: an EPUB of the same size is taken for the same book.
-  const sizes = new Set(files.filter(file => /\.epub$/i.test(file.name)).map(file => file.size))
+  const sizes = new Map(files.filter(file => /\.epub$/i.test(file.name)).map(file => [file.size, file]))
   const history = readHistory()
-  const found = new Set()
+  const found = new Map()
   for (const { name, size } of books) {
     if (!/\.(epub|md|txt)$/i.test(name)) continue
     const known = [name, history[`manual:${name}`]?.name, history[name]?.name, await destinationName(name, prefs).catch(() => null)]
-    if (known.some(n => n && names.has(readerName(n))) || (/\.epub$/i.test(name) && size > 0 && sizes.has(size))) found.add(name)
+    const file = known.map(n => n && names.get(readerName(n))).find(Boolean) ?? (/\.epub$/i.test(name) && size > 0 && sizes.get(size))
+    if (file) found.set(name, file)
   }
   return found
 }

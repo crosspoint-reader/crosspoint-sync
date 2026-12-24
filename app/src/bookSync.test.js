@@ -407,7 +407,7 @@ it('finds downloads that reached the reader another way, by name, by the name th
     destinationName: async name => name === 'Renamed.epub' ? 'Planned.epub' : null,
     readHistory: () => ({ 'manual:Sent.epub': { name: 'Sent as this.epub' }, 'Second.epub': { name: 'Deleted there.epub' } }),
   })
-  expect([...found]).toEqual(['First.epub', 'pg2814.epub', 'Sent.epub', 'Renamed.epub'])
+  expect([...found.keys()]).toEqual(['First.epub', 'pg2814.epub', 'Sent.epub', 'Renamed.epub'])
 })
 
 it('lists the books in all folders of the reader, without its own files', async () => {
