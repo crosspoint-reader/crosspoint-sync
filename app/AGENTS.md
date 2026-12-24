@@ -24,8 +24,8 @@
 - `ActionSheet` does both. If its text holds a control, also pass `rows`.
 - For any other sheet, call `useNativeSheet` (`src/nativeSheet.js`) and render
   `Sheet` only when it returns false. `NativeSheet.swift` lists the row types.
-- A dialog without `Sheet` calls `useSheet`: it hides the native bar and turns
-  off pull to refresh.
+- An HTML dialog without `Sheet` calls `useSheet`: it hides the native bar and
+  turns off pull to refresh. Native sheets don't need it: iOS blocks the page.
 - Android bridges (share, files, widget, theme, refresh) are in `MainActivity.kt`.
   Check that a bridge exists before calling it.
 - Check iOS 26 and Android, or say which one you didn't test.
