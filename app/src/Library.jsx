@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { BookOpen, ChevronLeft, ChevronRight, Merge, Plus, Search, Smartphone, Star } from 'lucide-react'
 import { OpenEpub, ReadBook, ReaderSheet, catalogSearchHref, fileBook, libraryBook, libraryMatchKey, localEpubs, usePhoneFiles } from './ReadBook.jsx'
 import { isApp } from './api.js'
 import { loadCatalogs } from './catalogs.js'
 import { useShowCrossPaper } from './CrossPaper.jsx'
-import { StarRating, firstDuplicate, norm } from './Book.jsx'
+import { RATING_WORDS, StarRating, firstDuplicate, norm, useRating } from './Book.jsx'
+import { nativeSheets, useNativeSheet } from './nativeSheet.js'
 import { BackBar, Card, SHELVES, STATUS, Sheet, Cover, EmptyAction, EmptyState, ProgressBar, SearchField, SearchToggle, ago, arrowButton, pct } from './ui.jsx'
 
 const h1 = 'pr-24 font-display text-[2.125rem]/11 font-semibold text-title'
@@ -183,6 +184,22 @@ function MiniStars({ value }) {
   )
 }
 
+// The native rating row sends 1–5, or 0 when the current star is tapped again.
+export function NativeRatingSheet({ session, book, title, onChange, onClose }) {
+  const { whole, error, rate } = useRating(session, book, onChange)
+  useNativeSheet(useId(), {
+    title,
+    rows: [
+      { id: 'rating', kind: 'rating', label: 'How was it?', value: String(whole ?? 0), detail: whole ? RATING_WORDS[whole - 1] : 'Tap to rate' },
+      error && { id: 'error', kind: 'text', label: `Couldn't save your rating: ${error}`, destructive: true },
+    ].filter(Boolean),
+  }, {
+    onField: (_, v) => { const n = Number(v); if (n ? n !== whole : whole) rate(n || whole) },
+    onDismiss: onClose,
+  })
+  return null
+}
+
 // Finished and abandoned books show your rating (or a "Rate" button) on the author line.
 // Rating happens in a sheet with the book page's full-size stars.
 function RowRating({ session, book, onChange }) {
@@ -190,6 +207,7 @@ function RowRating({ session, book, onChange }) {
   const [open, setOpen] = useState(false)
   useEffect(() => setRating(book.user_rating || null), [book.user_rating])
   const title = book.title || 'this book'
+  const rated = (next, here) => { setRating(next); if (next && here) setOpen(false); onChange?.() }
   return (
     <>
       <button
@@ -202,12 +220,14 @@ function RowRating({ session, book, onChange }) {
       >
         {rating ? <MiniStars value={rating} /> : <><Star className="size-3.5 text-stone-400" strokeWidth={1.75} />Rate</>}
       </button>
-      {open && (
+      {open && (nativeSheets() ? (
+        <NativeRatingSheet session={session} book={{ ...book, user_rating: rating }} title={title} onChange={rated} onClose={() => setOpen(false)} />
+      ) : (
         <Sheet title={title} onClose={() => setOpen(false)}>
           <p className="text-sm text-stone-500">How was it?</p>
-          <StarRating session={session} book={{ ...book, user_rating: rating }} onChange={(next, here) => { setRating(next); if (next && here) setOpen(false); onChange?.() }} />
+          <StarRating session={session} book={{ ...book, user_rating: rating }} onChange={rated} />
         </Sheet>
-      )}
+      ))}
     </>
   )
 }

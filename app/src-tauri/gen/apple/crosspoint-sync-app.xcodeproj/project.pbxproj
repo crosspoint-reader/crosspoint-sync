@@ -13,6 +13,7 @@
 		B2308D162BC44C31A0F87313 /* Reader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2308D162BC44C31A0F87314 /* Reader.swift */; };
 		4A5B11C0E7D24F6A9B310D01 /* Splash.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A5B11C0E7D24F6A9B310D02 /* Splash.swift */; };
 		B2308D162BC44C31A0F87311 /* MicroblogShare.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2308D162BC44C31A0F87312 /* MicroblogShare.swift */; };
+		D5B2E3F4051627384950B001 /* NativeSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5B2E3F4051627384950B002 /* NativeSheet.swift */; };
 		C4A1D2E3F40516273849A001 /* PhotoSave.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A1D2E3F40516273849A002 /* PhotoSave.swift */; };
 		07E120DC37D4E3BA35660834 /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1C1D61425D6C89B023A68699 /* WebKit.framework */; };
 		0D22C69FE6169D6661235690 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BECC0ABE484B2047607C4F0A /* SwiftUI.framework */; };
@@ -113,6 +114,7 @@
 		B2308D162BC44C31A0F87314 /* Reader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Reader.swift; sourceTree = "<group>"; };
 		4A5B11C0E7D24F6A9B310D02 /* Splash.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Splash.swift; sourceTree = "<group>"; };
 		B2308D162BC44C31A0F87312 /* MicroblogShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MicroblogShare.swift; sourceTree = "<group>"; };
+		D5B2E3F4051627384950B002 /* NativeSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSheet.swift; sourceTree = "<group>"; };
 		C4A1D2E3F40516273849A002 /* PhotoSave.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoSave.swift; sourceTree = "<group>"; };
 		C9C2A47499B657D91403171A /* ReadingIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingIntents.swift; sourceTree = "<group>"; };
 		D14F66F0D47B664F9709AE4F /* libapp.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libapp.a; sourceTree = "<group>"; };
@@ -223,6 +225,7 @@
 				B2308D162BC44C31A0F87314 /* Reader.swift */,
 				4A5B11C0E7D24F6A9B310D02 /* Splash.swift */,
 				B2308D162BC44C31A0F87312 /* MicroblogShare.swift */,
+				D5B2E3F4051627384950B002 /* NativeSheet.swift */,
 				C4A1D2E3F40516273849A002 /* PhotoSave.swift */,
 				967C288423B4F5D0AD41A6A9 /* bindings */,
 			);
@@ -496,6 +499,7 @@
 				B2308D162BC44C31A0F87313 /* Reader.swift in Sources */,
 				4A5B11C0E7D24F6A9B310D01 /* Splash.swift in Sources */,
 				B2308D162BC44C31A0F87311 /* MicroblogShare.swift in Sources */,
+				D5B2E3F4051627384950B001 /* NativeSheet.swift in Sources */,
 				C4A1D2E3F40516273849A001 /* PhotoSave.swift in Sources */,
 				9CC5FA4D3B3EEAB970E0A4DE /* main.mm in Sources */,
 			);

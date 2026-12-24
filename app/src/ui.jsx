@@ -1,8 +1,9 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useId, useRef, useState } from 'react'
 import { ArrowLeft, BookOpen, ChevronLeft, CircleAlert, CircleCheck, CircleX, Copy, Pause, Search, Share, Share2, X } from 'lucide-react'
 import { api, isApp } from './api.js'
 import { coverBlob } from './coverCache.js'
 import { useNativeBack, useNativeButton, useSheet } from './tabbar.js'
+import { plainText, useNativeSheet } from './nativeSheet.js'
 
 // Pins the page while any sheet is open: focusing a field in a sheet would otherwise scroll the page behind it.
 let pinnedSheets = 0
@@ -153,11 +154,24 @@ export function SaveRecoveryToken({ token, onDone }) {
   const [saved, setSaved] = useState(false)
   // Shown in the dialog: the sign-in screen has no toasts.
   const [copied, setCopied] = useState(null)
+  const intro = 'Your old recovery token no longer works. You need this one to reset a forgotten password. Save it in a password manager or another safe place.'
+  const native = useNativeSheet(useId(), {
+    title: 'Save your new recovery token',
+    dismissible: false,
+    rows: [
+      { id: 'text', kind: 'text', label: intro },
+      { id: 'token', kind: 'text', label: token, copyValue: token },
+      { id: 'saved', kind: 'toggle', label: 'I saved it somewhere safe', on: saved },
+      { id: 'done', kind: 'submit', label: 'Done', disabled: !saved },
+    ],
+  }, {
+    onField: (id, v) => id === 'saved' && setSaved(v === 'true'),
+    onSubmit: () => saved && onDone(),
+  })
+  if (native) return null
   return (
     <Sheet title="Save your new recovery token" onClose={() => { if (saved) onDone() }}>
-      <p className="mt-3 text-sm/6 text-stone-600">
-        Your old recovery token no longer works. You need this one to reset a forgotten password. Save it in a password manager or another safe place.
-      </p>
+      <p className="mt-3 text-sm/6 text-stone-600">{intro}</p>
       <div className="mt-3 flex items-center gap-1 rounded-xl bg-stone-100 py-1 pr-1 pl-3">
         <code className="min-w-0 flex-1 select-all break-all font-mono text-xs text-stone-800">{token}</code>
         <button type="button" aria-label="Copy" onClick={async () => setCopied(await writeClipboard(token))} className="flex size-9 shrink-0 items-center justify-center rounded-lg text-stone-600 active:bg-stone-200">
@@ -187,8 +201,7 @@ export function ActionSheet({ title, children, actionLabel, pendingLabel, onConf
   const valid = (!inputLabel || !!value.trim()) && isValid(value.trim())
   const close = () => { if (!pending.current) onClose() }
 
-  async function submit(e) {
-    e.preventDefault()
+  async function confirm() {
     if (pending.current || !valid) return
     pending.current = true
     setBusy(true)
@@ -202,6 +215,31 @@ export function ActionSheet({ title, children, actionLabel, pendingLabel, onConf
       pending.current = false
       setBusy(false)
     }
+  }
+
+  // Text with a control in it (a checkbox, a link) stays a web sheet.
+  const text = plainText(children)
+  const native = useNativeSheet(useId(), text !== null && {
+    title,
+    dismissible: !busy,
+    rows: [
+      text && { id: 'text', kind: 'text', label: text },
+      inputLabel && { id: 'value', kind: 'textfield', label: inputLabel, value, disabled: busy, keyboard: 'plain', focus: true },
+      error && { id: 'error', kind: 'text', label: error, destructive: true },
+      { id: 'submit', kind: 'submit', label: busy ? pendingLabel : actionLabel, destructive: danger, disabled: busy || !valid },
+      { id: 'cancel', label: 'Cancel', button: true, disabled: busy },
+    ].filter(Boolean),
+  }, {
+    onField: (id, v) => id === 'value' && setValue(v),
+    onSubmit: confirm,
+    onRow: (id) => id === 'cancel' && close(),
+    onDismiss: close,
+  })
+  if (native && text !== null) return null
+
+  function submit(e) {
+    e.preventDefault()
+    confirm()
   }
 
   return (

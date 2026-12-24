@@ -76,11 +76,28 @@ export function typography(p) {
 // Drawn like the icon set: lines closer or further apart.
 const svg = children => <svg aria-hidden="true" className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">{children}</svg>
 const LinesIcon = ({ gap }) => svg([-1, 0, 1].map(i => <path key={i} d={`M6 ${12 + i * gap}h12`} />))
+// How a menu shows each value.
+const formats = { margin: v => v + ' px', word: v => v + '%', letter: v => (v > 0 ? '+' : '') + v }
+const lineGaps = [[10, 'Tight', 3], [20, 'Normal', 5], [45, 'Relaxed', 6.5]]
+// The same icon as a 3x bitmap, for the native sheet.
+function linesImage(gap) {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 60
+  const context = canvas.getContext('2d')
+  if (!context) return undefined
+  context.scale(2.5, 2.5)
+  context.lineWidth = 1.75
+  context.lineCap = 'round'
+  context.beginPath()
+  for (const i of [-1, 0, 1]) { context.moveTo(6, 12 + i * gap); context.lineTo(18, 12 + i * gap) }
+  context.stroke()
+  return canvas.toDataURL()
+}
 const icon = Icon => <Icon className="size-5" />
 // Each choice: [stored value, name read out, icon]. A saved value between choices marks the nearest one.
 const tiles = {
   align: [['Justify', 'Justify', icon(TextAlignJustify)], ['Left', 'Left', icon(TextAlignStart)], ['Center', 'Center', icon(TextAlignCenter)], ['Right', 'Right', icon(TextAlignEnd)]],
-  line: [[10, 'Tight', <LinesIcon gap={3} />], [20, 'Normal', <LinesIcon gap={5} />], [45, 'Relaxed', <LinesIcon gap={6.5} />]],
+  line: lineGaps.map(([value, name, gap]) => [value, name, <LinesIcon key={value} gap={gap} />]),
 }
 const nearest = (options, value) => typeof value !== 'number' ? value
   : options.reduce((best, [option]) => Math.abs(option - value) < Math.abs(best - value) ? option : best, options[0][0])
@@ -128,9 +145,9 @@ export function Preferences({ prefs, fonts, change, duo = false, more = false, s
     return <>
       {group('Spacing', <>
         {line('Line spacing', <Choices row label="Line spacing" options={tiles.line} value={prefs.line} set={v => set('line', v)} />)}
-        {menu('Margins', 'margin', v => v + ' px')}
-        {menu('Word spacing', 'word', v => v + '%')}
-        {menu('Letter spacing', 'letter', v => (v > 0 ? '+' : '') + v)}
+        {menu('Margins', 'margin', formats.margin)}
+        {menu('Word spacing', 'word', formats.word)}
+        {menu('Letter spacing', 'letter', formats.letter)}
       </>)}
       {group('Paragraphs', <>
         {toggle('Extra paragraph spacing', prefs.gap, v => set('gap', v))}
@@ -176,4 +193,71 @@ export function Preferences({ prefs, fonts, change, duo = false, more = false, s
       </button>
     </Card>
   </>
+}
+
+// Each font's name drawn in that font at 3x, for the native sheet's font tiles.
+export async function fontLabels(fonts) {
+  const canvas = document.createElement('canvas')
+  const context = canvas.getContext('2d')
+  const labels = {}
+  if (!context || !document.fonts) return labels
+  for (const family of new Set(settings.find(s => s[0] === 'family')[2].concat(fonts))) {
+    const font = `48px "${family}", serif`
+    await document.fonts.load(font).catch(() => {})
+    const name = fontNames[family] || family
+    context.font = font
+    canvas.width = Math.ceil(context.measureText(name).width) + 2
+    canvas.height = 66
+    context.font = font
+    context.textBaseline = 'middle'
+    context.fillText(name, 1, 33)
+    labels[family] = canvas.toDataURL()
+  }
+  return labels
+}
+
+// The same settings as rows of the native iPhone sheet. labels: from fontLabels, once ready.
+export function preferenceRows(prefs, fonts, duo, labels = {}) {
+  const setting = key => settings.find(s => s[0] === key)
+  const values = key => { const [, , c] = setting(key); return typeof c[0] === 'number' && c.length === 3 ? range(c) : c }
+  const select = (id, label, format = String, skip = []) => ({ id, kind: 'select', label, value: String(prefs[id]),
+    options: values(id).filter(v => !skip.includes(v)).map(v => ({ value: String(v), label: format(v) })) })
+  const [min, max, step] = setting('size')[2]
+  const toggle = (id, label) => ({ id, kind: 'toggle', label, on: !!prefs[id] })
+  // Untitled groups: the native sheet shows each as its own card.
+  const section = id => ({ id: 'section-' + id, kind: 'section' })
+  const more = [
+    section('Spacing'),
+    { id: 'line', kind: 'segmented', label: 'Line spacing', value: String(nearest(tiles.line, prefs.line)),
+      options: lineGaps.map(([v, name, gap]) => ({ value: String(v), label: name, image: linesImage(gap) })) },
+    select('margin', 'Margins', formats.margin),
+    select('word', 'Word spacing', formats.word),
+    select('letter', 'Letter spacing', formats.letter),
+    section('Paragraphs'),
+    toggle('gap', 'Extra paragraph spacing'),
+    select('indent', 'First-line indent'),
+    section('Text'),
+    toggle('hyphens', 'Hyphenation'),
+    select('publisher', 'Publisher fonts'),
+    section('Page'),
+    !macApp() && select('orientation', 'Orientation', String, iPhone() ? ['Inverted portrait'] : []),
+    toggle('continuous', 'Continuous scroll'),
+    twoPageSupported(duo) && toggle('spread', 'Two pages in landscape'),
+  ].filter(Boolean)
+  const symbols = { Justify: 'text.justify', Left: 'text.alignleft', Center: 'text.aligncenter', Right: 'text.alignright' }
+  return [
+    { id: 'family', kind: 'segmented', button: true, label: 'Font', value: prefs.family,
+      options: [...new Set(setting('family')[2].concat(fonts))].map(f => ({ value: f, label: fontNames[f] || f, image: labels[f] })) },
+    { id: 'size', kind: 'stepper', label: 'Font size', value: String(prefs.size), min, max, step, options: [{ value: '-', label: 'A' }, { value: '+', label: 'A' }] },
+    { id: 'align', kind: 'segmented', button: true, label: 'Alignment', value: prefs.align, options: tiles.align.map(([v, name]) => ({ value: v, label: name, sfSymbol: symbols[v] })) },
+    // The sheet opens this tall; pulling it up shows the rest.
+    { id: 'more', label: 'More options', fold: true },
+    ...more,
+  ]
+}
+
+// A native field's text as the setting's own type.
+export function preferenceValue(key, text) {
+  const fallback = settings.find(s => s[0] === key)?.[1]
+  return typeof fallback === 'number' ? +text : typeof fallback === 'boolean' ? text === 'true' : text
 }
