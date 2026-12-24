@@ -353,7 +353,11 @@ export function Cover({ session, book, small = false, tiny = false, moves = fals
   useEffect(() => {
     if (book.cover_url || !book.title || !near) return
     let live = true
-    api.cover(session, book.document).then((r) => live && setLooked({ document: book.document, url: r.url }), () => {})
+    api.cover(session, book.document).then(async (r) => {
+      // The title page stays until the image is ready, so the cover is never blank.
+      if (r.url) await Object.assign(new Image(), { src: r.url }).decode?.().catch(() => {})
+      if (live) setLooked({ document: book.document, url: r.url })
+    }).catch(() => {})
     return () => {
       live = false
     }
@@ -380,6 +384,29 @@ export function Cover({ session, book, small = false, tiny = false, moves = fals
       <p className={`relative line-clamp-2 text-stone-500 ${tiny ? 'text-[0.35rem]/tight' : small ? 'text-[0.35rem]/tight md:text-[0.65rem]/tight' : 'text-[0.65rem]/tight'}`}>{book.author}</p>
     </div>
   )
+}
+
+const seen = new Set() // Covers shown before; they do not fade in again.
+// Shows the covers of books together once they are loaded. Until then a light glides over what lies behind them.
+export function FadeIn({ books, className, children }) {
+  const key = books.map((b) => b.cover_url || b.document).join('\n')
+  const ref = useRef(null)
+  const [, redraw] = useState(null)
+  useEffect(() => {
+    if (!key || seen.has(key)) return
+    let live = true
+    const loading = [...ref.current.querySelectorAll('img')].filter((img) => !img.complete)
+    Promise.all(loading.map((img) => new Promise((done) => { img.addEventListener('load', done); img.addEventListener('error', done) }))).then(() => {
+      if (!live) return
+      seen.add(key)
+      redraw(key)
+    })
+    return () => { live = false }
+  }, [key])
+  return <>
+    {!seen.has(key) && <span aria-hidden="true" className="shimmer absolute inset-0 overflow-hidden rounded-[inherit]" />}
+    <span ref={ref} className={`block transition-opacity duration-300 motion-reduce:transition-none ${seen.has(key) ? '' : 'opacity-0'} ${className}`}>{children}</span>
+  </>
 }
 
 // The app icon's glowing mark with its left page turning over the spine: the app's loader.

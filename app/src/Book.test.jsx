@@ -236,6 +236,12 @@ it('saves the chosen status and refreshes the book', async () => {
   expect(api.setStatus).toHaveBeenCalledWith({}, 'book', 'finished')
 })
 
+it('says when a book has no synced position', () => {
+  render(<Book session={{}} book={{ ...book, history_only: true }} books={[book]} onChange={vi.fn()} />)
+  expect(screen.getByText('Historical reading · No synced position')).toBeTruthy()
+  expect(screen.queryByText('62%')).toBeNull()
+})
+
 it('moves the book to another status from the menu', async () => {
   const onChange = vi.fn()
   api.setStatus.mockResolvedValue({})
