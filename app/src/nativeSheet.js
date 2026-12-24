@@ -84,9 +84,9 @@ export function useNativeSheet(id, sheet, handlers = {}) {
   }, [show, id])
   useEffect(() => {
     if (!show) return
-    const update = () => {
-      if (!open.get(id)?.gone) inOrder(() => present({ id, ...JSON.parse(key) }))
-    }
+    const entry = open.get(id)
+    // Checked when its turn comes: the user may have closed the sheet meanwhile.
+    const update = () => inOrder(() => open.get(id) === entry && !entry.gone && present({ id, ...JSON.parse(key) }))
     update()
     // An open sheet follows a switch between light and dark.
     const theme = new MutationObserver(update)

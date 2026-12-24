@@ -71,6 +71,22 @@ it('does not dismiss or reopen a sheet the user closed', async () => {
   expect(dismissed()).toEqual([])
 })
 
+it('does not reopen a closed sheet for an update that was still waiting', async () => {
+  const Show = ({ title }) => { useNativeSheet('late', { title, rows: [] }); return null }
+  const { rerender, unmount } = render(<Show title="One" />)
+  await waitFor(() => expect(sheet()?.title).toBe('One'))
+  let finish
+  invoke.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+  rerender(<Show title="Two" />)
+  await waitFor(() => expect(sheet().title).toBe('Two'))
+  rerender(<Show title="Three" />)
+  fire('onDismiss', undefined, undefined, 'late')
+  unmount()
+  finish()
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  expect(sheets().map((s) => s.title)).not.toContain('Three')
+})
+
 it('stays web without native chrome', () => {
   setNative(false)
   const { result } = renderHook(() => useNativeSheet('c', { rows: [] }))
