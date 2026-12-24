@@ -193,7 +193,8 @@ const STEPS = { closed: [60, 'fan'], close: [260, 'swap'], swap: [140, 'fan'] }
 
 // Covers of the year, dealt out from a stack into a fan when the page opens. On a tap the fan
 // slides back into the stack, and the next covers roll out of it to both sides.
-function Ribbon({ session, books }) {
+// shown: a ref that holds the books in the fan, for the share image.
+function Ribbon({ session, books, shown }) {
   const [{ step, first, last }, set] = useState({ step: 'closed', first: 0, last: 0 })
   // Keyed by year by the caller, so a new year mounts closed and deals again.
   useEffect(() => {
@@ -206,6 +207,10 @@ function Ribbon({ session, books }) {
   const from = (start) => Array.from({ length: size }, (_, i) => books[(start + i) % books.length])
   const hand = from(first)
   const old = from(last)
+  useEffect(() => {
+    shown.current = hand
+    return () => { shown.current = [] }
+  })
   const next = (first + Math.min(5, books.length - 1)) % books.length
   // Loaded ahead, so a tap does not bring out empty covers.
   useEffect(() => { for (const b of from(next)) new Image().src = b.cover_url }, [next, books])
@@ -370,7 +375,8 @@ export default function YearInBooks({ session, books, activity, summary, notice 
   // iPhone: glass buttons in the navigation bar (here and below) replace the HTML row.
   useNativeBack('#/stats')
   const [pick, setPick] = useState(0)
-  const [sharing, setSharing] = useState(false)
+  const fan = useRef([])
+  const [sharing, setSharing] = useState(null) // the books on the share image
   // A new year starts at its title, not where the last one was scrolled to.
   const top = useRef(resume?.top ?? 0)
   useEffect(() => {
@@ -393,6 +399,7 @@ export default function YearInBooks({ session, books, activity, summary, notice 
   const art = useMemo(() => y.finished.filter((b) => b.cover_url), [y.finished])
   const ribbon = useMemo(() => art.length <= 5 ? art : Array.from({ length: 5 }, (_, i) => art[Math.round((i * (art.length - 1)) / 4)]), [art])
   const deck = useMemo(() => [...new Set([...ribbon, ...art])], [ribbon, art])
+  const share = () => setSharing(fan.current.length ? fan.current : ribbon)
   const maxWeekday = Math.max(1, ...y.weekdays)
 
   const day = y.bestWeekday !== null ? weekdayName(y.bestWeekday) : null
@@ -404,7 +411,7 @@ export default function YearInBooks({ session, books, activity, summary, notice 
           <ArrowLeft className="size-6" strokeWidth={2} /> Stats
         </a>
         <div className="flex">
-          {n > 0 && <button type="button" aria-label="Share your year" onClick={() => setSharing(true)} className={arrowButton}><ShareIcon className="size-5" /></button>}
+          {n > 0 && <button type="button" aria-label="Share your year" onClick={share} className={arrowButton}><ShareIcon className="size-5" /></button>}
           <button type="button" aria-label="Previous year" disabled={at <= 0} onClick={() => setYear(years[at - 1])} className={arrowButton}><ChevronLeft className="size-5" /></button>
           <button type="button" aria-label="Next year" disabled={at >= years.length - 1} onClick={() => setYear(years[at + 1])} className={arrowButton}><ChevronRight className="size-5" /></button>
         </div>
@@ -419,10 +426,10 @@ export default function YearInBooks({ session, books, activity, summary, notice 
         onClick={() => setYear(years[(at - 1 + years.length) % years.length])}
         onSelect={(id) => setYear(Number(id))}
       />
-      {n > 0 && <NativeButton id="share" sfSymbol="square.and.arrow.up" anchor="topTrailing" label="Share your year" onClick={() => setSharing(true)} />}
+      {n > 0 && <NativeButton id="share" sfSymbol="square.and.arrow.up" anchor="topTrailing" label="Share your year" onClick={share} />}
 
       {notice}
-      {sharing && <YearShare y={y} covers={ribbon} onClose={() => setSharing(false)} />}
+      {sharing && <YearShare y={y} covers={sharing} onClose={() => setSharing(null)} />}
       {/* Without activity there is nothing to count yet: never call that an empty year. */}
       {!activity ? (
         !notice && <p role="status" className="mt-10 text-sm text-stone-500">Loading…</p>
@@ -435,7 +442,7 @@ export default function YearInBooks({ session, books, activity, summary, notice 
           <span className="block font-serif text-[5.5rem] leading-[0.9] font-medium tracking-[-0.02em] text-stone-900">{year}</span>{' '}
           <span className="mt-3 inline-block -rotate-1 font-hand text-3xl font-medium text-brand-600">Your year in books</span>
         </h1>
-        {ribbon.length > 3 && <Ribbon key={year} session={session} books={deck} />}
+        {ribbon.length > 3 && <Ribbon key={year} session={session} books={deck} shown={fan} />}
         {n ? (
           <div role="img" aria-label={`${list(headline(y).map(([label, value]) => `${value} ${label}`))}.`} className={`flex justify-center ${ribbon.length > 3 ? '' : 'mt-8'}`}>
             {headline(y).map(([label, value]) => (

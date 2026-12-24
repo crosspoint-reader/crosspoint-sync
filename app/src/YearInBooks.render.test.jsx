@@ -222,19 +222,26 @@ it('comes back from a book to the same year and place, once', () => {
   scroll.mockRestore()
 })
 
-it('shuffles the next covers of the year into the fan', () => {
+it('shuffles the next covers of the year into the fan, and shares the ones shown', () => {
   vi.useFakeTimers()
   vi.stubGlobal('matchMedia', () => ({ matches: false }))
   const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g']
   show({ books: ids.map((id) => book(id, { cover_url: `https://covers.test/${id}` })), acts: ids.map((id, i) => finished(id, `0${i + 1}-01`)) })
   const settle = () => { for (let i = 0; i < 4; i++) act(() => vi.advanceTimersByTime(400)) }
   const fan = () => screen.getByRole('img', { name: /^Covers of Book \w, / })
+  const shared = () => {
+    fireEvent.click(shareButton())
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    return renderYearCard.mock.lastCall[0].books.map((b) => b.title)
+  }
   settle()
   expect(within(fan()).getAllByTestId('cover').map((c) => c.textContent)).toEqual(['Book a', 'Book c', 'Book d', 'Book f', 'Book g'])
+  expect(shared()).toEqual(['Book a', 'Book c', 'Book d', 'Book f', 'Book g'])
   fireEvent.click(screen.getByRole('button', { name: 'Show other covers' }))
   settle()
   // The two that were not shown come first.
   expect(within(fan()).getAllByTestId('cover').map((c) => c.textContent)).toEqual(['Book b', 'Book e', 'Book a', 'Book c', 'Book d'])
+  expect(shared()).toEqual(['Book b', 'Book e', 'Book a', 'Book c', 'Book d'])
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
