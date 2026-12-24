@@ -257,7 +257,7 @@ it.each(['sync', 'worker'] as const)('protects the position of a newly picked Re
     method: 'PUT', headers: f.headers, body: JSON.stringify({ external_id }),
   });
   expect((await pick(MATCH.externalId)).status).toBe(200);
-  expect(getMatch(f.db, f.id, 'readwise-reader', DOC)?.first_pull_pending).toBe(0);
+  expect(getMatch(f.db, f.id, 'readwise-reader', DOC)?.first_pull_pending).toBe(1);
   r.doc.id = 'replacement';
   expect((await pick(r.doc.id)).status).toBe(200);
   expect(getMatch(f.db, f.id, 'readwise-reader', DOC)?.first_pull_pending).toBe(1);

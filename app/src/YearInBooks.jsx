@@ -5,7 +5,7 @@ import { includeInFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './c
 import { localDay, longestRun, shadeLevels } from './readingHistory.js'
 import { renderYearCard } from './shareCard.js'
 import ShareSheet from './ShareSheet.jsx'
-import { Card, Cover, ShareIcon, arrowButton, useLoad } from './ui.jsx'
+import { Card, Cover, FadeIn, ShareIcon, arrowButton, useLoad } from './ui.jsx'
 import { useNativeBack, useNativeButton } from './tabbar.js'
 import WeekGrid, { FALLBACK_PAGES, SHADES, ShadeLegend } from './WeekGrid.jsx'
 
@@ -180,34 +180,75 @@ function Calendar({ year, days, pages, streak }) {
   )
 }
 
-// The year's covers, dealt out from a stack into a fan when the page opens.
-function Ribbon({ session, books }) {
-  const [open, setOpen] = useState(false)
+// A cover with a glowing placeholder in its place until it has loaded. The placeholder goes once
+// the cover has faded in: left behind it, it would show around the cover's round corners.
+const Art = ({ className = '', ...cover }) => (
+  <span className={`relative block rounded-md transition-[background-color,box-shadow] delay-300 duration-0 has-[.shimmer]:bg-stone-200 has-[.shimmer]:ring-1 has-[.shimmer]:ring-stone-300 has-[.shimmer]:ring-inset ${className}`}>
+    <FadeIn books={[cover.book]} className="size-full"><Cover {...cover} className="size-full" /></FadeIn>
+  </span>
+)
+
+// How long each step takes, and the step after it.
+const STEPS = { closed: [60, 'fan'], close: [260, 'swap'], swap: [140, 'fan'] }
+
+// Covers of the year, dealt out from a stack into a fan when the page opens. On a tap the fan
+// slides back into the stack, and the next covers roll out of it to both sides.
+// shown: a ref that holds the books in the fan, for the share image.
+function Ribbon({ session, books, shown }) {
+  const [{ step, first, last }, set] = useState({ step: 'closed', first: 0, last: 0 })
   // Keyed by year by the caller, so a new year mounts closed and deals again.
   useEffect(() => {
-    const t = setTimeout(() => setOpen(true), 60)
+    if (!STEPS[step]) return
+    const [ms, then] = STEPS[step]
+    const t = setTimeout(() => set((s) => ({ ...s, step: then })), ms)
     return () => clearTimeout(t)
-  }, [])
-  const mid = (books.length - 1) / 2
+  }, [step])
+  const size = Math.min(5, books.length)
+  const from = (start) => Array.from({ length: size }, (_, i) => books[(start + i) % books.length])
+  const hand = from(first)
+  const old = from(last)
+  useEffect(() => {
+    shown.current = step === 'close' ? old : hand // the next covers are still hidden while the fan closes
+    return () => { shown.current = [] }
+  })
+  const next = (first + Math.min(5, books.length - 1)) % books.length
+  // Loaded ahead, so a tap does not bring out empty covers.
+  useEffect(() => { for (const b of from(next)) new Image().src = b.cover_url }, [next, books])
+  // With five books or fewer the same ones come back in another order.
+  const shuffle = () => step === 'fan' && set({
+    step: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'fan' : 'close',
+    first: next,
+    last: first,
+  })
+  const busy = step === 'close' || step === 'swap'
+  const cards = busy ? [...new Set([...old, ...hand])] : hand
+  const mid = (size - 1) / 2
+  const label = `Covers of ${list(hand.map(title))}.`
   return (
     // relative: overflow-hidden only clips absolute children of a positioned box.
     // On phones under 380px the fan is drawn smaller so the outer covers stay on screen.
     <div className="relative -mx-6 h-60 overflow-hidden">
-      <div role="img" aria-label={`Covers of ${list(books.map(title))}.`} className="flex h-full items-center justify-center max-[380px]:scale-[0.85]">
-        {books.map((b, i) => {
-          const d = i - mid
-          const fanned = `translateX(${d * 58}px) translateY(${d * d * 5 - 14}px) rotate(${d * 6}deg)`
+      <div role="img" aria-label={label} className="flex h-full items-center justify-center max-[380px]:scale-[0.85]">
+        {cards.map((b, i) => {
+          const d = (hand.includes(b) ? hand.indexOf(b) : i) - mid
+          const transform = step === 'fan'
+            ? `translateX(${d * 58}px) translateY(${d * d * 5 - 14}px) rotate(${d * 6}deg)`
+            : `translateY(${busy ? -6 : 16}px) rotate(${d * 1.5}deg) scale(${busy ? 0.98 : 0.94})`
+          const hidden = step === 'closed' || (step === 'close' && !old.includes(b))
           return (
             <div
               key={b.document}
-              className={`absolute w-24 ${COVER} transition-[transform,opacity] duration-[900ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none`}
-              style={{ transform: open ? fanned : `translateY(16px) rotate(${d * 1.5}deg) scale(0.94)`, opacity: open ? 1 : 0, transitionDelay: `${Math.abs(d) * 70}ms`, zIndex: 10 - Math.round(Math.abs(d)) }}
+              className={`absolute w-24 ${COVER} transition-[transform,opacity] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${busy ? 'duration-300' : 'duration-[900ms]'}`}
+              style={{ transform, opacity: hidden ? 0 : 1, transitionDelay: `${busy ? 0 : Math.abs(d) * 70}ms`, zIndex: (hand.includes(b) ? 20 : 10) - Math.round(Math.abs(d)) }}
             >
-              <Cover session={session} book={b} small className="rounded-[3px]" />
+              <Art session={session} book={b} small className="aspect-[2/3]" />
             </div>
           )
         })}
       </div>
+      {/* Empty until the first shuffle, so opening the page announces nothing. */}
+      <p role="status" className="sr-only">{first !== last && label}</p>
+      <button type="button" aria-label="Show other covers" onClick={shuffle} className="absolute inset-0 z-30" />
     </div>
   )
 }
@@ -301,7 +342,7 @@ function Wall({ session, books, onPick }) {
       {items.map(({ book: b, x, y, w }) => (
         <li key={b.document} className="absolute aspect-[2/3]" style={{ left: pct(x), top: pct(y / height), width: pct(w) }}>
           <a href={`#/book/${b.document}`} onClick={onPick} aria-label={`${title(b)}${b.author ? `, ${b.author}` : ''}`} className="block size-full active:opacity-80">
-            <Cover session={session} book={b} small={w < 0.3} className="size-full rounded-[3px]" />
+            <Art session={session} book={b} small={w < 0.3} className="size-full" />
           </a>
         </li>
       ))}
@@ -337,7 +378,8 @@ export default function YearInBooks({ session, books, activity, summary, notice 
   // iPhone: glass buttons in the navigation bar (here and below) replace the HTML row.
   useNativeBack('#/stats')
   const [pick, setPick] = useState(0)
-  const [sharing, setSharing] = useState(false)
+  const fan = useRef([])
+  const [sharing, setSharing] = useState(null) // the books on the share image
   // A new year starts at its title, not where the last one was scrolled to.
   const top = useRef(resume?.top ?? 0)
   useEffect(() => {
@@ -357,10 +399,10 @@ export default function YearInBooks({ session, books, activity, summary, notice 
   const authorBooks = y.topAuthor ? y.finished.filter((b) => (b.author || '').trim() === y.topAuthor.name) : []
   const authorCovers = [...authorBooks.filter((b) => b.cover_url), ...authorBooks.filter((b) => !b.cover_url)].slice(0, 4)
   // A ribbon of the year's covers for the opening, spread across the months.
-  const ribbon = useMemo(() => {
-    const art = y.finished.filter((b) => b.cover_url)
-    return art.length <= 5 ? art : Array.from({ length: 5 }, (_, i) => art[Math.round((i * (art.length - 1)) / 4)])
-  }, [y.finished])
+  const art = useMemo(() => y.finished.filter((b) => b.cover_url), [y.finished])
+  const ribbon = useMemo(() => art.length <= 5 ? art : Array.from({ length: 5 }, (_, i) => art[Math.round((i * (art.length - 1)) / 4)]), [art])
+  const deck = useMemo(() => [...new Set([...ribbon, ...art])], [ribbon, art])
+  const share = () => setSharing(fan.current.length ? fan.current : ribbon)
   const maxWeekday = Math.max(1, ...y.weekdays)
 
   const day = y.bestWeekday !== null ? weekdayName(y.bestWeekday) : null
@@ -372,7 +414,7 @@ export default function YearInBooks({ session, books, activity, summary, notice 
           <ArrowLeft className="size-6" strokeWidth={2} /> Stats
         </a>
         <div className="flex">
-          {n > 0 && <button type="button" aria-label="Share your year" onClick={() => setSharing(true)} className={arrowButton}><ShareIcon className="size-5" /></button>}
+          {n > 0 && <button type="button" aria-label="Share your year" onClick={share} className={arrowButton}><ShareIcon className="size-5" /></button>}
           <button type="button" aria-label="Previous year" disabled={at <= 0} onClick={() => setYear(years[at - 1])} className={arrowButton}><ChevronLeft className="size-5" /></button>
           <button type="button" aria-label="Next year" disabled={at >= years.length - 1} onClick={() => setYear(years[at + 1])} className={arrowButton}><ChevronRight className="size-5" /></button>
         </div>
@@ -387,10 +429,10 @@ export default function YearInBooks({ session, books, activity, summary, notice 
         onClick={() => setYear(years[(at - 1 + years.length) % years.length])}
         onSelect={(id) => setYear(Number(id))}
       />
-      {n > 0 && <NativeButton id="share" sfSymbol="square.and.arrow.up" anchor="topTrailing" label="Share your year" onClick={() => setSharing(true)} />}
+      {n > 0 && <NativeButton id="share" sfSymbol="square.and.arrow.up" anchor="topTrailing" label="Share your year" onClick={share} />}
 
       {notice}
-      {sharing && <YearShare y={y} covers={ribbon} onClose={() => setSharing(false)} />}
+      {sharing && <YearShare y={y} covers={sharing} onClose={() => setSharing(null)} />}
       {/* Without activity there is nothing to count yet: never call that an empty year. */}
       {!activity ? (
         !notice && <p role="status" className="mt-10 text-sm text-stone-500">Loading…</p>
@@ -401,9 +443,9 @@ export default function YearInBooks({ session, books, activity, summary, notice 
         {/* Polite: switching the year reads the new title once. */}
         <h1 aria-live="polite">
           <span className="block font-serif text-[5.5rem] leading-[0.9] font-medium tracking-[-0.02em] text-stone-900">{year}</span>{' '}
-          <span className="mt-3 inline-block text-xl font-medium text-brand-600">Your year in books</span>
+          <span className="mt-3 inline-block -rotate-1 font-hand text-3xl font-medium text-brand-600">Your year in books</span>
         </h1>
-        {ribbon.length > 3 && <Ribbon key={year} session={session} books={ribbon} />}
+        {ribbon.length > 3 && <Ribbon key={year} session={session} books={deck} shown={fan} />}
         {n ? (
           <div role="img" aria-label={`${list(headline(y).map(([label, value]) => `${value} ${label}`))}.`} className={`flex justify-center ${ribbon.length > 3 ? '' : 'mt-8'}`}>
             {headline(y).map(([label, value]) => (
@@ -439,7 +481,7 @@ export default function YearInBooks({ session, books, activity, summary, notice 
         >
           <div role="img" aria-label={`Covers of ${list(authorCovers.map(title))}.`} className="grid grid-cols-4 gap-3">
             {authorCovers.map((b) => (
-              <span key={b.document} className={COVER}><Cover session={session} book={b} small className="rounded-[3px]" /></span>
+              <span key={b.document} className={COVER}><Art session={session} book={b} small className="aspect-[2/3]" /></span>
             ))}
           </div>
         </Chapter>
@@ -453,7 +495,7 @@ export default function YearInBooks({ session, books, activity, summary, notice 
           <div role="img" aria-label={`${title(r.longest)}, ${plural(r.longest.page_count, 'page')}, next to ${title(r.shortest)}, ${plural(r.shortest.page_count, 'page')}.`} className="flex w-fit items-end gap-5">
             {[[r.longest, 'w-24'], [r.shortest, 'w-14']].map(([b, w]) => (
               <div key={b.document}>
-                <span className={`block ${w} ${COVER}`}><Cover session={session} book={b} small className="rounded-[3px]" /></span>
+                <span className={`block ${w} ${COVER}`}><Art session={session} book={b} small className="aspect-[2/3]" /></span>
                 <span className={`mt-2 block ${T.meta}`}>{plural(b.page_count, 'page')}</span>
               </div>
             ))}

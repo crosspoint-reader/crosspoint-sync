@@ -1,8 +1,9 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useId, useRef, useState } from 'react'
 import { ArrowLeft, BookOpen, ChevronLeft, CircleAlert, CircleCheck, CircleX, Copy, Pause, Search, Share, Share2, X } from 'lucide-react'
 import { api, isApp } from './api.js'
 import { coverBlob } from './coverCache.js'
 import { useNativeBack, useNativeButton, useSheet } from './tabbar.js'
+import { plainText, useNativeSheet } from './nativeSheet.js'
 
 // Pins the page while any sheet is open: focusing a field in a sheet would otherwise scroll the page behind it.
 let pinnedSheets = 0
@@ -153,11 +154,24 @@ export function SaveRecoveryToken({ token, onDone }) {
   const [saved, setSaved] = useState(false)
   // Shown in the dialog: the sign-in screen has no toasts.
   const [copied, setCopied] = useState(null)
+  const intro = 'Your old recovery token no longer works. You need this one to reset a forgotten password. Save it in a password manager or another safe place.'
+  const native = useNativeSheet(useId(), {
+    title: 'Save your new recovery token',
+    dismissible: false,
+    rows: [
+      { id: 'text', kind: 'text', label: intro },
+      { id: 'token', kind: 'text', label: token, copyValue: token },
+      { id: 'saved', kind: 'toggle', label: 'I saved it somewhere safe', on: saved },
+      { id: 'done', kind: 'submit', label: 'Done', disabled: !saved },
+    ],
+  }, {
+    onField: (id, v) => id === 'saved' && setSaved(v === 'true'),
+    onSubmit: () => saved && onDone(),
+  })
+  if (native) return null
   return (
     <Sheet title="Save your new recovery token" onClose={() => { if (saved) onDone() }}>
-      <p className="mt-3 text-sm/6 text-stone-600">
-        Your old recovery token no longer works. You need this one to reset a forgotten password. Save it in a password manager or another safe place.
-      </p>
+      <p className="mt-3 text-sm/6 text-stone-600">{intro}</p>
       <div className="mt-3 flex items-center gap-1 rounded-xl bg-stone-100 py-1 pr-1 pl-3">
         <code className="min-w-0 flex-1 select-all break-all font-mono text-xs text-stone-800">{token}</code>
         <button type="button" aria-label="Copy" onClick={async () => setCopied(await writeClipboard(token))} className="flex size-9 shrink-0 items-center justify-center rounded-lg text-stone-600 active:bg-stone-200">
@@ -179,16 +193,16 @@ export function SaveRecoveryToken({ token, onDone }) {
 }
 
 // Async confirmations and text entry must work in native WebViews too.
-export function ActionSheet({ title, children, actionLabel, pendingLabel, onConfirm, onClose, inputLabel, initialValue = '', isValid = () => true, danger = false }) {
+// `rows` (with onRow, onField) replace children that hold a control in the native sheet.
+export function ActionSheet({ title, children, rows, onRow, onField, actionLabel, pendingLabel, onConfirm, onClose, inputLabel, initialValue = '', isValid = () => true, danger = false }) {
   const [value, setValue] = useState(initialValue)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const pending = useRef(false)
   const valid = (!inputLabel || !!value.trim()) && isValid(value.trim())
-  const close = () => { if (!pending.current) onClose() }
+  const close = () => { if (pending.current) return false; onClose() }
 
-  async function submit(e) {
-    e.preventDefault()
+  async function confirm() {
     if (pending.current || !valid) return
     pending.current = true
     setBusy(true)
@@ -202,6 +216,32 @@ export function ActionSheet({ title, children, actionLabel, pendingLabel, onConf
       pending.current = false
       setBusy(false)
     }
+  }
+
+  // Text with a control in it (a checkbox, a link) and no rows stays a web sheet.
+  const text = rows ? '' : plainText(children)
+  const native = useNativeSheet(useId(), text !== null && {
+    title,
+    dismissible: !busy,
+    rows: [
+      ...(rows ?? []),
+      text && { id: 'text', kind: 'text', label: text },
+      inputLabel && { id: 'value', kind: 'textfield', label: inputLabel, value, disabled: busy, keyboard: 'plain', focus: true },
+      error && { id: 'error', kind: 'text', label: error, destructive: true },
+      { id: 'submit', kind: 'submit', label: busy ? pendingLabel : actionLabel, destructive: danger, disabled: busy || !valid },
+      { id: 'cancel', label: 'Cancel', button: true, disabled: busy },
+    ].filter(Boolean),
+  }, {
+    onField: (id, v) => id === 'value' ? setValue(v) : onField?.(id, v),
+    onSubmit: confirm,
+    onRow: (id) => id === 'cancel' ? close() : onRow?.(id),
+    onDismiss: close,
+  })
+  if (native && text !== null) return null
+
+  function submit(e) {
+    e.preventDefault()
+    confirm()
   }
 
   return (
@@ -229,10 +269,10 @@ export function ActionSheet({ title, children, actionLabel, pendingLabel, onConf
 }
 
 export const STATUS = [
-  { id: 'reading', label: 'Reading', icon: BookOpen },
-  { id: 'paused', label: 'Paused', icon: Pause },
-  { id: 'finished', label: 'Finished', icon: CircleCheck },
-  { id: 'dnf', label: 'Did Not Finish', icon: CircleX },
+  { id: 'reading', label: 'Reading', icon: BookOpen, sfSymbol: 'book' },
+  { id: 'paused', label: 'Paused', icon: Pause, sfSymbol: 'pause' },
+  { id: 'finished', label: 'Finished', icon: CircleCheck, sfSymbol: 'checkmark.circle' },
+  { id: 'dnf', label: 'Did Not Finish', icon: CircleX, sfSymbol: 'xmark.circle' },
 ]
 // What you are not reading now: the Library's shelves.
 export const SHELVES = STATUS.filter((s) => s.id !== 'reading')
@@ -313,7 +353,11 @@ export function Cover({ session, book, small = false, tiny = false, moves = fals
   useEffect(() => {
     if (book.cover_url || !book.title || !near) return
     let live = true
-    api.cover(session, book.document).then((r) => live && setLooked({ document: book.document, url: r.url }), () => {})
+    api.cover(session, book.document).then(async (r) => {
+      // The title page stays until the image is ready, so the cover is never blank.
+      if (r.url) await Object.assign(new Image(), { src: r.url }).decode?.().catch(() => {})
+      if (live) setLooked({ document: book.document, url: r.url })
+    }).catch(() => {})
     return () => {
       live = false
     }
@@ -342,16 +386,52 @@ export function Cover({ session, book, small = false, tiny = false, moves = fals
   )
 }
 
-// The CrossPoint mark with its left page turning over the spine: the app's loader.
+const seen = new Set() // Covers shown before; they do not fade in again.
+// Shows the covers of books together once they are loaded. Until then a light glides over what lies behind them.
+export function FadeIn({ books, className, children }) {
+  const key = books.map((b) => b.cover_url || b.document).join('\n')
+  const ref = useRef(null)
+  const [, redraw] = useState(null)
+  useEffect(() => {
+    if (!key || seen.has(key)) return
+    let live = true
+    const loading = [...ref.current.querySelectorAll('img')].filter((img) => !img.complete)
+    Promise.all(loading.map((img) => new Promise((done) => { img.addEventListener('load', done); img.addEventListener('error', done) }))).then(() => {
+      if (!live) return
+      seen.add(key)
+      redraw(key)
+    })
+    return () => { live = false }
+  }, [key])
+  return <>
+    {!seen.has(key) && <span aria-hidden="true" className="shimmer absolute inset-0 overflow-hidden rounded-[inherit]" />}
+    <span ref={ref} className={`block transition-opacity duration-300 motion-reduce:transition-none ${seen.has(key) ? '' : 'opacity-0'} ${className}`}>{children}</span>
+  </>
+}
+
+// The app icon's glowing mark with its left page turning over the spine: the app's loader.
 export function LogoLoader({ className = 'size-10' }) {
   return (
-    <svg viewBox="98 59 316 392" role="img" aria-label="Loading" className={`cp-loader text-brand-500 ${className}`}>
+    <svg viewBox="98 59 316 392" role="img" aria-label="Loading" className={`cp-loader overflow-visible ${className}`}>
+      <radialGradient id="cp-glow">
+        <stop stopColor="var(--loader-glow)" stopOpacity="0.6" />
+        <stop offset="0.5" stopColor="var(--loader-glow)" stopOpacity="0.2" />
+        <stop offset="1" stopColor="var(--loader-glow)" stopOpacity="0" />
+      </radialGradient>
       <path
-        fill="currentColor"
+        fill="var(--loader-book)"
+        stroke="var(--loader-rim)"
+        strokeWidth="8"
         d="M98 104.97A26 26 0 0 1 137.4 82.69L256 154L374.6 82.69A26 26 0 0 1 414 104.97L414 405.03A26 26 0 0 1 374.6 427.31L256 356L137.4 427.31A26 26 0 0 1 98 405.03Z"
       />
-      <path className="cp-loader-mark" fill="var(--color-surface)" d="M281 342.5L388 278L388 408Z" />
-      <path className="cp-loader-page" fill="var(--color-surface)" d="M123 104L242 175L242 319L123 248Z" />
+      <g className="cp-loader-mark" fill="var(--loader-page)">
+        <circle cx="352" cy="343" r="130" fill="url(#cp-glow)" />
+        <path d="M281 342.5L388 278L388 408Z" />
+      </g>
+      <g className="cp-loader-page" fill="var(--loader-page)">
+        <circle cx="182" cy="212" r="160" fill="url(#cp-glow)" />
+        <path d="M123 104L242 175L242 319L123 248Z" />
+      </g>
     </svg>
   )
 }
@@ -586,8 +666,8 @@ export function PageSkeleton({ route }) {
   )
 }
 
-// Background refresh: a floating pill with the turning-page mark, centered at the
-// top so it never moves the page. Waits a beat so quick refreshes don't flicker.
+// Background refresh: the turning-page mark, floating and centered at the
+// top of the content so it never moves the page. Waits a beat so quick refreshes don't flicker.
 export function RefreshPill({ active }) {
   const [show, setShow] = useState(false)
   useEffect(() => {
@@ -598,13 +678,11 @@ export function RefreshPill({ active }) {
   return (
     <div
       aria-hidden={!show}
-      className={`pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top)+0.75rem)] z-30 flex justify-center transition duration-300 md:pl-60 lg:pl-64 ${
+      className={`pointer-events-none sticky top-[calc(env(safe-area-inset-top)+0.75rem)] z-30 flex h-0 justify-center transition duration-300 ${
         show ? 'translate-y-0 opacity-100' : '-translate-y-3 opacity-0'
       }`}
     >
-      <div className="rounded-full bg-raised p-2 shadow-md ring-1 ring-stone-950/10">
-        <LogoLoader className="size-6" />
-      </div>
+      <LogoLoader className="size-8 shrink-0" />
     </div>
   )
 }

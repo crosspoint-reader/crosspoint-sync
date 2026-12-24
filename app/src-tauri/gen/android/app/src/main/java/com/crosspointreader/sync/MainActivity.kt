@@ -58,6 +58,14 @@ class MainActivity : TauriActivity() {
         return true
       }
     })
+    // The page's splash continues the system's, so swap them once the page is drawn, without the
+    // system's exit animation: that fades the mark out and shows the empty page behind it.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) splashScreen.setOnExitAnimationListener { splash ->
+      splash.postDelayed({ splash.remove() }, 1000)
+      webView?.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
+        override fun onComplete(requestId: Long) = splash.remove()
+      })
+    }
     val wifi = applicationContext.getSystemService(WIFI_SERVICE) as WifiManager
     multicastLock = wifi.createMulticastLock("crosspoint-mdns").apply {
       setReferenceCounted(false)

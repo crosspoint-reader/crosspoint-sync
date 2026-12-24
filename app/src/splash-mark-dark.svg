@@ -1,0 +1,17 @@
+<!-- The dark app icon's glyph: gen/apple/AppIcon.icon/Assets c-book, c-core, c-pages, c-edges and c-rim, without
+     the glow (index.css lights that up). See splash-mark.svg. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="251.3 221.6 521.4 580.8" width="521.4" height="580.8">
+  <defs>
+    <linearGradient id="book" x2="0" y2="1"><stop stop-color="#cfeedd" stop-opacity=".2"/><stop offset="1" stop-color="#cfeedd" stop-opacity=".04"/></linearGradient>
+    <linearGradient id="page" x2="0" y2="1"><stop stop-color="#c4f7d9" stop-opacity=".95"/><stop offset=".5" stop-color="#7ccf9f" stop-opacity=".85"/><stop offset="1" stop-color="#4f9f73" stop-opacity=".7"/></linearGradient>
+    <linearGradient id="edge" x2="0" y2="1"><stop stop-color="#e9fff3"/><stop offset=".6" stop-color="#e9fff3" stop-opacity=".6"/><stop offset="1" stop-color="#e9fff3" stop-opacity=".5"/></linearGradient>
+    <linearGradient id="rim" x2="0" y2="1"><stop stop-color="#e9fff3" stop-opacity=".95"/><stop offset=".6" stop-color="#e9fff3" stop-opacity=".35"/><stop offset="1" stop-color="#e9fff3" stop-opacity=".18"/></linearGradient>
+    <path id="b" d="M251.3 264.4505A42.9 42.9 0 0 1 316.31 227.6885L512 345.35L707.69 227.6885A42.9 42.9 0 0 1 772.7 264.4505L772.7 759.5495A42.9 42.9 0 0 1 707.69 796.3115L512 678.65L316.31 796.3115A42.9 42.9 0 0 1 251.3 759.5495Z"/>
+    <path id="p" d="M292.55 262.85L488.9 380L488.9 617.6L292.55 500.45ZM553.25 656.375L729.8 549.95L729.8 764.45Z"/>
+    <clipPath id="in"><use href="#b"/></clipPath>
+  </defs>
+  <use href="#b" fill="url(#book)"/>
+  <use href="#p" fill="#79d6a1"/>
+  <use href="#p" fill="url(#page)" stroke="url(#edge)" stroke-width="5" stroke-linejoin="round"/>
+  <use href="#b" fill="none" stroke="url(#rim)" stroke-width="12" clip-path="url(#in)"/>
+</svg>

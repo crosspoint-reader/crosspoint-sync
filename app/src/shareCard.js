@@ -449,7 +449,7 @@ export async function saveFile(blob, name) {
   return { where: name, photos: false }
 }
 
-// The iOS app, where saved files land in Files (On My iPhone → CrossPoint Sync).
+// The iOS app, where saved files land in Files (On My iPhone → CrossPoint).
 export function isIosApp() {
   return isApp && (/iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
 }
@@ -458,7 +458,7 @@ export function isIosApp() {
 export function savedMessage({ where }) {
   const filename = where.split('/').pop()
   return isIosApp()
-    ? `Saved ${filename} in the Files app: Browse → On My iPhone/iPad → CrossPoint Sync.`
+    ? `Saved ${filename} in the Files app: Browse → On My iPhone/iPad → CrossPoint.`
     : isApp ? `Saved ${filename} to ${where.startsWith('Download/CrossPoint Sync/') ? 'Downloads → CrossPoint Sync' : 'your Downloads folder'}.` : `Downloaded ${filename}. Check your browser’s downloads.`
 }
 

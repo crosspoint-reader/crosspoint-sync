@@ -727,6 +727,11 @@ export const api = {
   cover: (s, doc) => call(s, `/api/v1/documents/${doc}/cover`),
   next: (s, doc) => call(s, `/api/v1/documents/${doc}/next`),
   about: (s, doc) => call(s, `/api/v1/documents/${doc}/about`),
+  // Adds a book before its first position. The library lists it once it has one, or a status.
+  addBook: async (s, book) => {
+    await call(s, '/api/v1/documents', { method: 'PUT', body: JSON.stringify({ items: [book] }) })
+    return call(s, `/api/v1/documents/${book.document}/info`, { method: 'PUT', body: '{}' }) // Changes nothing, returns the details.
+  },
   // CrossPoint OPDS: once turned on, the catalogs are kept on the account and readers browse them all as one catalog at /opds.
   setOpds: (s, enabled) => call(s, '/api/v1/opds', { method: 'PUT', body: JSON.stringify({ enabled }) }),
   opdsSources: (s, withLogins = false) => call(s, `/api/v1/opds/sources${withLogins ? '?auth=1' : ''}`, {}, false),
