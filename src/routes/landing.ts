@@ -313,8 +313,20 @@ try {
   </div>
 </div></section>
 
-<section><div class="wrap pair flip">
+<section><div class="wrap pair">
   <div class="copy"><span class="hand">new in the app</span>
+    <h2>Download a book, find it on your reader</h2>
+    <p>Turn on Sync books in the app. When your CrossPoint reader has File Transfer open on the same Wi-Fi, open the Reader tab and your downloaded books are sent over.</p>
+    <ul class="points">
+      <li>Books already on the reader are skipped</li>
+      <li>Each book is sent once, so one you delete stays deleted</li>
+      <li>Today's CrossPaper can go along too</li>
+    </ul></div>
+  <img class="art" src="${basePath}/landing/sync.webp" alt="The app's Reader tab, connected to a CrossPoint X3 with its books up to date" width="1500" height="1200" loading="lazy">
+</div></section>
+
+<section class="tight"><div class="wrap pair flip">
+  <div class="copy"><span class="hand">fresh every day</span>
     <h2>CrossPaper: your feeds as a daily EPUB</h2>
     <p>Follow RSS feeds and save pages you want to read later. Each day's edition bundles them into one EPUB for your reader.</p>
     <ul class="points">

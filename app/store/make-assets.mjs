@@ -64,6 +64,7 @@ const CARDS = {
   chart: ['stats', 'Pages Per Week'],
   quote: ['clippings', 'Clipping of the Day'],
   send: ['send', 'Send books and files'],
+  synced: ['send', 'Books are up to date'],
   conn: ['settings', 'Hardcover'],
   progress: ['book', '62%'],
   days: ['days', 'Reading Days'],
@@ -148,7 +149,7 @@ try {
   const icon = `data:image/svg+xml;base64,${readFileSync(path.join(APP, 'src-tauri/icons/icon-ios.svg')).toString('base64')}`
   await frame(browser, 1024, 500, { layout: 'feature', dev: 'phone', kick: 'Your reading, everywhere', head: 'CrossPoint Sync', shot: raw('phone-library'), icon }, 'feature-graphic.jpg')
   // App Store Creative Assets (iOS 27+): product page header and search result card, PNG without alpha.
-  const cards = Object.fromEntries(['book', 'quote', 'chart', 'days', 'conn'].map((k) => [k, [raw(`iphone-${CARDS[k][0]}`), card('iphone', k)]]))
+  const cards = Object.fromEntries(['book', 'quote', 'chart', 'days', 'conn', 'synced'].map((k) => [k, [raw(`iphone-${CARDS[k][0]}`), card('iphone', k)]]))
   await frame(browser, 1920, 823, { layout: 'header', kick: 'one place for your reading', head: 'Sync your CrossPoint Reader with all your favorite services', cards }, 'appstore-header.png', 2)
   await frame(browser, 1920, 1280, { layout: 'search', kick: 'for your CrossPoint Reader', head: 'Your reading, synced', cards }, 'appstore-search.png', 2)
   // Second option: the services it syncs to (Spotify is beta and Kindle hidden, so both stay out).
@@ -169,6 +170,7 @@ try {
     ['book', 1600, 800, { layout: 'land-book', dev: 'iphone', shot: raw('iphone-book'), cards }],
     ['clippings', 1000, 800, { layout: 'land-quote', dev: 'iphone', shot: raw('iphone-clippings'), cards }],
     ['stats', 1000, 800, { layout: 'land-stats', dev: 'iphone', shot: raw('iphone-stats'), cards }],
+    ['sync', 1000, 800, { layout: 'land-sync', dev: 'iphone', shot: raw('iphone-send'), cards }],
   ]) {
     await frame(browser, w, h, spec, `landing-${name}.png`, 1.5)
     webp(path.join(OUT, `landing-${name}.png`), name)
@@ -337,7 +339,7 @@ async function capture(browser, tag, viewport, scale, mobile, screens, [top, bot
       convertFileSrc: (p) => p,
       invoke: async (cmd) => (cmd.startsWith('list_') ? [] : null),
     }
-  }, { session: { server: SERVER, username: USER, key: KEY }, device: { host: 'crosspoint.local', folder: '/', optimize: true, quality: 70, renameFromMetadata: true }, top, bottom })
+  }, { session: { server: SERVER, username: USER, key: KEY }, device: { host: 'crosspoint.local', folder: '/', optimize: true, quality: 70, renameFromMetadata: true, syncBooks: true }, top, bottom })
   const proxy = (from, to) => async (route) => {
     const req = route.request()
     const res = await ctx.request.fetch(req.url().replace(from, to), { method: req.method(), headers: req.headers(), data: req.postDataBuffer() ?? undefined })
