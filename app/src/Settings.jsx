@@ -1027,6 +1027,9 @@ export function AccountTransfer({ session }) {
   const [saved, setSaved] = useState(null)
   const input = useRef(null)
   const button = 'min-h-11 rounded-xl bg-stone-100 px-4 text-sm font-semibold text-stone-800 disabled:opacity-50'
+  const intro = `Import into ${session.username} on ${session.server}. Your destination login and connected service credentials stay the same. Public profiles get a link on this server.`
+  const replaceLabel = 'Replace existing reading data and book matches'
+  const replaceDetail = 'Export a backup first. Without this, importing requires an empty library.'
   async function download() {
     setBusy(true)
     setError(null)
@@ -1065,6 +1068,11 @@ export function AccountTransfer({ session }) {
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {archive && (
         <ActionSheet title="Import account data?" actionLabel="Import data" pendingLabel="Importing…" danger={replace}
+          rows={[
+            { id: 'text', kind: 'text', label: intro },
+            { id: 'replace', kind: 'toggle', label: replaceLabel, detail: replaceDetail, on: replace },
+          ]}
+          onField={(id, v) => id === 'replace' && setReplace(v === 'true')}
           onClose={() => setArchive(null)}
           onConfirm={async () => {
             await api.importAccount(session, archive, replace ? 'replace' : 'empty')
@@ -1072,10 +1080,10 @@ export function AccountTransfer({ session }) {
             location.hash = '#/'
             location.reload()
           }}>
-          <span>Import into {session.username} on {session.server}. Your destination login and connected service credentials stay the same. Public profiles get a link on this server.</span>
+          <span>{intro}</span>
           <label className="mt-3 flex items-start gap-2">
             <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
-            <span>Replace existing reading data and book matches. Export a backup first. Without this, importing requires an empty library.</span>
+            <span>{replaceLabel}. {replaceDetail}</span>
           </label>
         </ActionSheet>
       )}

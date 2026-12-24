@@ -10,6 +10,7 @@ import ConversionLog from './ConversionLog.jsx'
 import { useNativeButton } from './tabbar.js'
 import { transferProgress } from './epub/log.js'
 import { BackBar, Card, EmptyAction, EmptyState, SearchField, SearchToggle, Sheet, Spinner, notify, segment, segments } from './ui.jsx'
+import { useNativeSheet } from './nativeSheet.js'
 import { ReaderSheet, localEpubs, preloadReader } from './ReadBook.jsx'
 
 // Hash routes:
@@ -787,6 +788,18 @@ const haptic = (fn) => isApp && fn().catch(() => {})
 function Manage({ session, catalogs, setCatalogs, onAccountCatalogs }) {
   const [editing, setEditing] = useState(null) // catalog | 'new' | null
   const [removing, setRemoving] = useState(null)
+  const remove = () => {
+    setCatalogs(catalogs.filter((c) => c.id !== removing.id))
+    setRemoving(null)
+  }
+  const nativeRemove = useNativeSheet('remove-catalog', removing && {
+    title: `Remove ${removing.name}?`,
+    rows: [
+      { id: 'text', kind: 'text', label: 'You can add this catalog again later. Downloaded books are kept.' },
+      { id: 'remove', kind: 'submit', label: 'Remove', destructive: true },
+      { id: 'cancel', label: 'Cancel', button: true },
+    ],
+  }, { onSubmit: remove, onRow: () => setRemoving(null), onDismiss: () => setRemoving(null) })
   const add = () => {
     setEditing('new')
     window.scrollTo(0, 0) // the form opens at the top
@@ -940,15 +953,12 @@ function Manage({ session, catalogs, setCatalogs, onAccountCatalogs }) {
         )}
       </div>
       {session && <div className="mt-8 grid gap-3 lg:grid-cols-2"><div><CrossPointOpds session={session} onCatalogs={onAccountCatalogs} /></div></div>}
-      {removing && (
+      {removing && !nativeRemove && (
         <Sheet title={`Remove ${removing.name}?`} onClose={() => setRemoving(null)}>
           <p className="mt-3 text-sm/6 text-stone-600">You can add this catalog again later. Downloaded books are kept.</p>
           <div className="mt-5 grid gap-2">
             <button
-              onClick={() => {
-                setCatalogs(catalogs.filter((c) => c.id !== removing.id))
-                setRemoving(null)
-              }}
+              onClick={remove}
               className="h-12 rounded-xl bg-red-600 text-base font-semibold text-white active:bg-red-700"
             >
               Remove
