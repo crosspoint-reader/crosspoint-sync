@@ -657,7 +657,7 @@ export default function Send({ view = 'send', tab = '', session = null }) {
   const [dragging, setDragging] = useState(false)
   const [syncState, setSyncState] = useState(null)
   const [onReader, setOnReader] = useState(null) // { base, all, files, downloads, onPhone } or { base, error } once searched
-  const [queuedThere, setQueuedThere] = useState(null) // the names of waiting files that are on the reader
+  const [queuedThere, setQueuedThere] = useState(null) // name of a waiting file -> the same book on the reader
   const [sends, setSends] = useState(0) // each change searches the reader again
   const bookSent = () => setSends((n) => n + 1)
   const removedFromReader = (file) => {
@@ -753,6 +753,7 @@ export default function Send({ view = 'send', tab = '', session = null }) {
     return () => { live = false }
   }, [found?.all, queued])
   const isThere = (item) => item.state === 'queued' && !!queuedThere?.has(item.file.name)
+  const onPhone = new Map([...files.filter(isThere).map(({ file }) => [queuedThere.get(file.name), file]), ...(found?.onPhone ?? [])])
 
   useEffect(() => {
     if (!isApp) return
@@ -987,7 +988,7 @@ export default function Send({ view = 'send', tab = '', session = null }) {
                   )}
 
                   <Shelf session={session} prefs={prefs} onReader={found?.downloads} onSent={bookSent} ready={device.state === 'ok'} />
-                  {device.state === 'ok' && <ReaderBooks session={session} base={device.base} files={found?.files} error={found?.error} onPhone={found?.onPhone} onCopied={bookSent} onRemoved={removedFromReader} />}
+                  {device.state === 'ok' && <ReaderBooks session={session} base={device.base} files={found?.files} error={found?.error} onPhone={onPhone} onCopied={bookSent} onRemoved={removedFromReader} />}
                 </div>
               )}
             </div>
