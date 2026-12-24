@@ -385,7 +385,7 @@ function MoreBooks() {
         </Card>
       </>}
 
-      <h2 className={`mt-8 ${h2}`}>Remote Catalogs</h2>
+      <h2 className={`mt-8 ${h2}`}>Online Catalogs</h2>
       <Card className="mt-3 divide-y divide-stone-100">
         {catalogs.map((c) => (
           <a key={c.id} href={`#/browse/${c.id}`} className="flex min-h-13 items-center gap-3 px-5 py-3 text-base text-stone-900 active:bg-stone-100">
@@ -454,7 +454,7 @@ export default function Library({ session, books, activity, tab, onChange }) {
           {rows || <EmptyState compact icon={Search} title="No books match">Try another title or author.</EmptyState>}
           {isApp && (
             <Card className="mt-5"><a href={catalogSearchHref(query.trim())} className="flex min-h-13 items-center gap-3 px-5 py-3 text-base text-stone-900 active:bg-stone-100">
-              <span className="min-w-0 flex-1 truncate">Search remote catalogs for “{query.trim()}”</span><ChevronRight className="size-4 text-stone-400" />
+              <span className="min-w-0 flex-1 truncate">Search online catalogs for “{query.trim()}”</span><ChevronRight className="size-4 text-stone-400" />
             </a></Card>
           )}
         </>

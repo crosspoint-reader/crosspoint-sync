@@ -544,7 +544,7 @@ const searchAll = (q) => (location.hash = `#/browse/search/${encodeURIComponent(
 function Storefront({ catalogs }) {
   return (
     <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
-      <h1 className="font-display text-[2.125rem]/11 font-semibold text-title">Remote Catalogs</h1>
+      <h1 className="font-display text-[2.125rem]/11 font-semibold text-title">Online Catalogs</h1>
       <SearchBox className="right-14" label="Search all catalogs" onSubmit={searchAll} />
       {catalogs.length === 0 && (
         <div className="mt-6 md:max-w-2xl">

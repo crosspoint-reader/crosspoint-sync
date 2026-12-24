@@ -84,7 +84,7 @@ it('gives a screen reader every cover in turn, with Read right after the middle 
   await waitFor(() => expect(Element.prototype.scrollIntoView.mock.contexts).toEqual([next.closest('li')]))
 })
 
-it('lists the files on this phone on their own page, and the remote catalogs in the Library', async () => {
+it('lists the files on this phone on their own page, and the online catalogs in the Library', async () => {
   downloads.mockResolvedValue([{ name: 'Middlemarch.epub', meta: { title: 'Middlemarch', author: 'George Eliot' } }, { name: 'Loose.epub' }])
   render(<Library session={{}} books={[here, away]} activity={{ books: [] }} tab="phone" />)
   // A synced book opens its page; a file no synced book matches opens in the reader.
@@ -196,11 +196,11 @@ it('keeps the EPUB reader and opener when the synced books change', async () => 
   expect(screen.getByLabelText('Choose an EPUB')).toBe(input)
 })
 
-it('a search also offers the remote catalogs', () => {
+it('a search also offers the online catalogs', () => {
   render(<Library session={{}} books={[here]} activity={{ books: [] }} />)
   fireEvent.click(screen.getByRole('button', { name: 'Search' }))
   fireEvent.change(screen.getByRole('searchbox', { name: 'Search books' }), { target: { value: 'Emma' } })
-  expect(screen.getByRole('link', { name: /Search remote catalogs/ }).getAttribute('href')).toBe('#/browse/search/Emma')
+  expect(screen.getByRole('link', { name: /Search online catalogs/ }).getAttribute('href')).toBe('#/browse/search/Emma')
 })
 
 it('lists every copy of a book on this phone, each opening the book page', async () => {
