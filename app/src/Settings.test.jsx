@@ -603,16 +603,13 @@ describe('Readwise', () => {
   })
 })
 
-describe('About versions', () => {
+describe('Versions', () => {
   const user = { ...session, username: 'reader' }
 
   it('shows the server version on the web without reading the native app version', async () => {
     api.health.mockResolvedValueOnce({ status: 'ok', version: '0.5.1' })
     render(<Settings session={user} theme={['system', vi.fn()]} onSession={vi.fn()} onLogout={vi.fn()} />)
-    await screen.findByRole('heading', { name: 'About' })
-    expect(screen.getByText('Server')).toBeTruthy()
-    expect(screen.getByText('0.5.1')).toBeTruthy()
-    expect(screen.queryByText('App')).toBeNull()
+    await screen.findByText('Server Version 0.5.1')
     expect(getVersion).not.toHaveBeenCalled()
   })
 
@@ -621,25 +618,20 @@ describe('About versions', () => {
     getVersion.mockResolvedValueOnce('0.1.4')
     api.health.mockResolvedValueOnce({ status: 'ok', version: '0.5.1' })
     render(<Settings session={user} theme={['system', vi.fn()]} onSession={vi.fn()} onLogout={vi.fn()} />)
-    await screen.findByText('0.1.4')
-    expect(screen.getByText('App')).toBeTruthy()
-    expect(screen.getByText('Server')).toBeTruthy()
-    expect(screen.getByText('0.5.1')).toBeTruthy()
+    await screen.findByText('App Version 0.1.4, Server Version 0.5.1')
   })
 
   it('shows only the app version for a guest in the native app', async () => {
     env.isApp = true
     getVersion.mockResolvedValueOnce('0.1.4')
     render(<Settings session={null} theme={['system', vi.fn()]} onSignIn={vi.fn()} />)
-    await screen.findByText('0.1.4')
-    expect(screen.getByText('App')).toBeTruthy()
-    expect(screen.queryByText('Server')).toBeNull()
+    await screen.findByText('App Version 0.1.4')
     expect(api.health).not.toHaveBeenCalled()
   })
 
-  it('hides About for a guest on the web and when the server check fails', async () => {
+  it('shows nothing for a guest on the web and when the server check fails', async () => {
     const { unmount } = render(<Settings session={null} theme={['system', vi.fn()]} onSignIn={vi.fn()} />)
-    expect(screen.queryByRole('heading', { name: 'About' })).toBeNull()
+    expect(screen.queryByText(/Version/)).toBeNull()
     expect(api.health).not.toHaveBeenCalled()
     expect(getVersion).not.toHaveBeenCalled()
     unmount()
@@ -649,6 +641,6 @@ describe('About versions', () => {
     render(<Settings session={user} theme={['system', vi.fn()]} onSession={vi.fn()} onLogout={vi.fn()} />)
     await waitFor(() => expect(api.health).toHaveBeenCalledWith(user.server))
     await act(async () => { rejectHealth(new Error('offline')) })
-    expect(screen.queryByRole('heading', { name: 'About' })).toBeNull()
+    expect(screen.queryByText(/Version/)).toBeNull()
   })
 })

@@ -1356,7 +1356,7 @@ export default function Settings({ session, theme, onSession, onLogout, onSignIn
       <h2 className={section}>Legal</h2>
       <Card className="mt-3"><LinkRow href="#/settings/licenses">Font licenses</LinkRow></Card>
 
-      <About server={session.server} />
+      <Versions server={session.server} />
     </Page>
   )
 }
@@ -1449,24 +1449,11 @@ function Fold({ title, children }) {
   )
 }
 
-function About({ server }) {
+function Versions({ server }) {
   const [app] = useLoad(() => (isApp ? getVersion() : Promise.resolve(null)), [])
   const [health] = useLoad(() => (server ? api.health(server) : Promise.resolve(null)), [server], server && `health ${server}`)
-  const rows = [['App', app], ['Server', health?.version]].filter(([, version]) => version)
-  if (!rows.length) return null
-  return (
-    <>
-      <h2 className={section}>About</h2>
-      <Card className="mt-3 divide-y divide-stone-100">
-        {rows.map(([label, value]) => (
-          <div key={label} className={row}>
-            <span className="shrink-0">{label}</span>
-            <span className="min-w-0 flex-1 truncate text-right text-stone-500">{value}</span>
-          </div>
-        ))}
-      </Card>
-    </>
-  )
+  const text = [app && `App Version ${app}`, health?.version && `Server Version ${health.version}`].filter(Boolean).join(', ')
+  return text && <p className="mt-8 text-center text-xs/5 text-stone-500">{text}</p>
 }
 
 // Skipped sign-in: only what works without an account.
@@ -1498,7 +1485,7 @@ function GuestSettings({ theme, onSignIn }) {
       <h2 className={section}>Legal</h2>
       <Card className="mt-3"><LinkRow href="#/settings/licenses">Font licenses</LinkRow></Card>
 
-      <About />
+      <Versions />
     </div>
   )
 }
