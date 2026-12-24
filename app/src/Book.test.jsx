@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 vi.hoisted(() => {
   window.matchMedia = vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
 })
-vi.mock('./api.js', () => ({ isApp: false, untitled: (b) => !b.title && !b.filename, api: { setStatus: vi.fn(), setRating: vi.fn(), merge: vi.fn(), unmerge: vi.fn(), removeBook: vi.fn(), syncBook: vi.fn(), searchConnector: vi.fn(), setMatch: vi.fn(), setInfo: vi.fn(), saveClippingNote: vi.fn(), connectors: vi.fn().mockResolvedValue({ connectors: [] }) } }))
+vi.mock('./api.js', () => ({ isApp: false, untitled: (b) => !b.title && !b.filename, api: { setStatus: vi.fn(), setRating: vi.fn(), merge: vi.fn(), unmerge: vi.fn(), removeBook: vi.fn(), syncBook: vi.fn(), searchConnector: vi.fn(), setMatch: vi.fn(), clearMatch: vi.fn(), setInfo: vi.fn(), saveClippingNote: vi.fn(), connectors: vi.fn().mockResolvedValue({ connectors: [] }) } }))
 const loads = vi.hoisted(() => ({}))
 const loadActions = vi.hoisted(() => ({ updates: {}, reloads: {}, cacheUpdate: null }))
 vi.mock('./ui.jsx', async (original) => ({ ...await original(), useLoad: (fn, deps, memo) => [loads[memo] ?? null, null, loadActions.reloads[memo] ?? vi.fn(), false, null, loadActions.updates[memo] ?? vi.fn(), loadActions.cacheUpdate ?? vi.fn()] }))
@@ -219,6 +219,20 @@ it('lets the user correct just the Books match when Reader is already matched', 
   fireEvent.click(await screen.findByRole('button', { name: /George Eliot/ }))
   await waitFor(() => expect(api.setMatch).toHaveBeenCalledWith({}, 'readwise-books', 'book', pick))
   expect(screen.getByRole('button', { name: 'Readwise Reader match' }).textContent).toContain('Matched by you')
+  delete loads['matches book']
+})
+
+it('turns syncing back on for a book that was set not to sync', async () => {
+  loads['matches book'] = [{ ...readerMatch, matched: false, source: 'manual' }, booksMatch]
+  api.searchConnector.mockResolvedValue([])
+  api.clearMatch.mockResolvedValue({})
+  render(<Book session={{}} book={book} books={[book]} onChange={vi.fn()} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Readwise match' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Readwise Reader match' }))
+  expect(screen.queryByRole('button', { name: "Don't sync this book" })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Sync this book again' }))
+  await waitFor(() => expect(api.clearMatch).toHaveBeenCalledWith({}, 'readwise-reader', 'book'))
+  expect(api.setMatch).not.toHaveBeenCalled()
   delete loads['matches book']
 })
 
