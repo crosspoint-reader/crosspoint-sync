@@ -8,7 +8,7 @@ import ShareSheet from './ShareSheet.jsx'
 import ClippingNoteEditor, { AddNote, SavedNote } from './ClippingNoteEditor.jsx'
 import { useNativeBack, useNativeButton } from './tabbar.js'
 import { useDataUrls, useNativeSheet } from './nativeSheet.js'
-import { ReadButton, ReaderSheet, TopRead, bookFiles, catalogSearchHref, fileBook, rememberCover, removeFiles, useLocalEpub, useNewFile } from './ReadBook.jsx'
+import { ReadButton, ReaderSheet, TopRead, bookFiles, catalogSearchHref, fileBook, isCopyOf, rememberCover, removeFiles, useLocalEpub, useNewFile, usePhoneFiles } from './ReadBook.jsx'
 import { savedPlace } from './epub/position.js'
 import SpotifyCard from './SpotifyCard.jsx'
 import AbsCard from './AbsCard.jsx'
@@ -1012,9 +1012,10 @@ function EditDetailsSheet({ session, book: current, onDone, onClose }) {
   )
 }
 
-// file: its EPUB on this phone, if there is one. onFileRemoved: look for it again.
+// onFileRemoved: its files left this phone, so look for them again.
 // onRemoved: the book is gone, so its page must not load it again.
-function BookMenu({ session, book, books, activity, file, onChange, onFileRemoved, onRemoved }) {
+function BookMenu({ session, book, books, activity, onChange, onFileRemoved, onRemoved }) {
+  const onPhone = usePhoneFiles()?.some(isCopyOf(book, books)) // also with two copies, where Read cannot choose one
   const [action, setAction] = useState(null)
   const [open, setOpen] = useState(null) // 'share' | 'edit' | 'cover' | 'dates' | 'merge'
   const [menu, setMenu] = useState(false)
@@ -1043,7 +1044,7 @@ function BookMenu({ session, book, books, activity, file, onChange, onFileRemove
       run: () => setAction({ kind: 'separate', aliases: [...book.aliases] }),
     },
     // Without a status the file is all there is of the book.
-    file && book.status && { id: 'remove-file', title: 'Remove from phone', Icon: Smartphone, sfSymbol: 'iphone.slash', run: () => setAction({ kind: 'file' }) },
+    onPhone && book.status && { id: 'remove-file', title: 'Remove from phone', Icon: Smartphone, sfSymbol: 'iphone.slash', run: () => setAction({ kind: 'file' }) },
     { id: 'remove', title: 'Remove from library', Icon: Trash2, sfSymbol: 'trash', destructive: true, run: async () => setAction({ kind: 'remove', document: book.document, title: book.title, unread: !book.status, files: isApp ? await bookFiles(book, books) : [] }) },
   ].filter(Boolean)
   useNativeButton(
@@ -1391,7 +1392,7 @@ export default function Book({ session, id, book: known, books, activity, back =
           </a>
           <div className="ml-auto flex items-center gap-2 [&_.native-hide]:bg-surface">
             {epub !== undefined && <TopRead key={book.document} session={session} book={book} file={epub} onAdded={() => setAdded((n) => n + 1)} />}
-            <BookMenu key={`menu-${book.document}`} session={session} book={book} books={books} activity={activity} file={epub} onChange={synced} onFileRemoved={() => setAdded((n) => n + 1)} onRemoved={onChange} />
+            <BookMenu key={`menu-${book.document}`} session={session} book={book} books={books} activity={activity} onChange={synced} onFileRemoved={() => setAdded((n) => n + 1)} onRemoved={onChange} />
           </div>
         </div>
         <div data-theme="dark" className="relative mt-2 flex flex-col items-center text-center md:flex-row md:gap-8 md:text-left">

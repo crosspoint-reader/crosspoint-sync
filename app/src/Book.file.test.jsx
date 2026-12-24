@@ -125,7 +125,7 @@ it('removes only the file of a library book, so the page stays without Read', as
   render(<Book session={session} id="emma" book={book} books={[book]} onChange={vi.fn()} />)
   await screen.findByRole('button', { name: 'Read Emma.epub' })
   fireEvent.click(screen.getByRole('button', { name: 'More' }))
-  fireEvent.click(screen.getByText('Remove from phone'))
+  fireEvent.click(await screen.findByText('Remove from phone'))
   expect(screen.getByRole('dialog').textContent).toContain('It stays in your library')
   expect(removeDownload).not.toHaveBeenCalled()
   downloads.mockResolvedValueOnce([{ name: 'Emma.epub', meta: { title: 'Emma', author: 'Jane Austen' } }]).mockResolvedValue([])
@@ -135,7 +135,19 @@ it('removes only the file of a library book, so the page stays without Read', as
   expect(api.removeBook).not.toHaveBeenCalled()
   expect(screen.getByRole('heading', { name: 'Emma' })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'More' }))
-  expect(screen.queryByText('Remove from phone')).toBeNull()
+  await waitFor(() => expect(screen.queryByText('Remove from phone')).toBeNull())
+})
+
+it('removes every copy when there are two and Read cannot choose one', async () => {
+  const meta = { title: 'Emma', author: 'Jane Austen' }
+  downloads.mockResolvedValue([{ name: 'Emma.epub', meta }, { name: 'Emma (2).epub', meta }])
+  const book = { document: 'emma', ...meta, status: 'reading', percentage: 0.5, timestamp: 1 }
+  render(<Book session={session} id="emma" book={book} books={[book]} onChange={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'More' }))
+  fireEvent.click(await screen.findByText('Remove from phone'))
+  expect(screen.queryByRole('button', { name: /^Read / })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+  await waitFor(() => expect(removeDownload.mock.calls).toEqual([['Emma.epub'], ['Emma (2).epub']]))
 })
 
 it('offers only Remove from library for a file that was never read', async () => {

@@ -146,10 +146,11 @@ export function useNewFile(document) {
   return file
 }
 
+export const isCopyOf = (book, books) => f => (libraryBook(books, f)?.document ?? fileDocument(f.name)) === book.document
 // Every copy of a book on this phone, also one that waits in Send beside its kept copy.
 export async function bookFiles(book, books) {
   const all = [...await downloads().catch(() => []), ...await listImports().catch(() => [])].filter(isEpub)
-  return all.filter(f => (libraryBook(books, f)?.document ?? fileDocument(f.name)) === book.document)
+  return all.filter(isCopyOf(book, books))
 }
 export async function removeFiles(files) {
   for (const f of files) await (f.id ? removeImport(f.id) : removeDownload(f.name))
