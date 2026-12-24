@@ -508,9 +508,9 @@ it('lists the books in every folder of the reader, with title and author from th
   sendBook.mockImplementation(async name => { card['/'].push({ name, size: 4000 }); return { name } })
   render(<Send session={{ server: 'https://sync.example', username: 'maya' }} />)
   expect(await screen.findByText('/Books/Joyce')).toBeTruthy()
-  expect(screen.getByText('EPUB · 3 KB')).toBeTruthy()
+  expect(screen.getByText('3 KB')).toBeTruthy()
   fireEvent.click(await screen.findByRole('button', { name: 'Send' }))
-  expect(await screen.findByText('EPUB · 4 KB · On your phone')).toBeTruthy()
+  expect(await screen.findByText('On your phone')).toBeTruthy()
 })
 
 it('says when the reader has no books, and when they cannot be loaded', async () => {
@@ -569,7 +569,7 @@ it('copies a book from the reader to the phone, and says so when that fails', as
   downloads.mockResolvedValue([{ name: 'Emma.epub', size: 4096, meta: { title: '' } }])
   window.dispatchEvent(new Event('crosspoint-downloads-changed'))
   finish({ name: 'Emma.epub', size: 4096, meta: { title: '' } })
-  expect(await screen.findByText('EPUB · 4 KB · On your phone')).toBeTruthy()
+  expect(await screen.findByText('On your phone')).toBeTruthy()
   expect(await screen.findByText('Downloaded')).toBeTruthy()
 })
 

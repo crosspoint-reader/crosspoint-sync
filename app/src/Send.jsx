@@ -258,7 +258,7 @@ const TYPES = /\.(epub|xtch?|txt|md|acsm)$/i
 const withoutType = (name) => name.replace(TYPES, '')
 
 // One file in a card: title, author, then format, size and note (while it is sent, its state), Send when onSend is given, and a menu with Read, copy and remove.
-// remote: the file is on the reader, in folder. copy: the same book on this phone, known: in the library, if there.
+// remote: the file is on the reader, in folder, which is shown instead of the format. copy: the same book on this phone, known: in the library, if there.
 function FileRow({ session, file, remote, folder, copy, known, job = {}, note, onSend, ready, onCopy, onRemove }) {
   const [menu, setMenu] = useState(null) // the button's place on the screen while open
   const [reading, setReading] = useState(null) // the file on this phone that is open
@@ -278,7 +278,7 @@ function FileRow({ session, file, remote, folder, copy, known, job = {}, note, o
   const [, namedTitle, namedAuthor] = (remote && /^(.+) - (.+)\.epub$/i.exec(file.name)) || []
   const title = withoutType(known?.title || local?.meta?.title || inside?.title || namedTitle || file.name)
   const author = known?.author || local?.meta?.author || inside?.author || (title === namedTitle ? namedAuthor : undefined)
-  const info = [TYPES.exec(file.name)?.[1].toUpperCase(), size(file.size), note].filter(Boolean).join(' · ')
+  const info = [!remote && TYPES.exec(file.name)?.[1].toUpperCase(), size(file.size), note].filter(Boolean).join(' · ')
   const entries = [
     // Only a file on this phone can be opened.
     isEpub(file) && { id: 'read', title: 'Read', Icon: BookOpen, sfSymbol: 'book', run: async () => setReading(local ?? await onCopy()) },
@@ -299,13 +299,20 @@ function FileRow({ session, file, remote, folder, copy, known, job = {}, note, o
               : local && cover === undefined ? <div className="aspect-[2/3] w-10 shrink-0 rounded-md bg-stone-100" />
                 : <Cover session={session} book={fileBook({ ...file, cover, meta: { ...file.meta, title, author } }, known)} tiny className="w-10" />}
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium text-stone-900">{title}</p>
+              <div className="flex items-center gap-1.5">
+                <p className="truncate text-sm font-medium text-stone-900">{title}</p>
+                {remote && copy && <span className="shrink-0 rounded-md bg-stone-100 px-1.5 py-0.5 text-[0.65rem] font-medium text-stone-600">On your phone</span>}
+              </div>
               {author && <p className="truncate text-xs text-stone-600">{author}</p>}
               <p className="flex min-w-0 items-center text-xs text-stone-500">
-                <span className="truncate">{job.state ? <Status {...job} /> : info}</span>
+                {folder && !job.state && <>
+                  <Folder className="mr-1 size-3 shrink-0" />
+                  <span className="truncate">{folder}</span>
+                  <span className="mx-1">·</span>
+                </>}
+                <span className={folder && !job.state ? 'shrink-0' : 'truncate'}>{job.state ? <Status {...job} /> : info}</span>
                 {details}
               </p>
-              {folder && <p className="truncate text-xs text-stone-500">{folder}</p>}
             </div>
             {job.state === 'sending' && <Loader2 className="mr-3 size-5 shrink-0 animate-spin text-brand-500" />}
             {onSend && (
@@ -435,7 +442,6 @@ function ReaderBooks({ session, base, files, error, onPhone, onCopied, onRemoved
                     known={known}
                     job={jobs[path]}
                     folder={folderLabel(file.folder)}
-                    note={here && 'On your phone'}
                     onCopy={!here && isBook(file) && (() => copy(path, file, known))}
                     onRemove={(title) => setRemoving({ title, path, file })}
                   />
