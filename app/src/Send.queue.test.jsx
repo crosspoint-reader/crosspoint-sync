@@ -5,8 +5,8 @@ vi.hoisted(() => { window.matchMedia = () => ({ matches: false, addEventListener
 vi.mock('./api.js', () => ({ isApp: true, api: { cover: async () => ({ url: null }) } }))
 vi.mock('./tabbar.js', () => ({ useSheet() {}, useNativeBack() {}, useNativeButton() {} }))
 vi.mock('./catalogs.js', () => ({ downloads: async () => [], epubCover: vi.fn(async () => null), getDownloadGeneration: vi.fn(() => 0), plannedDownloadName: vi.fn(async name => name), rememberReaderConnection: vi.fn(), sendBook: vi.fn(), removeDownload: vi.fn() }))
-vi.mock('./device.js', async original => ({ ...await original(), connect: async () => ({ base: 'http://reader', status: {} }), folders: async () => [], listFiles: async () => [] }))
-const store = vi.hoisted(() => ({ entries: [] }))
+vi.mock('./device.js', async original => ({ ...await original(), connect: async () => ({ base: 'http://reader', status: {} }), folders: async () => [], listFiles: async () => store.onReader }))
+const store = vi.hoisted(() => ({ entries: [], onReader: [] }))
 vi.mock('./importQueue.js', () => ({
   listImports: async () => store.entries.map(e => ({ ...e })),
   readImport: async entry => new File(['book'], entry.name),
@@ -17,6 +17,7 @@ import Send from './Send.jsx'
 import { sendBook } from './catalogs.js'
 import * as queue from './importQueue.js'
 beforeEach(() => {
+  store.onReader = []
   store.entries = [{ id: 'first', name: 'Shared.epub', size: 4 }, { id: 'second', name: 'Shared.epub', size: 5 }]
   sendBook.mockReset()
 })
@@ -95,4 +96,16 @@ it('reloads a stale snapshot so another source incoming during removal is still 
  resolve([{id:'new',name:'Incoming.epub',size:4}])
  await screen.findByText('Incoming.epub')
  expect(screen.queryByText('Shared.epub')).toBeNull()
+})
+
+it('does not offer to send a waiting book that is already on the reader', async () => {
+  store.entries = [{ id: 'there', name: 'Emma.epub', size: 4 }, { id: 'new', name: 'Persuasion.epub', size: 5 }]
+  store.onReader = [{ name: 'Emma - Jane Austen.epub', size: 4 }]
+  sendBook.mockResolvedValue({ name: 'Persuasion.epub' })
+  render(<Send />)
+  await screen.findByText(/On your reader$/)
+  fireEvent.click(screen.getByRole('button', { name: 'Send 1 book' }))
+  await waitFor(() => expect(store.entries.map(e => e.id)).toEqual(['there']))
+  expect(sendBook.mock.calls.map(([file]) => file.name)).toEqual(['Persuasion.epub'])
+  await waitFor(() => expect(screen.queryByRole('button', { name: /^Send \d/ })).toBeNull())
 })

@@ -612,7 +612,8 @@ export default function Send({ view = 'send', tab = '', session = null }) {
   const [sending, setSending] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [syncState, setSyncState] = useState(null)
-  const [onReader, setOnReader] = useState(null) // { base, files, downloads } or { base, error } once searched
+  const [onReader, setOnReader] = useState(null) // { base, all, files, downloads } or { base, error } once searched
+  const [queuedThere, setQueuedThere] = useState(null) // the names of waiting files that are on the reader
   const [sends, setSends] = useState(0) // each change searches the reader again
   const bookSent = () => setSends((n) => n + 1)
   const removedFromReader = (file) => {
@@ -688,12 +689,24 @@ export default function Send({ view = 'send', tab = '', session = null }) {
       const files = await filesOnReader(device.base, (base, path) => listFiles(base, path, true), () => live)
       if (!live) return
       const downloads = await booksOnReader({ files, status: device.status, prefs, books: await listDownloads().catch(() => []), destinationName: plannedDownloadName })
-      if (live) setOnReader({ base: device.base, files: readableFiles(files), downloads })
+      if (live) setOnReader({ base: device.base, all: files, files: readableFiles(files), downloads })
     }).catch(() => { // Send stays; the reader refuses a file it already has
       if (live) setOnReader((last) => last?.files && last.base === device.base ? last : { base: device.base, error: true })
     })
     return () => { live = false }
   }, [device.base, device.state, device.status?.deviceId, prefs.host, prefs.optimize, prefs.fixMetadata, prefs.renameFromMetadata, prefs.syncBooks, showsBooks, sends])
+
+  // Waiting files come and go without a new search of the reader.
+  const found = onReader?.base === device.base ? onReader : null
+  const queued = JSON.stringify(files.map(({ file }) => ({ name: file.name, size: file.size })))
+  useEffect(() => {
+    if (!found?.all) { setQueuedThere(null); return }
+    let live = true
+    booksOnReader({ files: found.all, status: device.status, prefs, books: JSON.parse(queued), destinationName: async () => null })
+      .then((names) => live && setQueuedThere(names))
+    return () => { live = false }
+  }, [found?.all, queued])
+  const isThere = (item) => item.state === 'queued' && !!queuedThere?.has(item.file.name)
 
   useEffect(() => {
     if (!isApp) return
@@ -768,7 +781,7 @@ export default function Send({ view = 'send', tab = '', session = null }) {
   }
 
   async function sendAll() {
-    const batch = files.filter(item => item.state !== 'done' && !activeImports.has(item.id))
+    const batch = files.filter(item => item.state !== 'done' && !isThere(item) && !activeImports.has(item.id))
     if (!batch.length) return
     for (const item of batch) activeImports.add(item.id)
     setSending(true)
@@ -813,9 +826,8 @@ export default function Send({ view = 'send', tab = '', session = null }) {
     }
   }
 
-  const found = onReader?.base === device.base ? onReader : null
   const busy = sending || files.some(item => item.state === 'sending' || activeImports.has(item.id))
-  const pending = files.filter((f) => f.state !== 'done').length
+  const pending = files.filter((f) => f.state !== 'done' && !isThere(f)).length
   // #/send/settings: links from older versions.
   const settings = tab === 'settings'
   const waiting = Object.values(importCounts).reduce((a, b) => a + b, 0) - (importCounts.crosspaper ?? 0)
@@ -912,6 +924,7 @@ export default function Send({ view = 'send', tab = '', session = null }) {
                           file={file}
                           job={job.state === 'queued' ? undefined : job}
                           text={size(file.size)}
+                          note={isThere({ file, ...job }) && 'On your reader'}
                           onRemove={!busy && job.state !== 'done' && (() => remove({ id }))}
                         />
                       ))}
