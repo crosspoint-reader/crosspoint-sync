@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, CalendarDays, MoreHorizontal, PenLine, Split, Trash2, Image as ImageIcon, Loader2, Merge, Quote, Search, Star, X } from 'lucide-react'
+import { ArrowLeft, CalendarDays, ChevronRight, MoreHorizontal, PenLine, Split, Trash2, Image as ImageIcon, Loader2, Merge, Quote, Search, Star, X } from 'lucide-react'
 import { api, isApp, untitled } from './api.js'
 import { renderCard, renderProgressCard } from './shareCard.js'
 import { crossPaperCredit } from './crossPaperAttribution.js'
@@ -1022,13 +1022,19 @@ function Services({ session, book, onSync }) {
   const [syncError, setSyncError] = useState(null)
   const [syncResult, setSyncResult] = useState(null)
   const readwise = ['readwise-reader', 'readwise-books'].flatMap((id) => data?.filter((m) => m.id === id) ?? [])
-  const shown = data?.filter((m) => !readwise.includes(m) || m === readwise[0]) ?? []
-  const readwiseOpen = picking === 'readwise' || readwise.some((m) => m.id === picking)
-  const readwiseTargets = readwise.filter((m) => m.sync?.enabled && (m.sync.read || m.sync.write) && (m.matched || m.source !== 'manual'))
-  const readwiseName = (m) => m.id === 'readwise-reader' ? 'Reader' : 'Books'
+  const canSync = (m) => m.sync?.enabled && (m.sync.read || m.sync.write)
+  // One row per service; Readwise's two share one, and find their own match while syncing.
+  const rows = (data ?? []).filter((m) => !readwise.includes(m) || m === readwise[0]).map((m) => readwise.includes(m)
+    ? { id: 'readwise', name: 'Readwise', parts: readwise, targets: readwise.filter((r) => canSync(r) && (r.matched || r.source !== 'manual')) }
+    : { id: m.id, name: m.name, parts: [m], targets: m.matched && canSync(m) ? [m] : [] })
+  const partName = (m) => m.id === 'readwise-reader' ? 'Reader' : 'Books'
   const matchStatus = (m) => m.matched ? (m.match_by === 'document' ? 'Linked by document' : m.source === 'manual' ? 'Matched by you' : 'Matched') : m.source === 'manual' ? 'Not syncing' : 'Not matched'
-  async function sync(m, targets = [m]) {
-    setSyncing(m.id)
+  function rowStatus(parts) {
+    if (new Set(parts.map(matchStatus)).size === 1) return matchStatus(parts[0])
+    return parts.filter((m) => !m.matched).map((m) => `${partName(m)} ${matchStatus(m).toLowerCase()}`).join(' · ') || 'Matched'
+  }
+  async function sync({ id, targets }) {
+    setSyncing(id)
     setSyncError(null)
     setSyncResult(null)
     const results = []
@@ -1037,111 +1043,99 @@ function Services({ session, book, onSync }) {
     // must not prevent syncing the other one.
     for (const target of targets) {
       try {
-        const result = await api.syncBook(session, target.id, book.document)
-        const text = result.matched === false ? (result.queued ? (target.id === 'readwise-reader' ? 'Clippings queued. No match found.' : 'Reading sessions queued for matching.') : 'No match found.') :
-          result.history_pending ? 'Progress and clippings updated. More history remains; sync again to continue.' :
-          result.queued ? (target.sync.read ? `Updated from ${target.name}. Outgoing updates queued.` : 'Outgoing updates queued.') :
-          target.sync.read ? `Updated from ${target.name}.` : 'No updates to send.'
-        results.push(m.id === 'readwise' ? `${readwiseName(target)}: ${text}` : text)
+        results.push({ target, ...await api.syncBook(session, target.id, book.document) })
       } catch (err) {
-        const text = err.message || 'Couldn’t sync this book. Try again.'
-        errors.push(m.id === 'readwise' ? `${readwiseName(target)}: ${text}` : text)
+        errors.push({ target, text: err.message || 'Couldn’t sync this book. Try again.' })
       }
     }
     if (results.length) {
-      setSyncResult({ id: m.id, text: results.join(' ') })
-      if (m.id === 'readwise') reload()
+      const text = [
+        results.some((r) => r.target.sync.read && r.matched !== false) && 'Updated.',
+        results.some((r) => r.queued) && 'Sending your changes.',
+        results.some((r) => r.history_pending) && 'More history remains, sync again.',
+        // Books adds a missing book itself once it has sessions to send.
+        ...results.filter((r) => r.matched === false && !(r.queued && r.target.id === 'readwise-books')).map((r) => `No ${partName(r.target)} match found.`),
+      ].filter(Boolean).join(' ')
+      setSyncResult({ id, text: text || 'No updates to send.' })
+      if (id === 'readwise') reload()
       onSync()
     }
-    if (errors.length) setSyncError({ id: m.id, text: errors.join(' ') })
+    if (errors.length) {
+      const same = errors.length === targets.length && new Set(errors.map((e) => e.text)).size === 1
+      setSyncError({ id, text: same ? errors[0].text : errors.map((e) => `${partName(e.target)}: ${e.text}`).join(' ') })
+    }
     setSyncing(false)
   }
-  function syncButton(m, targets, description) {
-    return (
-      <div className="mt-3">
-        <button type="button" disabled={!!syncing} onClick={() => sync(m, targets)}
-          className="inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-semibold text-brand-600 ring-1 ring-brand-200 disabled:opacity-60">
-          {syncing === m.id && <Loader2 aria-hidden="true" className="size-4 animate-spin" />}
-          {syncing === m.id ? 'Syncing…' : 'Sync now'}
-        </button>
-        <p className="mt-2 text-xs text-stone-500">{description}</p>
-        {syncResult?.id === m.id && <p role="status" className="mt-2 text-xs text-stone-600">{syncResult.text}</p>}
-        {syncError?.id === m.id && <p role="alert" className="mt-2 text-xs text-red-700">{syncError.text}</p>}
-      </div>
-    )
-  }
-  function picker(m, nextPicker) {
-    return <Picker key={m.id} session={session} id={m.id} name={m.name} book={book} onDone={() => {
-      setPicking(nextPicker)
-      reload()
-      onSync() // the Spotify card follows a changed match
-    }} />
-  }
+  const picked = data?.find((m) => m.id === picking)
+  // Reader and Books are listed first; every other service opens its match directly.
+  const list = readwise.length > 1 && (picking === 'readwise' || readwise.includes(picked)) ? 'readwise' : null
   if (!series?.next && !data?.length) return null
   return (
-    <Card className="mt-4 divide-y divide-stone-100">
-      {series?.next && <NextInSeries book={book} data={series} />}
-      {data?.length > 0 && (
-        <div className="py-2">
-          <p className="px-4 pt-2 text-xs font-medium text-stone-500">Connected services</p>
-          {shown.map((m) => readwise.includes(m) ? (
-            <div key="readwise" className="px-4 py-2">
-              <div className="flex items-center gap-3">
-                <img src={`${session.server}/icons/readwise.png`} alt="" className="size-7 shrink-0 rounded-md" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} />
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-stone-900">Readwise</p>
-                  {readwise.map((service) => (
-                    <p key={service.id} className="text-xs text-stone-500">{readwiseName(service)}: {matchStatus(service)}{service.sync?.enabled === false ? ' · Sync unavailable' : ''}</p>
-                  ))}
-                </div>
-                <button type="button" onClick={() => setPicking(readwiseOpen ? null : 'readwise')}
-                  className="min-h-11 shrink-0 rounded-full px-3 text-sm font-semibold text-brand-600 ring-1 ring-brand-200 active:bg-brand-50">
-                  {readwiseOpen ? 'Cancel' : 'Matches'}
-                </button>
-              </div>
-              {readwise.map((service) => service.push_note && <p key={service.id} className="mt-1 text-xs text-amber-700">{readwiseName(service)}: {service.push_note}</p>)}
-              {readwiseTargets.length > 0 && syncButton({ id: 'readwise' }, readwiseTargets, readwiseTargets.length > 1 ? 'Finds matches, then syncs your place, highlights and reading sessions.' : readwiseTargets[0].id === 'readwise-reader' ? 'Finds your Reader book, then syncs your place and highlights.' : 'Finds or adds your book and queues reading sessions.')}
-              {readwiseOpen && readwise.map((service) => (
-                <div key={service.id} className="mt-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <p className="text-sm font-medium text-stone-600">{service.name}</p>
-                    <button type="button" aria-label={`${picking === service.id ? 'Cancel' : service.matched ? 'Change' : 'Match'} ${service.name}`}
-                      onClick={() => setPicking(picking === service.id ? 'readwise' : service.id)}
-                      className="min-h-11 shrink-0 rounded-full px-3 text-sm font-semibold text-brand-600 ring-1 ring-brand-200">
-                      {picking === service.id ? 'Cancel' : service.matched ? 'Change' : 'Match'}
-                    </button>
+    <>
+      <Card className="mt-4 divide-y divide-stone-100">
+        {series?.next && <NextInSeries book={book} data={series} />}
+        {data?.length > 0 && (
+          <div className="py-2">
+            <p className="px-4 pt-2 text-xs font-medium text-stone-500">Connected services</p>
+            {rows.map((row) => {
+              const { id, name, parts, targets } = row
+              const result = syncResult?.id === id && syncResult.text
+              const error = syncError?.id === id && syncError.text
+              const notes = parts.filter((m) => m.push_note).map((m) => `${parts.length > 1 ? `${partName(m)}: ` : ''}${m.push_note}`).join(' ')
+              return (
+                <div key={id} className="relative mx-4 flex min-h-16 items-center gap-3 border-t border-stone-100 py-2 first-of-type:border-t-0">
+                  <img src={`${session.server}/icons/${id}.png`} alt="" className="size-8 shrink-0 rounded-lg" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} />
+                  <div className="min-w-0 flex-1">
+                    {parts[0].match_by === 'document' ? <p className="truncate text-sm font-semibold text-stone-900">{name}</p> : (
+                      // The whole row opens the match, except Sync now, which lies above it.
+                      <button type="button" aria-label={`${name} match`} aria-haspopup="dialog" onClick={() => setPicking(parts.length > 1 ? id : parts[0].id)}
+                        className="flex max-w-full items-center gap-0.5 text-sm font-semibold text-stone-900 after:absolute after:inset-0">
+                        <span className="truncate">{name}</span>
+                        <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-stone-400" />
+                      </button>
+                    )}
+                    {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
+                    {result && <p role="status" className="text-xs text-stone-500">{result}</p>}
+                    {!error && !result && <p className={`text-xs ${notes ? 'text-amber-700' : 'text-stone-500'}`}>{notes || rowStatus(parts)}</p>}
                   </div>
-                  {picking === service.id && picker(service, 'readwise')}
+                  {targets.length > 0 && (
+                    <button type="button" disabled={!!syncing} onClick={() => sync(row)}
+                      className="relative inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-stone-100 px-3.5 text-sm font-semibold text-brand-700 before:absolute before:inset-x-0 before:-inset-y-1 disabled:opacity-60">
+                      {syncing === id && <Loader2 aria-hidden="true" className="size-4 animate-spin" />}
+                      {syncing === id ? 'Syncing…' : 'Sync now'}
+                    </button>
+                  )}
                 </div>
-              ))}
+              )
+            })}
+          </div>
+        )}
+      </Card>
+      {(picked || list) && (
+        <Sheet title={picked ? picked.name : 'Readwise'} onClose={() => setPicking(null)} onBack={picked && list ? () => setPicking(list) : undefined}>
+          {picked ? (
+            <div className="-mx-2">
+              <Picker key={picked.id} session={session} id={picked.id} name={picked.name} book={book} onDone={() => {
+                setPicking(list)
+                reload()
+                onSync() // the Spotify card follows a changed match
+              }} />
             </div>
           ) : (
-            <div key={m.id} className="px-4 py-2">
-              <div className="flex items-center gap-3">
-                <img src={`${session.server}/icons/${m.id}.png`} alt="" className="size-7 shrink-0 rounded-md" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold text-stone-900">{m.name}</p>
-                  <p className={`truncate text-xs ${m.matched ? 'text-stone-500' : m.source === 'manual' ? 'text-stone-500' : 'text-amber-700'}`}>
-                    {matchStatus(m)}
-                  </p>
-                </div>
-                {m.match_by !== 'document' && <button
-                  type="button"
-                  onClick={() => setPicking(picking === m.id ? null : m.id)}
-                  className="h-8 shrink-0 rounded-full px-3 text-sm font-semibold text-brand-600 ring-1 ring-brand-200 active:bg-brand-50"
-                >
-                  {picking === m.id ? 'Cancel' : m.matched ? 'Change' : 'Match'}
-                </button>}
-              </div>
-              {m.push_note && <p className="mt-1 text-xs text-amber-700">{m.push_note}</p>}
-              {m.matched && m.sync?.enabled && (m.sync.read || m.sync.write) && syncButton(m, [m],
-                m.sync.read ? (m.sync.write ? 'Pulls this book’s latest data, then queues outgoing updates.' : 'Pulls this book’s latest updates.') : 'Queues this book’s updates for this service.')}
-              {picking === m.id && picker(m, null)}
-            </div>
-          ))}
-        </div>
+            <Card className="mt-4 divide-y divide-stone-100">
+              {readwise.map((m) => (
+                <button key={m.id} type="button" aria-label={`${m.name} match`} onClick={() => setPicking(m.id)}
+                  className="flex min-h-12 w-full items-center gap-1 px-4 text-sm text-stone-500 active:bg-stone-50">
+                  <span className="flex-1 text-left font-medium text-stone-900">{partName(m)}</span>
+                  {matchStatus(m)}{m.sync?.enabled === false && ' · Sync unavailable'}
+                  <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-stone-400" />
+                </button>
+              ))}
+            </Card>
+          )}
+        </Sheet>
       )}
-    </Card>
+    </>
   )
 }
 
