@@ -258,8 +258,8 @@ const TYPES = /\.(epub|xtch?|txt|md|acsm)$/i
 const withoutType = (name) => name.replace(TYPES, '')
 
 // One file in a card: title, author, then format, size and note (while it is sent, its state), Send when onSend is given, and a menu with Read, copy and remove.
-// remote: the file is on the reader. copy: the same book on this phone, known: in the library, if there.
-function FileRow({ session, file, remote, copy, known, job = {}, note, onSend, ready, onCopy, onRemove }) {
+// remote: the file is on the reader, in folder. copy: the same book on this phone, known: in the library, if there.
+function FileRow({ session, file, remote, folder, copy, known, job = {}, note, onSend, ready, onCopy, onRemove }) {
   const [menu, setMenu] = useState(null) // the button's place on the screen while open
   const [reading, setReading] = useState(null) // the file on this phone that is open
   const [cover, setCover] = useState() // from inside the EPUB: undefined while looking, null when it has none
@@ -305,6 +305,7 @@ function FileRow({ session, file, remote, copy, known, job = {}, note, onSend, r
                 <span className="truncate">{job.state ? <Status {...job} /> : info}</span>
                 {details}
               </p>
+              {folder && <p className="truncate text-xs text-stone-500">{folder}</p>}
             </div>
             {job.state === 'sending' && <Loader2 className="mr-3 size-5 shrink-0 animate-spin text-brand-500" />}
             {onSend && (
@@ -433,7 +434,8 @@ function ReaderBooks({ session, base, files, error, onPhone, onCopied, onRemoved
                     copy={here}
                     known={known}
                     job={jobs[path]}
-                    note={[here && 'On your phone', folderLabel(file.folder)].filter(Boolean).join(' · ')}
+                    folder={folderLabel(file.folder)}
+                    note={here && 'On your phone'}
                     onCopy={!here && isBook(file) && (() => copy(path, file, known))}
                     onRemove={(title) => setRemoving({ title, path, file })}
                   />
