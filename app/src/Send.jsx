@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import {
   BookOpen,
   BookUp,
@@ -20,6 +20,7 @@ import { downloads as listDownloads, epubCover, getDownloadGeneration, plannedDo
 import { booksOnReader, syncBooks } from './bookSync.js'
 import { ActionSheet, BackBar, Card, Cover, EmptyState, filesOnly, folderLabel, MenuList, notify, Tabs, Toggle } from './ui.jsx'
 import { EReader } from './navIcons.js'
+import { useNativeSheet } from './nativeSheet.js'
 import ConversionLog from './ConversionLog.jsx'
 import { importKind } from './importTypes.js'
 import { listImports, addImport, readImport, removeImport, clearQueuedCrossPaper } from './importQueue.js'
@@ -253,8 +254,8 @@ function Status({ state, error, progress, sentAs, fetched, saved }) {
 }
 
 // One file in a card: its state, Send when onSend is given, and a menu with Read and remove.
-function FileRow({ session, file, title = file.name, job = {}, text, note, onSend, ready, removeLabel, onRemove }) {
-  const [menu, setMenu] = useState(null) // 'up' | 'down' while open
+function FileRow({ session, file, title = file.name, job = {}, text, note, onSend, ready, onRemove }) {
+  const [menu, setMenu] = useState(null) // the button's place on the screen while open
   const [reading, setReading] = useState(false)
   const [cover, setCover] = useState() // from inside the EPUB: undefined while looking, null when it has none
   useEffect(() => { preloadReader() }, [])
@@ -264,9 +265,14 @@ function FileRow({ session, file, title = file.name, job = {}, text, note, onSen
     return () => { live = false }
   }, [file.id, file.name, file.size])
   const entries = [
-    isEpub(file) && { id: 'read', title: 'Read', Icon: BookOpen, run: () => setReading(true) },
-    onRemove && { id: 'remove', title: removeLabel, Icon: Trash2, destructive: true, run: onRemove },
+    isEpub(file) && { id: 'read', title: 'Read', Icon: BookOpen, sfSymbol: 'book', run: () => setReading(true) },
+    onRemove && { id: 'remove', title: 'Remove', Icon: Trash2, sfSymbol: 'trash', destructive: true, run: onRemove },
   ].filter(Boolean)
+  const close = () => setMenu(null)
+  const native = useNativeSheet(useId(), menu && {
+    anchor: menu,
+    rows: entries.map(({ id, title, sfSymbol, destructive }) => ({ id, label: title, sfSymbol, destructive })),
+  }, { onRow: (id) => { close(); entries.find((e) => e.id === id)?.run() }, onDismiss: close })
   return (
     <div className="py-3 pr-2 pl-5">
       <ConversionLog entries={job.logs}>
@@ -300,13 +306,13 @@ function FileRow({ session, file, title = file.name, job = {}, text, note, onSen
                   aria-label={`More for ${title}`}
                   aria-haspopup="menu"
                   aria-expanded={!!menu}
-                  // Up in the lower half of the screen, where the tab bar would cover it.
-                  onClick={(e) => setMenu(e.currentTarget.getBoundingClientRect().top > window.innerHeight / 2 ? 'up' : 'down')}
+                  onClick={(e) => setMenu(e.currentTarget.getBoundingClientRect())}
                   className="grid size-11 place-items-center rounded-full text-stone-600 active:bg-stone-100"
                 >
                   <MoreHorizontal className="size-5" />
                 </button>
-                {menu && <MenuList entries={entries} onClose={() => setMenu(null)} width="w-44" place={menu === 'up' ? 'bottom-11' : 'top-11'} />}
+                {/* Up in the lower half of the screen, where the tab bar would cover it. */}
+                {menu && !native && <MenuList entries={entries} onClose={close} width="w-44" place={menu.top > window.innerHeight / 2 ? 'bottom-11' : 'top-11'} />}
               </div>
             )}
           </div>
@@ -359,7 +365,6 @@ function Shelf({ prefs, ready, session, onReader }) {
               note={there && 'On your reader'}
               onSend={!there && (!job || job.state === 'error') && (() => send(b.name))}
               ready={ready}
-              removeLabel="Delete"
               onRemove={() => removeDownload(b.name).then(reload)}
             />
           )
@@ -852,7 +857,6 @@ export default function Send({ view = 'send', tab = '', session = null }) {
                           file={file}
                           job={job.state === 'queued' ? undefined : job}
                           text={size(file.size)}
-                          removeLabel="Remove"
                           onRemove={!busy && job.state !== 'done' && (() => remove({ id }))}
                         />
                       ))}

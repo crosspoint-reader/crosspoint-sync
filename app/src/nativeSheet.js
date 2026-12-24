@@ -65,6 +65,7 @@ const inOrder = (call) => { queue = queue.then(call).catch(() => {}) }
 /**
  * Shows `sheet` ({ title, rows, back, dismissible, full }) as a native iOS sheet
  * while it is set and the component is mounted; each change updates it in place.
+ * With `anchor` (a button's DOMRect) its rows open as a system menu at that button instead.
  * handlers: onRow(rowId), onField(rowId, value), onSubmit(rowId), onBack(), onDismiss().
  * The fields of a row are listed in NativeSheet.swift.
  * Returns true when native, so the caller renders its web sheet only otherwise.

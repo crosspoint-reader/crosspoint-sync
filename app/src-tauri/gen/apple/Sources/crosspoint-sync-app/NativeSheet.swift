@@ -11,7 +11,7 @@ public func presentSheet(_ webview: UnsafeRawPointer, _ json: UnsafePointer<CCha
   let page = Unmanaged<WKWebView>.fromOpaque(webview).takeUnretainedValue()
   do {
     let sheet = try JSONDecoder().decode(Sheet.self, from: Data(String(cString: json).utf8))
-    MainActor.assumeIsolated { SheetHost.show(sheet, over: page) }
+    MainActor.assumeIsolated { sheet.anchor == nil ? SheetHost.show(sheet, over: page) : AnchoredMenu.show(sheet, over: page) }
   } catch { NSLog("Sheet: %@", "\(error)") }
 }
 
@@ -32,6 +32,8 @@ private struct Sheet: Decodable {
   let dismissible: Bool?
   /// Opens at full height instead of as tall as its rows.
   let full: Bool?
+  /// The button on the page where the rows open as a system menu instead of a sheet.
+  let anchor: Anchor?
   let look: Look
   let fonts: [String]?
 
@@ -41,6 +43,8 @@ private struct Sheet: Decodable {
   var hasBar: Bool { back == true || canClose || check != nil }
   var folds: Bool { rows.contains { $0.fold == true } }
 }
+
+private struct Anchor: Decodable { let x, y, width, height: CGFloat }
 
 private struct Look: Decodable {
   let dark: Bool
@@ -191,6 +195,54 @@ private final class SheetModel {
   }
 }
 
+private extension WKWebView {
+  func sheetEvents(_ id: String) -> (_ handler: String, _ row: String?, _ value: String?) -> Void {
+    { [weak self] handler, row, value in
+      let detail = ["id": id, "on": handler, "row": row, "value": value].compactMapValues { $0 }
+      guard let json = try? JSONEncoder().encode(detail) else { return }
+      self?.evaluateJavaScript("dispatchEvent(new CustomEvent('crosspoint-sheet',{detail:\(String(decoding: json, as: UTF8.self))}))")
+    }
+  }
+}
+
+/// An unseen button over the page's own one: iOS opens a menu only from a button. It goes when the menu closes.
+@available(iOS 26.0, *)
+private final class AnchoredMenu: UIButton {
+  private static var current: AnchoredMenu?
+  private var closed: () -> Void = {}
+
+  static func show(_ sheet: Sheet, over page: WKWebView) {
+    sheet.fonts.map(SheetFont.load)
+    guard current == nil, let at = sheet.anchor else { return }
+    let send = page.sheetEvents(sheet.id)
+    let button = AnchoredMenu(frame: CGRect(x: at.x, y: at.y, width: at.width, height: at.height))
+    button.overrideUserInterfaceStyle = sheet.look.dark ? .dark : .light
+    let actions = { (destructive: Bool) in
+      sheet.rows.filter { ($0.destructive == true) == destructive }.map { row in
+        UIAction(title: row.name, image: row.sfSymbol.flatMap { UIImage(systemName: $0) }, attributes: destructive ? .destructive : []) { _ in send("onRow", row.id, nil) }
+      }
+    }
+    // Remove is last, after a line, also in a menu that opens upward.
+    button.menu = UIMenu(children: actions(false) + [UIMenu(options: .displayInline, children: actions(true))])
+    button.preferredMenuElementOrder = .fixed
+    button.showsMenuAsPrimaryAction = true
+    button.closed = { send("onDismiss", nil, nil) }
+    current = button
+    page.addSubview(button)
+    button.performPrimaryAction()
+  }
+
+  override func contextMenuInteraction(_ interaction: UIContextMenuInteraction, willEndFor configuration: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?) {
+    super.contextMenuInteraction(interaction, willEndFor: configuration, animator: animator)
+    let end = { [self] in
+      removeFromSuperview()
+      Self.current = nil
+      closed()
+    }
+    animator.map { $0.addCompletion(end) } ?? end()
+  }
+}
+
 @available(iOS 26.0, *)
 private final class SheetHost: UIHostingController<SheetView>, UIAdaptivePresentationControllerDelegate {
   static var open: [String: SheetHost] = [:]
@@ -212,12 +264,7 @@ private final class SheetHost: UIHostingController<SheetView>, UIAdaptivePresent
     model = SheetModel(sheet)
     self.page = page
     super.init(rootView: SheetView(model: model))
-    let id = sheet.id
-    model.send = { [weak page] handler, row, value in
-      let detail = ["id": id, "on": handler, "row": row, "value": value].compactMapValues { $0 }
-      guard let json = try? JSONEncoder().encode(detail) else { return }
-      page?.evaluateJavaScript("dispatchEvent(new CustomEvent('crosspoint-sheet',{detail:\(String(decoding: json, as: UTF8.self))}))")
-    }
+    model.send = page.sheetEvents(sheet.id)
     model.close = { [weak self] in
       self?.view.endEditing(true)
       self?.dismiss(animated: true) { self?.closed() }

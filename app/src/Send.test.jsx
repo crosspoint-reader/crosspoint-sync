@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 vi.hoisted(() => {
   window.matchMedia = vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
 })
+vi.mock('@tauri-apps/api/core', async (original) => ({ ...await original(), invoke: (await import('./nativeSheet.testing.js')).invoke }))
 vi.mock('./api.js', () => ({ isApp: true, api: { crossPaperEpub: vi.fn(), cover: async () => ({ url: null }) } }))
 vi.mock('./tabbar.js', () => ({ useSheet() {}, useNativeBack() {}, useNativeButton() {} }))
 vi.mock('./catalogs.js', () => ({ downloads: vi.fn(async () => []), epubCover: vi.fn(async () => null), getDownloadGeneration: vi.fn(() => 0), plannedDownloadName: vi.fn(async name => name), rememberReaderConnection: vi.fn(), removeDownload: vi.fn(), sendBook: vi.fn() }))
@@ -24,6 +25,7 @@ import { sendEdition } from './CrossPaper.jsx'
 import { api } from './api.js'
 import { downloads, epubCover, plannedDownloadName, rememberReaderConnection, removeDownload, sendBook } from './catalogs.js'
 import * as importQueue from './importQueue.js'
+import { fire, setNative, sheet } from './nativeSheet.testing.js'
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -459,9 +461,9 @@ it('reads and deletes a download from its menu', async () => {
   removeDownload.mockResolvedValue(undefined)
   render(<Send />)
   fireEvent.click(await screen.findByRole('button', { name: 'More for Dubliners.epub' }))
-  expect(screen.getAllByRole('menuitem').map(item => item.textContent.trim())).toEqual(['Read', 'Delete'])
+  expect(screen.getAllByRole('menuitem').map(item => item.textContent.trim())).toEqual(['Read', 'Remove'])
   downloads.mockResolvedValue([{ name: 'Emma.epub', size: 4000 }])
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }))
   expect(removeDownload).toHaveBeenCalledExactlyOnceWith('Dubliners.epub')
   await waitFor(() => expect(screen.queryByText('Dubliners.epub')).toBeNull())
   fireEvent.click(screen.getByRole('button', { name: 'More for Emma.epub' }))
@@ -476,4 +478,21 @@ it('shows the cover inside a download, and its title where it has none', async (
   await waitFor(() => expect(container.querySelector('img[src="blob:emma"]')).toBeTruthy())
   expect(container.querySelectorAll('img')).toHaveLength(1)
   expect(screen.getByText('Dubliners')).toBeTruthy()
+})
+
+it('opens the menu of a download as a system menu at its button on iPhone', async () => {
+  twoDownloads()
+  listFiles.mockResolvedValue([])
+  setNative(true)
+  try {
+    render(<Send />)
+    fireEvent.click(await screen.findByRole('button', { name: 'More for Emma.epub' }))
+    await waitFor(() => expect(sheet()).toMatchObject({
+      anchor: { x: 0, y: 0, width: 0, height: 0 },
+      rows: [{ id: 'read', label: 'Read', sfSymbol: 'book' }, { id: 'remove', label: 'Remove', sfSymbol: 'trash', destructive: true }],
+    }))
+    expect(screen.queryByRole('menu')).toBeNull()
+    fire('onRow', 'read')
+    expect(await screen.findByText('Reading Emma.epub')).toBeTruthy()
+  } finally { setNative(false) }
 })
