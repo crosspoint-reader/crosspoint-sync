@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, CalendarDays, MoreHorizontal, PenLine, Split, Trash2, Image as ImageIcon, Loader2, Merge, Quote, Search, Star, X } from 'lucide-react'
-import { api, isApp, untitled } from './api.js'
+import { api, isApp, readerKey, untitled } from './api.js'
 import { renderCard, renderProgressCard } from './shareCard.js'
 import { crossPaperCredit } from './crossPaperAttribution.js'
 import { isPace, moodEmoji } from './moods.js'
 import ShareSheet from './ShareSheet.jsx'
 import ClippingNoteEditor, { AddNote, SavedNote } from './ClippingNoteEditor.jsx'
 import { useNativeBack, useNativeButton } from './tabbar.js'
-import { ReadButton, ReaderSheet, TopRead, catalogSearchHref, useLocalEpub } from './ReadBook.jsx'
+import { ReadButton, ReaderSheet, TopRead, bookFiles, catalogSearchHref, fileBook, rememberCover, removeFiles, useLocalEpub, useNewFile } from './ReadBook.jsx'
+import { savedPlace } from './epub/position.js'
 import SpotifyCard from './SpotifyCard.jsx'
 import AbsCard from './AbsCard.jsx'
 import { Picker } from './Settings.jsx'
@@ -166,11 +167,12 @@ function StatusPicker({ session, book, onChange }) {
       <label className="flex min-h-11 items-center justify-between gap-4 border-y border-stone-200 py-2 text-sm text-stone-500 md:py-0">
         Reading status
         <select
-          value={book.status}
+          value={book.status ?? ''}
           disabled={busy !== null}
           onChange={(e) => pick(e.target.value)}
           className="min-h-11 max-w-full rounded-lg bg-transparent px-2 text-base font-medium text-brand-700 disabled:opacity-60"
         >
+          {!book.status && <option value="">Not started</option>}
           {STATUS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
         </select>
       </label>
@@ -512,6 +514,7 @@ function CoverPicker({ session, book, onDone, onClose }) {
     setBusy(true)
     try {
       await api.setInfo(session, book.document, patch)
+      rememberCover(book.document, patch.cover_url)
       onDone()
     } finally {
       setBusy(false)
@@ -867,7 +870,8 @@ function EditDetailsSheet({ session, book: current, onDone, onClose }) {
   )
 }
 
-function BookMenu({ session, book, books, activity, onChange }) {
+// onRemoved: the book is gone, so its page must not load it again.
+function BookMenu({ session, book, books, activity, onChange, onRemoved }) {
   const [action, setAction] = useState(null)
   const [open, setOpen] = useState(null) // 'share' | 'edit' | 'cover' | 'dates' | 'merge'
   const [menu, setMenu] = useState(false)
@@ -895,7 +899,7 @@ function BookMenu({ session, book, books, activity, onChange }) {
       sfSymbol: 'arrow.triangle.branch',
       run: () => setAction({ kind: 'separate', aliases: [...book.aliases] }),
     },
-    { id: 'remove', title: 'Remove from library', Icon: Trash2, sfSymbol: 'trash', destructive: true, run: () => setAction({ kind: 'remove', document: book.document, title: book.title }) },
+    { id: 'remove', title: 'Remove from library', Icon: Trash2, sfSymbol: 'trash', destructive: true, run: async () => setAction({ kind: 'remove', document: book.document, title: book.title, unread: !book.status, files: isApp ? await bookFiles(book, books) : [] }) },
   ].filter(Boolean)
   useNativeButton(
     'more',
@@ -940,16 +944,20 @@ function BookMenu({ session, book, books, activity, onChange }) {
                 // Retry only the remaining copies if a later request fails.
                 setAction((current) => ({ ...current, aliases: current.aliases.filter((id) => id !== alias) }))
               }
+              onChange()
             } else {
-              await api.removeBook(session, action.document)
+              // An unread book has nothing in the account to lose, so its file goes without a connection too.
+              await api.removeBook(session, action.document).catch((err) => { if (!action.unread) throw err })
+              await removeFiles(action.files)
+              rememberCover(action.document, null)
               location.hash = '#/'
+              onRemoved()
             }
-            onChange()
           }}
         >
           {action.kind === 'separate'
             ? 'Future syncs from the separated copies will show as their own books.'
-            : 'Its progress, clippings and stats are deleted. A reader that still has it will sync it again.'}
+            : `${action.files.length ? 'Its file on this phone, progress' : 'Its progress'}, clippings and stats are deleted. A reader that still has it will sync it again.`}
         </ActionSheet>
       )}
       {open === 'share' && <ProgressShare session={session} book={book} activity={activity} onClose={() => setOpen(null)} />}
@@ -1178,16 +1186,42 @@ function titleSize(title) {
 const seriesLabel = (b) =>
   b.series ? `${b.series}${b.series_position ? ` · Book ${Number.isInteger(b.series_position) ? b.series_position : b.series_position.toFixed(1)}` : ''}` : null
 
-export default function Book({ session, book, books, activity, back = { href: '#/', label: 'Library' }, onChange }) {
+// id: the document in the address. Without a book it can be a file on this phone that you have not read yet:
+// opening its page adds it to the account, which looks up its details.
+export default function Book({ session, id, book: known, books, activity, back = { href: '#/', label: 'Library' }, onChange }) {
   const wide = useWide()
   const [revision, setRevision] = useState(0)
   const [naming, setNaming] = useState(false)
-  const synced = () => { setRevision((n) => n + 1); onChange() }
+  const [edits, setEdits] = useState(0)
+  const synced = () => { setRevision((n) => n + 1); setEdits((n) => n + 1); onChange() }
   useNativeBack(back.href)
   const [added, setAdded] = useState(0)
   // Held here, so the reader stays open if the file is looked up again.
   const [reading, setReading] = useState(null)
-  const epub = useLocalEpub(isApp ? book : null, added, books)
+  const copy = useLocalEpub(isApp ? known : null, added, books)
+  const file = useNewFile(isApp && !known ? id : null)
+  const epub = known ? copy : file
+  const [details, setDetails] = useState(null)
+  useEffect(() => {
+    if (!file) return
+    let live = true
+    let timer
+    const add = async (again) => {
+      const found = await api.addBook(session, { document: id, filename: file.name, title: file.meta?.title, authors: file.meta?.author })
+      if (!live) return
+      setDetails(found)
+      setRevision((n) => n + 1)
+      if (again) return
+      // Listing the library makes the server look up new books; see a little later what it found.
+      onChange()
+      timer = setTimeout(() => add(true).catch(() => {}), 5000)
+    }
+    add().catch(() => {}) // Without a connection the page shows what the file says.
+    return () => { live = false; clearTimeout(timer) }
+  }, [session, id, file, edits])
+  if (!known && isApp && id && file === undefined) return null
+  // Read without a connection, its place is only on this phone.
+  const book = known ?? (file && { ...fileBook(file, details?.document === id ? details : undefined), percentage: savedPlace(readerKey(session, id))?.percentage ?? 0 })
   if (!book) return <p className="py-16 text-center text-sm text-stone-500">Book not found.</p>
   const title = book.title || book.filename || 'Untitled book'
   return (
@@ -1205,7 +1239,7 @@ export default function Book({ session, book, books, activity, back = { href: '#
           </a>
           <div className="ml-auto flex items-center gap-2 [&_.native-hide]:bg-surface">
             {epub !== undefined && <TopRead key={book.document} session={session} book={book} file={epub} onAdded={() => setAdded((n) => n + 1)} />}
-            <BookMenu key={`menu-${book.document}`} session={session} book={book} books={books} activity={activity} onChange={synced} />
+            <BookMenu key={`menu-${book.document}`} session={session} book={book} books={books} activity={activity} onChange={synced} onRemoved={onChange} />
           </div>
         </div>
         <div data-theme="dark" className="relative mt-2 flex flex-col items-center text-center md:flex-row md:gap-8 md:text-left">
@@ -1241,7 +1275,7 @@ export default function Book({ session, book, books, activity, back = { href: '#
           {reading && <ReaderSheet session={session} file={reading} onClose={() => setReading(null)} />}
           <Card className="mt-4 px-5 py-4">
             <p className="flex justify-between gap-3 text-sm text-stone-500">
-              {book.history_only ? 'Historical reading · No synced position' : <><span className="text-base font-semibold text-stone-900">{pct(book.percentage)}</span><span className="min-w-0 truncate">{book.device || book.device_id} · {ago(book.timestamp)}</span></>}
+              {book.history_only ? 'Historical reading · No synced position' : <><span className="text-base font-semibold text-stone-900">{pct(book.percentage)}</span><span className="min-w-0 truncate">{known ? <>{book.device || book.device_id} · {ago(book.timestamp)}</> : 'On this phone'}</span></>}
             </p>
             {!book.history_only && <ProgressBar value={book.percentage} className="mt-2.5" />}
           </Card>

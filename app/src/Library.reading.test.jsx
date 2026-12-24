@@ -12,6 +12,7 @@ vi.hoisted(() => {
 import { api } from './api.js'
 import { downloads, epubCover } from './catalogs.js'
 import { listImports } from './importQueue.js'
+import { fileDocument } from './epub/position.js'
 import Library from './Library.jsx'
 
 const here = { document: 'here', title: 'Middlemarch', author: 'George Eliot', status: 'reading', percentage: 0.6 }
@@ -87,13 +88,11 @@ it('gives a screen reader every cover in turn, with Read right after the middle 
 it('lists the files on this phone on their own page, and the online catalogs in the Library', async () => {
   downloads.mockResolvedValue([{ name: 'Middlemarch.epub', meta: { title: 'Middlemarch', author: 'George Eliot' } }, { name: 'Loose.epub' }])
   render(<Library session={{}} books={[here, away]} activity={{ books: [] }} tab="phone" />)
-  // A synced book opens its page; a file no synced book matches opens in the reader.
-  const loose = await screen.findByRole('button', { name: 'Read Loose' })
+  // A file no synced book matches opens its page too, under the document it gets once read.
+  expect((await screen.findByRole('link', { name: 'Loose' })).getAttribute('href')).toBe(`#/book/${fileDocument('Loose.epub')}`)
   expect(screen.getByRole('link', { name: 'Middlemarch' }).getAttribute('href')).toBe('#/book/here')
   expect(screen.getByText('60%')).toBeTruthy()
   expect(screen.queryByText('Kokoro')).toBeNull()
-  fireEvent.click(loose)
-  expect(await screen.findByRole('dialog', { name: 'EPUB reader' })).toBeTruthy()
   cleanup()
 
   render(<Library session={{}} books={[here, away]} activity={{ books: [] }} />)
@@ -159,7 +158,7 @@ it('shows the cover inside a file, unless the account has one', async () => {
   epubCover.mockImplementation(async (file) => (file.name === 'Kokoro.epub' ? null : `blob:${file.name}`))
   const books = [{ ...here, cover_url: '/account.jpg' }, { ...away, cover_url: null }]
   const { container } = render(<Library session={{}} books={books} activity={{ books: [] }} tab="phone" />)
-  await screen.findByRole('button', { name: 'Read Loose' })
+  await screen.findByRole('link', { name: 'Loose' })
   expect([...container.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toEqual(['/account.jpg', 'blob:Loose.epub', '/catalog.jpg'])
 })
 
@@ -177,10 +176,10 @@ it('drops a queued file from the list once it is sent', async () => {
   downloads.mockResolvedValue([])
   listImports.mockResolvedValue([{ id: 'q', name: 'Loose.epub', size: 1 }])
   render(<Library session={{}} books={[here]} activity={{ books: [] }} tab="phone" />)
-  await screen.findByRole('button', { name: 'Read Loose' })
+  await screen.findByRole('link', { name: 'Loose' })
   listImports.mockResolvedValue([])
   await act(async () => { window.dispatchEvent(new Event('crosspoint-imports-changed')) })
-  expect(screen.queryByRole('button', { name: 'Read Loose' })).toBeNull()
+  expect(screen.queryByRole('link', { name: 'Loose' })).toBeNull()
 })
 
 it('keeps the EPUB reader and opener when the synced books change', async () => {
@@ -188,7 +187,7 @@ it('keeps the EPUB reader and opener when the synced books change', async () => 
   const session = {}
   const view = render(<Library session={session} books={[]} activity={{ books: [] }} tab="phone" />)
   const input = screen.getByLabelText('Choose an EPUB')
-  fireEvent.click(await screen.findByRole('button', { name: 'Read Loose' }))
+  fireEvent.change(input, { target: { files: [new File(['epub'], 'New.epub')] } })
   expect(await screen.findByRole('dialog', { name: 'EPUB reader' })).toBeTruthy()
   view.rerender(<Library session={session} books={[here]} activity={{ books: [] }} tab="phone" />)
   await act(async () => {})
