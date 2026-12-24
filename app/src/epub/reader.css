@@ -30,6 +30,8 @@
   .reader-spread .reader-text img { max-width: 100%; }
 }
 .reader-text :is(h1,h2,h3,h4,h5,h6) { break-after: avoid; font-weight: bold; text-indent: 0; margin: 1em 0 .6em; text-align: start; }
+/* Not the browser's "bolder", which leaves a publisher's light text regular. */
+.reader-text .word-start { font-weight: bold; }
 .reader-text h1 { font-size: 1.55em; }
 .reader-text h2 { font-size: 1.32em; }
 .reader-text h3 { font-size: 1.14em; }

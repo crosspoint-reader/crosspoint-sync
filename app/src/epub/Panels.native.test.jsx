@@ -29,6 +29,8 @@ it('changes appearance live and keeps More options below the fold', async () => 
   expect(ids.slice(ids.indexOf('more') + 1, ids.indexOf('more') + 3)).toEqual(['section-Spacing', 'line'])
   fire('onField', 'hyphens', 'false')
   expect(props.change).toHaveBeenLastCalledWith({ ...prefs, hyphens: false })
+  fire('onField', 'focus', 'true')
+  expect(props.change).toHaveBeenLastCalledWith({ ...prefs, focus: true })
 })
 
 it('renames and removes a bookmark on its own page', async () => {

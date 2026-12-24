@@ -23,10 +23,76 @@ function evenColumns(view) {
   if (Math.round(extent * 2 / size) % 2) view.classList.add('reader-odd')
 }
 
+// Focus Reading, as the CrossPoint firmware does it: the first 45% of each word is bold, 1 to 9 letters.
+// Only scripts whose letters stand alone; splitting a word would break joined ones like Arabic.
+const script = '[\\p{Script=Latin}\\p{Script=Greek}\\p{Script=Cyrillic}\\p{Script=Armenian}\\p{Script=Georgian}\\p{Script=Hebrew}]'
+const letter = script + '[\\p{M}\\u00AD]*' // with its accents and a soft hyphen
+const letters = new RegExp(`${letter}|['’]`, 'gu')
+const words = new RegExp(`${letter}(?:['’]?${letter})*`, 'gu')
+
+// A split text node leaves the page but stays whole in chapter.nodes, so places and bookmarks still count
+// in the book's own text. This finds the pieces drawn in its stead: [offset in the node, piece],
+// and whether extra spaces collapse there.
+const drawn = new WeakMap()
+// Every word adds a few nodes. A longer chapter, such as a whole book in one file, stays plain so it still opens.
+const maxLength = 500_000
+
+export function boldWordStarts(entries) {
+  if (entries.reduce((sum, { node }) => sum + node.length, 0) > maxLength) return
+  // Read every style before the first change, so the browser works them out once.
+  const plain = entries.flatMap(({ node }) => {
+    const { fontWeight, whiteSpace } = getComputedStyle(node.parentElement)
+    return parseInt(fontWeight) >= 600 ? [] : [{ node, collapses: !/pre|break/.test(whiteSpace) }]
+  })
+  const seen = new Set()
+  let opening, whole
+  for (const { node, collapses } of plain) {
+    // A publisher's ::first-letter can take the quote before the letter too: keep that first word in one piece.
+    const styled = node.parentElement.closest('[class^="epub-"]')
+    if (styled !== opening) whole = seen.has(styled) ? null : styled
+    seen.add(styled)
+    opening = styled
+    const split = document.createDocumentFragment()
+    const pieces = []
+    let end = 0
+    const add = (to, parent) => {
+      if (to === end) return
+      const piece = document.createTextNode(node.data.slice(end, to))
+      pieces.push([end, piece])
+      parent.append(piece)
+      end = to
+    }
+    for (const { 0: word, index } of node.data.matchAll(words)) {
+      if (whole) { whole = null; continue }
+      const parts = word.match(letters)
+      const count = Math.max(1, Math.min(9, Math.floor(parts.length * .45)))
+      add(index, split)
+      const bold = document.createElement('b')
+      bold.className = 'word-start'
+      add(index + parts.slice(0, count).join('').length, split.appendChild(bold))
+    }
+    if (!pieces.length) continue
+    add(node.length, split)
+    drawn.set(node, { pieces, collapses })
+    node.replaceWith(split)
+  }
+}
+
 function textRect(node, offset) {
   const range = document.createRange()
   // WebKit reports an empty caret inside text styled with ::first-letter.
-  const start = Math.min(offset, node.length - 1)
+  let start = Math.min(offset, node.length - 1)
+  const split = drawn.get(node)
+  if (split) {
+    // A piece with only a space has no box at a line end or before a paragraph: use the letter before it, or the first.
+    if (split.collapses) {
+      const text = node.data.slice(0, start + 1).trimEnd().length
+      start = text ? text - 1 : node.data.search(/\S/)
+    }
+    const [at, piece] = split.pieces.findLast(([at]) => at <= start)
+    start -= at
+    node = piece
+  }
   range.setStart(node, start)
   range.setEnd(node, start + 1)
   return range.getBoundingClientRect()

@@ -19,6 +19,7 @@ const settings = [
   ['gap', true],
   ['indent', 2, [0, 5, 1]],
   ['hyphens', true],
+  ['focus', false],
   ['publisher', 'Ignore body font', ['Off', 'Ignore body font', 'All text']],
   ['continuous', false],
   ['spread', true],
@@ -63,12 +64,15 @@ export function useFonts(family, warn, loaded = () => {}) {
   return files.map(f => f.family)
 }
 
+// Browsers hyphenate the rest of a word with a bold start as if it were a word of its own, in the wrong places.
+const hyphenates = p => p.hyphens && !p.focus
+
 export function typography(p) {
   return {
     fontFamily: '"' + p.family + '", serif', fontSize: p.size, lineHeight: 1.15 + p.line / 100,
     wordSpacing: ((p.word - 100) / 400) + 'em', letterSpacing: p.letter,
     textAlign: p.align.toLowerCase(),
-    hyphens: p.hyphens ? 'auto' : 'manual', WebkitHyphens: p.hyphens ? 'auto' : 'manual',
+    hyphens: hyphenates(p) ? 'auto' : 'manual', WebkitHyphens: hyphenates(p) ? 'auto' : 'manual',
     '--gap': p.gap ? '0.7em' : '0', '--indent': (p.indent / 2) + 'em',
   }
 }
@@ -128,7 +132,7 @@ export function Preferences({ prefs, fonts, change, duo = false, more = false, s
   if (more) {
     // One row per setting: the name on the left, its control on the right.
     const line = (name, control) => <div className="flex min-h-12 items-center gap-3 text-sm"><span className="flex-1">{name}</span>{control}</div>
-    const toggle = (name, checked, onChange) => line(name, <Toggle label={name} checked={checked} onChange={onChange} />)
+    const toggle = (name, checked, onChange, disabled) => line(name, <Toggle label={name} checked={checked} onChange={onChange} disabled={disabled} />)
     const menu = (name, key, format = String, skip = []) => {
       const [, , choices] = setting(key)
       const values = (typeof choices[0] === 'number' && choices.length === 3
@@ -154,7 +158,8 @@ export function Preferences({ prefs, fonts, change, duo = false, more = false, s
         {menu('First-line indent', 'indent')}
       </>)}
       {group('Text', <>
-        {toggle('Hyphenation', prefs.hyphens, v => set('hyphens', v))}
+        {toggle('Hyphenation', hyphenates(prefs), v => set('hyphens', v), prefs.focus)}
+        {toggle('Focus Reading', prefs.focus, v => set('focus', v))}
         {menu('Publisher fonts', 'publisher')}
       </>)}
       {group('Page', <>
@@ -237,7 +242,8 @@ export function preferenceRows(prefs, fonts, duo, labels = {}) {
     toggle('gap', 'Extra paragraph spacing'),
     select('indent', 'First-line indent'),
     section('Text'),
-    toggle('hyphens', 'Hyphenation'),
+    { ...toggle('hyphens', 'Hyphenation'), on: hyphenates(prefs), disabled: prefs.focus },
+    toggle('focus', 'Focus Reading'),
     select('publisher', 'Publisher fonts'),
     section('Page'),
     !macApp() && select('orientation', 'Orientation', String, iPhone() ? ['Inverted portrait'] : []),
