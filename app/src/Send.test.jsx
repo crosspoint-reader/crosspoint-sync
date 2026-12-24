@@ -6,7 +6,7 @@ vi.hoisted(() => {
   window.matchMedia = vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
 })
 vi.mock('@tauri-apps/api/core', async (original) => ({ ...await original(), invoke: (await import('./nativeSheet.testing.js')).invoke }))
-vi.mock('./api.js', () => ({ isApp: true, api: { crossPaperEpub: vi.fn(), cover: async () => ({ url: null }) } }))
+vi.mock('./api.js', () => ({ isApp: true, api: { crossPaperEpub: vi.fn(), cover: async () => ({ url: null }) }, cached: { books: vi.fn() } }))
 vi.mock('./tabbar.js', () => ({ useSheet() {}, useNativeBack() {}, useNativeButton() {} }))
 vi.mock('./catalogs.js', () => ({ downloads: vi.fn(async () => []), epubCover: vi.fn(async () => null), getDownloadGeneration: vi.fn(() => 0), plannedDownloadName: vi.fn(async name => name), rememberReaderConnection: vi.fn(), removeDownload: vi.fn(), sendBook: vi.fn() }))
 vi.mock('./bookSync.js', async (original) => ({ ...await original(), syncBooks: vi.fn(async () => ({ sent: [], failed: [] })) }))
@@ -22,7 +22,7 @@ import Send, { SendingOptions } from './Send.jsx'
 import { connect, folders, listFiles, deleteFiles, renameFile, makeFolder, loadDevicePrefs, saveDevicePrefs } from './device.js'
 import { syncBooks } from './bookSync.js'
 import { sendEdition } from './CrossPaper.jsx'
-import { api } from './api.js'
+import { api, cached } from './api.js'
 import { downloads, epubCover, plannedDownloadName, rememberReaderConnection, removeDownload, sendBook } from './catalogs.js'
 import * as importQueue from './importQueue.js'
 import { fire, setNative, sheet } from './nativeSheet.testing.js'
@@ -495,4 +495,29 @@ it('opens the menu of a download as a system menu at its button on iPhone', asyn
     fire('onRow', 'read')
     expect(await screen.findByText('Reading Emma.epub')).toBeTruthy()
   } finally { setNative(false) }
+})
+
+it('lists the books in every folder of the reader, with title and author from the library, and again after sending', async () => {
+  loadDevicePrefs.mockReturnValue({ host: 'reader.local', folder: '/', syncBooks: false })
+  plannedDownloadName.mockImplementation(async name => name)
+  downloads.mockResolvedValue([{ name: 'New.epub', size: 4000 }])
+  cached.books.mockReturnValue([{ document: 'x', filename: 'pg2814.epub', title: 'Dubliners', author: 'James Joyce' }])
+  const card = { '/': [{ name: 'Books', isDirectory: true }], '/Books': [{ name: 'Joyce', isDirectory: true }], '/Books/Joyce': [{ name: 'pg2814.epub', size: 3000 }] }
+  listFiles.mockImplementation(async (_, path) => card[path])
+  sendBook.mockImplementation(async name => { card['/'].push({ name, size: 4000 }); return { name } })
+  render(<Send session={{ server: 'https://sync.example', username: 'maya' }} />)
+  expect(await screen.findByText('James Joyce · /Books/Joyce · 3 KB')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'More for Dubliners' })).toBeNull()
+  fireEvent.click(await screen.findByRole('button', { name: 'Send' }))
+  expect(await screen.findByText('SD Card Root · 4 KB')).toBeTruthy()
+})
+
+it('says when the reader has no books, and when they cannot be loaded', async () => {
+  listFiles.mockResolvedValue([])
+  const view = render(<Send />)
+  expect(await screen.findByText('No books on your reader yet')).toBeTruthy()
+  view.unmount()
+  listFiles.mockRejectedValue(new Error('unavailable'))
+  render(<Send />)
+  expect(await screen.findByText("Couldn't load the books on your reader.")).toBeTruthy()
 })

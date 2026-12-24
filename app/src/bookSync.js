@@ -43,7 +43,7 @@ export function forgetSentBookEverywhere(sourceName) {
 }
 
 // Every file on the SD card, in all folders but the reader's own.
-async function filesOnReader(base, listFiles, shouldContinue) {
+export async function filesOnReader(base, listFiles, shouldContinue = () => true) {
   const found = []
   const visit = async (path) => {
     if (!shouldContinue()) return
@@ -51,16 +51,20 @@ async function filesOnReader(base, listFiles, shouldContinue) {
       if (!shouldContinue()) return
       if (file.isDirectory) {
         if (file.name !== '.crosspoint') await visit(path === '/' ? `/${file.name}` : `${path}/${file.name}`)
-      } else found.push(file)
+      } else found.push({ ...file, folder: path })
     }
   }
   await visit('/')
   return found
 }
 
-// The names of the downloads that are already on the reader, however they got there.
-export async function booksOnReader({ base, status, prefs, books, listFiles, destinationName, shouldContinue = () => true, readHistory = () => storedHistory(bookSyncReaderId(prefs, status)) }) {
-  const files = await filesOnReader(base, listFiles, shouldContinue)
+// The ones to read, by title: no hidden files, font licenses or text files the reader writes itself.
+export const readableFiles = (files) => files
+  .filter(({ name, folder }) => /\.(epub|xtch?|txt|md)$/i.test(name) && !/^(crash_report|reset_report|my clippings)\.txt$/i.test(name) && !/\/\.|^\/fonts(\/|$)/i.test(`${folder}/${name}`))
+  .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
+
+// The names of the downloads that are already among the reader's files, however they got there.
+export async function booksOnReader({ files, status, prefs, books, destinationName, readHistory = () => storedHistory(bookSyncReaderId(prefs, status)) }) {
   const names = new Set(files.map(file => readerName(file.name)))
   // Another app may have named the file differently: an EPUB of the same size is taken for the same book.
   const sizes = new Set(files.filter(file => /\.epub$/i.test(file.name)).map(file => file.size))

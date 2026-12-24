@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   BookOpen,
   BookUp,
@@ -14,17 +14,17 @@ import {
   Send as SendIcon,
   Trash2,
 } from 'lucide-react'
-import { api, isApp } from './api.js'
+import { api, cached, isApp } from './api.js'
 import { DEFAULT_HOST, connect, deleteFiles, folders, isBook, joinPath, listFiles, loadDevicePrefs, makeFolder, renameFile, saveDevicePrefs } from './device.js'
 import { downloads as listDownloads, epubCover, getDownloadGeneration, plannedDownloadName, rememberReaderConnection, removeDownload, sendBook } from './catalogs.js'
-import { booksOnReader, syncBooks } from './bookSync.js'
+import { booksOnReader, filesOnReader, readableFiles, syncBooks } from './bookSync.js'
 import { ActionSheet, BackBar, Card, Cover, EmptyState, filesOnly, folderLabel, MenuList, notify, Tabs, Toggle } from './ui.jsx'
 import { EReader } from './navIcons.js'
 import { useNativeSheet } from './nativeSheet.js'
 import ConversionLog from './ConversionLog.jsx'
 import { importKind } from './importTypes.js'
 import { listImports, addImport, readImport, removeImport, clearQueuedCrossPaper } from './importQueue.js'
-import { ReaderSheet, fileBook, isEpub, preloadReader } from './ReadBook.jsx'
+import { ReaderSheet, fileBook, isEpub, libraryBook, preloadReader } from './ReadBook.jsx'
 import { sendEdition, useShowCrossPaper } from './CrossPaper.jsx'
 import Plugins from './Plugins.jsx'
 import ReaderFonts from './ReaderFonts.jsx'
@@ -254,18 +254,19 @@ function Status({ state, error, progress, sentAs, fetched, saved }) {
 }
 
 // One file in a card: its state, Send when onSend is given, and a menu with Read and remove.
-function FileRow({ session, file, title = file.name, job = {}, text, note, onSend, ready, onRemove }) {
+// book: for a file that is only on the reader, so there is nothing here to open or look into.
+function FileRow({ session, file, book, title = file.name, job = {}, text, note, onSend, ready, onRemove }) {
   const [menu, setMenu] = useState(null) // the button's place on the screen while open
   const [reading, setReading] = useState(false)
   const [cover, setCover] = useState() // from inside the EPUB: undefined while looking, null when it has none
   useEffect(() => { preloadReader() }, [])
   useEffect(() => {
     let live = true
-    if (isEpub(file)) epubCover(file).then((url) => live && setCover(url))
+    if (!book && isEpub(file)) epubCover(file).then((url) => live && setCover(url))
     return () => { live = false }
   }, [file.id, file.name, file.size])
   const entries = [
-    isEpub(file) && { id: 'read', title: 'Read', Icon: BookOpen, sfSymbol: 'book', run: () => setReading(true) },
+    !book && isEpub(file) && { id: 'read', title: 'Read', Icon: BookOpen, sfSymbol: 'book', run: () => setReading(true) },
     onRemove && { id: 'remove', title: 'Remove', Icon: Trash2, sfSymbol: 'trash', destructive: true, run: onRemove },
   ].filter(Boolean)
   const close = () => setMenu(null)
@@ -279,8 +280,8 @@ function FileRow({ session, file, title = file.name, job = {}, text, note, onSen
         {(details) => (
           <div className="flex min-h-11 items-center gap-3">
             {!isEpub(file) ? <FileText className="mx-2.5 size-5 shrink-0 text-stone-400" strokeWidth={1.75} />
-              : cover === undefined ? <div className="aspect-[2/3] w-10 shrink-0 rounded-md bg-stone-100" />
-                : <Cover session={session} book={fileBook({ ...file, cover })} tiny className="w-10" />}
+              : !book && cover === undefined ? <div className="aspect-[2/3] w-10 shrink-0 rounded-md bg-stone-100" />
+                : <Cover session={session} book={book ?? fileBook({ ...file, cover })} tiny className="w-10" />}
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium text-stone-900">{title}</p>
               <p className="flex min-w-0 items-center text-xs text-stone-500">
@@ -325,7 +326,7 @@ function FileRow({ session, file, title = file.name, job = {}, text, note, onSen
 
 // Books downloaded from catalogs (Browse), ready to send.
 // onReader: the names of those already there, null until the reader was checked.
-function Shelf({ prefs, ready, session, onReader }) {
+function Shelf({ prefs, ready, session, onReader, onSent }) {
   const [books, setBooks] = useState(null)
   const [jobs, setJobs] = useState({}) // name -> { state, error, progress }
   const reload = () => listDownloads().then(setBooks, () => setBooks([]))
@@ -341,6 +342,7 @@ function Shelf({ prefs, ready, session, onReader }) {
       const result = await sendBook(name, prefs, (event) => setJobs((jobs) => ({ ...jobs, [name]: transferProgress(jobs[name], event) })))
       set({ state: 'done', fetched: result.fetched, saved: result.skipped, sentAs: result.name !== name ? result.name : null })
       notify(bookSentNotice(result, prefs.folder))
+      onSent()
     } catch (e) {
       set({ state: 'error', error: String(e) })
       notify({ error: true, title: "Couldn't send that book", detail: String(e) })
@@ -370,6 +372,36 @@ function Shelf({ prefs, ready, session, onReader }) {
           )
         })}
       </Card>
+    </section>
+  )
+}
+
+// Every book on the reader. files: null while it is searched.
+function ReaderBooks({ session, files, error }) {
+  const rows = useMemo(() => {
+    const library = (session && cached.books(session)) || []
+    return files?.map((file) => ({ file, book: fileBook(file, libraryBook(library, file)) }))
+  }, [session, files])
+  return (
+    <section className="mt-10">
+      <h2 className="font-display text-xl text-stone-900">On Your E-Reader</h2>
+      {error ? <p className="mt-2 text-sm text-red-600">Couldn&apos;t load the books on your reader.</p>
+        : !rows ? <Loader2 role="status" aria-label="Loading the books on your reader" className="mx-auto my-6 size-5 animate-spin text-stone-400" />
+          : !rows.length ? <EmptyState compact icon={BookOpen} title="No books on your reader yet" />
+            : (
+              <Card className="mt-3 divide-y divide-stone-100">
+                {rows.map(({ file, book }) => (
+                  <FileRow
+                    key={`${file.folder}/${file.name}`}
+                    session={session}
+                    file={file}
+                    book={book}
+                    title={book.title}
+                    text={[book.author, folderLabel(file.folder), size(file.size)].filter(Boolean).join(' · ')}
+                  />
+                ))}
+              </Card>
+            )}
     </section>
   )
 }
@@ -563,7 +595,9 @@ export default function Send({ view = 'send', tab = '', session = null }) {
   const [sending, setSending] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [syncState, setSyncState] = useState(null)
-  const [onReader, setOnReader] = useState(null)
+  const [onReader, setOnReader] = useState(null) // { base, files, downloads } or { base, error } once searched
+  const [sends, setSends] = useState(0) // each one searches the reader again
+  const bookSent = () => setSends((n) => n + 1)
   const input = useRef(null)
   const queueRevision = useRef(0)
   const setPrefs = (p) => {
@@ -627,20 +661,18 @@ export default function Send({ view = 'send', tab = '', session = null }) {
   // Waits for the sync above, so the reader is asked by one at a time and its new books count too.
   const showsBooks = view === 'send' && !['fonts', 'wallpaper', 'plugins'].includes(tab)
   useEffect(() => {
-    setOnReader(null)
     if (!isApp || !showsBooks || device.state !== 'ok') return
     let live = true
     bookSyncQueue = bookSyncQueue.catch(() => {}).then(async () => {
-      const books = live ? await listDownloads() : []
-      if (!books.length) return
-      const found = await booksOnReader({
-        base: device.base, status: device.status, prefs, books,
-        listFiles: (base, path) => listFiles(base, path, true), destinationName: plannedDownloadName, shouldContinue: () => live,
-      })
-      if (live) setOnReader(found)
-    }).catch(() => {}) // Send stays; the reader refuses a file it already has
+      const files = await filesOnReader(device.base, (base, path) => listFiles(base, path, true), () => live)
+      if (!live) return
+      const downloads = await booksOnReader({ files, status: device.status, prefs, books: await listDownloads().catch(() => []), destinationName: plannedDownloadName })
+      if (live) setOnReader({ base: device.base, files: readableFiles(files), downloads })
+    }).catch(() => { // Send stays; the reader refuses a file it already has
+      if (live) setOnReader((last) => last?.files && last.base === device.base ? last : { base: device.base, error: true })
+    })
     return () => { live = false }
-  }, [device.base, device.state, device.status?.deviceId, prefs.host, prefs.optimize, prefs.fixMetadata, prefs.renameFromMetadata, prefs.syncBooks, showsBooks])
+  }, [device.base, device.state, device.status?.deviceId, prefs.host, prefs.optimize, prefs.fixMetadata, prefs.renameFromMetadata, prefs.syncBooks, showsBooks, sends])
 
   useEffect(() => {
     if (!isApp) return
@@ -747,6 +779,7 @@ export default function Send({ view = 'send', tab = '', session = null }) {
       }
     }
     setSending(false)
+    if (sent.length) bookSent()
     const books = (n) => `${n} book${n === 1 ? '' : 's'}`
     if (failed.length) {
       notify({
@@ -759,6 +792,7 @@ export default function Send({ view = 'send', tab = '', session = null }) {
     }
   }
 
+  const found = onReader?.base === device.base ? onReader : null
   const busy = sending || files.some(item => item.state === 'sending' || activeImports.has(item.id))
   const pending = files.filter((f) => f.state !== 'done').length
   // #/send/settings: links from older versions.
@@ -873,7 +907,8 @@ export default function Send({ view = 'send', tab = '', session = null }) {
                     </button>
                   )}
 
-                  <Shelf session={session} prefs={prefs} onReader={onReader} ready={device.state === 'ok'} />
+                  <Shelf session={session} prefs={prefs} onReader={found?.downloads} onSent={bookSent} ready={device.state === 'ok'} />
+                  {device.state === 'ok' && <ReaderBooks session={session} files={found?.files} error={found?.error} />}
                 </div>
               )}
             </div>
