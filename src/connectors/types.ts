@@ -15,6 +15,8 @@ export interface ConnectorContext {
   userId: number;
   /** Our own id for the book being pulled; a provider's id can differ after a merge or a manual match. */
   document?: string;
+  /** The first pull must reconcile previously read positions before any outgoing progress. */
+  firstContact?: boolean;
 }
 
 /** What data types a connector carries (progress/shelves vs highlights vs reading stats). */

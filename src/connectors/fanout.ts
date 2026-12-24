@@ -317,13 +317,13 @@ export function fanOutBookStats(
  * match live fan-out, so a later real sync collapses onto the backfilled event.
  * Returns the number of items queued.
  */
-export function backfillConnector(db: DB, userId: number, connectorId: string, document?: string): number {
+export function backfillConnector(db: DB, userId: number, connectorId: string, document?: string, { skipProgress = false } = {}): number {
   if (!secretsEnabled()) return 0;
   const conn = getConnector(connectorId);
   if (!conn || !conn.capabilities.write) return 0;
   let queued = 0;
 
-  if (carriesFor(db, userId, conn, 'progress') || carriesFor(db, userId, conn, 'finished')) {
+  if (!skipProgress && (carriesFor(db, userId, conn, 'progress') || carriesFor(db, userId, conn, 'finished'))) {
     const rows = db
       .prepare(
         `SELECT p.document, p.percentage, p.progress, p.position, p.updated_at
