@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest'
-import { bookSyncReaderId, forgetSentBook, rememberSentBook, syncBooks } from './bookSync.js'
+import { booksOnReader, bookSyncReaderId, forgetSentBook, rememberSentBook, syncBooks } from './bookSync.js'
 
 const prefs = { host: 'reader.local', folder: '/Books', syncBooks: true, syncCrossPaper: false }
 const session = { username: 'reader', server: 'https://example.test' }
@@ -388,4 +388,24 @@ it('treats an empty CrossPaper day as no edition to send', async () => {
   const result = await run({ prefs: { ...prefs, syncCrossPaper: true } })
   expect(result.failed).toEqual([])
   expect(sendBook).toHaveBeenCalledTimes(2)
+})
+
+it('finds downloads that reached the reader another way, by name, by the name they were sent as, or by size', async () => {
+  files['/Other'] = [
+    { name: 'FIRST.epub', isDirectory: false, size: 99 },
+    { name: 'Joyce - Dubliners.epub', isDirectory: false, size: 3000 },
+    { name: 'Sent as this.epub', isDirectory: false, size: 98 },
+    { name: 'Planned.epub', isDirectory: false, size: 97 },
+    { name: 'notes.txt', isDirectory: false, size: 20 },
+  ]
+  const books = [
+    { name: 'First.epub', size: 10 }, { name: 'pg2814.epub', size: 3000 }, { name: 'Sent.epub', size: 11 }, { name: 'Renamed.epub', size: 12 },
+    { name: 'Second.epub', size: 20 }, { name: 'other.txt', size: 20 }, { name: 'License.acsm', size: 3000 },
+  ]
+  const found = await booksOnReader({
+    base: 'http://reader', prefs, books, listFiles: async (_, path) => files[path] ?? [],
+    destinationName: async name => name === 'Renamed.epub' ? 'Planned.epub' : null,
+    readHistory: () => ({ 'manual:Sent.epub': { name: 'Sent as this.epub' }, 'Second.epub': { name: 'Deleted there.epub' } }),
+  })
+  expect([...found]).toEqual(['First.epub', 'pg2814.epub', 'Sent.epub', 'Renamed.epub'])
 })

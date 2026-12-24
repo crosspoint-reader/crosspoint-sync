@@ -17,7 +17,7 @@ import {
 import { api, isApp } from './api.js'
 import { DEFAULT_HOST, connect, deleteFiles, folders, isBook, joinPath, listFiles, loadDevicePrefs, makeFolder, renameFile, saveDevicePrefs } from './device.js'
 import { downloads as listDownloads, getDownloadGeneration, plannedDownloadName, rememberReaderConnection, removeDownload, sendBook } from './catalogs.js'
-import { syncBooks } from './bookSync.js'
+import { booksOnReader, syncBooks } from './bookSync.js'
 import { ActionSheet, BackBar, Card, EmptyState, filesOnly, folderLabel, notify, Tabs, Toggle } from './ui.jsx'
 import { EReader } from './navIcons.js'
 import ConversionLog from './ConversionLog.jsx'
@@ -260,7 +260,8 @@ function StatusIcon({ state }) {
 }
 
 // Books downloaded from catalogs (Browse), ready to send.
-function Shelf({ prefs, ready, session }) {
+// onReader: the names of those already there, null until the reader was checked.
+function Shelf({ prefs, ready, session, onReader }) {
   const [books, setBooks] = useState(null)
   const [jobs, setJobs] = useState({}) // name -> { state, error, progress }
   const reload = () => listDownloads().then(setBooks, () => setBooks([]))
@@ -288,6 +289,7 @@ function Shelf({ prefs, ready, session }) {
       <div className="mt-1 divide-y divide-stone-200">
         {books.map((b) => {
           const job = jobs[b.name] ?? {}
+          const there = !job.state && onReader?.has(b.name)
           return (
             <div key={b.name} className="py-3">
               <ConversionLog entries={job.logs}>
@@ -302,7 +304,7 @@ function Shelf({ prefs, ready, session }) {
                       <p className="truncate text-sm font-medium text-stone-900">{b.meta?.title ?? b.name}</p>
                       <p className="flex min-w-0 items-center text-xs text-stone-500">
                         <span className="truncate">
-                          {job.state ? <Status {...job} /> : [b.meta?.author, size(b.size)].filter(Boolean).join(' · ')}
+                          {job.state ? <Status {...job} /> : there ? <span className="text-brand-600">On your reader</span> : [b.meta?.author, size(b.size)].filter(Boolean).join(' · ')}
                         </span>
                         {details}
                       </p>
@@ -312,13 +314,15 @@ function Shelf({ prefs, ready, session }) {
                       <StatusIcon state={job.state} />
                     ) : (
                       <>
-                        <button
-                          disabled={!ready}
-                          onClick={() => send(b.name)}
-                          className="h-9 rounded-lg px-2 text-sm font-semibold text-brand-600 active:bg-stone-100 disabled:opacity-40"
-                        >
-                          Send
-                        </button>
+                        {there ? <StatusIcon state="done" /> : (
+                          <button
+                            disabled={!ready}
+                            onClick={() => send(b.name)}
+                            className="h-9 rounded-lg px-2 text-sm font-semibold text-brand-600 active:bg-stone-100 disabled:opacity-40"
+                          >
+                            Send
+                          </button>
+                        )}
                         <button
                           onClick={() => removeDownload(b.name).then(reload)}
                           className="-mr-2 grid size-9 place-items-center rounded-full text-stone-400 active:bg-stone-100"
@@ -528,6 +532,7 @@ export default function Send({ view = 'send', tab = '', session = null }) {
   const [sending, setSending] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [syncState, setSyncState] = useState(null)
+  const [onReader, setOnReader] = useState(null)
   const input = useRef(null)
   const queueRevision = useRef(0)
   const setPrefs = (p) => {
@@ -587,6 +592,24 @@ export default function Send({ view = 'send', tab = '', session = null }) {
     })
     return () => { live = false }
   }, [device.base, device.state, device.status?.deviceId, prefs.host, prefs.folder, prefs.optimize, prefs.quality, prefs.fixMetadata, prefs.renameFromMetadata, prefs.syncBooks, prefs.syncCrossPaper, session])
+
+  // Waits for the sync above, so the reader is asked by one at a time and its new books count too.
+  const showsBooks = view === 'send' && !['fonts', 'wallpaper', 'plugins'].includes(tab)
+  useEffect(() => {
+    setOnReader(null)
+    if (!isApp || !showsBooks || device.state !== 'ok') return
+    let live = true
+    bookSyncQueue = bookSyncQueue.catch(() => {}).then(async () => {
+      const books = live ? await listDownloads() : []
+      if (!books.length) return
+      const found = await booksOnReader({
+        base: device.base, status: device.status, prefs, books,
+        listFiles: (base, path) => listFiles(base, path, true), destinationName: plannedDownloadName, shouldContinue: () => live,
+      })
+      if (live) setOnReader(found)
+    }).catch(() => {}) // Send stays; the reader refuses a file it already has
+    return () => { live = false }
+  }, [device.base, device.state, device.status?.deviceId, prefs.host, prefs.optimize, prefs.fixMetadata, prefs.renameFromMetadata, prefs.syncBooks, showsBooks])
 
   useEffect(() => {
     if (!isApp) return
@@ -843,7 +866,7 @@ export default function Send({ view = 'send', tab = '', session = null }) {
                     </button>
                   )}
 
-                  <Shelf session={session} prefs={prefs} ready={device.state === 'ok'} />
+                  <Shelf session={session} prefs={prefs} onReader={onReader} ready={device.state === 'ok'} />
                 </div>
               )}
             </div>

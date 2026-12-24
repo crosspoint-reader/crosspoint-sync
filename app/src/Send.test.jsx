@@ -8,7 +8,7 @@ vi.hoisted(() => {
 vi.mock('./api.js', () => ({ isApp: true, api: { crossPaperEpub: vi.fn() } }))
 vi.mock('./tabbar.js', () => ({ useSheet() {}, useNativeBack() {}, useNativeButton() {} }))
 vi.mock('./catalogs.js', () => ({ downloads: vi.fn(async () => []), getDownloadGeneration: vi.fn(() => 0), plannedDownloadName: vi.fn(async name => name), rememberReaderConnection: vi.fn(), removeDownload: vi.fn(), sendBook: vi.fn() }))
-vi.mock('./bookSync.js', () => ({ syncBooks: vi.fn(async () => ({ sent: [], failed: [] })) }))
+vi.mock('./bookSync.js', async (original) => ({ ...await original(), syncBooks: vi.fn(async () => ({ sent: [], failed: [] })) }))
 vi.mock('./device.js', async (original) => ({
   ...await original(),
   connect: vi.fn(), folders: vi.fn(), listFiles: vi.fn(), deleteFiles: vi.fn(), renameFile: vi.fn(), makeFolder: vi.fn(),
@@ -21,7 +21,7 @@ import { connect, folders, listFiles, deleteFiles, renameFile, makeFolder, loadD
 import { syncBooks } from './bookSync.js'
 import { sendEdition } from './CrossPaper.jsx'
 import { api } from './api.js'
-import { rememberReaderConnection, sendBook } from './catalogs.js'
+import { downloads, plannedDownloadName, rememberReaderConnection, sendBook } from './catalogs.js'
 import * as importQueue from './importQueue.js'
 
 beforeEach(() => {
@@ -424,4 +424,30 @@ it('sends today\'s CrossPaper from Reader', async () => {
   render(<Send view="reader" session={{ server: 'https://sync.example', username: 'maya' }} />)
   fireEvent.click(screen.getByRole('button', { name: "Send today's CrossPaper" }))
   await waitFor(() => expect(sendEdition).toHaveBeenCalledWith(expect.objectContaining({ username: 'maya' }), file))
+})
+
+const twoDownloads = () => {
+  loadDevicePrefs.mockReturnValue({ host: 'reader.local', folder: '/', syncBooks: false })
+  downloads.mockResolvedValue([{ name: 'Dubliners.epub', size: 3000 }, { name: 'Emma.epub', size: 4000 }])
+  plannedDownloadName.mockImplementation(async name => name)
+}
+
+it('marks a download that is already on the reader and offers to send only the other', async () => {
+  twoDownloads()
+  listFiles.mockResolvedValue([{ name: 'Dubliners.epub', isDirectory: false, size: 3000 }])
+  render(<Send />)
+  await screen.findByText('On your reader')
+  expect(screen.getAllByRole('button', { name: 'Send' })).toHaveLength(1)
+  expect(screen.getByRole('button', { name: 'Delete Dubliners.epub' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  expect(sendBook).toHaveBeenCalledWith('Emma.epub', expect.any(Object), expect.any(Function))
+})
+
+it('keeps Send for every download when the reader cannot be checked', async () => {
+  twoDownloads()
+  listFiles.mockRejectedValue(new Error('unavailable'))
+  render(<Send />)
+  await waitFor(() => expect(listFiles).toHaveBeenCalled())
+  expect(screen.getAllByRole('button', { name: 'Send' })).toHaveLength(2)
+  expect(screen.queryByText('On your reader')).toBeNull()
 })

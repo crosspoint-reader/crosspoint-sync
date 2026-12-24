@@ -42,22 +42,44 @@ export function forgetSentBookEverywhere(sourceName) {
   } catch { /* storage unavailable */ }
 }
 
-export async function syncBooks({ base, status, prefs, session, now = () => new Date(), listFiles, downloads, sendBook, crossPaperEpub, destinationName = async name => name, downloadGeneration = () => 0, readHistory = () => storedHistory(bookSyncReaderId(prefs, status)), writeHistory = (history) => storeHistory(bookSyncReaderId(prefs, status), history), onProgress = () => {}, shouldContinue = () => true }) {
-  if (!prefs.syncBooks) return { sent: [], failed: [], crossPaperSatisfied: null }
-
-  // Finish the whole scan before sending: a failed directory listing must not
-  // make a book already on the reader look missing.
-  const present = new Map()
+// Every file on the SD card, in all folders but the reader's own.
+async function filesOnReader(base, listFiles, shouldContinue) {
+  const found = []
   const visit = async (path) => {
     if (!shouldContinue()) return
     for (const file of await listFiles(base, path)) {
       if (!shouldContinue()) return
       if (file.isDirectory) {
         if (file.name !== '.crosspoint') await visit(path === '/' ? `/${file.name}` : `${path}/${file.name}`)
-      } else present.set(readerName(file.name), file.name.normalize('NFC'))
+      } else found.push(file)
     }
   }
   await visit('/')
+  return found
+}
+
+// The names of the downloads that are already on the reader, however they got there.
+export async function booksOnReader({ base, status, prefs, books, listFiles, destinationName, shouldContinue = () => true, readHistory = () => storedHistory(bookSyncReaderId(prefs, status)) }) {
+  const files = await filesOnReader(base, listFiles, shouldContinue)
+  const names = new Set(files.map(file => readerName(file.name)))
+  // Another app may have named the file differently: an EPUB of the same size is taken for the same book.
+  const sizes = new Set(files.filter(file => /\.epub$/i.test(file.name)).map(file => file.size))
+  const history = readHistory()
+  const found = new Set()
+  for (const { name, size } of books) {
+    if (!/\.(epub|md|txt)$/i.test(name)) continue
+    const known = [name, history[`manual:${name}`]?.name, history[name]?.name, await destinationName(name, prefs).catch(() => null)]
+    if (known.some(n => n && names.has(readerName(n))) || (/\.epub$/i.test(name) && size > 0 && sizes.has(size))) found.add(name)
+  }
+  return found
+}
+
+export async function syncBooks({ base, status, prefs, session, now = () => new Date(), listFiles, downloads, sendBook, crossPaperEpub, destinationName = async name => name, downloadGeneration = () => 0, readHistory = () => storedHistory(bookSyncReaderId(prefs, status)), writeHistory = (history) => storeHistory(bookSyncReaderId(prefs, status), history), onProgress = () => {}, shouldContinue = () => true }) {
+  if (!prefs.syncBooks) return { sent: [], failed: [], crossPaperSatisfied: null }
+
+  // Finish the whole scan before sending: a failed directory listing must not
+  // make a book already on the reader look missing.
+  const present = new Map((await filesOnReader(base, listFiles, shouldContinue)).map(file => [readerName(file.name), file.name.normalize('NFC')]))
 
   const sent = []
   const failed = []
