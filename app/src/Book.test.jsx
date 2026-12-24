@@ -244,6 +244,18 @@ it('reports a Readwise failure while syncing the other service', async () => {
   delete loads['matches book']
 })
 
+it('shows a shared Readwise failure once and still reloads the matches', async () => {
+  loads['matches book'] = [{ ...readerMatch, matched: false, source: 'none' }, { ...booksMatch, matched: false, source: 'none' }]
+  const reload = loadActions.reloads['matches book'] = vi.fn()
+  api.syncBook.mockRejectedValue(new Error('Readwise did not answer'))
+  render(<Book session={{}} book={book} books={[book]} onChange={vi.fn()} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Sync now' }))
+  expect((await screen.findByRole('alert')).textContent).toBe('Readwise did not answer')
+  expect(reload).toHaveBeenCalledOnce()
+  delete loadActions.reloads['matches book']
+  delete loads['matches book']
+})
+
 it('sets, clears and rolls back the user rating', async () => {
   const onChange = vi.fn()
   render(<Book session={{}} book={{ ...book, status: 'finished', user_rating: 3.5 }} books={[book]} onChange={onChange} />)

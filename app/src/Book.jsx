@@ -1202,15 +1202,18 @@ function Services({ session, book, onSync }) {
         results.push(m.id === 'readwise' ? `${readwiseName(target)}: ${text}` : text)
       } catch (err) {
         const text = err.message || 'Couldn’t sync this book. Try again.'
-        errors.push(m.id === 'readwise' ? `${readwiseName(target)}: ${text}` : text)
+        errors.push({ target, text })
       }
     }
     if (results.length) {
       setSyncResult({ id: m.id, text: results.join(' ') })
-      if (m.id === 'readwise') reload()
       onSync()
     }
-    if (errors.length) setSyncError({ id: m.id, text: errors.join(' ') })
+    if (m.id === 'readwise') reload() // the server keeps a new match even when the sync after it failed
+    if (errors.length) {
+      const same = errors.length > 1 && errors.every((e) => e.text === errors[0].text)
+      setSyncError({ id: m.id, text: same ? errors[0].text : errors.map((e) => m.id === 'readwise' ? `${readwiseName(e.target)}: ${e.text}` : e.text).join(' ') })
+    }
     setSyncing(false)
   }
   function syncButton(m, targets, description) {
