@@ -200,7 +200,7 @@ export function ActionSheet({ title, children, rows, onRow, onField, actionLabel
   const [error, setError] = useState(null)
   const pending = useRef(false)
   const valid = (!inputLabel || !!value.trim()) && isValid(value.trim())
-  const close = () => { if (!pending.current) onClose() }
+  const close = () => { if (pending.current) return false; onClose() }
 
   async function confirm() {
     if (pending.current || !valid) return

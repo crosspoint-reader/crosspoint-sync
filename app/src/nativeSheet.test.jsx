@@ -87,6 +87,34 @@ it('does not reopen a closed sheet for an update that was still waiting', async 
   expect(sheets().map((s) => s.title)).not.toContain('Three')
 })
 
+it('does not open a sheet that went away while the font loaded', async () => {
+  vi.resetModules() // the font goes along with the first sheet only
+  const fresh = await import('./nativeSheet.js')
+  const loads = []
+  vi.stubGlobal('fetch', vi.fn(() => new Promise((resolve) => { loads.push(() => resolve({ blob: async () => new Blob(['f']) })) })))
+  const { unmount } = renderHook(() => fresh.useNativeSheet('font', { rows: [] }))
+  await waitFor(() => expect(loads).toHaveLength(2))
+  unmount()
+  loads.forEach((load) => load())
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  expect(sheets()).toEqual([])
+  vi.unstubAllGlobals()
+})
+
+it('opens an ActionSheet again when it was closed while its action ran and failed', async () => {
+  let fail
+  const onClose = vi.fn()
+  render(<ActionSheet title="Import" actionLabel="Import" pendingLabel="Importing…" onConfirm={() => new Promise((_, reject) => { fail = reject })} onClose={onClose}>Text</ActionSheet>)
+  await waitFor(() => expect(sheet()).toBeTruthy())
+  fire('onSubmit', 'submit')
+  fire('onDismiss')
+  await act(async () => fail(new Error('No connection')))
+  await waitFor(() => expect(row('error')?.label).toBe('No connection'))
+  expect(onClose).not.toHaveBeenCalled()
+  fire('onDismiss')
+  expect(onClose).toHaveBeenCalledOnce()
+})
+
 it('stays web without native chrome', () => {
   setNative(false)
   const { result } = renderHook(() => useNativeSheet('c', { rows: [] }))

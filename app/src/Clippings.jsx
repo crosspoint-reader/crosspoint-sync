@@ -298,7 +298,7 @@ function RecreateClippingsPost({ session, post, onClose, onDone }) {
     { id: 'original', label: 'Previous blog', detail: original, on: target === 'original', disabled: busy },
     currentBlog?.uid !== post.destination && { id: 'current', label: 'Current clippings blog', detail: currentName, on: target === 'current', disabled: busy || !currentBlog },
     same && { id: 'same', kind: 'text', label: same },
-    error && { id: 'failed', kind: 'text', label: 'Could not load the current clippings blog.' },
+    error && { id: 'failed', kind: 'text', label: 'Could not load the current clippings blog.', destructive: true },
     error && { id: 'retry', label: 'Retry', button: true },
   ].filter(Boolean)
   return (

@@ -368,6 +368,18 @@ it('chooses the blog for a recreated post in the native sheet', async () => {
     await waitFor(() => expect(api.recreateMicroblogPost).toHaveBeenCalledWith(session, 'book', 'current'))
   } finally { setNative(false) }
 })
+it('marks a blog that could not load as an error in the native sheet', async () => {
+  setNative(true)
+  invoke.mockResolvedValue()
+  try {
+    api.microblogClippingPosts.mockResolvedValue({ items: [deletedPost] })
+    api.microblogDestinations.mockRejectedValue(new Error('Offline'))
+    render(<Clippings session={session} books={books} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Recreate clippings post' }))
+    await waitFor(() => expect(row('failed')).toMatchObject({ destructive: true }))
+    expect(row('retry')).toBeTruthy()
+  } finally { setNative(false) }
+})
 it('keeps the previous blog usable when the current clippings blog is unavailable', async () => {
   api.microblogClippingPosts.mockResolvedValue({ items: [deletedPost] })
   api.microblogDestinations.mockResolvedValue({ items: [], selected: 'https://unavailable.micro.blog/' })

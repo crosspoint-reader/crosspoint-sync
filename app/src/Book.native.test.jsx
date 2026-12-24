@@ -110,6 +110,11 @@ it('finds a book to merge and asks before merging it', async () => {
   await waitFor(() => expect(row('book:b2').badge).toBe('Likely duplicate'))
   fire('onField', 'query', 'circ')
   await waitFor(() => expect(row('book:b2')).toBeUndefined())
+  fire('onRow', 'book:b2') // tapped just before the search hid it
+  await waitFor(() => expect(sheet().title).toBe('Merge with "Middlemarch"?'))
+  fire('onRow', 'cancel')
+  await waitFor(() => expect(sheet().title).toBe('Merge duplicate books'))
+  fire('onRow', 'book:gone')
   fire('onField', 'stats', 'false')
   fire('onRow', 'book:b3')
   await waitFor(() => expect(sheet().title).toBe('Merge with "Circe"?'))

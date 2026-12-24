@@ -655,7 +655,11 @@ function MergePicker({ session, book, books, onDone, onClose }) {
     ].filter(Boolean),
   }, {
     onField: (id, v) => (id === 'stats' ? setStats(v === 'true') : setQuery(v)),
-    onRow: (id) => setSelected({ book: shown.find((b) => `book:${b.document}` === id), stats }),
+    // From all books: a tap can arrive after a search has hidden its row.
+    onRow: (id) => {
+      const copy = others.find((b) => `book:${b.document}` === id)
+      if (copy) setSelected({ book: copy, stats })
+    },
     onDismiss: onClose,
   })
   if (selected) {

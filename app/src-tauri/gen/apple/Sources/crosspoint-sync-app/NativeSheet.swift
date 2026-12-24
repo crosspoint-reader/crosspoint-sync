@@ -751,7 +751,8 @@ private struct LiveRow: View {
   private var stepper: some View {
     let low = row.min ?? 0, high = row.max ?? 100, step = row.step ?? 1, now = Double(value) ?? low
     let less = row.options?.first, more = row.options?.last
-    let number = { (n: Double) in n.formatted(.number.grouping(.never)) }
+    // Read back by the page, so never in the region's own digits or decimal comma.
+    let number = { (n: Double) in String(format: "%g", n) }
     let side = { (option: Row.Option?, name: String, size: CGFloat, next: Double, on: Bool) in
       Button { value = number(min(high, max(low, next))) } label: {
         if let symbol = option?.sfSymbol {

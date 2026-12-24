@@ -16,7 +16,8 @@ window.addEventListener('crosspoint-sheet', ({ detail: { id, on, row, value } })
   if (!entry || entry.gone) return
   if (on === 'onDismiss') entry.gone = true
   // At once, so a Save right after the last letter sees that letter.
-  flushSync(() => entry.handlers.current[on]?.(row, value))
+  // A handler that answers false still needs its sheet: the next change opens it again.
+  flushSync(() => { if (entry.handlers.current[on]?.(row, value) === false) entry.gone = false })
 })
 
 // The web sheet's look, read from the design tokens when presented, so both follow index.css.
@@ -49,9 +50,10 @@ export const blobUrl = (blob) => new Promise((resolve, reject) => {
 
 // The app's text font goes along with the first sheet; NativeSheet.swift keeps it.
 let fontsSent = false
-async function present(sheet) {
+async function present(sheet, wanted) {
   const fonts = fontsSent ? undefined
     : await Promise.all([inter, interExt].map(async (url) => blobUrl(await (await fetch(url)).blob()))).catch(() => undefined)
+  if (!wanted()) return
   await invoke('present_sheet', { sheet: JSON.stringify({ look: look(), fonts, ...sheet }) })
   fontsSent ||= !!fonts
 }
@@ -86,7 +88,8 @@ export function useNativeSheet(id, sheet, handlers = {}) {
     if (!show) return
     const entry = open.get(id)
     // Checked when its turn comes: the user may have closed the sheet meanwhile.
-    const update = () => inOrder(() => open.get(id) === entry && !entry.gone && present({ id, ...JSON.parse(key) }))
+    const wanted = () => open.get(id) === entry && !entry.gone
+    const update = () => inOrder(() => wanted() && present({ id, ...JSON.parse(key) }, wanted))
     update()
     // An open sheet follows a switch between light and dark.
     const theme = new MutationObserver(update)

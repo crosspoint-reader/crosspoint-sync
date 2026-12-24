@@ -8,7 +8,8 @@ import { spine } from './read.js'
 const action = 'min-h-11 text-sm font-semibold text-brand-700 disabled:opacity-50'
 const field = 'h-11 min-w-0 flex-1 rounded-xl bg-surface px-3 text-base ring-1 ring-stone-950/10'
 
-const percentOk = text => text.trim() !== '' && +text >= 0 && +text <= 100
+const number = text => +text.replace(',', '.') // a native keyboard types the region's decimal comma
+const percentOk = text => text.trim() !== '' && number(text) >= 0 && number(text) <= 100
 const markLabel = item => item.name || item.summary || 'Bookmark'
 const percentLabel = item => Math.round(item.percentage * 100) + '%'
 const nameFits = name => new TextEncoder().encode(name).length <= 128
@@ -57,7 +58,7 @@ export default function Panels({ panel, close, book, entry: current, links, go, 
   // Native only: a link's preview { link, text }, or a bookmark { mark, name } with rename and remove.
   const [page, setPage] = useState(null)
   const goPercent = text => {
-    const percentage = +text / 100
+    const percentage = number(text) / 100
     go({ index: spine({ percentage }, book.ends), position: { percentage } })
   }
   const mark = page?.mark && bookmarks.find(b => b.id === page.mark.id)

@@ -119,7 +119,7 @@ export default function ShareSheet({ heading, meta, render, renderKey, onClose, 
   const inNative = useNativeSheet(useId(), { title: heading, rows: [
     ...(controls?.rows ?? []),
     clipping && { id: 'format', kind: 'segmented', label: '', value: format, disabled: busy, options: ['Image', 'Text'].map((value) => ({ value, label: value })) },
-    textMode ? { id: 'markdown', kind: 'textarea', label: '', value: markdown, disabled: true }
+    textMode ? { id: 'markdown', kind: 'textarea', label: 'Markdown preview', placeholder: 'Markdown preview', value: markdown, disabled: true }
       : { id: 'card', kind: 'image', label: 'Share card preview', ...(card?.data && { image: card.data }), disabled: imageError },
     clipping && meta.note && { id: 'note', kind: 'toggle', label: 'Include note', on: includeNote, ...(!textMode && { detail: 'Long notes may be shortened on the image.' }) },
     native && { id: 'share', kind: 'submit', label: shareLabel, sfSymbol: 'square.and.arrow.up', disabled: busy },

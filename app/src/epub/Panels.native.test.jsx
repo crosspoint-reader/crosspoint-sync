@@ -54,6 +54,9 @@ it('jumps to a chapter or a percentage, and starts each bookmark with its own na
   fire('onField', 'percent', '75')
   fire('onRow', 'percent')
   expect(props.go).toHaveBeenLastCalledWith({ index: 1, position: { percentage: 0.75 } })
+  fire('onField', 'percent', '75,5')
+  fire('onRow', 'percent')
+  expect(props.go).toHaveBeenLastCalledWith({ index: 1, position: { percentage: 0.755 } })
   view.unmount()
 
   render(<Panels {...props} panel="Bookmarks" prefs={preferences()} bookmarks={[{ id: 'a', name: 'Storm' }, { id: 'b', name: 'Lamp' }]} />)

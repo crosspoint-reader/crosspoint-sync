@@ -24,3 +24,8 @@ it('takes a rating back when saving it fails, and says so in the sheet', async (
   await waitFor(() => expect(row('error').label).toBe("Couldn't save your rating: Server down"))
   expect(row('rating').value).toBe('2')
 })
+
+it('says the exact rating of an imported half star', async () => {
+  render(<NativeRatingSheet session={{ token: 't' }} book={{ document: 'c', user_rating: 3.5 }} title="Circe" onChange={vi.fn()} onClose={vi.fn()} />)
+  await waitFor(() => expect(row('rating')).toMatchObject({ value: '3', detail: expect.stringMatching(/^3\.5 of 5 · /) }))
+})

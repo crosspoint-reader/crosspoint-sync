@@ -38,6 +38,7 @@ it('shares a clipping from the native sheet, as an image or as text', async () =
   fire('onField', 'format', 'Text')
   fire('onField', 'note', 'true')
   await waitFor(() => expect(row('markdown')?.value).toBe('> A line\n\nMy note\n\n— The Book'))
+  expect(row('markdown').label).toBe('Markdown preview')
   fire('onRow', 'copy-markdown')
   await waitFor(() => expect(row('status').label).toBe('Markdown copied to the clipboard.'))
   expect(writeText).toHaveBeenCalledWith('> A line\n\nMy note\n\n— The Book')

@@ -186,11 +186,11 @@ function MiniStars({ value }) {
 
 // The native rating row sends 1–5, or 0 when the current star is tapped again.
 export function NativeRatingSheet({ session, book, title, onChange, onClose }) {
-  const { whole, error, rate } = useRating(session, book, onChange)
+  const { value, whole, error, rate } = useRating(session, book, onChange)
   useNativeSheet(useId(), {
     title,
     rows: [
-      { id: 'rating', kind: 'rating', label: 'How was it?', value: String(whole ?? 0), detail: whole ? RATING_WORDS[whole - 1] : 'Tap to rate' },
+      { id: 'rating', kind: 'rating', label: 'How was it?', value: String(whole ?? 0), detail: whole ? `${value === whole ? '' : `${value} of 5 · `}${RATING_WORDS[whole - 1]}` : 'Tap to rate' },
       error && { id: 'error', kind: 'text', label: `Couldn't save your rating: ${error}`, destructive: true },
     ].filter(Boolean),
   }, {
