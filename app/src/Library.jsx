@@ -133,8 +133,8 @@ function ReadingCarousel({ session, books, findEpub, onRead }) {
     </button>
   )
   return (
-    <div className={`carousel -mx-4 grid grid-cols-1 md:-mx-8 lg:-mx-12 ${canRead ? '-mb-3 grid-rows-[calc(var(--cover)*1.5+2.25rem)_auto_3rem]' : 'grid-rows-[calc(var(--cover)*1.5+2.25rem)_auto]'}`}>
-      <ul ref={list} onScroll={place} onKeyDown={onKeyDown} onFocus={() => setInside(true)} onBlur={(e) => setInside(e.currentTarget.contains(e.relatedTarget))} className="isolate col-start-1 row-span-full row-start-1 flex snap-x snap-mandatory overflow-x-auto pt-4 [scrollbar-width:none] before:w-[calc(50%-var(--step)/2)] before:shrink-0 after:w-[calc(50%-var(--step)/2)] after:shrink-0">
+    <div className={`carousel -mx-4 grid grid-cols-1 md:-mx-8 lg:-mx-12 ${canRead ? '-mb-3 grid-rows-[calc(var(--cover)*1.5+2.75rem)_auto_3rem]' : 'grid-rows-[calc(var(--cover)*1.5+2.75rem)_auto]'}`}>
+      <ul ref={list} onScroll={place} onKeyDown={onKeyDown} onFocus={() => setInside(true)} onBlur={(e) => setInside(e.currentTarget.contains(e.relatedTarget))} className="isolate col-start-1 row-span-full row-start-1 flex snap-x snap-mandatory overflow-x-auto pt-6 [scrollbar-width:none] before:w-[calc(50%-var(--step)/2)] before:shrink-0 after:w-[calc(50%-var(--step)/2)] after:shrink-0">
         {order.map((b, i) => (
           <li key={b.document} className="carousel-item relative w-(--step) shrink-0 snap-center">
             {/* Tab enters the list at the middle cover, then goes through the others. */}
