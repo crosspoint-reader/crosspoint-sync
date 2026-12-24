@@ -490,12 +490,17 @@ export function serverCandidates(input) {
   return /^https?:\/\//i.test(s) ? [s] : [`https://${s}`, `http://${s}`]
 }
 
+async function readHealth(base) {
+  const res = await http(`${base}/healthz`, { cache: 'no-store', signal: AbortSignal.timeout(6000) })
+  if (!res.ok) throw new Error(`Server error ${res.status}`)
+  return res.json()
+}
+
 // First candidate that answers /healthz like a crosspoint-sync server (the app needs /api/v1, so stock kosync servers are out).
 async function resolveServer(input) {
   for (const base of serverCandidates(input)) {
     try {
-      const res = await http(`${base}/healthz`, { signal: AbortSignal.timeout(6000) })
-      if (res.ok && (await res.json()).status === 'ok') return base
+      if ((await readHealth(base)).status === 'ok') return base
     } catch {
       // unreachable over this scheme; try the next
     }
@@ -675,6 +680,7 @@ export const readerKey = (s, doc) => s
   : `crosspoint-guest-reader:${doc}`
 
 export const api = {
+  health: readHealth,
   readerChanges: (s, kind, doc, cursor) => call(s, `/api/v1/${kind}/${doc}?cursor=${cursor}&limit=50&format=reader`, { signal: AbortSignal.timeout(15000) }, false),
   saveReaderItems: (s, kind, doc, items) => call(s, `/api/v1/${kind}/${doc}`, { method: 'PUT', body: JSON.stringify({ items }), signal: AbortSignal.timeout(15000) }),
   saveReadingTime: (s, device_id, items) => call(s, '/api/v1/stats/sessions', { method: 'PUT', body: JSON.stringify({ device_id, items }), signal: AbortSignal.timeout(15000) }),

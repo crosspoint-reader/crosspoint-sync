@@ -8,14 +8,16 @@ vi.mock('./api.js', () => ({
   showUntitled: vi.fn(() => false),
   setShowUntitled: vi.fn(),
   cached: { readingGoals: () => null },
-  api: { review: vi.fn(), setOpds: vi.fn(), opdsSources: vi.fn(), addOpdsSource: vi.fn(), removeOpdsSource: vi.fn(), candidates: vi.fn(), searchConnector: vi.fn(), exportAccount: vi.fn(), importAccount: vi.fn(), oauthBegin: vi.fn(), oauthComplete: vi.fn(), connectors: vi.fn(), linkConnector: vi.fn(), setClientId: vi.fn(), removeClientId: vi.fn(), syncConnector: vi.fn(), unlinkConnector: vi.fn(), clearData: vi.fn(), deleteAccount: vi.fn(), autoPause: vi.fn(), setAutoPause: vi.fn(), crossPaperCounts: vi.fn(), setCrossPaperCounts: vi.fn(async () => ({ include_finished: true })), profile: vi.fn(), setProfile: vi.fn(), setDisplayName: vi.fn(), recoveryToken: vi.fn(() => Promise.resolve({ token: null })), newRecoveryToken: vi.fn(), changePassword: vi.fn() },
+  api: { health: vi.fn(() => Promise.resolve(null)), review: vi.fn(), setOpds: vi.fn(), opdsSources: vi.fn(), addOpdsSource: vi.fn(), removeOpdsSource: vi.fn(), candidates: vi.fn(), searchConnector: vi.fn(), exportAccount: vi.fn(), importAccount: vi.fn(), oauthBegin: vi.fn(), oauthComplete: vi.fn(), connectors: vi.fn(), linkConnector: vi.fn(), setClientId: vi.fn(), removeClientId: vi.fn(), syncConnector: vi.fn(), unlinkConnector: vi.fn(), clearData: vi.fn(), deleteAccount: vi.fn(), autoPause: vi.fn(), setAutoPause: vi.fn(), crossPaperCounts: vi.fn(), setCrossPaperCounts: vi.fn(async () => ({ include_finished: true })), profile: vi.fn(), setProfile: vi.fn(), setDisplayName: vi.fn(), recoveryToken: vi.fn(() => Promise.resolve({ token: null })), newRecoveryToken: vi.fn(), changePassword: vi.fn() },
 }))
 vi.mock('./shareCard.js', async (actual) => ({ ...(await actual()), saveFile: vi.fn() }))
+vi.mock('@tauri-apps/api/app', () => ({ getVersion: vi.fn() }))
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }))
 let deliver = null
 vi.mock('@tauri-apps/plugin-deep-link', () => ({ onOpenUrl: vi.fn(async (fn) => { deliver = fn; return () => (deliver = null) }) }))
 
 const { api, setShowUntitled } = await import('./api.js')
+const { getVersion } = await import('@tauri-apps/api/app')
 const { openUrl } = await import('@tauri-apps/plugin-opener')
 const { default: Settings, LinkForm, AccountTransfer, Matches, Picker } = await import('./Settings.jsx')
 vi.mock('./tabbar.js', async (orig) => ({ ...(await orig()), useNativeBack: vi.fn() }))
@@ -598,5 +600,55 @@ describe('Readwise', () => {
     render(<Settings page="services" session={user} theme={['system', vi.fn()]} onSession={vi.fn()} onLogout={vi.fn()} />)
     await screen.findByText('Readwise Reader')
     expect(screen.queryByRole('switch', { name: 'Readwise Reader' })).toBeNull()
+  })
+})
+
+describe('About versions', () => {
+  const user = { ...session, username: 'reader' }
+
+  it('shows the server version on the web without reading the native app version', async () => {
+    api.health.mockResolvedValueOnce({ status: 'ok', version: '0.5.1' })
+    render(<Settings session={user} theme={['system', vi.fn()]} onSession={vi.fn()} onLogout={vi.fn()} />)
+    await screen.findByRole('heading', { name: 'About' })
+    expect(screen.getByText('Server')).toBeTruthy()
+    expect(screen.getByText('0.5.1')).toBeTruthy()
+    expect(screen.queryByText('App')).toBeNull()
+    expect(getVersion).not.toHaveBeenCalled()
+  })
+
+  it('shows both app and server versions in the native app', async () => {
+    env.isApp = true
+    getVersion.mockResolvedValueOnce('0.1.4')
+    api.health.mockResolvedValueOnce({ status: 'ok', version: '0.5.1' })
+    render(<Settings session={user} theme={['system', vi.fn()]} onSession={vi.fn()} onLogout={vi.fn()} />)
+    await screen.findByText('0.1.4')
+    expect(screen.getByText('App')).toBeTruthy()
+    expect(screen.getByText('Server')).toBeTruthy()
+    expect(screen.getByText('0.5.1')).toBeTruthy()
+  })
+
+  it('shows only the app version for a guest in the native app', async () => {
+    env.isApp = true
+    getVersion.mockResolvedValueOnce('0.1.4')
+    render(<Settings session={null} theme={['system', vi.fn()]} onSignIn={vi.fn()} />)
+    await screen.findByText('0.1.4')
+    expect(screen.getByText('App')).toBeTruthy()
+    expect(screen.queryByText('Server')).toBeNull()
+    expect(api.health).not.toHaveBeenCalled()
+  })
+
+  it('hides About for a guest on the web and when the server check fails', async () => {
+    const { unmount } = render(<Settings session={null} theme={['system', vi.fn()]} onSignIn={vi.fn()} />)
+    expect(screen.queryByRole('heading', { name: 'About' })).toBeNull()
+    expect(api.health).not.toHaveBeenCalled()
+    expect(getVersion).not.toHaveBeenCalled()
+    unmount()
+
+    let rejectHealth
+    api.health.mockReturnValueOnce(new Promise((_resolve, reject) => { rejectHealth = reject }))
+    render(<Settings session={user} theme={['system', vi.fn()]} onSession={vi.fn()} onLogout={vi.fn()} />)
+    await waitFor(() => expect(api.health).toHaveBeenCalledWith(user.server))
+    await act(async () => { rejectHealth(new Error('offline')) })
+    expect(screen.queryByRole('heading', { name: 'About' })).toBeNull()
   })
 })

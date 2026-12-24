@@ -198,6 +198,13 @@ describe('prefixed server URLs', () => {
       `https://sync.test/reading${progress}&include_history=1`,
     ])
   })
+  it('reads the server version under the prefix and rejects an error response', async () => {
+    fetchMock.mockResolvedValueOnce(response({ status: 'ok', version: '0.5.1' }))
+    expect((await api.health('https://sync.test/reading')).version).toBe('0.5.1')
+    expect(fetchMock.mock.calls[0][0]).toBe('https://sync.test/reading/healthz')
+    fetchMock.mockResolvedValueOnce(response({}, 503))
+    await expect(api.health('https://sync.test/reading')).rejects.toThrow('503')
+  })
 });
 
 it('rejects a failed activity refresh while retaining its saved copy for display', async () => {
