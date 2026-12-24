@@ -1569,29 +1569,49 @@ export function Matches({ session, id }) {
   )
 }
 
-export function Picker({ session, id, name, book, onDone }) {
-  const [reading] = useLoad(() => api.candidates(session, id).catch(() => []), [session, id], `candidates ${id}`)
+// Finds and saves a book's match on a service. Without an id it waits: the native sheet picks the service first.
+export function useMatchPicker({ session, id, name, book, onDone }) {
+  const [reading] = useLoad(() => (id ? api.candidates(session, id).catch(() => []) : Promise.resolve([])), [session, id], `candidates ${id}`)
   const [q, setQ] = useState(book.title ?? '')
   const [searchError, setSearchError] = useState(null)
   const [results, setResults] = useState(null)
   const [busy, setBusy] = useState(false)
-  async function search(text) {
-    if (!text.trim()) return
-    setResults(null)
+  const [failed, setFailed] = useState(null)
+  const [service, setService] = useState(id)
+  if (service !== id) { // Nothing of the last service may stay, not even for a moment.
+    setService(id)
+    setQ(book.title ?? '')
     setSearchError(null)
+    setResults(null)
+    setBusy(false)
+    setFailed(null)
+  }
+  const latest = useRef(0)
+  const saves = useRef(0)
+  async function search(text) {
+    const run = ++latest.current
+    setSearchError(null)
+    if (!text.trim()) return setResults([])
+    setResults(null)
     try {
-      setResults(await api.searchConnector(session, id, text.trim()))
+      const found = await api.searchConnector(session, id, text.trim())
+      if (run === latest.current) setResults(found)
     } catch (error) {
+      if (run !== latest.current) return
       setSearchError(error.message)
       setResults([])
     }
   }
   useEffect(() => {
+    if (!id) return
     if (book.title) search(book.title)
     else setResults([])
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+    return () => { latest.current++; saves.current++ }
+  }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
   async function choose(pick) {
+    const run = ++saves.current
     setBusy(true)
+    setFailed(null)
     try {
       await api.setMatch(session, id, book.document, pick)
       notify({
@@ -1604,9 +1624,16 @@ export function Picker({ session, id, name, book, onDone }) {
         title: "Couldn't save the match",
         detail: e.message,
       })
+      if (run !== saves.current) return // another service is open by now
+      setFailed(e.message)
       setBusy(false)
     }
   }
+  return { reading, q, setQ, search, searchError, results, busy, failed, choose }
+}
+
+export function Picker({ session, id, name, book, onDone }) {
+  const { reading, q, setQ, search, searchError, results, busy, choose } = useMatchPicker({ session, id, name, book, onDone })
   const rows = (list) =>
     list.map((c) => (
       <button

@@ -143,7 +143,7 @@ it('syncs just this book, disables repeat clicks and refreshes its details', asy
   expect(api.syncBook).toHaveBeenCalledWith({}, 'bookorbit', 'book')
   finish({ queued: 1 })
   await waitFor(() => expect(onChange).toHaveBeenCalledOnce())
-  expect(screen.getByRole('status').textContent).toContain('Outgoing updates queued')
+  expect(screen.getByRole('status').textContent).toBe('Updated. Sending your changes.')
   delete loads['matches book']
 })
 
@@ -168,11 +168,10 @@ it('groups Readwise and syncs Reader before Books with one button', async () => 
   const onChange = vi.fn()
   render(<Book session={{}} book={book} books={[book]} onChange={onChange} />)
   expect(screen.getByText('Readwise')).toBeTruthy()
-  expect(screen.getByText('Reader: Matched by you')).toBeTruthy()
-  expect(screen.getByText('Books: Matched')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'Matches' }))
-  expect(screen.getByRole('button', { name: 'Change Readwise Reader' })).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'Change Readwise Books' })).toBeTruthy()
+  expect(screen.getByText('Matched')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Readwise match' }))
+  expect(screen.getByRole('button', { name: 'Readwise Reader match' }).textContent).toContain('Matched by you')
+  expect(screen.getByRole('button', { name: 'Readwise Books match' })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Sync now' }))
   await waitFor(() => expect(onChange).toHaveBeenCalledOnce())
   expect(api.syncBook.mock.calls).toEqual([[{}, 'readwise-reader', 'book'], [{}, 'readwise-books', 'book']])
@@ -184,7 +183,7 @@ it('tries automatic Readwise matching and still syncs Books if Reader has no cop
   api.syncBook.mockResolvedValueOnce({ matched: false, queued: 0 }).mockResolvedValueOnce({ matched: false, queued: 1 })
   render(<Book session={{}} book={book} books={[book]} onChange={vi.fn()} />)
   fireEvent.click(screen.getByRole('button', { name: 'Sync now' }))
-  expect((await screen.findByRole('status')).textContent).toContain('Reader: No match found. Books: Reading sessions queued for matching.')
+  expect((await screen.findByRole('status')).textContent).toBe('Sending your changes. No Reader match found.')
   expect(api.syncBook).toHaveBeenCalledTimes(2)
   delete loads['matches book']
 })
@@ -194,7 +193,7 @@ it('reports queued clippings for an unmatched Reader book', async () => {
   api.syncBook.mockResolvedValue({ matched: false, queued: 1 })
   render(<Book session={{}} book={book} books={[book]} onChange={vi.fn()} />)
   fireEvent.click(screen.getByRole('button', { name: 'Sync now' }))
-  expect((await screen.findByRole('status')).textContent).toBe('Reader: Clippings queued. No match found.')
+  expect((await screen.findByRole('status')).textContent).toBe('Sending your changes. No Reader match found.')
   delete loads['matches book']
 })
 
@@ -214,11 +213,12 @@ it('lets the user correct just the Books match when Reader is already matched', 
   api.searchConnector.mockResolvedValue([pick])
   api.setMatch.mockResolvedValue({})
   render(<Book session={{}} book={book} books={[book]} onChange={vi.fn()} />)
-  fireEvent.click(screen.getByRole('button', { name: 'Matches' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Match Readwise Books' }))
+  expect(screen.getByText('Books not matched')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Readwise match' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Readwise Books match' }))
   fireEvent.click(await screen.findByRole('button', { name: /George Eliot/ }))
   await waitFor(() => expect(api.setMatch).toHaveBeenCalledWith({}, 'readwise-books', 'book', pick))
-  expect(screen.getByText('Reader: Matched by you')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Readwise Reader match' }).textContent).toContain('Matched by you')
   delete loads['matches book']
 })
 
@@ -239,7 +239,7 @@ it('reports a Readwise failure while syncing the other service', async () => {
   render(<Book session={{}} book={book} books={[book]} onChange={vi.fn()} />)
   fireEvent.click(screen.getByRole('button', { name: 'Sync now' }))
   expect((await screen.findByRole('alert')).textContent).toBe('Reader: Unavailable')
-  expect(screen.getByRole('status').textContent).toBe('Books: Outgoing updates queued.')
+  expect(screen.getByRole('status').textContent).toBe('Sending your changes.')
   expect(screen.getByRole('button', { name: 'Sync now' }).disabled).toBe(false)
   delete loads['matches book']
 })
@@ -383,9 +383,9 @@ it('offers hidden untitled syncs as merge candidates with device, progress and l
 })
 
 it.each([
-  ['kindle', 'Kindle', true, false, 'Updated from Kindle.'],
-  ['hardcover', 'Hardcover', false, true, 'Outgoing updates queued.'],
-  ['kosync', 'KOSync', false, true, 'Outgoing updates queued.'],
+  ['kindle', 'Kindle', true, false, 'Updated.'],
+  ['hardcover', 'Hardcover', false, true, 'Sending your changes.'],
+  ['kosync', 'KOSync', false, true, 'Sending your changes.'],
 ])('syncs %s with direction-specific feedback', async (id, name, read, write, message) => {
   loads['matches book'] = [{ id, name, matched: true, match_by: id === 'kosync' ? 'document' : 'metadata',
     sync: { read, write, enabled: true } }]
@@ -394,7 +394,7 @@ it.each([
   fireEvent.click(screen.getByRole('button', { name: 'Sync now' }))
   expect((await screen.findByRole('status')).textContent).toBe(message)
   expect(api.syncBook).toHaveBeenCalledWith({}, id, 'book')
-  if (id === 'kosync') expect(screen.queryByRole('button', { name: 'Change' })).toBeNull()
+  expect(!!screen.queryByRole('button', { name: `${name} match` })).toBe(id !== 'kosync')
   delete loads['matches book']
 })
 
