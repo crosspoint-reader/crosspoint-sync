@@ -59,16 +59,43 @@ it('bolds the start of each word and leaves the text as it was', async () => {
   expect((await open(passage, true)).view.textContent).toBe(plain)
 })
 
-it('leaves bold text, joined scripts and the word under a drop cap in one piece', () => {
+// Bolds the word starts of plain HTML, without a book around it.
+function boldHtml(html) {
   const view = document.createElement('article')
-  // read.js gives a paragraph with a publisher's ::first-letter an epub- class.
-  view.innerHTML = '<p style="font-weight:700">Heading</p><p>مرحبا हिन्दी 漢字</p><p class="epub-1">“Where <i>is</i> she?”</p><p style="font-weight:300">light</p>'
+  view.innerHTML = html
   document.body.append(view)
   const text = document.createTreeWalker(view, NodeFilter.SHOW_TEXT), entries = []
   while (text.nextNode()) entries.push({ node: text.currentNode })
   boldWordStarts(entries)
+  return view
+}
+
+it('leaves bold text, joined scripts and the word under a drop cap in one piece', () => {
+  // read.js gives a paragraph with a publisher's ::first-letter an epub- class.
+  const view = boldHtml('<p style="font-weight:700">Heading</p><p>مرحبا हिन्दी 漢字</p><p class="epub-1">“Where <i>is</i> she?”</p><p style="font-weight:300">light</p>')
   expect(bold(view)).toEqual(['i', 's', 'li'])
   expect(view.querySelector('.epub-1').firstChild.data).toBe('“Where ')
+})
+
+it('keeps only the first word of a styled paragraph in one piece, also after another styled element', () => {
+  expect(bold(boldHtml('<p class="epub-1">One <span class="epub-2">two three</span> four</p>'))).toEqual(['th', 'f'])
+})
+
+it('leaves a chapter as long as a whole book plain', () => {
+  expect(bold(boldHtml(`<p>word ${'1'.repeat(499_995)}</p>`))).toEqual(['w'])
+  document.body.replaceChildren()
+  expect(bold(boldHtml(`<p>word ${'1'.repeat(499_996)}</p>`))).toEqual([])
+})
+
+it('opens a place on a blank line that preformatted text keeps', async () => {
+  const { chap, view } = await open('<body><p style="white-space:pre-wrap">Alpha b\n\n\nBeta</p></body>', true)
+  const measured = []
+  Range.prototype.getBoundingClientRect = function () {
+    measured.push(this.toString())
+    return { left: 0, right: 10, top: 0, bottom: 10, width: 10, height: 10 }
+  }
+  restore(view, chap, 0, [1], { progress: '/body/DocFragment[1]/body/p[1]/text()[1].8', percentage: 0 })
+  expect(measured).toEqual(['\n'])
 })
 
 it.each([true, false])('keeps every place, bookmark and page the same (paged: %s)', async paged => {

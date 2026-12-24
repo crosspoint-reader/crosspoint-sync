@@ -31,17 +31,26 @@ const letters = new RegExp(`${letter}|['’]`, 'gu')
 const words = new RegExp(`${letter}(?:['’]?${letter})*`, 'gu')
 
 // A split text node leaves the page but stays whole in chapter.nodes, so places and bookmarks still count
-// in the book's own text. This finds the pieces drawn in its stead: [offset in the node, piece].
+// in the book's own text. This finds the pieces drawn in its stead: [offset in the node, piece],
+// and whether extra spaces collapse there.
 const drawn = new WeakMap()
+// Every word adds a few nodes. A longer chapter, such as a whole book in one file, stays plain so it still opens.
+const maxLength = 500_000
 
 export function boldWordStarts(entries) {
+  if (entries.reduce((sum, { node }) => sum + node.length, 0) > maxLength) return
   // Read every style before the first change, so the browser works them out once.
-  const plain = entries.filter(({ node }) => !(parseInt(getComputedStyle(node.parentElement).fontWeight) >= 600))
+  const plain = entries.flatMap(({ node }) => {
+    const { fontWeight, whiteSpace } = getComputedStyle(node.parentElement)
+    return parseInt(fontWeight) >= 600 ? [] : [{ node, collapses: !/pre|break/.test(whiteSpace) }]
+  })
+  const seen = new Set()
   let opening, whole
-  for (const { node } of plain) {
+  for (const { node, collapses } of plain) {
     // A publisher's ::first-letter can take the quote before the letter too: keep that first word in one piece.
     const styled = node.parentElement.closest('[class^="epub-"]')
-    if (styled !== opening) whole = styled
+    if (styled !== opening) whole = seen.has(styled) ? null : styled
+    seen.add(styled)
     opening = styled
     const split = document.createDocumentFragment()
     const pieces = []
@@ -64,7 +73,7 @@ export function boldWordStarts(entries) {
     }
     if (!pieces.length) continue
     add(node.length, split)
-    drawn.set(node, pieces)
+    drawn.set(node, { pieces, collapses })
     node.replaceWith(split)
   }
 }
@@ -73,12 +82,14 @@ function textRect(node, offset) {
   const range = document.createRange()
   // WebKit reports an empty caret inside text styled with ::first-letter.
   let start = Math.min(offset, node.length - 1)
-  const pieces = drawn.get(node)
-  if (pieces) {
+  const split = drawn.get(node)
+  if (split) {
     // A piece with only a space has no box at a line end or before a paragraph: use the letter before it, or the first.
-    const text = node.data.slice(0, start + 1).trimEnd().length
-    start = text ? text - 1 : node.data.search(/\S/)
-    const [at, piece] = pieces.findLast(([at]) => at <= start)
+    if (split.collapses) {
+      const text = node.data.slice(0, start + 1).trimEnd().length
+      start = text ? text - 1 : node.data.search(/\S/)
+    }
+    const [at, piece] = split.pieces.findLast(([at]) => at <= start)
     start -= at
     node = piece
   }
