@@ -1298,7 +1298,12 @@ describe('v1 clippings sync', () => {
     await put(timeless);
     const first = await read();
     expect(first).toBeGreaterThanOrEqual(before);
-    await put({ ...CLIP, created_at: 0, note: 'later edit' });
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 60_000 });
+    try {
+      await put({ ...CLIP, created_at: 0, note: 'later edit' });
+    } finally {
+      vi.useRealTimers();
+    }
     expect(await read()).toBe(first);
     await put(CLIP);
     expect(await read()).toBe(CLIP.created_at);
