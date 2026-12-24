@@ -467,7 +467,7 @@ function SectionRail({ cat, link }) {
 
 // named: the page shows several catalogs, so say whose error it is.
 function CatalogError({ cat, error, named, className = 'mt-3' }) {
-  if (lostConnection(error)) return <ConnectionLine className={className}>Can’t connect to {cat.name}.</ConnectionLine>
+  if (lostConnection(error)) return <ConnectionLine role="alert" className={className}>Can’t connect to {cat.name}.</ConnectionLine>
   return <p role="alert" className={`text-sm text-red-600 ${className}`}>{named && `${cat.name}: `}{error}</p>
 }
 

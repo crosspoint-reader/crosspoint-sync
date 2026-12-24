@@ -275,7 +275,7 @@ it('names the catalog that can’t be reached instead of showing the failed requ
   loadCatalogs.mockReturnValue([catalogs[0]])
   fetchFeed.mockRejectedValue('error sending request for url (https://first.example/opds)')
   const view = render(<Browse parts={['browse', 'a']} />)
-  expect(await screen.findByText('Can’t connect to First catalog.')).toBeTruthy()
+  expect((await screen.findByText('Can’t connect to First catalog.')).closest('[role="alert"]')).toBeTruthy()
   expect(screen.getAllByText('First catalog')).toHaveLength(1)
   expect(view.container.textContent).not.toContain('error sending request')
 })
