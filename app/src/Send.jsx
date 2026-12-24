@@ -377,7 +377,8 @@ function Shelf({ prefs, ready, session, onReader, onSent }) {
 }
 
 // Every book on the reader. files: null while it is searched.
-function ReaderBooks({ session, files, error }) {
+function ReaderBooks({ session, base, files, error, onRemoved }) {
+  const [removing, setRemoving] = useState(null)
   const rows = useMemo(() => {
     const library = (session && cached.books(session)) || []
     return files?.map((file) => ({ file, book: fileBook(file, libraryBook(library, file)) }))
@@ -398,10 +399,26 @@ function ReaderBooks({ session, files, error }) {
                     book={book}
                     title={book.title}
                     text={[book.author, folderLabel(file.folder), size(file.size)].filter(Boolean).join(' · ')}
+                    onRemove={() => setRemoving({ file, title: book.title })}
                   />
                 ))}
               </Card>
             )}
+      {removing && (
+        <ActionSheet
+          title={`Remove ${removing.title}?`}
+          actionLabel="Remove"
+          pendingLabel="Removing…"
+          danger
+          onClose={() => setRemoving(null)}
+          onConfirm={async () => {
+            await deleteFiles(base, [joinPath(removing.file.folder, removing.file.name)])
+            onRemoved(removing.file)
+          }}
+        >
+          This deletes the book from your reader.
+        </ActionSheet>
+      )}
     </section>
   )
 }
@@ -596,8 +613,12 @@ export default function Send({ view = 'send', tab = '', session = null }) {
   const [dragging, setDragging] = useState(false)
   const [syncState, setSyncState] = useState(null)
   const [onReader, setOnReader] = useState(null) // { base, files, downloads } or { base, error } once searched
-  const [sends, setSends] = useState(0) // each one searches the reader again
+  const [sends, setSends] = useState(0) // each change searches the reader again
   const bookSent = () => setSends((n) => n + 1)
+  const removedFromReader = (file) => {
+    setOnReader((last) => last?.files ? { ...last, files: last.files.filter((f) => f !== file) } : last)
+    bookSent() // a download that was this book can be sent again
+  }
   const input = useRef(null)
   const queueRevision = useRef(0)
   const setPrefs = (p) => {
@@ -908,7 +929,7 @@ export default function Send({ view = 'send', tab = '', session = null }) {
                   )}
 
                   <Shelf session={session} prefs={prefs} onReader={found?.downloads} onSent={bookSent} ready={device.state === 'ok'} />
-                  {device.state === 'ok' && <ReaderBooks session={session} files={found?.files} error={found?.error} />}
+                  {device.state === 'ok' && <ReaderBooks session={session} base={device.base} files={found?.files} error={found?.error} onRemoved={removedFromReader} />}
                 </div>
               )}
             </div>
