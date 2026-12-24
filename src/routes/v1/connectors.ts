@@ -26,6 +26,7 @@ import {
   revealConnector,
   saveMatch,
   setAccountStatus,
+  setFirstPullPending,
   setMatchAnchor,
   stillLinkedAs,
   type AccountRow,
@@ -1068,6 +1069,8 @@ export function connectorRoutes(
       },
       'manual'
     );
+    // Picked by hand is just as new as found by us: take the service's place before pushing ours over it.
+    if (conn.pullProgress && conn.capabilities.read) setFirstPullPending(db, user.id, conn.id, document, true);
     // A manual pick also teaches us the book's title/author (if we lacked it),
     // so metadata-less syncs and other connectors benefit.
     backfillDocumentMeta(db, user.id, document, title, author);

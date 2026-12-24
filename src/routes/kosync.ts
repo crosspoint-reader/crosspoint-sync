@@ -460,7 +460,7 @@ export function writeDeviceProgress(db: DB, record: ProgressUpsert): { document:
  *  percentage its own way. Two nodes in one spine item that can't be ordered
  *  without the book go to the newest write. Percentages decide only when a
  *  side isn't an XPointer, such as a connector's `audiobookshelf:405000`. */
-function isBehind(record: ProgressUpsert, current: { percentage: number; progress: string }): boolean {
+export function isBehind(record: { percentage: number; progress: string }, current: { percentage: number; progress: string }): boolean {
   const order = compareXPointers(record.progress, current.progress);
   if (order !== null) return order < 0;
   if (sameSpineItem(record.progress, current.progress)) return false;
@@ -479,7 +479,7 @@ function sameSpineItem(a: string, b: string): boolean {
 
 /** The device that finished a book starting it again. A per-reader CrossInk id
  *  counts as the shared legacy id it replaced, as in previousPercentage. */
-function isReread(current: { percentage: number; device_id: string }, deviceId: string): boolean {
+export function isReread(current: { percentage: number; device_id: string }, deviceId: string): boolean {
   if (current.percentage < FINISHED_AT) return false;
   if (current.device_id === deviceId) return true;
   return current.device_id === LEGACY_CROSSINK_DEVICE_ID && deviceId.startsWith('crossink-');

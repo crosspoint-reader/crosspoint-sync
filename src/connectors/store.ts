@@ -508,11 +508,11 @@ export function documentForExternal(
 
 /** Canonical progress, using the same ordering as the KOSync endpoint. */
 export function latestProgress(db: DB, userId: number, document: string): {
-  percentage: number; progress: string; updated_at: number;
+  percentage: number; progress: string; device_id: string; updated_at: number;
 } | null {
   return db.prepare(
-    'SELECT percentage, progress, updated_at FROM progress WHERE user_id = ? AND document = ? ORDER BY updated_at DESC, device_id LIMIT 1'
-  ).get(userId, document) as { percentage: number; progress: string; updated_at: number } | undefined ?? null;
+    'SELECT percentage, progress, device_id, updated_at FROM progress WHERE user_id = ? AND document = ? ORDER BY updated_at DESC, device_id LIMIT 1'
+  ).get(userId, document) as { percentage: number; progress: string; device_id: string; updated_at: number } | undefined ?? null;
 }
 
 const CROSSPOINT_FAMILY_DEVICE_ID = /^(crosspoint|crossink)-/;

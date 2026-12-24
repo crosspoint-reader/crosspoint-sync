@@ -5,7 +5,7 @@ import { getConnector, fetchTransport } from './registry.js';
 import { fanOutHighlight, fanOutProgress } from './fanout.js';
 import { scheduleMicroblogClippings } from './microblog-clippings.js';
 import { clippingDocuments, clippingTimestampFloor } from '../models/merge.js';
-import { nearestProgressSample, recordProgressSample, upsertProgress } from '../routes/kosync.js';
+import { isBehind, isReread, nearestProgressSample, recordProgressSample, upsertProgress } from '../routes/kosync.js';
 import {
   decryptCredential,
   documentMeta,
@@ -68,13 +68,19 @@ export async function pollConnector(
     const dated = exact || connectorId === 'bookorbit';
     const pct = exact ? ch.percentage : ch.finished || ch.percentage >= 0.999 ? 1 : ch.percentage;
     let updatedAt = dated ? Math.floor(ch.updatedAtMs / 1000) : nowSeconds();
-    if (!dated && options.positionOnly) return 0; // can't be ordered against the queued push
+    // Audiobookshelf follows the rule readers have (writeDeviceProgress): the furthest place wins, whatever its time.
+    const furthest = connectorId === 'audiobookshelf';
+    if (furthest && current && isBehind({ percentage: pct, progress: ch.progress ?? '' }, current) && !isReread(current, connectorId)) {
+      onStored?.(); // seen, so it isn't news when our place is later moved back on purpose
+      return 0;
+    }
+    if (!dated && options.positionOnly && !furthest) return 0; // can't be ordered against the queued push
     // First contact reads from the start, so keep the usual "newer than ours" rule for undated changes.
-    if (!dated && options.firstContact && current && ch.updatedAtMs <= current.updated_at * 1000) return 0;
+    if (!dated && options.firstContact && !furthest && current && ch.updatedAtMs <= current.updated_at * 1000) return 0;
     if (dated && current && updatedAt <= current.updated_at) {
       // A book the service has already read further: its place wins, stamped newest for devices
       // to pick up, instead of a fresh device's page 1 overwriting it.
-      if (!options.firstContact || !(ch.further ?? pct > current.percentage + ECHO_EPSILON)) return 0;
+      if (!furthest && (!options.firstContact || !(ch.further ?? pct > current.percentage + ECHO_EPSILON))) return 0;
       updatedAt = Math.max(nowSeconds(), current.updated_at + 1);
     }
     // Furthest-read-only sources (Kindle FRL): apply only when ADVANCING the
