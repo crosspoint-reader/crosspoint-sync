@@ -37,12 +37,12 @@
       "icons/icon.ico"
     ],
     "android": {
-      "versionCode": 1043
+      "versionCode": 1044
     },
     "iOS": {
       "minimumSystemVersion": "16.0",
       "developmentTeam": "96247QW4R8",
-      "bundleVersion": "69"
+      "bundleVersion": "70"
     }
   },
   "plugins": {
