@@ -45,6 +45,8 @@ private struct Sheet: Decodable {
 private struct Look: Decodable {
   let dark: Bool
   let tint, background, box, border, text, secondary, destructive, rating: Hex
+  /// Behind the font size buttons.
+  var gray: AnyShapeStyle { AnyShapeStyle(border.opacity(0.7)) }
 }
 
 /// A colour as #rrggbb.
@@ -756,7 +758,7 @@ private struct LiveRow: View {
           Text(option?.label ?? "").font(SheetFont.of(size, .semibold))
         }
       }
-      .buttonStyle(BoxButton(look: look, border: false))
+      .buttonStyle(BoxButton(look: look, gray: row.detail == nil, border: false))
       .frame(maxWidth: row.detail == nil ? .infinity : 64)
       .disabled(!on)
       .accessibilityLabel(option?.sfSymbol == nil ? "\(name) \(row.name)" : option?.label ?? "")
@@ -771,7 +773,7 @@ private struct LiveRow: View {
           choices(stride(from: low, through: high, by: step).map { Row.Option(value: number($0), label: number($0), sfSymbol: nil, image: nil) })
         } label: {
           Text(number(now)).font(SheetFont.of(16, .semibold)).foregroundStyle(look.text)
-            .frame(width: 80).frame(minHeight: 48).background(look.box, in: .rect(cornerRadius: 24))
+            .frame(width: 80).frame(minHeight: 48).background(look.gray, in: .rect(cornerRadius: 24))
         }
         .accessibilityLabel(row.name).accessibilityValue(number(now))
       }
@@ -916,6 +918,7 @@ private struct CopyButton: View {
 private struct BoxButton: ButtonStyle {
   let look: Look
   var fill: Hex?
+  var gray = false
   var height: CGFloat = 48
   var wide = true
   var border = true
@@ -926,7 +929,7 @@ private struct BoxButton: ButtonStyle {
       .foregroundStyle(fill == nil ? look.text.color : .white)
       .padding(.horizontal, 6)
       .frame(maxWidth: wide ? .infinity : nil, minHeight: height)
-      .boxed(look, fill: fill, border: border && fill == nil)
+      .boxed(look, fill: gray ? look.gray : fill.map { AnyShapeStyle($0) }, border: border && fill == nil)
       .contentShape(.rect(cornerRadius: 24))
       .opacity(!enabled ? 0.6 : configuration.isPressed ? 0.7 : 1)
   }
@@ -941,8 +944,8 @@ private struct CardButton: ButtonStyle {
 
 @available(iOS 26.0, *)
 private extension View {
-  func boxed(_ look: Look, fill: Hex? = nil, border: Bool = true) -> some View {
-    background(fill ?? look.box).clipShape(.rect(cornerRadius: 24))
+  func boxed(_ look: Look, fill: AnyShapeStyle? = nil, border: Bool = true) -> some View {
+    background(fill ?? AnyShapeStyle(look.box)).clipShape(.rect(cornerRadius: 24))
       .overlay { if border { RoundedRectangle(cornerRadius: 24).strokeBorder(look.border) } }
   }
   func cardRow(padding vertical: CGFloat = 11) -> some View {
