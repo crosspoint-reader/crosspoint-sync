@@ -366,14 +366,14 @@ body::before {
   }
 }
 
-/* Splash.jsx: the app icon opened up, with its background from gen/apple/AppIcon.icon. The iOS launch
-   screen shows the same; Android's can only be one colour, so there the gradient fades in. */
+/* Splash.jsx (Android): the app icon opened up, with its background from gen/apple/AppIcon.icon. The
+   system's splash can only be one colour, so the gradient fades in. iOS draws the same in Splash.swift. */
 .splash {
   --top: #79a48d; --bottom: #628b75; --flat: #6d9681; --slots: 0.75;
   background: linear-gradient(var(--top), var(--bottom));
 }
 .splash-dark { --top: #1f1f1f; --bottom: #0e0e0f; --flat: #171717; --slots: 0.5; }
-.splash-flat::before { content: ""; position: absolute; inset: 0; background: var(--flat); opacity: 0; animation: splash-out 500ms; }
+.splash::before { content: ""; position: absolute; inset: 0; background: var(--flat); opacity: 0; animation: splash-out 500ms; }
 /* Clear around the mark. */
 .splash-shelf { mask-image: radial-gradient(circle, transparent 7rem, black 15rem); animation: splash-in 450ms ease-out backwards; }
 .splash-shelf > div {

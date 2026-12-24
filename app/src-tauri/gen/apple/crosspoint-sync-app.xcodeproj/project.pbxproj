@@ -11,6 +11,7 @@
 		A65E756C12B6408AA9200001 /* ReadingMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = A65E756C12B6408AA9200002 /* ReadingMetrics.swift */; };
 		05558E78087CE893FD133EED /* WidgetReload.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FDA312FF333FEE325F3784 /* WidgetReload.swift */; };
 		B2308D162BC44C31A0F87313 /* Reader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2308D162BC44C31A0F87314 /* Reader.swift */; };
+		4A5B11C0E7D24F6A9B310D01 /* Splash.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A5B11C0E7D24F6A9B310D02 /* Splash.swift */; };
 		B2308D162BC44C31A0F87311 /* MicroblogShare.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2308D162BC44C31A0F87312 /* MicroblogShare.swift */; };
 		C4A1D2E3F40516273849A001 /* PhotoSave.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A1D2E3F40516273849A002 /* PhotoSave.swift */; };
 		07E120DC37D4E3BA35660834 /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1C1D61425D6C89B023A68699 /* WebKit.framework */; };
@@ -110,6 +111,7 @@
 		BEF7345547BE54CBD0CAA946 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
 		C0FDA312FF333FEE325F3784 /* WidgetReload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetReload.swift; sourceTree = "<group>"; };
 		B2308D162BC44C31A0F87314 /* Reader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Reader.swift; sourceTree = "<group>"; };
+		4A5B11C0E7D24F6A9B310D02 /* Splash.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Splash.swift; sourceTree = "<group>"; };
 		B2308D162BC44C31A0F87312 /* MicroblogShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MicroblogShare.swift; sourceTree = "<group>"; };
 		C4A1D2E3F40516273849A002 /* PhotoSave.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoSave.swift; sourceTree = "<group>"; };
 		C9C2A47499B657D91403171A /* ReadingIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingIntents.swift; sourceTree = "<group>"; };
@@ -219,6 +221,7 @@
 				8D3121F5354631B1BCA5122B /* ShortcutsStore.swift */,
 				C0FDA312FF333FEE325F3784 /* WidgetReload.swift */,
 				B2308D162BC44C31A0F87314 /* Reader.swift */,
+				4A5B11C0E7D24F6A9B310D02 /* Splash.swift */,
 				B2308D162BC44C31A0F87312 /* MicroblogShare.swift */,
 				C4A1D2E3F40516273849A002 /* PhotoSave.swift */,
 				967C288423B4F5D0AD41A6A9 /* bindings */,
@@ -491,6 +494,7 @@
 				AEF42744360CA8E5CB715DE7 /* ShortcutsStore.swift in Sources */,
 				05558E78087CE893FD133EED /* WidgetReload.swift in Sources */,
 				B2308D162BC44C31A0F87313 /* Reader.swift in Sources */,
+				4A5B11C0E7D24F6A9B310D01 /* Splash.swift in Sources */,
 				B2308D162BC44C31A0F87311 /* MicroblogShare.swift in Sources */,
 				C4A1D2E3F40516273849A001 /* PhotoSave.swift in Sources */,
 				9CC5FA4D3B3EEAB970E0A4DE /* main.mm in Sources */,

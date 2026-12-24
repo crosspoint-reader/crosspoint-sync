@@ -2,7 +2,8 @@
 import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-vi.mock('./api.js', () => ({ isApp: true }))
+const platform = vi.hoisted(() => ({ android: true }))
+vi.mock('./navIcons.js', () => ({ get android() { return platform.android } }))
 vi.mock('./tabbar.js', () => ({ useSheet: () => {} }))
 const { default: Splash } = await import('./Splash.jsx')
 
@@ -17,7 +18,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   dark = false
   vi.stubGlobal('matchMedia', () => ({ matches: dark }))
-  Object.defineProperty(navigator, 'maxTouchPoints', { value: 5, configurable: true })
+  platform.android = true
   history.replaceState(null, '', '/')
 })
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
@@ -35,7 +36,7 @@ it('follows the system appearance, like the launch screen before it', () => {
   open()
   expect(splash().className).toContain('splash-dark')
 })
-it('stays away on a reload, on another screen and without a touch screen', () => {
+it('stays away on a reload, on another screen and outside Android', () => {
   open('reload')
   expect(splash()).toBeNull()
   cleanup()
@@ -44,7 +45,7 @@ it('stays away on a reload, on another screen and without a touch screen', () =>
   expect(splash()).toBeNull()
   cleanup()
   history.replaceState(null, '', '/')
-  Object.defineProperty(navigator, 'maxTouchPoints', { value: 0, configurable: true })
+  platform.android = false
   open()
   expect(splash()).toBeNull()
 })
