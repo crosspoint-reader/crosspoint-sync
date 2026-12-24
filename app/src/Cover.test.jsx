@@ -48,6 +48,19 @@ describe('Cover', () => {
     expect(src(container)).toBeNull()
   })
 
+  it('keeps the title card until a looked-up cover has loaded', async () => {
+    let loaded
+    HTMLImageElement.prototype.decode = vi.fn(() => new Promise((done) => { loaded = done }))
+    api.cover.mockResolvedValue({ url: 'https://covers.test/looked.jpg' })
+    const { container } = render(<Cover session={session} book={{ document: 'd5', title: 'Slow cover' }} />)
+    await waitFor(() => expect(loaded).toBeTruthy())
+    expect(src(container)).toBeNull()
+    expect(container.textContent).toContain('Slow cover')
+    loaded()
+    await waitFor(() => expect(src(container)).toBe('https://covers.test/looked.jpg'))
+    delete HTMLImageElement.prototype.decode
+  })
+
   it('a broken image falls back to the title card, but a new url gets a fresh try', () => {
     const { container, rerender } = render(<Cover session={session} book={quest} />)
     fireEvent.error(container.querySelector('img'))
