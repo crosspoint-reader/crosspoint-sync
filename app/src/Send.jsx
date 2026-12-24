@@ -257,9 +257,9 @@ function Status({ state, error, progress, sentAs, fetched, saved }) {
 const TYPES = /\.(epub|xtch?|txt|md|acsm)$/i
 const withoutType = (name) => name.replace(TYPES, '')
 
-// One file in a card: title, author, then format, size and note (while it is sent, its state), Send when onSend is given, and a menu with Read, copy and remove.
+// One file in a card: title with a badge, author, then format and size (while it is sent, its state), Send when onSend is given, and a menu with Read, copy and remove.
 // remote: the file is on the reader, in folder, which is shown instead of the format. copy: the same book on this phone, known: in the library, if there.
-function FileRow({ session, file, remote, folder, copy, known, job = {}, note, onSend, ready, onCopy, onRemove }) {
+function FileRow({ session, file, remote, folder, copy, known, job = {}, badge, onSend, ready, onCopy, onRemove }) {
   const [menu, setMenu] = useState(null) // the button's place on the screen while open
   const [reading, setReading] = useState(null) // the file on this phone that is open
   const [cover, setCover] = useState() // from inside the EPUB: undefined while looking, null when it has none
@@ -278,7 +278,7 @@ function FileRow({ session, file, remote, folder, copy, known, job = {}, note, o
   const [, namedTitle, namedAuthor] = (remote && /^(.+) - (.+)\.epub$/i.exec(file.name)) || []
   const title = withoutType(known?.title || local?.meta?.title || inside?.title || namedTitle || file.name)
   const author = known?.author || local?.meta?.author || inside?.author || (title === namedTitle ? namedAuthor : undefined)
-  const info = [!remote && TYPES.exec(file.name)?.[1].toUpperCase(), size(file.size), note].filter(Boolean).join(' · ')
+  const info = [!remote && TYPES.exec(file.name)?.[1].toUpperCase(), size(file.size)].filter(Boolean).join(' · ')
   const entries = [
     // Only a file on this phone can be opened.
     isEpub(file) && { id: 'read', title: 'Read', Icon: BookOpen, sfSymbol: 'book', run: async () => setReading(local ?? await onCopy()) },
@@ -301,7 +301,7 @@ function FileRow({ session, file, remote, folder, copy, known, job = {}, note, o
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
                 <p className="truncate text-sm font-medium text-stone-900">{title}</p>
-                {remote && copy && <span className="shrink-0 rounded-md bg-stone-100 px-1.5 py-0.5 text-[0.65rem] font-medium text-stone-600">On your phone</span>}
+                {badge && <span className="shrink-0 rounded-md bg-stone-100 px-1.5 py-0.5 text-[0.65rem] font-medium text-stone-600">{badge}</span>}
               </div>
               {author && <p className="truncate text-xs text-stone-600">{author}</p>}
               <p className="flex min-w-0 items-center text-xs text-stone-500">
@@ -388,7 +388,7 @@ function Shelf({ prefs, ready, session, onReader, onSent }) {
               session={session}
               file={b}
               job={job}
-              note={there && 'On your reader'}
+              badge={there && 'On your reader'}
               onSend={!there && (!job || job.state === 'error') && (() => send(b.name))}
               ready={ready}
               onRemove={() => removeDownload(b.name).then(reload)}
@@ -442,6 +442,7 @@ function ReaderBooks({ session, base, files, error, onPhone, onCopied, onRemoved
                     known={known}
                     job={jobs[path]}
                     folder={folderLabel(file.folder)}
+                    badge={here && 'On your phone'}
                     onCopy={!here && isBook(file) && (() => copy(path, file, known))}
                     onRemove={(title) => setRemoving({ title, path, file })}
                   />
@@ -970,7 +971,7 @@ export default function Send({ view = 'send', tab = '', session = null }) {
                           session={session}
                           file={file}
                           job={job.state === 'queued' ? undefined : job}
-                          note={isThere({ file, ...job }) && 'On your reader'}
+                          badge={isThere({ file, ...job }) && 'On your reader'}
                           onRemove={!busy && job.state !== 'done' && (() => remove({ id }))}
                         />
                       ))}

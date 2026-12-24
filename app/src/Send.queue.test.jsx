@@ -103,7 +103,7 @@ it('does not offer to send a waiting book that is already on the reader', async 
   store.onReader = [{ name: 'Emma - Jane Austen.epub', size: 4 }]
   sendBook.mockResolvedValue({ name: 'Persuasion.epub' })
   render(<Send />)
-  await screen.findByText(/On your reader$/)
+  await screen.findByText('On your reader')
   expect(screen.getAllByText('On your phone')).toHaveLength(1) // its row under On Your E-Reader
   fireEvent.click(screen.getByRole('button', { name: 'Send 1 book' }))
   await waitFor(() => expect(store.entries.map(e => e.id)).toEqual(['there']))

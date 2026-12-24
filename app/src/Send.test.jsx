@@ -441,7 +441,7 @@ it('marks a download that is already on the reader and offers to send only the o
   twoDownloads()
   listFiles.mockResolvedValue([{ name: 'Dubliners.epub', isDirectory: false, size: 3000 }])
   render(<Send />)
-  await screen.findByText(/On your reader$/)
+  await screen.findByText('On your reader')
   expect(screen.getAllByRole('button', { name: 'Send' })).toHaveLength(1)
   fireEvent.click(screen.getByRole('button', { name: 'Send' }))
   expect(sendBook).toHaveBeenCalledWith('Emma.epub', expect.any(Object), expect.any(Function))
@@ -453,7 +453,7 @@ it('keeps Send for every download when the reader cannot be checked', async () =
   render(<Send />)
   await waitFor(() => expect(listFiles).toHaveBeenCalled())
   expect(screen.getAllByRole('button', { name: 'Send' })).toHaveLength(2)
-  expect(screen.queryByText(/On your reader$/)).toBeNull()
+  expect(screen.queryByText('On your reader')).toBeNull()
 })
 
 it('reads and deletes a download from its menu', async () => {
@@ -529,7 +529,7 @@ it('removes a book from the reader after a confirmation, and offers to send the 
   listFiles.mockImplementation(async (_, path) => path === '/' ? [{ name: 'Books', isDirectory: true }] : onCard)
   deleteFiles.mockRejectedValueOnce(new Error('Reader is busy')).mockImplementationOnce(async () => { onCard = [] })
   render(<Send />)
-  await screen.findByText(/On your reader$/)
+  await screen.findByText('On your reader')
   const menus = () => screen.getAllByRole('button', { name: 'More for Dubliners' }) // on the phone, on the reader
   fireEvent.click(menus()[1])
   expect(screen.getAllByRole('menuitem').map(item => item.textContent.trim())).toEqual(['Read', 'Remove']) // it is on the phone
