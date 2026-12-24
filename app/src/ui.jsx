@@ -600,7 +600,7 @@ export function PageSkeleton({ route }) {
 }
 
 // Background refresh: the turning-page mark, floating and centered at the
-// top so it never moves the page. Waits a beat so quick refreshes don't flicker.
+// top of the content so it never moves the page. Waits a beat so quick refreshes don't flicker.
 export function RefreshPill({ active }) {
   const [show, setShow] = useState(false)
   useEffect(() => {
@@ -611,11 +611,11 @@ export function RefreshPill({ active }) {
   return (
     <div
       aria-hidden={!show}
-      className={`pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top)+0.75rem)] z-30 flex justify-center transition duration-300 md:pl-60 lg:pl-64 ${
+      className={`pointer-events-none sticky top-[calc(env(safe-area-inset-top)+0.75rem)] z-30 flex h-0 justify-center transition duration-300 ${
         show ? 'translate-y-0 opacity-100' : '-translate-y-3 opacity-0'
       }`}
     >
-      <LogoLoader className="size-8" />
+      <LogoLoader className="size-8 shrink-0" />
     </div>
   )
 }
