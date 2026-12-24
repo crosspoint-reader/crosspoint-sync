@@ -1028,6 +1028,9 @@ export function AccountTransfer({ session }) {
   const [saved, setSaved] = useState(null)
   const input = useRef(null)
   const button = 'min-h-11 rounded-xl bg-stone-100 px-4 text-sm font-semibold text-stone-800 disabled:opacity-50'
+  const intro = `Import into ${session.username} on ${session.server}. Your destination login and connected service credentials stay the same. Public profiles get a link on this server.`
+  const replaceLabel = 'Replace existing reading data and book matches'
+  const replaceDetail = 'Export a backup first. Without this, importing requires an empty library.'
   async function download() {
     setBusy(true)
     setError(null)
@@ -1066,6 +1069,11 @@ export function AccountTransfer({ session }) {
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {archive && (
         <ActionSheet title="Import account data?" actionLabel="Import data" pendingLabel="Importing…" danger={replace}
+          rows={[
+            { id: 'text', kind: 'text', label: intro },
+            { id: 'replace', kind: 'toggle', label: replaceLabel, detail: replaceDetail, on: replace },
+          ]}
+          onField={(id, v) => id === 'replace' && setReplace(v === 'true')}
           onClose={() => setArchive(null)}
           onConfirm={async () => {
             await api.importAccount(session, archive, replace ? 'replace' : 'empty')
@@ -1073,10 +1081,10 @@ export function AccountTransfer({ session }) {
             location.hash = '#/'
             location.reload()
           }}>
-          <span>Import into {session.username} on {session.server}. Your destination login and connected service credentials stay the same. Public profiles get a link on this server.</span>
+          <span>{intro}</span>
           <label className="mt-3 flex items-start gap-2">
             <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
-            <span>Replace existing reading data and book matches. Export a backup first. Without this, importing requires an empty library.</span>
+            <span>{replaceLabel}. {replaceDetail}</span>
           </label>
         </ActionSheet>
       )}
@@ -1573,29 +1581,49 @@ export function Matches({ session, id }) {
   )
 }
 
-export function Picker({ session, id, name, book, onDone }) {
-  const [reading] = useLoad(() => api.candidates(session, id).catch(() => []), [session, id], `candidates ${id}`)
+// Finds and saves a book's match on a service. Without an id it waits: the native sheet picks the service first.
+export function useMatchPicker({ session, id, name, book, onDone }) {
+  const [reading] = useLoad(() => (id ? api.candidates(session, id).catch(() => []) : Promise.resolve([])), [session, id], `candidates ${id}`)
   const [q, setQ] = useState(book.title ?? '')
   const [searchError, setSearchError] = useState(null)
   const [results, setResults] = useState(null)
   const [busy, setBusy] = useState(false)
-  async function search(text) {
-    if (!text.trim()) return
-    setResults(null)
+  const [failed, setFailed] = useState(null)
+  const [service, setService] = useState(id)
+  if (service !== id) { // Nothing of the last service may stay, not even for a moment.
+    setService(id)
+    setQ(book.title ?? '')
     setSearchError(null)
+    setResults(null)
+    setBusy(false)
+    setFailed(null)
+  }
+  const latest = useRef(0)
+  const saves = useRef(0)
+  async function search(text) {
+    const run = ++latest.current
+    setSearchError(null)
+    if (!text.trim()) return setResults([])
+    setResults(null)
     try {
-      setResults(await api.searchConnector(session, id, text.trim()))
+      const found = await api.searchConnector(session, id, text.trim())
+      if (run === latest.current) setResults(found)
     } catch (error) {
+      if (run !== latest.current) return
       setSearchError(error.message)
       setResults([])
     }
   }
   useEffect(() => {
+    if (!id) return
     if (book.title) search(book.title)
     else setResults([])
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+    return () => { latest.current++; saves.current++ }
+  }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
   async function choose(pick) {
+    const run = ++saves.current
     setBusy(true)
+    setFailed(null)
     try {
       await api.setMatch(session, id, book.document, pick)
       notify({
@@ -1608,9 +1636,16 @@ export function Picker({ session, id, name, book, onDone }) {
         title: "Couldn't save the match",
         detail: e.message,
       })
+      if (run !== saves.current) return // another service is open by now
+      setFailed(e.message)
       setBusy(false)
     }
   }
+  return { reading, q, setQ, search, searchError, results, busy, failed, choose }
+}
+
+export function Picker({ session, id, name, book, onDone }) {
+  const { reading, q, setQ, search, searchError, results, busy, choose } = useMatchPicker({ session, id, name, book, onDone })
   const rows = (list) =>
     list.map((c) => (
       <button

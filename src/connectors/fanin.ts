@@ -65,7 +65,7 @@ export async function pollConnector(
   function apply(ch: InboundChange, document: string, onStored?: () => void): number {
     const exact = ch.progress !== undefined;
     const current = latestProgress(db, userId, document);
-    const dated = exact || connectorId === 'bookorbit';
+    const dated = exact || connectorId === 'bookorbit' || (connectorId === 'readwise-reader' && options.firstContact);
     const pct = exact ? ch.percentage : ch.finished || ch.percentage >= 0.999 ? 1 : ch.percentage;
     let updatedAt = dated ? Math.floor(ch.updatedAtMs / 1000) : nowSeconds();
     // Audiobookshelf follows the rule readers have (writeDeviceProgress): the furthest place wins, whatever its time.
@@ -124,7 +124,7 @@ export async function pollConnector(
           externalId: match.external_id, externalEdition: match.external_edition,
           confidence: match.confidence, fromSidecar: match.source === 'sidecar',
         };
-        const change = await conn.pullProgress(credential, pulled, http, options.firstContact ? 0 : (current?.updated_at ?? 0) * 1000, { db, userId, document: match.document });
+        const change = await conn.pullProgress(credential, pulled, http, options.firstContact ? 0 : (current?.updated_at ?? 0) * 1000, { db, userId, document: match.document, ...(options.firstContact && { firstContact: true }) });
         options.signal?.throwIfAborted();
         // The account, match, or canonical progress can change while the request is in flight.
         const freshAccount = getAccount(db, userId, connectorId);

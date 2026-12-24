@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { HttpTransport } from '../src/connectors/types.js';
 import { getConnector } from '../src/connectors/registry.js';
-import { saveMatch, upsertAccount } from '../src/connectors/store.js';
+import { getMatch, saveMatch, upsertAccount } from '../src/connectors/store.js';
 import { resetEncryptionKeyCache } from '../src/crypto/secrets.js';
 import { upsertProgress } from '../src/routes/kosync.js';
 import { pollMatched } from '../src/connectors/fanin.js';
+import { enqueue } from '../src/connectors/queue.js';
+import { drainQueue } from '../src/connectors/runner.js';
 import { DOC, makeTestApp, registerUser } from './helpers.js';
 
 beforeEach(() => { process.env.TOKEN_ENC_KEY = 'c'.repeat(64); resetEncryptionKeyCache(); });
@@ -50,6 +52,94 @@ it.each(['hardcover', 'microblog', 'kosync'])('%s queues one book without pullin
   expect(await res.json()).toEqual({ applied: 0, queued: 1 });
   expect(f.http).not.toHaveBeenCalled();
   expect(f.db.prepare('SELECT document FROM connector_queue').all()).toEqual([{ document: DOC }]);
+});
+
+it('lets a missing Reader match coexist with a Books sync', async () => {
+  const f = await fixture('readwise-reader');
+  f.db.prepare('DELETE FROM connector_matches WHERE document=?').run(DOC);
+  vi.spyOn(getConnector('readwise-reader')!, 'match').mockResolvedValue(null);
+  const res = await f.sync();
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ applied: 0, queued: 0, matched: false });
+  expect(f.db.prepare('SELECT * FROM connector_queue').all()).toHaveLength(0);
+});
+
+it.each([false, true])('preserves an older further Reader position on a new match (retry: %s)', async (retry) => {
+  const f = await fixture('readwise-reader');
+  f.db.prepare('DELETE FROM connector_matches WHERE document=?').run(DOC);
+  vi.spyOn(getConnector('readwise-reader')!, 'match').mockResolvedValue({ externalId: 'reader', confidence: 1 });
+  const pull = vi.spyOn(getConnector('readwise-reader')!, 'pullProgress').mockImplementation(async (_cred, _match, _http, since) => {
+    expect(since).toBe(0);
+    expect(getMatch(f.db, f.userId, 'readwise-reader', DOC)?.first_pull_pending).toBe(1);
+    return { externalId: 'reader', percentage: 0.6, updatedAtMs: 90000, progress: '/further' };
+  });
+  enqueue(f.db, f.userId, 'readwise-reader', { kind: 'progress', document: DOC, percentage: 0.1, progress: '/old', timestamp: 100 });
+  if (retry) {
+    pull.mockRejectedValueOnce(new Error('Offline'));
+    expect((await f.sync()).status).toBe(502);
+    expect(getMatch(f.db, f.userId, 'readwise-reader', DOC)?.first_pull_pending).toBe(1);
+  }
+  expect(await (await f.sync()).json()).toEqual({ applied: 1, queued: 1 });
+  expect(getMatch(f.db, f.userId, 'readwise-reader', DOC)?.first_pull_pending).toBe(0);
+  const row = f.db.prepare("SELECT payload FROM connector_queue WHERE document=? AND kind='progress'").get(DOC)!;
+  expect(JSON.parse(String(row.payload))).toMatchObject({ percentage: 0.6, progress: '/further' });
+});
+
+it('keeps Reader first pull pending when the same book is picked during polling', async () => {
+  const f = await fixture('readwise-reader');
+  f.db.prepare('DELETE FROM connector_matches WHERE document=?').run(DOC);
+  const match = { externalId: 'reader', confidence: 1 };
+  vi.spyOn(getConnector('readwise-reader')!, 'match').mockResolvedValue(match);
+  const pull = vi.spyOn(getConnector('readwise-reader')!, 'pullProgress').mockImplementation(async () => {
+    saveMatch(f.db, f.userId, 'readwise-reader', DOC, match, 'manual');
+    return { externalId: 'reader', percentage: 0.6, updatedAtMs: 90000, progress: '/further' };
+  });
+  enqueue(f.db, f.userId, 'readwise-reader', { kind: 'progress', document: DOC, percentage: 0.1, progress: '/old', timestamp: 100 });
+  expect((await f.sync()).status).toBe(409);
+  expect(getMatch(f.db, f.userId, 'readwise-reader', DOC)).toMatchObject({ source: 'manual', first_pull_pending: 1 });
+  pull.mockResolvedValue({ externalId: 'reader', percentage: 0.6, updatedAtMs: 90000, progress: '/further' });
+  expect(await (await f.sync()).json()).toEqual({ applied: 1, queued: 1 });
+  expect(getMatch(f.db, f.userId, 'readwise-reader', DOC)?.first_pull_pending).toBe(0);
+});
+
+it('keeps the first pull pending if a queued Reader push races with a manual match', async () => {
+  const f = await fixture('readwise-reader');
+  f.db.prepare('DELETE FROM connector_matches WHERE document=?').run(DOC);
+  const match = { externalId: 'reader', confidence: 1 };
+  vi.spyOn(getConnector('readwise-reader')!, 'match').mockResolvedValue(match);
+  const change = { externalId: 'reader', percentage: 0.6, finished: false, updatedAtMs: 90000, progress: '/further' };
+  const pull = vi.spyOn(getConnector('readwise-reader')!, 'pullProgress').mockImplementationOnce(async () => {
+    saveMatch(f.db, f.userId, 'readwise-reader', DOC, match, 'manual');
+    return change;
+  }).mockResolvedValue(change);
+  const push = vi.spyOn(getConnector('readwise-reader')!, 'push').mockResolvedValue({ ok: true });
+  enqueue(f.db, f.userId, 'readwise-reader', { kind: 'progress', document: DOC, percentage: 0.1, progress: '/old', timestamp: 100 });
+  await drainQueue(f.db, f.http, 10);
+  expect(push).not.toHaveBeenCalled();
+  expect(getMatch(f.db, f.userId, 'readwise-reader', DOC)).toMatchObject({ source: 'manual', first_pull_pending: 1 });
+  await drainQueue(f.db, f.http, 10);
+  expect(pull).toHaveBeenCalledTimes(2);
+  expect(push).not.toHaveBeenCalled();
+  expect(getMatch(f.db, f.userId, 'readwise-reader', DOC)?.first_pull_pending).toBe(0);
+  expect(f.db.prepare("SELECT percentage FROM progress WHERE document=? AND device_id='readwise-reader'").get(DOC)).toEqual({ percentage: 0.6 });
+});
+
+it('retries only clippings when Reader has no matching document', async () => {
+  const f = await fixture('readwise-reader');
+  await f.app.request('/api/v1/documents', { method: 'PUT', headers: f.headers,
+    body: JSON.stringify({ items: [{ document: DOC, title: 'Book', author: 'Writer' }] }) });
+  await f.app.request(`/api/v1/clippings/${DOC}`, { method: 'PUT', headers: f.headers,
+    body: JSON.stringify({ items: [{ id: 'c0ffee0011223344', spine: 1, text: 'A clipping', created_at: 1752300000 }] }) });
+  f.db.prepare('DELETE FROM connector_matches WHERE document=?').run(DOC);
+  f.db.prepare("UPDATE connector_queue SET status='dead'").run();
+  vi.spyOn(getConnector('readwise-reader')!, 'listCurrentlyReading').mockResolvedValue([]);
+  vi.spyOn(getConnector('readwise-reader')!, 'match').mockResolvedValue(null);
+  expect(await (await f.sync()).json()).toEqual({ applied: 0, queued: 1, matched: false });
+  expect(f.db.prepare('SELECT kind, status FROM connector_queue').all()).toEqual([{ kind: 'highlight:c0ffee0011223344', status: 'pending' }]);
+  saveMatch(f.db, f.userId, 'readwise-reader', DOC, null, 'manual');
+  f.db.prepare("UPDATE connector_queue SET status='dead'").run();
+  expect(await (await f.sync()).json()).toEqual({ applied: 0, queued: 0, matched: false });
+  expect(f.db.prepare('SELECT status FROM connector_queue').all()).toEqual([{ status: 'dead' }]);
 });
 
 it('Kindle pulls without queueing a write back', async () => {

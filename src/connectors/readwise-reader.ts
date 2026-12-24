@@ -366,13 +366,13 @@ async function pullProgress(
   if (!doc || typeof doc.reading_progress !== 'number' || !Number.isFinite(doc.reading_progress)) return null;
   const pct = Math.max(0, Math.min(1, doc.reading_progress));
   if (unchanged(knownProgress(ctx, match), pct)) return null; // still what we wrote; only updated_at moved
-  // Always return a finite timestamp: a missing/unparseable updated_at falls
-  // back to "now" so the cursor comparison works and we never leak NaN.
+  // An unknown time on first contact is a tie: only a further place can win.
+  // Otherwise fall back to now so the cursor comparison never receives NaN.
+  const ours = ctx?.document ? latestProgress(ctx.db, ctx.userId, ctx.document) : null;
   const parsed = doc.updated_at ? Date.parse(doc.updated_at) : NaN;
-  const updatedAtMs = Number.isFinite(parsed) ? parsed : Date.now();
+  const updatedAtMs = Number.isFinite(parsed) ? parsed : ctx?.firstContact && ours ? ours.updated_at * 1000 : Date.now();
   if (sinceMs && updatedAtMs <= sinceMs) return null;
   const finished = pct >= 0.98;
-  const ours = ctx?.document ? latestProgress(ctx.db, ctx.userId, ctx.document) : null;
   let downloaded = false;
   const download: HttpTransport = (url, init) => { downloaded = true; return http(url, init); };
   const found = finished ? null : await inReaderEpub(token, doc, download, ctx, async epub => {
@@ -386,7 +386,8 @@ async function pullProgress(
       (pct < found.ours && updatedAtMs <= ours.updated_at * 1000))) return null;
   // The device may have synced during the download; a plain percentage has no time to compare later.
   const latest = !found && ctx?.document ? latestProgress(ctx.db, ctx.userId, ctx.document) : null;
-  if (latest && updatedAtMs <= latest.updated_at * 1000) return null;
+  if (latest && updatedAtMs <= latest.updated_at * 1000 &&
+      !(ctx?.firstContact && (finished ? 1 : pct) > latest.percentage)) return null;
   return { externalId: match.externalId, percentage: found?.percentage ?? pct, finished, updatedAtMs, progress: found?.progress,
     servicePercentage: pct, further: found?.ours == null ? undefined : pct > found.ours };
 }

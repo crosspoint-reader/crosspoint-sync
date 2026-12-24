@@ -269,8 +269,7 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
          web_note_override = excluded.web_note_override,
          web_note_revision = excluded.web_note_revision,
          color = CASE WHEN ? THEN excluded.color ELSE clippings.color END,
-         -- Pre-v2 firmware sends no time (0): keep the one the server already has.
-         created_at = CASE WHEN excluded.created_at > 0 THEN excluded.created_at ELSE clippings.created_at END,
+         created_at = excluded.created_at,
          deleted = 0,
          updated_at = MAX(excluded.updated_at, clippings.updated_at + 1),
          layout_signature = excluded.layout_signature,
@@ -365,7 +364,8 @@ export function clippingRoutes(db: DB): Hono<AppEnv> {
           savedNote, readerNote, hasNote ? 1 : (previous?.reader_note_known ?? 0), previous?.web_note_override ?? 0,
           previous?.web_note_revision ?? 0,
           Object.hasOwn(o, 'color') ? color : (previous?.color ?? null),
-          createdAt || now, nextUpdatedAt(), layoutSignature, startOffset, endOffset,
+          // Pre-v2 firmware sends no time (0): keep the one the server already has.
+          createdAt || previous?.created_at || now, nextUpdatedAt(), layoutSignature, startOffset, endOffset,
           document, source ? JSON.stringify(source) : null, sourceOrder, 1
         );
         if (result.changes) highlightIds.add(id);

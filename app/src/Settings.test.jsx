@@ -12,12 +12,14 @@ vi.mock('./api.js', () => ({
 }))
 vi.mock('./shareCard.js', async (actual) => ({ ...(await actual()), saveFile: vi.fn() }))
 vi.mock('@tauri-apps/api/app', () => ({ getVersion: vi.fn() }))
+vi.mock('@tauri-apps/api/core', async () => ({ invoke: (await import('./nativeSheet.testing.js')).invoke }))
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }))
 let deliver = null
 vi.mock('@tauri-apps/plugin-deep-link', () => ({ onOpenUrl: vi.fn(async (fn) => { deliver = fn; return () => (deliver = null) }) }))
 
 const { api, setShowUntitled } = await import('./api.js')
 const { getVersion } = await import('@tauri-apps/api/app')
+const { fire, row, setNative } = await import('./nativeSheet.testing.js')
 const { openUrl } = await import('@tauri-apps/plugin-opener')
 const { default: Settings, LinkForm, AccountTransfer, Matches, Picker } = await import('./Settings.jsx')
 vi.mock('./tabbar.js', async (orig) => ({ ...(await orig()), useNativeBack: vi.fn() }))
@@ -481,6 +483,21 @@ describe('account migration controls', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Import data' }))
     await waitFor(() => expect(reload).toHaveBeenCalledOnce())
     expect(api.importAccount).toHaveBeenLastCalledWith(reader, archive, 'replace')
+  })
+  it('replaces existing data only with the toggle on in the native sheet', async () => {
+    setNative(true)
+    try {
+      vi.stubGlobal('location', { hash: '#/settings', reload: vi.fn() })
+      api.importAccount.mockReset().mockResolvedValue({ imported: 1 })
+      render(<AccountTransfer session={reader} />)
+      fireEvent.change(screen.getByLabelText('Account archive'), { target: { files: [new File([JSON.stringify(archive)], 'account.json')] } })
+      await waitFor(() => expect(row('replace').on).toBe(false))
+      expect(screen.queryByRole('dialog')).toBeNull()
+      fire('onField', 'replace', 'true')
+      await waitFor(() => expect(row('submit').destructive).toBe(true))
+      fire('onSubmit', 'submit')
+      await waitFor(() => expect(api.importAccount).toHaveBeenCalledWith(reader, archive, 'replace'))
+    } finally { setNative(false) }
   })
   it('cancels without sending an import request', async () => {
     render(<AccountTransfer session={reader} />)

@@ -3,7 +3,7 @@ import type { HttpTransport } from '../src/connectors/types.js';
 import { enqueue } from '../src/connectors/queue.js';
 import { drainQueue } from '../src/connectors/runner.js';
 import { pollMatched } from '../src/connectors/fanin.js';
-import { saveMatch, setMatchSnapshot, upsertAccount } from '../src/connectors/store.js';
+import { getMatch, saveMatch, setMatchSnapshot, upsertAccount } from '../src/connectors/store.js';
 import { resetEncryptionKeyCache } from '../src/crypto/secrets.js';
 import { upsertProgress } from '../src/routes/kosync.js';
 import { DOC, makeTestApp, registerUser } from './helpers.js';
@@ -92,4 +92,15 @@ it.each([false, true])('moving a book back on purpose is not undone by the place
   await drainQueue(f.db, f.http);
   expect(f.place()).toBe(0);
   expect(f.patches).toMatchObject([{ currentTime: 0 }]);
+});
+
+it('a failed look before a push does not make an old match new again', async () => {
+  const f = await fixture(0.6, 0.4, 1000);
+  f.match();
+  f.push();
+  const down = vi.fn<HttpTransport>(async () => ({ status: 503, text: async () => '', json: async () => null }));
+  await drainQueue(f.db, down);
+  expect(down).toHaveBeenCalled();
+  expect(f.patches).toEqual([]);
+  expect(getMatch(f.db, f.userId, 'audiobookshelf', DOC)?.first_pull_pending).toBe(0);
 });

@@ -19,10 +19,11 @@ import { isApp } from './api.js'
 export let nativeTabBar = false
 let ready = false
 export async function initializeNavigation() {
-  if (isApp && /iPhone/.test(navigator.userAgent)) {
-    nativeTabBar = await invoke('supports_native_chrome').catch(() => false)
-  }
+  // An iPad's user agent says Mac. It gets the native sheets, not the tab bar.
+  const native = isApp && !/Android/.test(navigator.userAgent) && await invoke('supports_native_chrome').catch(() => false)
+  nativeTabBar = native && /iPhone/.test(navigator.userAgent)
   document.documentElement.classList.toggle('native-chrome', nativeTabBar)
+  document.documentElement.classList.toggle('native-sheets', native)
 }
 
 let sheets = 0
@@ -150,13 +151,14 @@ export const selectNativeTab = (id) => selectTab(id).catch(() => {})
 
 // Call in any full-screen sheet: the native bar and buttons step aside, and
 // pull-to-refresh pauses.
-export function useSheet() {
+export function useSheet(open = true) {
   useEffect(() => {
+    if (!open) return
     sheets++
     sync()
     return () => {
       sheets--
       sync()
     }
-  }, [])
+  }, [open])
 }

@@ -524,6 +524,27 @@ describe('Readwise Books sessions', () => {
     expect(f.calls).toEqual([]);
   });
 
+  it('automatically matches an existing Books entry from per-book sync', async () => {
+    const f = await fixture();
+    f.at(0.2, LINKED);
+    setNow(LINKED + 40 * MIN);
+    await f.upload([10, 40]);
+    const res = await f.app.request(`/api/v1/connectors/readwise-books/sync/${DOC}`, { method: 'POST', headers: f.headers });
+    expect(await res.json()).toEqual({ applied: 0, queued: 1 });
+    expect(getMatch(f.db, f.id, 'readwise-books', DOC)?.external_id).toBe('7');
+  });
+
+  it('queues sessions for a missing Books match from per-book sync', async () => {
+    const f = await fixture([]);
+    f.at(0.2, LINKED);
+    setNow(LINKED + 40 * MIN);
+    await f.upload([10, 40]);
+    const res = await f.app.request(`/api/v1/connectors/readwise-books/sync/${DOC}`, { method: 'POST', headers: f.headers });
+    expect(await res.json()).toEqual({ applied: 0, queued: 1, matched: false });
+    await f.drain(60);
+    expect(f.sessions.map(s => s.book_id)).toEqual([100]);
+  });
+
   it('adds a book Readwise Books does not have, once', async () => {
     const f = await fixture([{ id: 1, title: 'Another Book', author: 'Someone', status: 'finished' }]);
     f.at(0.2, LINKED);

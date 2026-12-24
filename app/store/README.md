@@ -15,7 +15,8 @@ Output:
 | `phone-*.png` | 1080x1920 | Play phone screenshots |
 | `tablet-7in-*.png` | 1080x1920 | Play 7-inch tablet |
 | `tablet-10in-*.png` | 2560x1440 | Play 10-inch tablet |
-| `iphone-6.9in-*.png` | 1320x2868 | App Store iPhone 6.9" |
+| `iphone-6.9in-*.png` | 1320x2868 | App Store iPhone 6.9", only with `IPHONE_SHOTS` |
+| `iphone-6.3in-*.png` | 1206x2622 | App Store iPhone 6.1" and 6.3", only with `IPHONE_SHOTS` |
 | `ipad-13in-*.png` | 2064x2752 | App Store iPad 13" |
 | `iphone-duo-*.png` | 1398x2034 | App Store iPhone Duo (outer display), only with `DUO_SHOTS` |
 | `feature-graphic.jpg` | 1024x500 | Play feature graphic |
@@ -23,7 +24,8 @@ Output:
 | `appstore-search.png` | 3840x2560 | App Store search result card (iOS 27+) |
 | `appstore-*-logos.png` | same | The same two placements with the services it syncs to |
 | `icon-512.png` | 512x512 | Play app icon |
-| `landing-*.png` | 1.5x | Landing page art, also written to `assets/landing/*.webp` |
+| `og.jpg` | 1200x630 | Link preview image, also written to `assets/og.jpg`, only with `IPHONE_SHOTS` |
+| `landing-*.png` | 1.5x | Landing page art, also written to `assets/landing/*.webp`, only with `IPHONE_SHOTS` |
 
 It needs Google Chrome, ImageMagick (`magick`), `npm install` already run in the repo root and in `app/`, and ports 1430, 8798 and 8799 free. A run takes about two minutes.
 
@@ -42,9 +44,17 @@ The Duo set uses screenshots of the real app in the iPhone Duo simulator, folded
 
 Each one is a 1398x2034 simulator screenshot put in Sim Screener's "iPhone Duo (Outer Closed)" portrait frame on a transparent background, then trimmed to the device with `magick in.png -trim +repage out.png` (1531x2138). The enlarged cards are measured in those pixels: `DUO_CARDS`.
 
+## iPhone and website
+
+The App Store iPhone sets and the website show the real app on real iPhones, never the web version. `IPHONE_SHOTS=<dir> node make-assets.mjs` makes only those, from screenshots of the app in the simulator with this sample data: `library.png`, `book.png`, `clippings.png`, `stats.png`, `send.png` (the Reader tab, with Sync books on) and `settings.png` (Settings, Connected services) on iPhone 18 Pro Max, and `read.png`, a book open to two pages on an unfolded iPhone Duo.
+
+The script closes its sample server when it ends, so keep one running with the same seeding code and sign the simulator's app in to it.
+
+Frame and trim them like the Duo's, in Black and Night Sky. The enlarged cards are measured in those pixels: `IPHONE_CARDS`.
+
 ## Changing things
 
-- Captions and which screen uses which layout: `CAPTIONS` and `SETS` in `make-assets.mjs`.
+- Captions and which screen uses which layout: `CAPTIONS`, `SETS` and `IPHONE_FRAMES` in `make-assets.mjs`.
 - Layouts: `layouts` in `frame.html`.
-- Enlarged cards: `CARDS` names each one by its screen and a text on it, and the script finds the card on the page. It stops with an error if a card is missing or runs off the screen. Only `DUO_CARDS` is measured by hand. `KEEP_RAW=1` keeps the raw captures.
+- Enlarged cards: `CARDS` names each one by its screen and a text on it, and the script finds the card on the page. It stops with an error if a card is missing or runs off the screen. `DUO_CARDS` and `IPHONE_CARDS` are measured by hand. `KEEP_RAW=1` keeps the raw captures.
 - Sample data: `BOOKS` and `CLIPPINGS`.
