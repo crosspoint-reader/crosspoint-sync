@@ -1,7 +1,7 @@
 // Builds the Google Play and App Store images from the real app UI: seeds a throwaway sync
 // server, serves the app with Vite, captures each screen in Chrome, then frames the
-// captures with frame.html. Usage: node make-assets.mjs [out-dir]. With SITE_SHOTS
-// it makes the website's images from device screenshots instead. See README.md.
+// captures with frame.html. Usage: node make-assets.mjs [out-dir]. With IPHONE_SHOTS
+// it makes the App Store iPhone sets and the website's images from real iPhone screenshots instead. See README.md.
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -54,7 +54,7 @@ const DEVICES = {
   phone: [{ width: 360, height: 800 }, 3, true],
   t7: [{ width: 600, height: 960 }, 2, false],
   t10: [{ width: 1280, height: 800 }, 2, false],
-  iphone: [{ width: 440, height: 956 }, 3, true, [62, 34]], // iPhone 6.9"
+  iphone: [{ width: 440, height: 956 }, 3, true, [62, 34]], // only for the App Store header and search cards
   ipad: [{ width: 1032, height: 1376 }, 2, false, [24, 20]], // iPad 13"
 }
 const ROUTES = { library: '', book: `book/${md5('Middlemarch')}`, stats: 'stats', clippings: 'clippings', settings: 'settings/services', send: 'reader', days: 'stats' }
@@ -90,11 +90,13 @@ const CAPTIONS = {
 // transparent around the frame). DUO_SHOTS=<dir> holds duo-<screen>.png for each screen in
 // its set (settings scrolled to a service). Without it the set is skipped.
 const DUO_SHOTS = process.env.DUO_SHOTS && path.resolve(process.env.DUO_SHOTS)
-// Website art comes from real iPhone screenshots too. SITE_SHOTS=<dir> makes only that, from library.png, book.png,
-// clippings.png, stats.png, send.png (iPhone 18 Pro Max) and read.png (iPhone Duo, unfolded), each in its device
-// frame and trimmed like the Duo's. The enlarged cards are measured by hand in those pixels.
-const SITE_SHOTS = process.env.SITE_SHOTS && path.resolve(process.env.SITE_SHOTS)
-const SITE_CARDS = { book: ['library', [60, 480, 1308, 1110]], quote: ['clippings', [103, 586, 1223, 752]], chart: ['stats', [103, 1465, 1223, 685]], synced: ['send', [103, 466, 1223, 216]] }
+// The App Store iPhone sets and the website show the real app too. IPHONE_SHOTS=<dir> makes only those, from library.png,
+// book.png, clippings.png, stats.png, send.png, settings.png (iPhone 18 Pro Max) and read.png (iPhone Duo, unfolded),
+// each in its device frame and trimmed like the Duo's. The enlarged cards are measured by hand in those pixels.
+const IPHONE_SHOTS = process.env.IPHONE_SHOTS && path.resolve(process.env.IPHONE_SHOTS)
+const IPHONE_CARDS = { book: ['library', [60, 480, 1308, 1110]], quote: ['clippings', [103, 586, 1223, 752]], chart: ['stats', [103, 1465, 1223, 685]], synced: ['send', [103, 466, 1223, 216]], send: ['send', [103, 718, 1223, 480]], conn: ['settings', [103, 676, 1223, 1041]] }
+const IPHONE_SIZES = { 'iphone-6.9in': [1320, 2868], 'iphone-6.3in': [1206, 2622] }
+const IPHONE_FRAMES = [['library', 'top'], ['book', 'bottom'], ['stats', 'tiltcall', 'chart'], ['clippings', 'paper', 'quote'], ['send', 'split', 'send'], ['settings', 'paper', 'conn']]
 // [output prefix, device, canvas size, frame device, [[screen, layout, crop]], scale]
 // iOS canvases are drawn near the 1080-wide layouts and scaled up to Apple's exact pixel sizes.
 const SETS = [
@@ -110,10 +112,6 @@ const SETS = [
     ['library', 'l-left'], ['book', 'l-right'], ['stats', 'l-top', 'chart'],
     ['clippings', 'l-paper', 'quote'], ['send', 'l-paper', 'send'],
   ]],
-  ['iphone-6.9in', 'iphone', [1100, 2390], 'iphone', [
-    ['library', 'top'], ['book', 'bottom'], ['stats', 'tiltcall', 'chart'],
-    ['clippings', 'paper', 'quote'], ['send', 'split', 'send'], ['settings', 'paper', 'conn'],
-  ], 1.2],
   ['ipad-13in', 'ipad', [1032, 1376], 'ipad', [
     ['library', 'p-top'], ['book', 'p-paper', 'progress'], ['stats', 'p-tiltcall', 'chart'],
     ['clippings', 'p-bottom'], ['send', 'p-split', 'send'], ['settings', 'p-paper', 'conn'],
@@ -122,13 +120,13 @@ const SETS = [
   ['iphone-duo', 'duo', [1032, 1502], 'duo', [
     ['library', 'p-top'], ['book', 'p-paper', 'progress'], ['stats', 'p-tiltcall', 'chart'],
     ['clippings', 'p-bottom'], ['send', 'p-split', 'send'], ['settings', 'p-paper', 'conn'],
-  ], 1398 / 1032],
+  ], 2],
 ].filter(([prefix]) => prefix !== 'iphone-duo' || DUO_SHOTS)
 
 const stops = []
 try {
   mkdirSync(OUT, { recursive: true })
-  if (SITE_SHOTS) await websiteArt()
+  if (IPHONE_SHOTS) await iphoneArt()
   else await storeArt()
 } finally {
   for (const stop of stops.reverse()) await stop()
@@ -137,13 +135,21 @@ try {
   else rmSync(TMP, { recursive: true, force: true })
 }
 
-// Written straight into assets: the link preview (og.jpg), and in assets/landing, as WebP, the feature tiles
-// and a CrossPaper front page as the reader draws it.
-async function websiteArt() {
+// The App Store iPhone sets, then the website's images, written straight into assets: the link preview (og.jpg),
+// and in assets/landing, as WebP, the feature tiles and a CrossPaper front page as the reader draws it.
+async function iphoneArt() {
   const browser = await chromium.launch({ channel: 'chrome' })
   stops.push(() => browser.close())
-  const shot = (name) => pathToFileURL(path.join(SITE_SHOTS, `${name}.png`)).href
-  const cards = Object.fromEntries(Object.entries(SITE_CARDS).map(([k, [screen, box]]) => [k, [shot(screen), box]]))
+  const shot = (name) => pathToFileURL(path.join(IPHONE_SHOTS, `${name}.png`)).href
+  const cards = Object.fromEntries(Object.entries(IPHONE_CARDS).map(([k, [screen, box]]) => [k, [shot(screen), box]]))
+  for (const [prefix, [w, h]] of Object.entries(IPHONE_SIZES)) {
+    for (const [n, [screen, layout, crop]] of IPHONE_FRAMES.entries()) {
+      const [kick, head] = CAPTIONS[screen]
+      const name = `${prefix}-${n + 1}-${screen}.png`
+      await frame(browser, 1100, Math.round(1100 * h / w), { layout, dev: 'framed', kick, head, shot: shot(screen), crop: crop && cards[crop][1] }, name, 2)
+      exactSize(name, w, h)
+    }
+  }
   const LANDING = path.join(ROOT, 'assets/landing')
   const webp = (src, name, ...resize) => execFileSync('magick', [src, ...resize, '-quality', '82', path.join(LANDING, `${name}.webp`)])
   for (const [name, w, layout, screen] of [
@@ -182,8 +188,7 @@ async function storeArt() {
       const [kick, head] = CAPTIONS[screen]
       const name = `${prefix}-${n + 1}-${screen}.png`
       await frame(browser, w, h, { layout, dev, kick, head, shot: raw(`${tag}-${screen}`), crop: crop && card(tag, crop) }, name, scale)
-      // A fractional scale can land a pixel off Apple's size; no alpha either.
-      if (tag === 'duo') execFileSync('magick', [path.join(OUT, name), '-resize', '1398x2034!', '-alpha', 'off', `PNG24:${path.join(OUT, name)}`])
+      if (tag === 'duo') exactSize(name, 1398, 2034)
     }
   }
   const icon = `data:image/svg+xml;base64,${readFileSync(path.join(APP, 'src-tauri/icons/icon-ios.svg')).toString('base64')}`
@@ -203,6 +208,11 @@ async function storeArt() {
   }
   await renderIcon(browser, icon)
   console.log(`Store assets written to ${OUT}`)
+}
+
+// A fractional scale can land a pixel off Apple's size; no alpha either.
+function exactSize(name, w, h) {
+  execFileSync('magick', [path.join(OUT, name), '-resize', `${w}x${h}!`, '-alpha', 'off', `PNG24:${path.join(OUT, name)}`])
 }
 
 function raw(name) {
