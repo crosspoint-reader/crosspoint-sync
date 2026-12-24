@@ -56,3 +56,16 @@ it('counts Kagi as one feed and shows the saved category count when collapsed', 
   expect(screen.getByRole('button', { name: /^Feeds *1$/ })).toBeTruthy()
   expect(screen.queryByText('2 categories selected')).toBeNull()
 })
+
+it('says on every tab that nothing could be loaded without a connection', async () => {
+  const error = Object.assign(new Error('Can’t connect.'), { unreachable: true })
+  api.crossPaper.mockRejectedValue(error)
+  api.refreshCrossPaper.mockRejectedValue(error)
+  render(<CrossPaper session={session} />)
+  await screen.findByRole('alert')
+  for (const tab of ['Feeds', 'Editions']) {
+    fireEvent.click(screen.getByRole('button', { name: tab }))
+    expect(screen.getByRole('alert').textContent).toBe('Can’t connect. Nothing is saved here yet.')
+  }
+  expect(screen.queryByText(/No past editions yet/)).toBeNull()
+})

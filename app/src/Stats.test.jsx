@@ -188,6 +188,15 @@ describe('timeline refresh failures', () => {
     expect(retry).toHaveBeenCalledOnce()
   })
 
+  it('says nothing is saved only when there are no saved statistics either', () => {
+    const page = (summary) => <Stats session={{}} tab="timeline" summary={summary} books={[]}
+      activityError={Object.assign(new Error('Can’t connect.'), { unreachable: true })} onRetryActivity={vi.fn()} />
+    const view = render(page(null))
+    expect(view.getByRole('alert').textContent).toContain('Nothing is saved here yet.')
+    view.rerender(page({ seconds: 60 }))
+    expect(view.getByRole('alert').textContent).toContain('Reading activity is unavailable.')
+  })
+
   it('shows the last successful refresh time for saved activity', () => {
     const updatedAt = Date.parse('2026-09-29T15:30:00Z')
     const { getByRole, container } = render(<Stats session={{}} tab="timeline" books={[]} activity={activity}

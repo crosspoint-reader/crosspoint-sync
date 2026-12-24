@@ -12,14 +12,14 @@ it('says that the server can’t be reached, and that the page may be old where 
   view.rerender(page(true))
   expect(screen.getByRole('status').textContent.trim()).toBe('Can’t connect. This may be out of date.')
   view.rerender(page(false, { error: Object.assign(new Error('Failed to fetch'), { unreachable: true }) }))
-  expect(screen.getByRole('status').textContent.trim()).toBe('Can’t connect. Nothing is saved here yet.')
+  expect(screen.getByRole('alert').textContent.trim()).toBe('Can’t connect. Nothing is saved here yet.')
   view.rerender(page(true, { stale: false }))
   expect(screen.getByRole('status').textContent.trim()).toBe('Can’t reach the sync server.')
 })
 
 it('an empty page explains a missing connection and keeps the server’s own errors', () => {
   const view = render(<ErrorNote error={Object.assign(new Error('Failed to fetch'), { unreachable: true })} />)
-  expect(view.container.textContent).toBe('Can’t connect. Nothing is saved here yet.')
+  expect(screen.getByRole('alert').textContent).toBe('Can’t connect. Nothing is saved here yet.')
   view.rerender(<ErrorNote error={new Error('Server error 500')} />)
   expect(view.container.textContent).toBe('Server error 500')
 })

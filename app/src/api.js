@@ -1,6 +1,7 @@
 import SparkMD5 from 'spark-md5'
 import { publishShortcuts, supportsShortcuts } from './shortcutsCache.js'
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http'
+import { plainError } from './connection.js'
 
 // In the app, requests go through Rust (plain-http LAN servers, any CORS_ORIGINS);
 // in a plain browser, the webview fetch.
@@ -152,8 +153,8 @@ async function call(session, path, init = {}, keepOffline = true, { offlineFallb
     if (readingGet) assertReadingVersion(version, reading)
     const saved = isGet && version === sessionVersion && localStorage.getItem(key)
     if (isGet && version === sessionVersion) offline.dispatchEvent(new Event('offline'))
-    // The app's native fetch can reject with a plain string.
-    if (!saved || !offlineFallback) throw Object.assign(e instanceof Error ? e : new Error(String(e)), { unreachable: true })
+    // The app's native fetch can reject with a plain string. Pages show the message as it is.
+    if (!saved || !offlineFallback) throw Object.assign(new Error(plainError(String(e?.message ?? e)), { cause: e }), { unreachable: true })
     const data = JSON.parse(saved)
     offlineCopies.add(data)
     return data

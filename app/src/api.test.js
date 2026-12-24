@@ -598,7 +598,12 @@ it('reports a lost connection when nothing is saved yet', async () => {
   const onOffline = vi.fn()
   offline.addEventListener('offline', onOffline)
   fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
-  await expect(api.connectors(session('nothing-saved'))).rejects.toMatchObject({ unreachable: true })
+  await expect(api.connectors(session('nothing-saved'))).rejects.toMatchObject({ unreachable: true, message: 'Can’t connect.', cause: { message: 'Failed to fetch' } })
   offline.removeEventListener('offline', onOffline)
   expect(onOffline).toHaveBeenCalledOnce()
+})
+
+it('says in plain words that a change could not be sent', async () => {
+  fetchMock.mockRejectedValueOnce('error sending request for url (https://sync.test/)')
+  await expect(api.setReadingGoal(session('writes'), 2026, 24)).rejects.toMatchObject({ message: 'Can’t connect.' })
 })

@@ -617,3 +617,10 @@ describe('Readwise', () => {
     expect(screen.queryByRole('switch', { name: 'Readwise Reader' })).toBeNull()
   })
 })
+
+it('says on the matches page that there is no connection', async () => {
+  api.connectors.mockResolvedValue({ connectors: [] })
+  api.review.mockRejectedValue(Object.assign(new Error('Can’t connect.'), { unreachable: true }))
+  render(<Matches session={session} id="hardcover" />)
+  expect((await screen.findByRole('alert')).textContent).toBe('Can’t connect. Nothing is saved here yet.')
+})

@@ -863,7 +863,7 @@ export default function Stats({ session, tab = '', summary, activity, books, goa
         ? activityUpdatedAt
           ? <>Showing data from <time dateTime={new Date(activityUpdatedAt).toISOString()}>{new Date(activityUpdatedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time>.</>
           : 'Showing saved activity.'
-        : activityError.unreachable ? NOTHING_SAVED : 'Reading activity is unavailable.'}</p>
+        : activityError.unreachable && !summary ? NOTHING_SAVED : 'Reading activity is unavailable.'}</p>
       <button type="button" onClick={onRetryActivity} disabled={activityLoading}
         className="-my-3 min-h-11 shrink-0 rounded-md px-2 font-semibold text-brand-600 disabled:opacity-50">
         {activityLoading ? 'Retrying…' : 'Retry'}

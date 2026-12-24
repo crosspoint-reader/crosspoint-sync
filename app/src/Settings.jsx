@@ -11,7 +11,7 @@ import { api, isApp, setShowUntitled, showUntitled } from './api.js'
 import { pullCatalogs } from './catalogs.js'
 import { setShowCrossPaper, showCrossPaper } from './CrossPaper.jsx'
 import { setIncludeCrossPaperInFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
-import { ActionSheet, Bone, Card, copyText, EmptyState, notify, OfflineNote, reason, SaveRecoveryToken, segment, segments, Tabs, Toggle, useLoad } from './ui.jsx'
+import { ActionSheet, Bone, Card, copyText, EmptyState, ErrorNote, notify, OfflineNote, reason, SaveRecoveryToken, segment, segments, Tabs, Toggle, useLoad } from './ui.jsx'
 import { saveFile, savedMessage } from './shareCard.js'
 import { SendingOptions } from './Send.jsx'
 import { useNativeBack } from './tabbar.js'
@@ -1511,7 +1511,7 @@ export function Matches({ session, id }) {
       {readwise.length > 1 && <Tabs route="settings" tabs={readwise.map((c) => [c.id, c.name])} tab={id} />}
 
       {error && !books ? (
-        <p className="py-6 text-sm text-stone-500">Couldn&apos;t load matches{reason(error)}.</p>
+        error.unreachable ? <ErrorNote error={error} /> : <p className="py-6 text-sm text-stone-500">Couldn&apos;t load matches ({error.message}).</p>
       ) : !books ? (
         <Card className="mt-4 divide-y divide-stone-100">
           {[0, 1, 2, 3].map((i) => (

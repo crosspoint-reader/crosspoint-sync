@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useId, useRef, useState } from 'react'
 import { ArrowLeft, BookOpen, ChevronLeft, CircleAlert, CircleCheck, CircleX, CloudOff, Copy, Pause, Search, Share, Share2, X } from 'lucide-react'
 import { api, isApp } from './api.js'
+import { lostConnection, plainError } from './connection.js'
 import { coverBlob } from './coverCache.js'
 import { useNativeBack, useNativeButton, useSheet } from './tabbar.js'
 import { plainText, useNativeSheet } from './nativeSheet.js'
@@ -450,22 +451,15 @@ export function Spinner() {
   )
 }
 
-// What a request without a connection says: in the app, then in browsers.
-const RAW_CONNECTION_ERROR = /(: )?(error sending request for url.*|Failed to fetch|Load failed)$/s
-export const lostConnection = (text) => RAW_CONNECTION_ERROR.test(text)
-export function plainError(text) {
-  if (!lostConnection(text)) return text
-  const rest = text.replace(/^(Type)?Error: /, '').replace(RAW_CONNECTION_ERROR, '')
-  return rest ? `${rest}.` : 'Can’t connect.'
-}
-
 // After "Couldn't load …": the server's own words. A lost connection has none worth showing.
 export const reason = (error) => error.unreachable ? '' : ` (${error.message})`
+
+export { lostConnection, plainError }
 
 export const NOTHING_SAVED = 'Can’t connect. Nothing is saved here yet.'
 
 export function ErrorNote({ error }) {
-  if (error.unreachable) return <ConnectionLine className="my-12 justify-center">{NOTHING_SAVED}</ConnectionLine>
+  if (error.unreachable) return <ConnectionLine role="alert" className="my-12 justify-center">{NOTHING_SAVED}</ConnectionLine>
   return <p className="my-12 text-center text-sm text-stone-500">{error.message}</p>
 }
 
@@ -697,7 +691,7 @@ export function ConnectionLine({ role = 'status', className = 'mt-1', children }
 // stale={false}: nothing on the page gets old. error: why the page has nothing to show.
 export function OfflineNote({ className, stale = true, error }) {
   const offline = useContext(OfflineContext)
-  if (error?.unreachable) return <ConnectionLine className={className}>{NOTHING_SAVED}</ConnectionLine>
+  if (error?.unreachable) return <ConnectionLine role="alert" className={className}>{NOTHING_SAVED}</ConnectionLine>
   return offline && <ConnectionLine className={className}>{stale ? 'Can’t connect. This may be out of date.' : 'Can’t reach the sync server.'}</ConnectionLine>
 }
 
