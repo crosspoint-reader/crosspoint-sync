@@ -237,8 +237,12 @@ it('shuffles the next covers of the year into the fan, and shares the ones shown
   settle()
   expect(within(fan()).getAllByTestId('cover').map((c) => c.textContent)).toEqual(['Book a', 'Book c', 'Book d', 'Book f', 'Book g'])
   expect(shared()).toEqual(['Book a', 'Book c', 'Book d', 'Book f', 'Book g'])
+  expect(screen.getByRole('status').textContent).toBe('')
   fireEvent.click(screen.getByRole('button', { name: 'Show other covers' }))
+  // The old fan is still on screen while it closes.
+  expect(shared()).toEqual(['Book a', 'Book c', 'Book d', 'Book f', 'Book g'])
   settle()
+  expect(screen.getByRole('status').textContent).toBe('Covers of Book b, Book e, Book a, Book c, and Book d.')
   // The two that were not shown come first.
   expect(within(fan()).getAllByTestId('cover').map((c) => c.textContent)).toEqual(['Book b', 'Book e', 'Book a', 'Book c', 'Book d'])
   expect(shared()).toEqual(['Book b', 'Book e', 'Book a', 'Book c', 'Book d'])

@@ -208,7 +208,7 @@ function Ribbon({ session, books, shown }) {
   const hand = from(first)
   const old = from(last)
   useEffect(() => {
-    shown.current = hand
+    shown.current = step === 'close' ? old : hand // the next covers are still hidden while the fan closes
     return () => { shown.current = [] }
   })
   const next = (first + Math.min(5, books.length - 1)) % books.length
@@ -223,11 +223,12 @@ function Ribbon({ session, books, shown }) {
   const busy = step === 'close' || step === 'swap'
   const cards = busy ? [...new Set([...old, ...hand])] : hand
   const mid = (size - 1) / 2
+  const label = `Covers of ${list(hand.map(title))}.`
   return (
     // relative: overflow-hidden only clips absolute children of a positioned box.
     // On phones under 380px the fan is drawn smaller so the outer covers stay on screen.
     <div className="relative -mx-6 h-60 overflow-hidden">
-      <div role="img" aria-label={`Covers of ${list(hand.map(title))}.`} className="flex h-full items-center justify-center max-[380px]:scale-[0.85]">
+      <div role="img" aria-label={label} className="flex h-full items-center justify-center max-[380px]:scale-[0.85]">
         {cards.map((b, i) => {
           const d = (hand.includes(b) ? hand.indexOf(b) : i) - mid
           const transform = step === 'fan'
@@ -245,6 +246,8 @@ function Ribbon({ session, books, shown }) {
           )
         })}
       </div>
+      {/* Empty until the first shuffle, so opening the page announces nothing. */}
+      <p role="status" className="sr-only">{first !== last && label}</p>
       <button type="button" aria-label="Show other covers" onClick={shuffle} className="absolute inset-0 z-30" />
     </div>
   )

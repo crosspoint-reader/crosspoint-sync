@@ -313,7 +313,11 @@ export function Cover({ session, book, small = false, tiny = false, moves = fals
   useEffect(() => {
     if (book.cover_url || !book.title || !near) return
     let live = true
-    api.cover(session, book.document).then((r) => live && setLooked({ document: book.document, url: r.url }), () => {})
+    api.cover(session, book.document).then(async (r) => {
+      // The title page stays until the image is ready, so the cover is never blank.
+      if (r.url) await Object.assign(new Image(), { src: r.url }).decode?.().catch(() => {})
+      if (live) setLooked({ document: book.document, url: r.url })
+    }).catch(() => {})
     return () => {
       live = false
     }
