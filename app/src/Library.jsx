@@ -230,7 +230,7 @@ function Row({ session, book, onChange }) {
         {/* A file you have not read yet has no progress. */}
         {book.status === 'finished' || book.percentage === undefined ? null : book.history_only ? <p className="mt-2 text-xs text-stone-500">Historical reading</p> : <div className="mt-2 flex items-center gap-2">
           <ProgressBar value={book.percentage} className="flex-1" />
-          <span className="w-9 text-right font-mono text-[0.7rem] text-stone-500">{pct(book.percentage)}</span>
+          <span className="font-mono text-[0.7rem] text-stone-500">{pct(book.percentage)}</span>
         </div>}
       </div>
       {rate && <RowRating session={session} book={book} onChange={onChange} />}
