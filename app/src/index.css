@@ -279,7 +279,7 @@ body::before {
   .native-chrome .settings-header { padding-left: 12px; }
   /* The hidden back row lines up with the navigation bar that replaces it. */
   .native-adaptive .book-page,
-  .native-adaptive:not(.native-rail) :has(> .back-bar) { padding-top: 0; }
+  .native-adaptive:not(.native-rail) :has(> :is(.back-bar, .settings-header)) { padding-top: 0; }
   /* 24px from the button to the title's letters: about 10 of them are its line height. */
   .native-adaptive:not(.native-rail) .back-bar + h1 { margin-top: -10px; }
 }
