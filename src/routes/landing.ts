@@ -39,7 +39,7 @@ export const metaTags = (title: string, description = SITE_DESCRIPTION) =>
 <meta property="og:image" content="${OG_IMAGE}">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="CrossPoint Sync: your reading, in sync everywhere. The CrossPoint Sync library on the web.">
+<meta property="og:image:alt" content="CrossPoint Sync: your reading, in sync everywhere. The CrossPoint Sync library on a phone.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="${title}">
 <meta name="twitter:description" content="${description}">
@@ -281,7 +281,7 @@ try {
     <p>Your library, highlights and reading habits, on your phone and the web.</p></div>
   <div class="cards">
     <article class="card big">
-      <img class="art" src="${basePath}/landing/book.webp" alt="A book's page in the app, with its progress and its Hardcover link" width="2400" height="1200" loading="lazy">
+      <img class="art" src="${basePath}/landing/book.webp" alt="A book's page in the app with its progress, beside the covers of the books being read" width="2400" height="1200" loading="lazy">
       <div><h3>Every book, with its story</h3>
         <p>Open any book for its cover, description, moods and how long it took you.</p></div>
       <ul class="points">
@@ -313,8 +313,33 @@ try {
   </div>
 </div></section>
 
-<section><div class="wrap pair flip">
+<section><div class="wrap pair">
   <div class="copy"><span class="hand">new in the app</span>
+    <h2>Read right here, too</h2>
+    <p>Open an EPUB in the app and start reading. When you're signed in, your place syncs with your e-reader, so you can pick up on either one.</p>
+    <ul class="points">
+      <li>Set the font, text size, spacing and margins</li>
+      <li>Contents, bookmarks and footnotes</li>
+      <li>Turn pages or scroll, with two pages side by side in landscape on iPhone Duo and iPad</li>
+      <li>Works without an account</li>
+    </ul></div>
+  <img class="art" src="${basePath}/landing/read.webp" alt="A book open in the app on an unfolded iPhone Duo, two pages side by side" width="1500" height="1200" loading="lazy">
+</div></section>
+
+<section class="tight"><div class="wrap pair flip">
+  <div class="copy"><span class="hand">no cable needed</span>
+    <h2>Download a book, find it on your reader</h2>
+    <p>Turn on Sync books in the app. When your CrossPoint reader has File Transfer open on the same Wi-Fi, open the Reader tab and your downloaded books are sent over.</p>
+    <ul class="points">
+      <li>Books already on the reader are skipped</li>
+      <li>Each book is sent once to each reader</li>
+      <li>Today's CrossPaper can go along too</li>
+    </ul></div>
+  <img class="art" src="${basePath}/landing/sync.webp" alt="The app's Reader tab, connected to a CrossPoint X3 with its books up to date" width="1500" height="1200" loading="lazy">
+</div></section>
+
+<section class="tight"><div class="wrap pair">
+  <div class="copy"><span class="hand">fresh every day</span>
     <h2>CrossPaper: your feeds as a daily EPUB</h2>
     <p>Follow RSS feeds and save pages you want to read later. Each day's edition bundles them into one EPUB for your reader.</p>
     <ul class="points">

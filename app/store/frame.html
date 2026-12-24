@@ -24,22 +24,17 @@ h1 { font-family:Lora; font-weight:600; font-size:var(--h,76px); line-height:1.1
 .call { position:absolute; overflow:hidden; border-radius:36px; box-shadow:0 30px 70px rgba(0,0,0,.35), 0 0 0 1px rgba(0,0,0,.06) }
 .call img { position:absolute; max-width:none }
 .framed { filter:drop-shadow(0 40px 45px rgba(0,0,0,.45)) }
-/* iPhone and iPad hardware, sized in points: --u is one device point in CSS px (set below). */
+/* iPad hardware, sized in points: --u is one device point in CSS px (set below). */
 .ios { --U:var(--u); padding:calc(var(--U) * var(--bz)); border-radius:calc(var(--U) * var(--or)); background:#000;
   box-shadow:0 40px 90px rgba(0,0,0,.45), 0 0 0 calc(var(--U) * 2.5) #3a3a3c, 0 0 0 calc(var(--U) * 3.5) #1c1c1e }
 .ios .scr { position:relative; border-radius:calc(var(--U) * var(--sr)) }
-.iphone { --bz:10; --sr:62; --or:72 }
 .ipad { --bz:28; --sr:18; --or:46 }
 .sbar { position:absolute; inset:0 0 auto; display:grid; align-items:center; color:#000; font-weight:600; letter-spacing:-0.01em }
-.iphone .sbar { height:calc(var(--U) * 59); grid-template-columns:1fr calc(var(--U) * 126) 1fr; justify-items:center; font-size:calc(var(--U) * 17) }
 .ipad .sbar { height:calc(var(--U) * 24); grid-template-columns:auto 1fr auto; padding:0 calc(var(--U) * 22); font-size:calc(var(--U) * 13.5) }
 .sbar .ic { display:flex; align-items:center; gap:0.35em }
-.sbar svg { height:0.72em; width:auto; display:block }
-.island { position:absolute; left:50%; top:calc(var(--U) * 11); width:calc(var(--U) * 126); height:calc(var(--U) * 37);
-  transform:translateX(-50%); border-radius:calc(var(--U) * 19); background:#000 }
+.sbar svg { height:0.72em; width:auto; display:block; fill:currentColor }
 .home { position:absolute; left:50%; bottom:calc(var(--U) * 8); height:calc(var(--U) * 5); transform:translateX(-50%);
   border-radius:calc(var(--U) * 3); background:#000 }
-.iphone .home { width:calc(var(--U) * 144) }
 .ipad .home { width:calc(var(--U) * 320) }
 .btn { position:absolute; background:#2c2c2e; border-radius:calc(var(--U) * 2) }
 .cam { position:absolute; width:calc(var(--U) * 7); height:calc(var(--U) * 7); border-radius:50%; background:#1c1f24 }
@@ -50,6 +45,9 @@ h1 { font-family:Lora; font-weight:600; font-size:var(--h,76px); line-height:1.1
 .feature { position:absolute; left:72px; top:0; bottom:0; width:520px; display:flex; flex-direction:column; justify-content:center; color:#fff }
 .feature img { width:84px; height:84px; border-radius:20px; box-shadow:0 0 0 1px rgba(255,255,255,.2) }
 .feature p { margin-top:14px; font-size:21px; line-height:1.45; color:rgba(255,255,255,.75); max-width:440px }
+.mark { display:flex; align-items:center; gap:14px; margin-bottom:52px; font:600 28px Lora; color:var(--ink) }
+.mark img { width:48px; height:48px; border-radius:12px }
+.cap p { margin-top:22px; max-width:460px; font-size:23px; line-height:1.5; color:#57534e }
 </style></head><body></body>
 <script type="module">
 const s = JSON.parse(new URLSearchParams(location.search).get('spec'))
@@ -58,20 +56,16 @@ const BIG = '--k:80px;--h:100px'
 const FLAT = 'border-top-left-radius:0;border-top-right-radius:0'
 const cap = (style, cls = '') => `<div class="cap ${cls}" style="${style}"><div class="kick">${s.kick}</div><h1>${s.head}</h1></div>`
 // height: show only the top of the screen (a device running off the canvas).
-// iPhone Duo shots come with their device frame already on: place them as they are.
-const dev = (style, height, src = s.shot) => s.dev === 'duo' ? `<img class="framed" style="position:absolute;${style}" src="${src}">` : IOS ? iosDev(style, height, src) : `<div class="dev" style="${D};${style}"><div class="scr"${height ? ` style="height:${height}px"` : ''}><img src="${src}"></div></div>`
-// iPhone 6.9" / iPad 13": status bar, Dynamic Island, home indicator, side buttons. Widths in points, bezel included.
-const IOS = { iphone: 460, ipad: 1088 }[s.dev]
+// Simulator shots (the Duo's and the iPhone's) come with their device frame already on: place them as they are.
+const dev = (style, height, src = s.shot) => s.dev === 'duo' || s.dev === 'framed' ? `<img class="framed" style="position:absolute;${style}" src="${src}">` : IOS ? iosDev(style, height, src) : `<div class="dev" style="${D};${style}"><div class="scr"${height ? ` style="height:${height}px"` : ''}><img src="${src}"></div></div>`
+// iPad 13": status bar, home indicator, side buttons. Widths in points, bezel included.
+const IOS = { ipad: 1088 }[s.dev]
 const ICONS = '<span class="ic">'
   + '<svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>'
   + '<svg viewBox="0 0 16 12"><path d="M8 2.6c2.3 0 4.4.9 6 2.4l1.3-1.4A10.6 10.6 0 0 0 8 .7 10.6 10.6 0 0 0 .7 3.6L2 5c1.6-1.5 3.7-2.4 6-2.4Zm0 3.7c1.3 0 2.5.5 3.4 1.3l1.3-1.4A6.8 6.8 0 0 0 8 4.4c-1.8 0-3.4.7-4.7 1.8L4.6 7.6A4.9 4.9 0 0 1 8 6.3Zm0 3.7c.4 0 .8.1 1.1.4L8 11.7 6.9 10.4c.3-.3.7-.4 1.1-.4Z"/></svg>'
   + '<svg viewBox="0 0 27 13"><rect x=".5" y=".5" width="23" height="12" rx="3.5" fill="none" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="20" height="9" rx="2"/><path d="M25 4.5v4a2 2 0 0 0 0-4Z" opacity=".4"/></svg>'
   + '</span>'
 const BUTTONS = {
-  iphone: (u) => `<div class="btn" style="left:${u(-4)};top:${u(150)};width:${u(4)};height:${u(32)}"></div>`
-    + `<div class="btn" style="left:${u(-4)};top:${u(205)};width:${u(4)};height:${u(60)}"></div>`
-    + `<div class="btn" style="left:${u(-4)};top:${u(280)};width:${u(4)};height:${u(60)}"></div>`
-    + `<div class="btn" style="right:${u(-4)};top:${u(225)};width:${u(4)};height:${u(95)}"></div>`,
   ipad: (u) => `<div class="btn" style="right:${u(80)};top:${u(-4)};width:${u(60)};height:${u(4)}"></div>`
     + `<div class="btn" style="right:${u(-4)};top:${u(110)};width:${u(4)};height:${u(55)}"></div>`
     + `<div class="btn" style="right:${u(-4)};top:${u(175)};width:${u(4)};height:${u(55)}"></div>`
@@ -79,8 +73,7 @@ const BUTTONS = {
 }
 function iosDev(style, height, src) {
   const u = (n) => `calc(var(--U) * ${n})`
-  const bar = s.dev === 'iphone' ? `<div class="sbar"${src.includes('-book.') ? ' style="color:#fff"' : ''}><span>9:41</span><span></span>${ICONS}</div><div class="island"></div>`
-    : `<div class="sbar"><span>9:41&ensp;Mon Oct 19</span><span></span>${ICONS}</div>`
+  const bar = `<div class="sbar"><span>9:41&ensp;Mon Oct 19</span><span></span>${ICONS}</div>`
   // height is a cap: a shorter capture shows whole (the home indicator is hidden below if it's cut off).
   return `<div class="dev ios ${s.dev}" style="${style}"><div class="scr"${height ? ` style="max-height:${height}px"` : ''}><img src="${src}">${bar}<div class="home"></div></div>${BUTTONS[s.dev](u)}</div>`
 }
@@ -97,7 +90,7 @@ const XD = s.dev === 'duo' ? X * 0.65 : X
 const layouts = {
   // Phone, 1080x1920
   top: () => cap('top:120px') + dev('left:130px;top:520px;width:820px'),
-  bottom: () => dev(`left:130px;top:-80px;width:820px;${FLAT}`, 1300 + X) + cap(`top:${1450 + X}px`),
+  bottom: () => dev(`left:130px;top:${s.dev === 'framed' ? 110 : -80}px;width:820px;${FLAT}`, 1300 + X) + cap(`top:${1450 + X}px`),
   tiltcall: () => cap('top:110px') + dev('left:220px;top:560px;width:760px;transform:rotate(7deg)') + call(`left:40px;top:${1080 + X * 0.6}px;width:820px;transform:rotate(-3deg)`),
   paper: () => paper() + cap('top:120px;right:300px', 'left') + dev(`left:520px;top:${640 + X * 0.4}px;width:700px;transform:rotate(-6deg)`) + call(`left:50px;top:${820 + X * 0.5}px;width:760px`),
   split: () => dev('left:70px;top:120px;width:740px;transform:rotate(-5deg)', 1160 + X) + call(`left:300px;top:${1080 + X}px;width:740px;transform:rotate(2deg)`) + cap(`top:${1500 + X}px;right:120px`, 'left'),
@@ -144,10 +137,15 @@ const layouts = {
     + s.logos.map((l, i) => `<div class="logo" style="--s:150px;left:${1060 + (i % 3) * 270}px;top:${235 + Math.floor(i / 3) * 290}px"><img src="${l.src}">${l.name}</div>`).join(''),
   // Landing page art (assets/landing), drawn without captions: the page sets its own headings.
   // Feature tiles 1600x800 and 1000x800: an iPhone running off the bottom, with UI cards beside it.
-  'land-book': () => dev('left:140px;top:80px;width:440px') + card('book', 'left:700px;top:90px;width:560px;transform:rotate(-2deg)')
-    + card('conn', 'left:900px;top:430px;width:600px;transform:rotate(2deg)'),
+  'land-book': () => dev('left:190px;top:80px;width:440px') + card('book', 'left:790px;top:120px;width:620px;transform:rotate(-2deg)'),
   'land-quote': () => paper() + dev('left:500px;top:110px;width:420px;transform:rotate(-6deg)') + card('quote', 'left:60px;top:250px;width:560px'),
   'land-stats': () => dev('left:470px;top:90px;width:420px;transform:rotate(6deg)') + card('chart', 'left:60px;top:380px;width:580px;transform:rotate(-3deg)'),
+  'land-read': () => dev('left:50px;top:78px;width:900px'),
+  'land-sync': () => dev('left:490px;top:90px;width:430px;transform:rotate(5deg)') + card('synced', 'left:50px;top:350px;width:620px;transform:rotate(-3deg)'),
+  // Link preview (assets/og.jpg), 1200x630: the Library on an iPhone running off the bottom.
+  og: () => paper() + dev('left:730px;top:64px;width:370px;transform:rotate(4deg)')
+    + `<div class="cap left" style="left:64px;right:auto;top:72px;width:540px;--k:36px;--h:68px"><div class="mark"><img src="${s.icon}">CrossPoint Sync</div>
+    <div class="kick">${s.kick}</div><h1>${s.head}</h1><p>${s.text}</p></div>`,
   // Feature graphic, 1024x500
   feature: () => `<div class="feature"><img src="${s.icon}"><div class="kick" style="--k:40px;margin-top:22px;transform-origin:left">${s.kick}</div>
     <h1 style="--h:64px;line-height:1.05;margin-top:0">${s.head}</h1><p>Progress, highlights and reading stats from your CrossPoint e-reader, on your phone.</p></div>`
