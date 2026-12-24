@@ -23,8 +23,8 @@ Output:
 | `appstore-search.png` | 3840x2560 | App Store search result card (iOS 27+) |
 | `appstore-*-logos.png` | same | The same two placements with the services it syncs to |
 | `icon-512.png` | 512x512 | Play app icon |
-| `og.jpg` | 1200x630 | Link preview image, also written to `assets/og.jpg` |
-| `landing-*.png` | 1.5x | Landing page art, also written to `assets/landing/*.webp` |
+| `og.jpg` | 1200x630 | Link preview image, also written to `assets/og.jpg`, only with `SITE_SHOTS` |
+| `landing-*.png` | 1.5x | Landing page art, also written to `assets/landing/*.webp`, only with `SITE_SHOTS` |
 
 It needs Google Chrome, ImageMagick (`magick`), `npm install` already run in the repo root and in `app/`, and ports 1430, 8798 and 8799 free. A run takes about two minutes.
 
@@ -42,6 +42,12 @@ Everything shown is the real UI with sample data. Spotify is filtered out of the
 The Duo set uses screenshots of the real app in the iPhone Duo simulator, folded. `DUO_SHOTS=<dir> node make-assets.mjs` places `duo-library.png`, `duo-book.png`, `duo-stats.png`, `duo-clippings.png`, `duo-send.png` (the Reader tab) and `duo-settings.png` (Settings, Connected services) from that folder. Without `DUO_SHOTS` the set is skipped.
 
 Each one is a 1398x2034 simulator screenshot put in Sim Screener's "iPhone Duo (Outer Closed)" portrait frame on a transparent background, then trimmed to the device with `magick in.png -trim +repage out.png` (1531x2138). The enlarged cards are measured in those pixels: `DUO_CARDS`.
+
+## Website
+
+The website shows the real app on real iPhones, never the web version. `SITE_SHOTS=<dir> node make-assets.mjs` makes only the website's images, from screenshots of the app in the simulator with this sample data: `library.png`, `book.png`, `clippings.png`, `stats.png` and `send.png` (the Reader tab, with Sync books on) on iPhone 18 Pro Max, and `read.png`, a book open to two pages on an unfolded iPhone Duo.
+
+Frame and trim them like the Duo's, in Black and Night Sky. The enlarged cards are measured in those pixels: `SITE_CARDS`.
 
 ## Changing things
 

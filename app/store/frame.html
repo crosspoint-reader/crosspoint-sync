@@ -61,8 +61,8 @@ const BIG = '--k:80px;--h:100px'
 const FLAT = 'border-top-left-radius:0;border-top-right-radius:0'
 const cap = (style, cls = '') => `<div class="cap ${cls}" style="${style}"><div class="kick">${s.kick}</div><h1>${s.head}</h1></div>`
 // height: show only the top of the screen (a device running off the canvas).
-// iPhone Duo shots come with their device frame already on: place them as they are.
-const dev = (style, height, src = s.shot) => s.dev === 'duo' ? `<img class="framed" style="position:absolute;${style}" src="${src}">` : IOS ? iosDev(style, height, src) : `<div class="dev" style="${D};${style}"><div class="scr"${height ? ` style="height:${height}px"` : ''}><img src="${src}"></div></div>`
+// Simulator shots (the Duo's and the website's) come with their device frame already on: place them as they are.
+const dev = (style, height, src = s.shot) => s.dev === 'duo' || s.dev === 'framed' ? `<img class="framed" style="position:absolute;${style}" src="${src}">` : IOS ? iosDev(style, height, src) : `<div class="dev" style="${D};${style}"><div class="scr"${height ? ` style="height:${height}px"` : ''}><img src="${src}"></div></div>`
 // iPhone 6.9" / iPad 13": status bar, Dynamic Island, home indicator, side buttons. Widths in points, bezel included.
 const IOS = { iphone: 460, ipad: 1088 }[s.dev]
 const ICONS = '<span class="ic">'
@@ -150,6 +150,7 @@ const layouts = {
   'land-book': () => dev('left:190px;top:80px;width:440px') + card('book', 'left:790px;top:120px;width:620px;transform:rotate(-2deg)'),
   'land-quote': () => paper() + dev('left:500px;top:110px;width:420px;transform:rotate(-6deg)') + card('quote', 'left:60px;top:250px;width:560px'),
   'land-stats': () => dev('left:470px;top:90px;width:420px;transform:rotate(6deg)') + card('chart', 'left:60px;top:380px;width:580px;transform:rotate(-3deg)'),
+  'land-read': () => dev('left:50px;top:78px;width:900px'),
   'land-sync': () => dev('left:490px;top:90px;width:430px;transform:rotate(5deg)') + card('synced', 'left:50px;top:350px;width:620px;transform:rotate(-3deg)'),
   // Link preview (assets/og.jpg), 1200x630: the Library on an iPhone running off the bottom.
   og: () => paper() + dev('left:730px;top:64px;width:370px;transform:rotate(4deg)')

@@ -64,7 +64,6 @@ const CARDS = {
   chart: ['stats', 'Pages Per Week'],
   quote: ['clippings', 'Clipping of the Day'],
   send: ['send', 'Send books and files'],
-  synced: ['send', 'Books are up to date'],
   conn: ['settings', 'Hardcover'],
   progress: ['book', '62%'],
   days: ['days', 'Reading Days'],
@@ -90,6 +89,11 @@ const CAPTIONS = {
 // transparent around the frame). DUO_SHOTS=<dir> holds duo-<screen>.png for each screen in
 // its set (settings scrolled to a service). Without it the set is skipped.
 const DUO_SHOTS = process.env.DUO_SHOTS && path.resolve(process.env.DUO_SHOTS)
+// Website art comes from real iPhone screenshots too. SITE_SHOTS=<dir> makes only that, from library.png, book.png,
+// clippings.png, stats.png, send.png (iPhone 18 Pro Max) and read.png (iPhone Duo, unfolded), each in its device
+// frame and trimmed like the Duo's. The enlarged cards are measured by hand in those pixels.
+const SITE_SHOTS = process.env.SITE_SHOTS && path.resolve(process.env.SITE_SHOTS)
+const SITE_CARDS = { book: ['library', [60, 480, 1308, 1110]], quote: ['clippings', [103, 586, 1223, 752]], chart: ['stats', [103, 1465, 1223, 685]], synced: ['send', [103, 466, 1223, 216]] }
 // [output prefix, device, canvas size, frame device, [[screen, layout, crop]], scale]
 // iOS canvases are drawn near the 1080-wide layouts and scaled up to Apple's exact pixel sizes.
 const SETS = [
@@ -123,6 +127,41 @@ const SETS = [
 const stops = []
 try {
   mkdirSync(OUT, { recursive: true })
+  if (SITE_SHOTS) await websiteArt()
+  else await storeArt()
+} finally {
+  for (const stop of stops.reverse()) await stop()
+  // KEEP_RAW=1 keeps the raw captures.
+  if (process.env.KEEP_RAW) console.log(`Raw captures in ${TMP}/raw`)
+  else rmSync(TMP, { recursive: true, force: true })
+}
+
+// Written straight into assets: the link preview (og.jpg), and in assets/landing, as WebP, the feature tiles
+// and a CrossPaper front page as the reader draws it.
+async function websiteArt() {
+  const browser = await chromium.launch({ channel: 'chrome' })
+  stops.push(() => browser.close())
+  const shot = (name) => pathToFileURL(path.join(SITE_SHOTS, `${name}.png`)).href
+  const cards = Object.fromEntries(Object.entries(SITE_CARDS).map(([k, [screen, box]]) => [k, [shot(screen), box]]))
+  const LANDING = path.join(ROOT, 'assets/landing')
+  const webp = (src, name, ...resize) => execFileSync('magick', [src, ...resize, '-quality', '82', path.join(LANDING, `${name}.webp`)])
+  for (const [name, w, layout, screen] of [
+    ['book', 1600, 'land-book', 'book'], ['clippings', 1000, 'land-quote', 'clippings'], ['stats', 1000, 'land-stats', 'stats'],
+    ['read', 1000, 'land-read', 'read'], ['sync', 1000, 'land-sync', 'send'],
+  ]) {
+    await frame(browser, w, 800, { layout, dev: 'framed', shot: shot(screen), cards }, `landing-${name}.png`, 1.5)
+    webp(path.join(OUT, `landing-${name}.png`), name)
+  }
+  await frame(browser, 1200, 630, { layout: 'og', dev: 'framed', shot: shot('library'), icon: pathToFileURL(path.join(ROOT, 'assets/logo.png')).href, kick: 'read on every device', head: 'Your reading, in sync everywhere', text: 'Your e-reader’s progress, highlights and stats on your phone, the web and the services you use.' }, 'og.jpg')
+  copyFileSync(path.join(OUT, 'og.jpg'), path.join(ROOT, 'assets/og.jpg'))
+  const paper = path.join(TMP, 'crosspaper.jpg')
+  execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e',
+    "import { writeFileSync } from 'node:fs'; import { renderCover } from './src/render/crosspaper-cover.ts'; writeFileSync(process.argv[1], renderCover({ name: 'CrossPaper', date: process.argv[2] }))",
+    paper, iso(0)], { cwd: ROOT })
+  webp(paper, 'crosspaper', '-resize', '720x')
+}
+
+async function storeArt() {
   mkdirSync(path.join(TMP, 'raw'))
   await startSyncServer()
   startReader(await fetchCovers())
@@ -149,7 +188,7 @@ try {
   const icon = `data:image/svg+xml;base64,${readFileSync(path.join(APP, 'src-tauri/icons/icon-ios.svg')).toString('base64')}`
   await frame(browser, 1024, 500, { layout: 'feature', dev: 'phone', kick: 'Your reading, everywhere', head: 'CrossPoint Sync', shot: raw('phone-library'), icon }, 'feature-graphic.jpg')
   // App Store Creative Assets (iOS 27+): product page header and search result card, PNG without alpha.
-  const cards = Object.fromEntries(['book', 'quote', 'chart', 'days', 'conn', 'synced'].map((k) => [k, [raw(`iphone-${CARDS[k][0]}`), card('iphone', k)]]))
+  const cards = Object.fromEntries(['book', 'quote', 'chart', 'days', 'conn'].map((k) => [k, [raw(`iphone-${CARDS[k][0]}`), card('iphone', k)]]))
   await frame(browser, 1920, 823, { layout: 'header', kick: 'one place for your reading', head: 'Sync your CrossPoint Reader with all your favorite services', cards }, 'appstore-header.png', 2)
   await frame(browser, 1920, 1280, { layout: 'search', kick: 'for your CrossPoint Reader', head: 'Your reading, synced', cards }, 'appstore-search.png', 2)
   // Second option: the services it syncs to (Spotify is beta and Kindle hidden, so both stay out).
@@ -162,32 +201,7 @@ try {
     execFileSync('magick', [path.join(OUT, name), '-alpha', 'off', `PNG24:${path.join(OUT, name)}`])
   }
   await renderIcon(browser, icon)
-  // Website art, written straight into assets: the link preview (og.jpg), and in assets/landing, as WebP,
-  // feature tiles from the iPhone captures and a CrossPaper front page as the reader draws it.
-  const LANDING = path.join(ROOT, 'assets/landing')
-  const webp = (src, name, ...resize) => execFileSync('magick', [src, ...resize, '-quality', '82', path.join(LANDING, `${name}.webp`)])
-  for (const [name, w, h, spec] of [
-    ['book', 1600, 800, { layout: 'land-book', dev: 'iphone', shot: raw('iphone-book'), cards }],
-    ['clippings', 1000, 800, { layout: 'land-quote', dev: 'iphone', shot: raw('iphone-clippings'), cards }],
-    ['stats', 1000, 800, { layout: 'land-stats', dev: 'iphone', shot: raw('iphone-stats'), cards }],
-    ['sync', 1000, 800, { layout: 'land-sync', dev: 'iphone', shot: raw('iphone-send'), cards }],
-  ]) {
-    await frame(browser, w, h, spec, `landing-${name}.png`, 1.5)
-    webp(path.join(OUT, `landing-${name}.png`), name)
-  }
-  await frame(browser, 1200, 630, { layout: 'og', dev: 'iphone', shot: raw('iphone-library'), icon: pathToFileURL(path.join(ROOT, 'assets/logo.png')).href, kick: 'read on every device', head: 'Your reading, in sync everywhere', text: 'Your e-reader’s progress, highlights and stats on your phone, the web and the services you use.' }, 'og.jpg')
-  copyFileSync(path.join(OUT, 'og.jpg'), path.join(ROOT, 'assets/og.jpg'))
-  const paper = path.join(TMP, 'crosspaper.jpg')
-  execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e',
-    "import { writeFileSync } from 'node:fs'; import { renderCover } from './src/render/crosspaper-cover.ts'; writeFileSync(process.argv[1], renderCover({ name: 'CrossPaper', date: process.argv[2] }))",
-    paper, iso(0)], { cwd: ROOT })
-  webp(paper, 'crosspaper', '-resize', '720x')
   console.log(`Store assets written to ${OUT}`)
-} finally {
-  for (const stop of stops.reverse()) await stop()
-  // KEEP_RAW=1 keeps the raw captures.
-  if (process.env.KEEP_RAW) console.log(`Raw captures in ${TMP}/raw`)
-  else rmSync(TMP, { recursive: true, force: true })
 }
 
 function raw(name) {
@@ -339,7 +353,7 @@ async function capture(browser, tag, viewport, scale, mobile, screens, [top, bot
       convertFileSrc: (p) => p,
       invoke: async (cmd) => (cmd.startsWith('list_') ? [] : null),
     }
-  }, { session: { server: SERVER, username: USER, key: KEY }, device: { host: 'crosspoint.local', folder: '/', optimize: true, quality: 70, renameFromMetadata: true, syncBooks: true }, top, bottom })
+  }, { session: { server: SERVER, username: USER, key: KEY }, device: { host: 'crosspoint.local', folder: '/', optimize: true, quality: 70, renameFromMetadata: true }, top, bottom })
   const proxy = (from, to) => async (route) => {
     const req = route.request()
     const res = await ctx.request.fetch(req.url().replace(from, to), { method: req.method(), headers: req.headers(), data: req.postDataBuffer() ?? undefined })
