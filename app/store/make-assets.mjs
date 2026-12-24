@@ -1,6 +1,7 @@
-// Builds the Google Play and App Store images, and the landing page's art, from the real app UI: seeds a throwaway sync
+// Builds the Google Play and App Store images from the real app UI: seeds a throwaway sync
 // server, serves the app with Vite, captures each screen in Chrome, then frames the
-// captures with frame.html. Usage: node make-assets.mjs [out-dir]. See README.md.
+// captures with frame.html. Usage: node make-assets.mjs [out-dir]. With SITE_SHOTS
+// it makes the website's images from device screenshots instead. See README.md.
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'

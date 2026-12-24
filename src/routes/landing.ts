@@ -316,11 +316,11 @@ try {
 <section><div class="wrap pair">
   <div class="copy"><span class="hand">new in the app</span>
     <h2>Read right here, too</h2>
-    <p>Open any EPUB in the phone or desktop app and start reading. When you're signed in, your place syncs with your e-reader, so you can pick up on either one.</p>
+    <p>Open an EPUB in the app and start reading. When you're signed in, your place syncs with your e-reader, so you can pick up on either one.</p>
     <ul class="points">
       <li>Set the font, text size, spacing and margins</li>
       <li>Contents, bookmarks and footnotes</li>
-      <li>Turn pages or scroll, with two pages side by side on iPhone Duo and iPad</li>
+      <li>Turn pages or scroll, with two pages side by side in landscape on iPhone Duo and iPad</li>
       <li>Works without an account</li>
     </ul></div>
   <img class="art" src="${basePath}/landing/read.webp" alt="A book open in the app on an unfolded iPhone Duo, two pages side by side" width="1500" height="1200" loading="lazy">
@@ -332,7 +332,7 @@ try {
     <p>Turn on Sync books in the app. When your CrossPoint reader has File Transfer open on the same Wi-Fi, open the Reader tab and your downloaded books are sent over.</p>
     <ul class="points">
       <li>Books already on the reader are skipped</li>
-      <li>Each book is sent once, so one you delete stays deleted</li>
+      <li>Each book is sent once to each reader</li>
       <li>Today's CrossPaper can go along too</li>
     </ul></div>
   <img class="art" src="${basePath}/landing/sync.webp" alt="The app's Reader tab, connected to a CrossPoint X3 with its books up to date" width="1500" height="1200" loading="lazy">

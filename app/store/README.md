@@ -47,6 +47,8 @@ Each one is a 1398x2034 simulator screenshot put in Sim Screener's "iPhone Duo (
 
 The website shows the real app on real iPhones, never the web version. `SITE_SHOTS=<dir> node make-assets.mjs` makes only the website's images, from screenshots of the app in the simulator with this sample data: `library.png`, `book.png`, `clippings.png`, `stats.png` and `send.png` (the Reader tab, with Sync books on) on iPhone 18 Pro Max, and `read.png`, a book open to two pages on an unfolded iPhone Duo.
 
+The script closes its sample server when it ends, so keep one running with the same seeding code and sign the simulator's app in to it.
+
 Frame and trim them like the Duo's, in Black and Night Sky. The enlarged cards are measured in those pixels: `SITE_CARDS`.
 
 ## Changing things
