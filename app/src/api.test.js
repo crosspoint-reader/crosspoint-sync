@@ -7,7 +7,7 @@ const fetchMock = vi.fn()
 vi.stubGlobal('fetch', fetchMock)
 // Node's experimental localStorage can shadow jsdom's storage in Vitest.
 vi.stubGlobal('localStorage', new JSDOM('', { url: 'https://app.test' }).window.localStorage)
-const { api, cached, cacheSavedPosition, loadSession, login, recover, logout, saveSession, hostedServerUrl, setShowUntitled, showUntitled, withServerCovers } = await import('./api.js')
+const { api, cached, cacheSavedPosition, loadSession, login, offline, recover, logout, saveSession, hostedServerUrl, setShowUntitled, showUntitled, withServerCovers } = await import('./api.js')
 const session = (username, server = 'https://sync.test') => ({ server, username, key: 'key' })
 const prefix = (s) => `crosspoint-offline:v2:${s.username}@${s.server}`
 const progress = '/api/v1/progress?limit=500'
@@ -592,4 +592,13 @@ it('invalidates a looked-up cover on metadata edits and rejects a pre-edit looku
 it('surfaces connector search errors instead of returning an empty library', async () => {
   fetchMock.mockResolvedValueOnce(response({ books: [], error: 'Readwise Reader is rate limited; try again later' }))
   await expect(api.searchConnector(session('reader'), 'readwise-reader', 'Dawn')).rejects.toThrow('rate limited')
+})
+
+it('reports a lost connection when nothing is saved yet', async () => {
+  const onOffline = vi.fn()
+  offline.addEventListener('offline', onOffline)
+  fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+  await expect(api.connectors(session('nothing-saved'))).rejects.toMatchObject({ unreachable: true })
+  offline.removeEventListener('offline', onOffline)
+  expect(onOffline).toHaveBeenCalledOnce()
 })
