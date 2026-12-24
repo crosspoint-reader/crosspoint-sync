@@ -78,6 +78,7 @@ private struct Row: Decodable, Identifiable {
   let items: [Item]?
   let min, max, step: Double?
   /// `button`: drawn on the sheet itself, not as a list row. `link`: centred plain text.
+  /// `on`: a toggle's state, or whether a row to tap is the chosen one.
   let on, disabled, destructive, button, link, check: Bool?
   /// The sheet opens this tall; pulling it up hides this row and shows the rest.
   let fold: Bool?
@@ -127,7 +128,7 @@ private struct Block: Identifiable {
       let card = next?.isCard == true
       let (top, bottom): (CGFloat, CGFloat) = switch row.kind {
       case _ where row.isCard: (0, 0)
-      case .text: (row.copyValue == nil ? 4 : 8, card || next?.isField == true ? 12 : 4)
+      case .text: (row.copyValue != nil ? 8 : i > 0 && rows[i - 1].isCard ? 12 : 4, card || next?.isField == true ? 12 : 4)
       case .textfield, .textarea, .chips: (i > 0 && row.name != row.placeholder ? 14 : 6, card ? 12 : 6)
       case .search: (i > 0 ? 12 : 0, 12)
       case .image: (8, card ? 16 : 8)
@@ -519,14 +520,15 @@ private struct RowView: View {
           if let badge = row.badge {
             Text(badge).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
               .padding(.horizontal, 7).padding(.vertical, 3).background(look.tint, in: .capsule)
-          } else if row.sfSymbol == "checkmark" {
-            Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(look.tint).accessibilityLabel("Current")
-          } else {
+          } else if row.sfSymbol == "checkmark" || row.on == true {
+            Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(look.tint).accessibilityLabel(row.on == true ? "Selected" : "Current")
+          } else if row.on == nil {
             Image(systemName: row.fold == true ? "chevron.down" : "chevron.forward")
               .font(.system(size: 14, weight: .semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
           }
         }
         .cardRow()
+        .opacity(row.disabled == true ? 0.5 : 1)
       }
       .buttonStyle(CardButton())
     }

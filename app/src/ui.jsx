@@ -193,7 +193,8 @@ export function SaveRecoveryToken({ token, onDone }) {
 }
 
 // Async confirmations and text entry must work in native WebViews too.
-export function ActionSheet({ title, children, actionLabel, pendingLabel, onConfirm, onClose, inputLabel, initialValue = '', isValid = () => true, danger = false }) {
+// `rows` (with onRow, onField) replace children that hold a control in the native sheet.
+export function ActionSheet({ title, children, rows, onRow, onField, actionLabel, pendingLabel, onConfirm, onClose, inputLabel, initialValue = '', isValid = () => true, danger = false }) {
   const [value, setValue] = useState(initialValue)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
@@ -217,12 +218,13 @@ export function ActionSheet({ title, children, actionLabel, pendingLabel, onConf
     }
   }
 
-  // Text with a control in it (a checkbox, a link) stays a web sheet.
-  const text = plainText(children)
+  // Text with a control in it (a checkbox, a link) and no rows stays a web sheet.
+  const text = rows ? '' : plainText(children)
   const native = useNativeSheet(useId(), text !== null && {
     title,
     dismissible: !busy,
     rows: [
+      ...(rows ?? []),
       text && { id: 'text', kind: 'text', label: text },
       inputLabel && { id: 'value', kind: 'textfield', label: inputLabel, value, disabled: busy, keyboard: 'plain', focus: true },
       error && { id: 'error', kind: 'text', label: error, destructive: true },
@@ -230,9 +232,9 @@ export function ActionSheet({ title, children, actionLabel, pendingLabel, onConf
       { id: 'cancel', label: 'Cancel', button: true, disabled: busy },
     ].filter(Boolean),
   }, {
-    onField: (id, v) => id === 'value' && setValue(v),
+    onField: (id, v) => id === 'value' ? setValue(v) : onField?.(id, v),
     onSubmit: confirm,
-    onRow: (id) => id === 'cancel' && close(),
+    onRow: (id) => id === 'cancel' ? close() : onRow?.(id),
     onDismiss: close,
   })
   if (native && text !== null) return null
