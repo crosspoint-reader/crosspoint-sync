@@ -220,6 +220,9 @@ export function epubCover({ id, name, size }) {
   }
   return epubCovers.get(key)
 }
+// { title, author } inside an EPUB on this phone, null without a title.
+export const epubDetails = ({ id, name }) => invoke('epub_details', { id, name })
+  .then((found) => found && { title: found[0], author: found[1] }).catch(() => null)
 // book: { title, author, document } of the library book the file belongs to, saved so it is found again.
 // Pages that list the EPUBs on this phone look again on 'crosspoint-downloads-changed'.
 export async function keepBook(file, book = {}) {

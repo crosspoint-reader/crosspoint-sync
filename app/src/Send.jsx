@@ -16,7 +16,7 @@ import {
 } from 'lucide-react'
 import { api, cached, isApp } from './api.js'
 import { DEFAULT_HOST, connect, deleteFiles, folders, isBook, joinPath, listFiles, loadDevicePrefs, makeFolder, renameFile, saveDevicePrefs } from './device.js'
-import { downloads as listDownloads, epubCover, getDownloadGeneration, plannedDownloadName, rememberReaderConnection, removeDownload, sendBook } from './catalogs.js'
+import { downloads as listDownloads, epubCover, epubDetails, getDownloadGeneration, plannedDownloadName, rememberReaderConnection, removeDownload, sendBook } from './catalogs.js'
 import { booksOnReader, filesOnReader, readableFiles, syncBooks } from './bookSync.js'
 import { ActionSheet, BackBar, Card, Cover, EmptyState, filesOnly, folderLabel, MenuList, notify, Tabs, Toggle } from './ui.jsx'
 import { EReader } from './navIcons.js'
@@ -253,18 +253,28 @@ function Status({ state, error, progress, sentAs, fetched, saved }) {
   return null
 }
 
-// One file in a card: its state, Send when onSend is given, and a menu with Read and remove.
+const TYPES = /\.(epub|xtch?|txt|md|acsm)$/i
+const withoutType = (name) => name.replace(TYPES, '')
+
+// One file in a card: title, author, then format, size and note (while it is sent, its state), Send when onSend is given, and a menu with Read and remove.
 // book: for a file that is only on the reader, so there is nothing here to open or look into.
-function FileRow({ session, file, book, title = file.name, job = {}, text, note, onSend, ready, onRemove }) {
+function FileRow({ session, file, book, job = {}, note, onSend, ready, onRemove }) {
   const [menu, setMenu] = useState(null) // the button's place on the screen while open
   const [reading, setReading] = useState(false)
   const [cover, setCover] = useState() // from inside the EPUB: undefined while looking, null when it has none
+  const [inside, setInside] = useState(null) // title and author from inside the EPUB
   useEffect(() => { preloadReader() }, [])
   useEffect(() => {
     let live = true
-    if (!book && isEpub(file)) epubCover(file).then((url) => live && setCover(url))
+    if (!book && isEpub(file)) {
+      epubCover(file).then((url) => live && setCover(url))
+      if (!file.meta?.author) epubDetails(file).then((found) => live && setInside(found))
+    }
     return () => { live = false }
   }, [file.id, file.name, file.size])
+  const title = withoutType(book?.title || file.meta?.title || inside?.title || file.name)
+  const author = book?.author || file.meta?.author || inside?.author
+  const info = [TYPES.exec(file.name)?.[1].toUpperCase(), size(file.size), note].filter(Boolean).join(' · ')
   const entries = [
     !book && isEpub(file) && { id: 'read', title: 'Read', Icon: BookOpen, sfSymbol: 'book', run: () => setReading(true) },
     onRemove && { id: 'remove', title: 'Remove', Icon: Trash2, sfSymbol: 'trash', destructive: true, run: onRemove },
@@ -281,12 +291,12 @@ function FileRow({ session, file, book, title = file.name, job = {}, text, note,
           <div className="flex min-h-11 items-center gap-3">
             {!isEpub(file) ? <FileText className="mx-2.5 size-5 shrink-0 text-stone-400" strokeWidth={1.75} />
               : !book && cover === undefined ? <div className="aspect-[2/3] w-10 shrink-0 rounded-md bg-stone-100" />
-                : <Cover session={session} book={book ?? fileBook({ ...file, cover })} tiny className="w-10" />}
+                : <Cover session={session} book={book ?? fileBook({ ...file, cover, meta: { ...file.meta, title, author } })} tiny className="w-10" />}
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium text-stone-900">{title}</p>
+              {author && <p className="truncate text-xs text-stone-600">{author}</p>}
               <p className="flex min-w-0 items-center text-xs text-stone-500">
-                <span className="truncate">{job.state ? <Status {...job} /> : text}</span>
-                {note && <span className="shrink-0 whitespace-pre">{text ? ' · ' : ''}{note}</span>}
+                <span className="truncate">{job.state ? <Status {...job} /> : info}</span>
                 {details}
               </p>
             </div>
@@ -361,9 +371,7 @@ function Shelf({ prefs, ready, session, onReader, onSent }) {
               key={b.name}
               session={session}
               file={b}
-              title={b.meta?.title}
               job={job}
-              text={[b.meta?.author, !there && size(b.size)].filter(Boolean).join(' · ')}
               note={there && 'On your reader'}
               onSend={!there && (!job || job.state === 'error') && (() => send(b.name))}
               ready={ready}
@@ -397,9 +405,8 @@ function ReaderBooks({ session, base, files, error, onRemoved }) {
                     session={session}
                     file={file}
                     book={book}
-                    title={book.title}
-                    text={[book.author, folderLabel(file.folder), size(file.size)].filter(Boolean).join(' · ')}
-                    onRemove={() => setRemoving({ file, title: book.title })}
+                    note={folderLabel(file.folder)}
+                    onRemove={() => setRemoving({ title: withoutType(book.title), path: joinPath(file.folder, file.name), file })}
                   />
                 ))}
               </Card>
@@ -412,11 +419,11 @@ function ReaderBooks({ session, base, files, error, onRemoved }) {
           danger
           onClose={() => setRemoving(null)}
           onConfirm={async () => {
-            await deleteFiles(base, [joinPath(removing.file.folder, removing.file.name)])
+            await deleteFiles(base, [removing.path])
             onRemoved(removing.file)
           }}
         >
-          This deletes the book from your reader.
+          {`This deletes ${removing.path} from your reader.`}
         </ActionSheet>
       )}
     </section>
@@ -923,7 +930,6 @@ export default function Send({ view = 'send', tab = '', session = null }) {
                           session={session}
                           file={file}
                           job={job.state === 'queued' ? undefined : job}
-                          text={size(file.size)}
                           note={isThere({ file, ...job }) && 'On your reader'}
                           onRemove={!busy && job.state !== 'done' && (() => remove({ id }))}
                         />

@@ -11,11 +11,15 @@ use zip::ZipArchive;
 
 /// `Title - Author.epub`, or None when the book has no usable title.
 pub fn metadata_filename(epub: &[u8]) -> Option<String> {
-  let mut zip = ZipArchive::new(Cursor::new(epub)).ok()?;
-  let path = opf_path(&mut zip)?;
-  let opf = read(&mut zip, &path)?;
-  let (title, author) = title_author(&opf)?;
+  let (title, author) = details(Cursor::new(epub))?;
   build_filename(&title, &author)
+}
+
+/// Title and author from an EPUB's own details, or None without a title.
+pub fn details(epub: impl Read + Seek) -> Option<(String, String)> {
+  let mut zip = ZipArchive::new(epub).ok()?;
+  let opf = opf_path(&mut zip)?;
+  title_author(&read(&mut zip, &opf)?)
 }
 
 /// The cover image inside an EPUB, or None when it names none. Reads only the parts it needs.

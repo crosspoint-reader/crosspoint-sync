@@ -170,15 +170,27 @@ pub async fn read_download(app: AppHandle, name: String) -> Res<tauri::ipc::Resp
   Ok(tauri::ipc::Response::new(bytes))
 }
 
-/// The cover inside an EPUB on this phone, empty when it has none. id: its entry in Send's queue, else it is a download.
+/// An EPUB on this phone. id: its entry in Send's queue, else it is a download.
+fn open_epub(app: &AppHandle, name: &str, id: Option<String>) -> Res<std::io::BufReader<fs::File>> {
+  let path = match id {
+    Some(id) => crate::import_store::path(&crate::imports::queue_dir(app)?, &id).map_err(err)?,
+    None => books_dir(app)?.join(safe_name(name)?),
+  };
+  Ok(std::io::BufReader::new(fs::File::open(path).map_err(err)?))
+}
+
+/// [title, author] inside an EPUB on this phone, null without a title.
+#[tauri::command]
+pub async fn epub_details(app: AppHandle, name: String, id: Option<String>) -> Res<Option<(String, String)>> {
+  let file = open_epub(&app, &name, id)?;
+  tauri::async_runtime::spawn_blocking(move || crate::epub_name::details(file)).await.map_err(err)
+}
+
+/// The cover inside an EPUB on this phone, empty when it has none.
 #[tauri::command]
 pub async fn epub_cover(app: AppHandle, name: String, id: Option<String>) -> Res<tauri::ipc::Response> {
-  let path = match id {
-    Some(id) => crate::import_store::path(&crate::imports::queue_dir(&app)?, &id).map_err(err)?,
-    None => books_dir(&app)?.join(safe_name(&name)?),
-  };
-  let file = fs::File::open(path).map_err(err)?;
-  let cover = tauri::async_runtime::spawn_blocking(move || crate::epub_name::cover(std::io::BufReader::new(file))).await.map_err(err)?;
+  let file = open_epub(&app, &name, id)?;
+  let cover = tauri::async_runtime::spawn_blocking(move || crate::epub_name::cover(file)).await.map_err(err)?;
   Ok(tauri::ipc::Response::new(cover.unwrap_or_default()))
 }
 

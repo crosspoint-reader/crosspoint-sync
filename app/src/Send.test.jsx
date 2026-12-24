@@ -8,7 +8,7 @@ vi.hoisted(() => {
 vi.mock('@tauri-apps/api/core', async (original) => ({ ...await original(), invoke: (await import('./nativeSheet.testing.js')).invoke }))
 vi.mock('./api.js', () => ({ isApp: true, api: { crossPaperEpub: vi.fn(), cover: async () => ({ url: null }) }, cached: { books: vi.fn() } }))
 vi.mock('./tabbar.js', () => ({ useSheet() {}, useNativeBack() {}, useNativeButton() {} }))
-vi.mock('./catalogs.js', () => ({ downloads: vi.fn(async () => []), epubCover: vi.fn(async () => null), getDownloadGeneration: vi.fn(() => 0), plannedDownloadName: vi.fn(async name => name), rememberReaderConnection: vi.fn(), removeDownload: vi.fn(), sendBook: vi.fn() }))
+vi.mock('./catalogs.js', () => ({ downloads: vi.fn(async () => []), epubCover: vi.fn(async () => null), epubDetails: vi.fn(async () => null), getDownloadGeneration: vi.fn(() => 0), plannedDownloadName: vi.fn(async name => name), rememberReaderConnection: vi.fn(), removeDownload: vi.fn(), sendBook: vi.fn() }))
 vi.mock('./bookSync.js', async (original) => ({ ...await original(), syncBooks: vi.fn(async () => ({ sent: [], failed: [] })) }))
 vi.mock('./device.js', async (original) => ({
   ...await original(),
@@ -23,7 +23,7 @@ import { connect, folders, listFiles, deleteFiles, renameFile, makeFolder, loadD
 import { syncBooks } from './bookSync.js'
 import { sendEdition } from './CrossPaper.jsx'
 import { api, cached } from './api.js'
-import { downloads, epubCover, plannedDownloadName, rememberReaderConnection, removeDownload, sendBook } from './catalogs.js'
+import { downloads, epubCover, epubDetails, plannedDownloadName, rememberReaderConnection, removeDownload, sendBook } from './catalogs.js'
 import * as importQueue from './importQueue.js'
 import { fire, setNative, sheet } from './nativeSheet.testing.js'
 
@@ -35,6 +35,7 @@ beforeEach(() => {
   deleteFiles.mockResolvedValue(undefined)
   renameFile.mockResolvedValue(undefined)
   makeFolder.mockResolvedValue(undefined)
+  epubDetails.mockResolvedValue(null)
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
@@ -440,7 +441,7 @@ it('marks a download that is already on the reader and offers to send only the o
   twoDownloads()
   listFiles.mockResolvedValue([{ name: 'Dubliners.epub', isDirectory: false, size: 3000 }])
   render(<Send />)
-  await screen.findByText('On your reader')
+  await screen.findByText(/On your reader$/)
   expect(screen.getAllByRole('button', { name: 'Send' })).toHaveLength(1)
   fireEvent.click(screen.getByRole('button', { name: 'Send' }))
   expect(sendBook).toHaveBeenCalledWith('Emma.epub', expect.any(Object), expect.any(Function))
@@ -452,7 +453,7 @@ it('keeps Send for every download when the reader cannot be checked', async () =
   render(<Send />)
   await waitFor(() => expect(listFiles).toHaveBeenCalled())
   expect(screen.getAllByRole('button', { name: 'Send' })).toHaveLength(2)
-  expect(screen.queryByText('On your reader')).toBeNull()
+  expect(screen.queryByText(/On your reader$/)).toBeNull()
 })
 
 it('reads and deletes a download from its menu', async () => {
@@ -460,13 +461,13 @@ it('reads and deletes a download from its menu', async () => {
   listFiles.mockResolvedValue([])
   removeDownload.mockResolvedValue(undefined)
   render(<Send />)
-  fireEvent.click(await screen.findByRole('button', { name: 'More for Dubliners.epub' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'More for Dubliners' }))
   expect(screen.getAllByRole('menuitem').map(item => item.textContent.trim())).toEqual(['Read', 'Remove'])
   downloads.mockResolvedValue([{ name: 'Emma.epub', size: 4000 }])
   fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }))
   expect(removeDownload).toHaveBeenCalledExactlyOnceWith('Dubliners.epub')
-  await waitFor(() => expect(screen.queryByText('Dubliners.epub')).toBeNull())
-  fireEvent.click(screen.getByRole('button', { name: 'More for Emma.epub' }))
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'More for Dubliners' })).toBeNull())
+  fireEvent.click(screen.getByRole('button', { name: 'More for Emma' }))
   fireEvent.click(screen.getByRole('menuitem', { name: 'Read' }))
   expect(await screen.findByText('Reading Emma.epub')).toBeTruthy()
 })
@@ -477,7 +478,7 @@ it('shows the cover inside a download, and its title where it has none', async (
   const { container } = render(<Send />)
   await waitFor(() => expect(container.querySelector('img[src="blob:emma"]')).toBeTruthy())
   expect(container.querySelectorAll('img')).toHaveLength(1)
-  expect(screen.getByText('Dubliners')).toBeTruthy()
+  expect(screen.getAllByText('Dubliners')).toHaveLength(2) // the title page and the row
 })
 
 it('opens the menu of a download as a system menu at its button on iPhone', async () => {
@@ -486,7 +487,7 @@ it('opens the menu of a download as a system menu at its button on iPhone', asyn
   setNative(true)
   try {
     render(<Send />)
-    fireEvent.click(await screen.findByRole('button', { name: 'More for Emma.epub' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'More for Emma' }))
     await waitFor(() => expect(sheet()).toMatchObject({
       anchor: { x: 0, y: 0, width: 0, height: 0 },
       rows: [{ id: 'read', label: 'Read', sfSymbol: 'book' }, { id: 'remove', label: 'Remove', sfSymbol: 'trash', destructive: true }],
@@ -506,9 +507,9 @@ it('lists the books in every folder of the reader, with title and author from th
   listFiles.mockImplementation(async (_, path) => card[path])
   sendBook.mockImplementation(async name => { card['/'].push({ name, size: 4000 }); return { name } })
   render(<Send session={{ server: 'https://sync.example', username: 'maya' }} />)
-  expect(await screen.findByText('James Joyce · /Books/Joyce · 3 KB')).toBeTruthy()
+  expect(await screen.findByText('EPUB · 3 KB · /Books/Joyce')).toBeTruthy()
   fireEvent.click(await screen.findByRole('button', { name: 'Send' }))
-  expect(await screen.findByText('SD Card Root · 4 KB')).toBeTruthy()
+  expect(await screen.findByText('EPUB · 4 KB · SD Card Root')).toBeTruthy()
 })
 
 it('says when the reader has no books, and when they cannot be loaded', async () => {
@@ -527,15 +528,16 @@ it('removes a book from the reader after a confirmation, and offers to send the 
   listFiles.mockImplementation(async (_, path) => path === '/' ? [{ name: 'Books', isDirectory: true }] : onCard)
   deleteFiles.mockRejectedValueOnce(new Error('Reader is busy')).mockImplementationOnce(async () => { onCard = [] })
   render(<Send />)
-  await screen.findByText('On your reader')
-  fireEvent.click(screen.getByRole('button', { name: 'More for Dubliners' }))
+  await screen.findByText(/On your reader$/)
+  const menus = () => screen.getAllByRole('button', { name: 'More for Dubliners' }) // on the phone, on the reader
+  fireEvent.click(menus()[1])
   expect(screen.getAllByRole('menuitem').map(item => item.textContent.trim())).toEqual(['Remove'])
   fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }))
   expect(deleteFiles).not.toHaveBeenCalled()
   const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' })
   fireEvent.click(confirm)
   await screen.findByText('Reader is busy')
-  expect(screen.getByRole('button', { name: 'More for Dubliners' })).toBeTruthy()
+  expect(menus()).toHaveLength(2)
   fireEvent.click(confirm)
   expect(await screen.findByText('No books on your reader yet')).toBeTruthy()
   expect(deleteFiles).toHaveBeenLastCalledWith('http://192.0.2.1', ['/Books/Dubliners.epub'])
