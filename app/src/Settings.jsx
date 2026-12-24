@@ -3,6 +3,7 @@ import HistoryImport from './HistoryImport.jsx'
 import ReaderStats from './ReaderStats.jsx'
 import MicroblogPosting from './MicroblogPosting.jsx'
 import ReadingGoals from './ReadingGoals.jsx'
+import { getVersion } from '@tauri-apps/api/app'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { onOpenUrl } from '@tauri-apps/plugin-deep-link'
 import { ArrowLeft, ChevronRight, Copy, KeyRound, ListChecks, Loader2, LogOut, Monitor, Moon, RefreshCw, Search, Server, ShieldCheck, Sun, Trash2, UserX } from 'lucide-react'
@@ -1362,6 +1363,8 @@ export default function Settings({ session, theme, onSession, onLogout, onSignIn
 
       <h2 className={section}>Legal</h2>
       <Card className="mt-3"><LinkRow href="#/settings/licenses">Font licenses</LinkRow></Card>
+
+      <Versions server={session.server} />
     </Page>
   )
 }
@@ -1454,6 +1457,13 @@ function Fold({ title, children }) {
   )
 }
 
+function Versions({ server }) {
+  const [app] = useLoad(() => (isApp ? getVersion() : Promise.resolve(null)), [])
+  const [health] = useLoad(() => (server ? api.health(server) : Promise.resolve(null)), [server], server && `health ${server}`)
+  const text = [app && `App Version ${app}`, health?.version && `Server Version ${health.version}`].filter(Boolean).join(', ')
+  return text && <p className="mt-8 text-center text-xs/5 text-stone-500">{text}</p>
+}
+
 // Skipped sign-in: only what works without an account.
 function GuestSettings({ theme, onSignIn }) {
   return (
@@ -1482,6 +1492,8 @@ function GuestSettings({ theme, onSignIn }) {
 
       <h2 className={section}>Legal</h2>
       <Card className="mt-3"><LinkRow href="#/settings/licenses">Font licenses</LinkRow></Card>
+
+      <Versions />
     </div>
   )
 }
