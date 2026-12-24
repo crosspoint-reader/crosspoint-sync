@@ -342,16 +342,29 @@ export function Cover({ session, book, small = false, tiny = false, moves = fals
   )
 }
 
-// The CrossPoint mark with its left page turning over the spine: the app's loader.
+// The app icon's glowing mark with its left page turning over the spine: the app's loader.
 export function LogoLoader({ className = 'size-10' }) {
   return (
-    <svg viewBox="98 59 316 392" role="img" aria-label="Loading" className={`cp-loader text-brand-500 ${className}`}>
+    <svg viewBox="98 59 316 392" role="img" aria-label="Loading" className={`cp-loader overflow-visible ${className}`}>
+      <radialGradient id="cp-glow">
+        <stop stopColor="var(--loader-glow)" stopOpacity="0.6" />
+        <stop offset="0.5" stopColor="var(--loader-glow)" stopOpacity="0.2" />
+        <stop offset="1" stopColor="var(--loader-glow)" stopOpacity="0" />
+      </radialGradient>
       <path
-        fill="currentColor"
+        fill="var(--loader-book)"
+        stroke="var(--loader-rim)"
+        strokeWidth="8"
         d="M98 104.97A26 26 0 0 1 137.4 82.69L256 154L374.6 82.69A26 26 0 0 1 414 104.97L414 405.03A26 26 0 0 1 374.6 427.31L256 356L137.4 427.31A26 26 0 0 1 98 405.03Z"
       />
-      <path className="cp-loader-mark" fill="var(--color-surface)" d="M281 342.5L388 278L388 408Z" />
-      <path className="cp-loader-page" fill="var(--color-surface)" d="M123 104L242 175L242 319L123 248Z" />
+      <g className="cp-loader-mark" fill="var(--loader-page)">
+        <circle cx="352" cy="343" r="130" fill="url(#cp-glow)" />
+        <path d="M281 342.5L388 278L388 408Z" />
+      </g>
+      <g className="cp-loader-page" fill="var(--loader-page)">
+        <circle cx="182" cy="212" r="160" fill="url(#cp-glow)" />
+        <path d="M123 104L242 175L242 319L123 248Z" />
+      </g>
     </svg>
   )
 }
@@ -586,7 +599,7 @@ export function PageSkeleton({ route }) {
   )
 }
 
-// Background refresh: a floating pill with the turning-page mark, centered at the
+// Background refresh: the turning-page mark, floating and centered at the
 // top so it never moves the page. Waits a beat so quick refreshes don't flicker.
 export function RefreshPill({ active }) {
   const [show, setShow] = useState(false)
@@ -602,9 +615,7 @@ export function RefreshPill({ active }) {
         show ? 'translate-y-0 opacity-100' : '-translate-y-3 opacity-0'
       }`}
     >
-      <div className="rounded-full bg-raised p-2 shadow-md ring-1 ring-stone-950/10">
-        <LogoLoader className="size-6" />
-      </div>
+      <LogoLoader className="size-8" />
     </div>
   )
 }

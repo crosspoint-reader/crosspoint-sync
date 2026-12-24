@@ -246,7 +246,9 @@ body::before {
 @media (prefers-reduced-motion: reduce) { .shimmer::after { display: none; } }
 
 /* LogoLoader: the left page turns over the spine (x=256) and back; the right
-   mark dims while the page covers it. */
+   mark dims while the page covers it. Colors from the light and dark app icons. */
+.cp-loader { --loader-book: #00350f; --loader-rim: transparent; --loader-page: #d3fff7; --loader-glow: #4fc98a; }
+[data-theme='dark'] .cp-loader { --loader-book: #26332c; --loader-rim: #7d9488; --loader-page: #8fe3b3; --loader-glow: #79d6a1; }
 .cp-loader-page {
   transform-box: view-box;
   transform-origin: 256px 0;
