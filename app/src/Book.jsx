@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, CalendarDays, MoreHorizontal, PenLine, Split, Trash2, Image as ImageIcon, Loader2, Merge, Quote, Search, Star, X } from 'lucide-react'
+import { ArrowLeft, CalendarDays, ChevronsUpDown, MoreHorizontal, PenLine, Split, Trash2, Image as ImageIcon, Loader2, Merge, Quote, Search, Star, X } from 'lucide-react'
 import { api, isApp, readerKey, untitled } from './api.js'
 import { renderCard, renderProgressCard } from './shareCard.js'
 import { crossPaperCredit } from './crossPaperAttribution.js'
@@ -147,7 +147,8 @@ export function StarRating({ session, book, onChange, centered = false }) {
   )
 }
 
-function StatusPicker({ session, book, onChange }) {
+// The reading status, with what is passed in beside it.
+function StatusPicker({ session, book, onChange, children }) {
   const [busy, setBusy] = useState(null)
   const [error, setError] = useState(null)
   async function pick(id) {
@@ -163,22 +164,26 @@ function StatusPicker({ session, book, onChange }) {
     }
   }
   return (
-    <div>
-      <label className="flex min-h-11 items-center justify-between gap-4 border-y border-stone-200 py-2 text-sm text-stone-500 md:py-0">
-        Reading status
-        <select
-          value={book.status ?? ''}
-          disabled={busy !== null}
-          onChange={(e) => pick(e.target.value)}
-          className="min-h-11 max-w-full rounded-lg bg-transparent px-2 text-base font-medium text-brand-700 disabled:opacity-60"
-        >
-          {!book.status && <option value="">Not started</option>}
-          {STATUS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-        </select>
-      </label>
-      {busy && <p role="status" className="mt-2 text-sm text-stone-500">Saving status…</p>}
-      {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
-    </div>
+    <>
+      <div className="flex items-center justify-between gap-4">
+        <span className="relative flex shrink-0 items-center">
+          <select
+            aria-label="Reading status"
+            value={book.status ?? ''}
+            disabled={busy !== null}
+            onChange={(e) => pick(e.target.value)}
+            className="field-sizing-content min-h-11 appearance-none rounded-lg bg-transparent pr-5 text-base font-semibold text-brand-700 disabled:opacity-60"
+          >
+            {!book.status && <option value="">Not started</option>}
+            {STATUS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+          </select>
+          <ChevronsUpDown aria-hidden="true" className="pointer-events-none absolute right-0 size-4 text-stone-500" />
+        </span>
+        <span className="min-w-0 truncate text-sm text-stone-500 tabular-nums">{children}</span>
+      </div>
+      {busy && <p role="status" className="mb-2 text-sm text-stone-500">Saving status…</p>}
+      {error && <p role="alert" className="mb-2 text-sm text-red-700">{error}</p>}
+    </>
   )
 }
 
@@ -1224,6 +1229,9 @@ export default function Book({ session, id, book: known, books, activity, back =
   const book = known ?? (file && { ...fileBook(file, details?.document === id ? details : undefined), percentage: savedPlace(readerKey(session, id))?.percentage ?? 0 })
   if (!book) return <p className="py-16 text-center text-sm text-stone-500">Book not found.</p>
   const title = book.title || book.filename || 'Untitled book'
+  // Where the progress comes from; a finished book needs no bar.
+  const source = book.history_only ? 'Historical reading' : known ? `${book.device || book.device_id} · ${ago(book.timestamp)}` : 'On this phone'
+  const progress = !book.history_only && book.status !== 'finished'
   return (
     <div className="book-page px-4 pt-6 pb-6 md:px-8 md:pt-6 lg:px-12">
       {/* The cover, blurred, behind the top of the page and up under the status bar. The top buttons sit
@@ -1273,15 +1281,10 @@ export default function Book({ session, id, book: known, books, activity, back =
         <div>
           {epub && <ReadButton file={epub} onRead={setReading} />}
           {reading && <ReaderSheet session={session} file={reading} onClose={() => setReading(null)} />}
-          <Card className="mt-4 px-5 py-4">
-            <p className="flex justify-between gap-3 text-sm text-stone-500">
-              {book.history_only ? 'Historical reading · No synced position' : <><span className="text-base font-semibold text-stone-900">{pct(book.percentage)}</span><span className="min-w-0 truncate">{known ? <>{book.device || book.device_id} · {ago(book.timestamp)}</> : 'On this phone'}</span></>}
-            </p>
-            {!book.history_only && <ProgressBar value={book.percentage} className="mt-2.5" />}
+          <Card className="mt-4 px-5 py-1.5">
+            <StatusPicker session={session} book={book} onChange={onChange}>{progress ? pct(book.percentage) : source}</StatusPicker>
+            {progress && <><ProgressBar value={book.percentage} className="mt-1" /><p className="my-2.5 truncate text-sm text-stone-500">{source}</p></>}
           </Card>
-          <div className="mt-4">
-            <StatusPicker session={session} book={book} onChange={onChange} />
-          </div>
           {wide && <Stats session={session} doc={book.document} aliases={book.aliases} activity={activity} wide revision={revision} />}
           <About session={session} book={book} revision={revision} />
           {/* Cards two-up in a grid, so the rest reflow when one (Spotify, ABS) drops out. */}
