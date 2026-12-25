@@ -802,6 +802,39 @@ test('turns back while a selection is held at the start of the page, and clips a
   })).toEqual([true, true])
 })
 
+test('keeps a dragged selection on the page in an iPhone browser, and turns the page while it moves on', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X)', hasTouch: true })
+  const page = await context.newPage()
+  const book = await openReader(page)
+  await openChapter(page)
+  await expect(book).toContainText('Words to read')
+  await page.evaluate(() => document.fonts.ready)
+  await book.dispatchEvent('pointerdown', { pointerType: 'touch' })
+  await selectWords(book, 'Words')
+  // As Safari does below the text: up to the end of the chapter.
+  const drag = back => book.evaluate((el, back) => {
+    const { anchorNode, anchorOffset } = window.getSelection(), last = [...el.querySelectorAll('p')].at(-1).firstChild
+    window.getSelection().setBaseAndExtent(anchorNode, anchorOffset, last, last.length - back)
+  }, back)
+  const left = () => book.evaluate(el => el.scrollLeft)
+  await page.waitForTimeout(100)
+  await drag(0)
+  await expect.poll(() => page.evaluate(() => window.getSelection().toString().length)).toBeLessThan(await book.evaluate(el => el.textContent.length / 2))
+  await page.waitForTimeout(900)
+  await drag(1)
+  await page.waitForTimeout(100)
+  expect(await left()).toBe(0)
+  for (let i = 0; i < 12 && !await left(); i++) {
+    await drag(i % 2)
+    await page.waitForTimeout(100)
+  }
+  expect(await left()).toBe((await book.boundingBox()).width)
+  await page.getByRole('button', { name: 'Add clipping' }).click()
+  const [{ text }] = await clippings(page)
+  expect(text).toMatch(/^Words to read/)
+  await context.close()
+})
+
 test('saves a clipping before its note is written', async ({ page }) => {
   const book = await openReader(page, { prefs: { focus: true } })
   await openChapter(page)

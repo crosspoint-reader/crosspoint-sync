@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { ActionSheet } from '../ui.jsx'
 import { useNativeSheet } from '../nativeSheet.js'
+import { isIos } from '../shareCard.js'
 
 const fits = text => new TextEncoder().encode(text).length <= 4096
 
@@ -12,7 +13,8 @@ export function ClippingMenu({ box, entries, onClose }) {
   }, { onRow: id => entries.find(e => e.id === id).run(), onDismiss: onClose })
   if (native && onClose) return null
   // Under the passage, clear of the selection handles on a touch screen; above it when there is no room.
-  const gap = matchMedia('(pointer: coarse)').matches ? 28 : 8
+  // A browser on iPhone or iPad also shows its own menu at a selection, about 60 px tall with its margin.
+  const gap = !onClose && isIos() ? 84 : matchMedia('(pointer: coarse)').matches ? 28 : 8
   const below = box.y + box.height + gap
   const top = below + 48 < innerHeight - 24 ? below : Math.max(64, box.y - gap - 48)
   return <>

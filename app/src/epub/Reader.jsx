@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { ArrowLeft, Bookmark, BookmarkCheck, CircleMinus, Link, List, MoreHorizontal, Pencil, Quote, RefreshCw, Type, X } from 'lucide-react'
 import { api, cached, isApp } from '../api.js'
-import { isIosApp } from '../shareCard.js'
+import { isIos, isIosApp } from '../shareCard.js'
 import { readImport } from '../importQueue.js'
 import { useNativeButton, useSheet } from '../tabbar.js'
 import { openEpub, spine } from './read.js'
@@ -233,7 +233,7 @@ function Pages({ book, close }) {
         if (pressed) return
         const found = selectedPassage(current.current)
         const box = found && passageBox(window.getSelection().getRangeAt(0), view.current)
-        setPassage(box ? { ...found, box, saved: selectedClip(painted.current) } : null)
+        setPassage(box ? { ...found, box, saved: selectedClip(painted.current, carried.current) } : null)
       }, 200)
     }
     const press = e => { pressed = e.type === 'pointerdown' && e.pointerType === 'mouse'; if (!pressed) settle() }
@@ -260,6 +260,12 @@ function Pages({ book, close }) {
     window.getSelection().setBaseAndExtent(startContainer, startOffset, endContainer, endOffset)
   }
 
+  function wholePassage() {
+    if (!carried.current) return passage
+    restoreSelection()
+    return selectedPassage(current.current) ?? passage
+  }
+
   function copied() {
     const from = carried.current
     if (!from || window.getSelection().isCollapsed) return
@@ -274,12 +280,13 @@ function Pages({ book, close }) {
 
   // Holding a selection at the end of the page turns it, to select on, and at the start turns it back. A finger on
   // the handles sends no pointer events. The menu opens when it lifts: Android sends contextmenu then, and Reader.swift reader-menu.
+  // Safari on iPhone and iPad sends nothing, so there the page turns only while the finger still moves the selection.
   useEffect(() => {
     const droid = /android/i.test(navigator.userAgent) // in the browser too
-    const ios = isApp && isIosApp(), touch = ios || droid
-    let timer, last, turned, back, held = touch, place = view.current.scrollLeft
+    const ios = isIos(), touch = ios || droid
+    let timer, since, moved = 0, last, turned, back, held = touch, place = view.current.scrollLeft
     const reached = lines => held && pageEdge(current.current, view.current, place, back, lines)
-    const stop = () => { clearTimeout(timer); timer = null }
+    const stop = () => { clearTimeout(timer); timer = null; moved = 0 }
     const put = (...ends) => {
       window.getSelection().setBaseAndExtent(...ends)
       last = window.getSelection().getRangeAt(0).cloneRange()
@@ -294,7 +301,7 @@ function Pages({ book, close }) {
     // Android scrolls along with the selection, between two pages, so the page's own place is kept.
     const scrolled = () => { if (window.getSelection().isCollapsed) place = view.current.scrollLeft }
     const turnOn = () => {
-      timer = null
+      stop()
       const at = ios && reached()
       turned = at?.word ?? true // once, until the selection leaves the end of the page
       const { size } = metrics(view.current)
@@ -334,7 +341,12 @@ function Pages({ book, close }) {
       const at = reached()
       if (!at) { turned = false; return stop() }
       if (droid && held === touch && !at.past) return
-      if (!turned) timer ??= setTimeout(turnOn, 700)
+      if (ios && !isApp) {
+        const now = Date.now()
+        if (now - moved > 500) since = now
+        moved = now
+        if (!turned && now - since > 700) return turnOn()
+      } else if (!turned) timer ??= setTimeout(turnOn, 700)
       // Dragged past the edge, browsers select up to the end of the chapter or the next page.
       // Android would let go of the handle if that changed under the finger.
       if (at.past && !droid) keep(at.end)
@@ -624,14 +636,14 @@ function Pages({ book, close }) {
           className={`reader-text min-w-0 flex-1 ${prefs.continuous ? 'overflow-y-auto' : 'paged'}`} />
       </div>
     </div>
-    {controls && <div className={`reader-status reader-page-frame pointer-events-none absolute inset-x-0 bottom-0 mx-auto flex items-start gap-3 text-xs text-stone-500 tabular-nums ${spread ? 'reader-spread' : ''}`} style={{ paddingInline: prefs.margin + 12 }}>
+    {controls && <div className={`reader-status reader-page-frame pointer-events-none select-none absolute inset-x-0 bottom-0 mx-auto flex items-start gap-3 text-xs text-stone-500 tabular-nums ${spread ? 'reader-spread' : ''}`} style={{ paddingInline: prefs.margin + 12 }}>
       <span className="min-w-0 flex-1 truncate">{title}</span>
       <span className="shrink-0">{conflict ? 'Sync paused · ' : ''}{page.page} / {page.pages} · {Math.round(fraction * 100)}%</span>
     </div>}
     <p role="status" className="sr-only">{clipped}</p>
     {passage && !noting && <ClippingMenu box={passage.box} entries={passage.saved ? clipActions(passage.saved) : [
-      { id: 'clip', title: 'Add clipping', Icon: Quote, run: () => clip(passage) },
-      { id: 'note', title: 'Add note', Icon: Pencil, run: () => clip(passage, true) },
+      { id: 'clip', title: 'Add clipping', Icon: Quote, run: () => clip(wholePassage()) },
+      { id: 'note', title: 'Add note', Icon: Pencil, run: () => clip(wholePassage(), true) },
     ]} />}
     {tapped && <ClippingMenu box={openClip.box} onClose={() => setOpenClip(null)} entries={clipActions(tapped)} />}
     {noting && <NoteSheet clip={noting} onSave={saveNote} onClose={closeNote} />}

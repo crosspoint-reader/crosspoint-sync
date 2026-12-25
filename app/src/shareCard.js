@@ -450,9 +450,8 @@ export async function saveFile(blob, name) {
 }
 
 // The iOS app, where saved files land in Files (On My iPhone → CrossPoint).
-export function isIosApp() {
-  return isApp && (/iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
-}
+export const isIos = () => /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+export const isIosApp = () => isApp && isIos()
 
 // Where saveFile put a document, for a status line.
 export function savedMessage({ where }) {
