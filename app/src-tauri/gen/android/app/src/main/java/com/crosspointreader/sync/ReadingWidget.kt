@@ -345,7 +345,7 @@ open class ReadingWidget : AppWidgetProvider() {
         if (bitmap != null) views.setImageViewBitmap(R.id.widget_cover, bitmap) else views.setImageViewResource(R.id.widget_cover, R.drawable.widget_cover_empty)
         if (bitmap != null || (!compact && percent >= 0)) views.setViewVisibility(R.id.widget_cover, View.VISIBLE)
         if (!compact && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-          val height = if (expanded) 120f else 84f // expanded: room for a longer title beside the cover
+          val height = if (expanded) 120f else if (short) 84f else 96f // as tall as the text beside it needs
           views.setViewLayoutWidth(R.id.widget_cover, height / 1.5f, TypedValue.COMPLEX_UNIT_DIP)
           views.setViewLayoutHeight(R.id.widget_cover, height, TypedValue.COMPLEX_UNIT_DIP)
           views.setViewLayoutHeight(R.id.widget_text, height, TypedValue.COMPLEX_UNIT_DIP) // the progress bar ends level with the cover

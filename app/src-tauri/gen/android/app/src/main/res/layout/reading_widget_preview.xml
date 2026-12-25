@@ -52,7 +52,7 @@
             android:text="Eternity’s Tomb"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
+            android:layout_marginTop="4dp"
             android:ellipsize="end"
             android:maxLines="2"
             android:textColor="@color/widget_ink"
@@ -62,6 +62,7 @@
 
         <TextView
             android:id="@+id/widget_author"
+            android:layout_marginTop="3dp"
             android:includeFontPadding="false"
             android:text="Dan Moren"
             android:layout_width="match_parent"
@@ -110,7 +111,7 @@
         android:text="1,923 pages · 4 finished this year"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="12dp"
         android:ellipsize="end"
         android:maxLines="2"
         android:textColor="@color/widget_soft"
