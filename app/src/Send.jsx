@@ -25,7 +25,7 @@ import { useNativeSheet } from './nativeSheet.js'
 import ConversionLog from './ConversionLog.jsx'
 import { importKind } from './importTypes.js'
 import { listImports, addImport, readImport, removeImport, clearQueuedCrossPaper } from './importQueue.js'
-import { ReaderSheet, fileBook, isEpub, libraryBook, preloadReader } from './ReadBook.jsx'
+import { epubFiles, ReaderSheet, fileBook, isEpub, libraryBook, preloadReader } from './ReadBook.jsx'
 import { sendEdition, useShowCrossPaper } from './CrossPaper.jsx'
 import Plugins from './Plugins.jsx'
 import ReaderFonts from './ReaderFonts.jsx'
@@ -678,7 +678,10 @@ export default function Send({ view = 'send', tab = '', session = null }) {
     changeOnPhone((all) => [...all, [path, copy]])
     bookSent()
   }
-  const removedFromPhone = (name) => changeOnPhone((all) => all.filter(([, book]) => book.name !== name))
+  const removedFromPhone = (name) => {
+    changeOnPhone((all) => all.filter(([, book]) => book.name !== name))
+    bookSent() // a search that is still running may have seen it
+  }
   const input = useRef(null)
   const queueRevision = useRef(0)
   const setPrefs = (p) => {
@@ -748,11 +751,15 @@ export default function Send({ view = 'send', tab = '', session = null }) {
       const files = readableFiles(await filesOnReader(device.base, (base, path) => listFiles(base, path, true), () => live))
       if (!live) return
       const books = await listDownloads().catch(() => null)
-      if (!books) { // What was found before still counts.
-        if (live) setOnReader((last) => ({ downloads: new Map(), onPhone: new Map(), ...(last?.files && last.base === device.base && last), base: device.base, files }))
+      if (!books) { // What was found before still counts, as far as it is still on the reader.
+        const there = new Set(files.map(pathOf))
+        if (live) setOnReader((last) => {
+          const before = last?.files && last.base === device.base ? last : { downloads: new Map(), onPhone: new Map() }
+          return { ...before, base: device.base, files, downloads: new Map([...before.downloads].filter(([, file]) => there.has(pathOf(file)))) }
+        })
         return
       }
-      const downloads = await booksOnReader({ files, status: device.status, prefs, books, destinationName: plannedDownloadName })
+      const downloads = await booksOnReader({ files, status: device.status, prefs, books, phone: await epubFiles(), destinationName: plannedDownloadName })
       const onPhone = new Map(books.filter((book) => downloads.has(book.name)).map((book) => [pathOf(downloads.get(book.name)), book]))
       if (live) setOnReader({ base: device.base, files, downloads, onPhone })
     }).catch(() => { // Send stays; the reader refuses a file it already has
@@ -767,7 +774,7 @@ export default function Send({ view = 'send', tab = '', session = null }) {
   useEffect(() => {
     if (!found?.files) { setQueuedThere(null); return }
     let live = true
-    booksOnReader({ files: found.files, status: device.status, prefs, books: JSON.parse(queued), destinationName: async () => null })
+    epubFiles().then((phone) => booksOnReader({ files: found.files, status: device.status, prefs, books: JSON.parse(queued), phone, destinationName: async () => null }))
       .then((there) => live && setQueuedThere(there))
     return () => { live = false }
   }, [found?.files, queued])

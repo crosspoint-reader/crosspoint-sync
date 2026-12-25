@@ -2,7 +2,7 @@
 import { act } from '@testing-library/react'
 import { vi } from 'vitest'
 
-export const invoke = vi.fn(async () => {})
+export const invoke = vi.fn(async (command) => command === 'list_imports' ? [] : undefined)
 export const sheets = () => invoke.mock.calls.filter(([name]) => name === 'present_sheet').map(([, args]) => JSON.parse(args.sheet))
 export const sheet = () => sheets().at(-1)
 export const row = (id) => sheet().rows.find((r) => r.id === id)

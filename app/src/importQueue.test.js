@@ -129,3 +129,15 @@ it('does not take a file added in the app as incoming, also when it is listed be
   await vi.advanceTimersByTimeAsync(3000)
   expect(incoming).toHaveBeenCalledExactlyOnceWith([entries[1]])
 })
+
+it('does not take a file added in the app as incoming after a restart before the next check', async () => {
+  const entry = { id: 'mine', name: 'Mine.epub', size: 4 }
+  invoke.mockImplementation(async command => command === 'add_import' ? entry : [entry])
+  await addImport(new File(['book'], 'Mine.epub'))
+  vi.resetModules() // a new launch remembers only what was stored
+  const incoming = vi.fn()
+  stop = (await import('./importQueue.js')).watchImports(incoming, vi.fn())
+  await vi.advanceTimersByTimeAsync(0)
+  expect(invoke).toHaveBeenLastCalledWith('list_imports')
+  expect(incoming).not.toHaveBeenCalled()
+})

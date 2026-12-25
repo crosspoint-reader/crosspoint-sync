@@ -412,11 +412,14 @@ it('finds downloads that reached the reader another way, by name, by the name th
 
 it('takes a book of the same size for the same one only when no other has that size', async () => {
   const book = (name, size) => ({ name, size, folder: '/' })
-  const there = async (books, files) => [...(await booksOnReader({ files, prefs, books, destinationName: async () => null, readHistory: () => ({}) })).keys()]
+  const there = async (books, files, phone) => [...(await booksOnReader({ files, prefs, books, phone, destinationName: async () => null, readHistory: () => ({}) })).keys()]
   expect(await there([book('a.epub', 5)], [book('b.epub', 5)])).toEqual(['a.epub'])
   expect(await there([book('a.epub', 5)], [book('b.epub', 5), book('c.epub', 5)])).toEqual([])
   expect(await there([book('a.epub', 5), book('b.epub', 5)], [book('c.epub', 5)])).toEqual([])
   expect(await there([book('a.epub', 5), book('b.epub', 5)], [book('b.epub', 5)])).toEqual(['b.epub'])
+  expect(await there([book('a.epub', 5), book('notes.txt', 5)], [book('b.epub', 5)])).toEqual(['a.epub'])
+  // Downloaded and waiting books are matched apart, but both are on the phone.
+  expect(await there([book('a.epub', 5)], [book('b.epub', 5)], [book('a.epub', 5), book('c.epub', 5)])).toEqual([])
 })
 
 it('works out the name of a download only when its known names are not on the reader', async () => {

@@ -719,3 +719,34 @@ it('reads a book on the reader from its copy on the phone, made first when there
   await read('Walden')
   expect(await screen.findByText('Reading Walden.epub')).toBeTruthy()
 })
+
+it('offers to send a download that is gone from the reader when the books here cannot be listed', async () => {
+  twoDownloads()
+  let onCard = [{ name: 'Dubliners.epub', size: 3000 }, { name: 'Walden.epub', size: 5000 }]
+  listFiles.mockImplementation(async () => onCard)
+  render(<Send />)
+  await screen.findByText('On your reader')
+  downloads.mockRejectedValue(new Error('unavailable'))
+  onCard = [] // Dubliners was removed on the reader itself
+  fireEvent.click(screen.getByRole('button', { name: 'More for Walden' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }))
+  await waitFor(() => expect(screen.getAllByRole('button', { name: 'Send' })).toHaveLength(2))
+})
+
+it('does not bring back a removed download from a search that was still running', async () => {
+  twoDownloads()
+  listFiles.mockResolvedValue([{ name: 'Dubliners.epub', size: 3000 }])
+  let finish
+  plannedDownloadName.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(null) })) // for Emma
+  removeDownload.mockImplementation(async () => { downloads.mockResolvedValue([{ name: 'Emma.epub', size: 4000 }]) })
+  render(<Send />)
+  await waitFor(() => expect(finish).toBeTypeOf('function'))
+  fireEvent.click(await screen.findByRole('button', { name: 'More for Dubliners' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }))
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'More for Dubliners' })).toBeNull())
+  await act(async () => finish())
+  await screen.findByRole('button', { name: 'More for Dubliners' }) // the one on the reader
+  await act(() => new Promise(resolve => setTimeout(resolve, 20)))
+  expect(screen.queryByText('On your phone')).toBeNull()
+})

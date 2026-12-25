@@ -64,7 +64,8 @@ export const readableFiles = (files) => files
   .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
 
 // The books that are already among the reader's files, however they got there: id, or name without one -> its file there.
-export async function booksOnReader({ files, status, prefs, books, destinationName, readHistory = () => storedHistory(bookSyncReaderId(prefs, status)) }) {
+// phone: all EPUBs on this phone, downloaded or waiting, when books is only a part of them.
+export async function booksOnReader({ files, status, prefs, books, phone = books, destinationName, readHistory = () => storedHistory(bookSyncReaderId(prefs, status)) }) {
   const names = new Map(files.map(file => [readerName(file.name), file]))
   const named = name => names.get(readerName(name ?? ''))
   // Another app may have named the file differently: the only EPUB of a size on both sides is taken for the same book.
@@ -74,14 +75,14 @@ export async function booksOnReader({ files, status, prefs, books, destinationNa
     return sizes
   }
   const there = bySize(files)
-  const here = bySize(books)
+  const here = bySize(phone)
   const history = readHistory()
   const found = new Map()
   for (const { id, name, size } of books) {
     if (!/\.(epub|md|txt)$/i.test(name)) continue
     const file = named(name) ?? named(history[`manual:${name}`]?.name) ?? named(history[name]?.name)
       ?? named(await destinationName(name, prefs).catch(() => null)) // reads the whole EPUB, so only when needed
-      ?? (here.get(size) && there.get(size))
+      ?? (/\.epub$/i.test(name) && here.get(size) && there.get(size))
     if (file) found.set(id ?? name, file)
   }
   return found

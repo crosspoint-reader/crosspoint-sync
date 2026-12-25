@@ -11,6 +11,8 @@ export async function addImport(file) {
   try {
     const entry = await invoke('add_import', await ipcBytes(file), { headers: { 'x-name': encodeURIComponent(file.name) } })
     own.add(entry.id)
+    // Also when the app closes before the next check.
+    try { localStorage.setItem(HANDLED, JSON.stringify([...handledImports(), entry.id])) } catch { /* may open again */ }
     return entry
   } finally { adding-- }
 }
