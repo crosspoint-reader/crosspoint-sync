@@ -110,24 +110,7 @@ pub fn parse(bytes: &[u8], base_url: &str) -> Result<Feed> {
             // this arm they'd be silently dropped from titles and summaries.
             Event::GeneralRef(r) => {
                 if capture_text {
-                    if let Ok(Some(ch)) = r.resolve_char_ref() {
-                        text_buf.push(ch);
-                    } else if let Ok(name) = r.decode() {
-                        match name.as_ref() {
-                            "amp" => text_buf.push('&'),
-                            "lt" => text_buf.push('<'),
-                            "gt" => text_buf.push('>'),
-                            "quot" => text_buf.push('"'),
-                            "apos" => text_buf.push('\''),
-                            // Unknown entity: keep it verbatim so HTML-typed
-                            // summaries can still decode it in the webview.
-                            other => {
-                                text_buf.push('&');
-                                text_buf.push_str(other);
-                                text_buf.push(';');
-                            }
-                        }
-                    }
+                    push_reference(&mut text_buf, &r);
                 }
             }
             Event::End(e) => {
@@ -442,6 +425,28 @@ fn gutenberg_cover(id: &str) -> Option<String> {
         .then(|| format!("https://www.gutenberg.org/cache/epub/{n}/pg{n}.cover.medium.jpg"))
 }
 
+/// Adds the character an entity or character reference (&amp; &#39; ...) stands for.
+pub(crate) fn push_reference(text: &mut String, r: &quick_xml::events::BytesRef) {
+    if let Ok(Some(ch)) = r.resolve_char_ref() {
+        text.push(ch);
+    } else if let Ok(name) = r.decode() {
+        match name.as_ref() {
+            "amp" => text.push('&'),
+            "lt" => text.push('<'),
+            "gt" => text.push('>'),
+            "quot" => text.push('"'),
+            "apos" => text.push('\''),
+            // Unknown entity: keep it verbatim so HTML-typed
+            // summaries can still decode it in the webview.
+            other => {
+                text.push('&');
+                text.push_str(other);
+                text.push(';');
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::parse;
@@ -661,5 +666,3 @@ A novel about <a href="/x">first impressions</a>.
         assert_eq!(feed.entries[0].categories, vec!["Fantasy", "Humour"]);
     }
 }
-
-

@@ -48,6 +48,7 @@ pub fn run() {
       books::delete_download,
       books::read_download,
       books::epub_cover,
+      books::epub_details,
       books::planned_download_name,
       books::send_download,
       books::send_bytes,

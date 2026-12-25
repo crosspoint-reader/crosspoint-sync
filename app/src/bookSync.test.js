@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest'
-import { bookSyncReaderId, forgetSentBook, rememberSentBook, syncBooks } from './bookSync.js'
+import { booksOnReader, bookSyncReaderId, filesOnReader, forgetSentBook, readableFiles, rememberSentBook, syncBooks } from './bookSync.js'
 
 const prefs = { host: 'reader.local', folder: '/Books', syncBooks: true, syncCrossPaper: false }
 const session = { username: 'reader', server: 'https://example.test' }
@@ -388,4 +388,55 @@ it('treats an empty CrossPaper day as no edition to send', async () => {
   const result = await run({ prefs: { ...prefs, syncCrossPaper: true } })
   expect(result.failed).toEqual([])
   expect(sendBook).toHaveBeenCalledTimes(2)
+})
+
+it('finds downloads that reached the reader another way, by name, by the name they were sent as, or by size', async () => {
+  files['/Other'] = [
+    { name: 'FIRST.epub', isDirectory: false, size: 99 },
+    { name: 'Joyce - Dubliners.epub', isDirectory: false, size: 3000 },
+    { name: 'Sent as this.epub', isDirectory: false, size: 98 },
+    { name: 'Planned.epub', isDirectory: false, size: 97 },
+    { name: 'notes.txt', isDirectory: false, size: 20 },
+  ]
+  const books = [
+    { name: 'First.epub', size: 10 }, { name: 'pg2814.epub', size: 3000 }, { name: 'Sent.epub', size: 11 }, { name: 'Renamed.epub', size: 12 },
+    { name: 'Second.epub', size: 20 }, { name: 'other.txt', size: 20 }, { name: 'License.acsm', size: 3000 },
+  ]
+  const found = await booksOnReader({
+    files: await filesOnReader('http://reader', async (_, path) => files[path] ?? []), prefs, books,
+    destinationName: async name => name === 'Renamed.epub' ? 'Planned.epub' : null,
+    readHistory: () => ({ 'manual:Sent.epub': { name: 'Sent as this.epub' }, 'Second.epub': { name: 'Deleted there.epub' } }),
+  })
+  expect([...found.keys()]).toEqual(['First.epub', 'pg2814.epub', 'Sent.epub', 'Renamed.epub'])
+})
+
+it('takes a book of the same size for the same one only when no other has that size', async () => {
+  const book = (name, size) => ({ name, size, folder: '/' })
+  const there = async (books, files, phone) => [...(await booksOnReader({ files, prefs, books, phone, destinationName: async () => null, readHistory: () => ({}) })).keys()]
+  expect(await there([book('a.epub', 5)], [book('b.epub', 5)])).toEqual(['a.epub'])
+  expect(await there([book('a.epub', 5)], [book('b.epub', 5), book('c.epub', 5)])).toEqual([])
+  expect(await there([book('a.epub', 5), book('b.epub', 5)], [book('c.epub', 5)])).toEqual([])
+  expect(await there([book('a.epub', 5), book('b.epub', 5)], [book('b.epub', 5)])).toEqual(['b.epub'])
+  expect(await there([book('a.epub', 5), book('notes.txt', 5)], [book('b.epub', 5)])).toEqual(['a.epub'])
+  // Downloaded and waiting books are matched apart, but both are on the phone.
+  expect(await there([book('a.epub', 5)], [book('b.epub', 5)], [book('a.epub', 5), book('c.epub', 5)])).toEqual([])
+})
+
+it('works out the name of a download only when its known names are not on the reader', async () => {
+  const destinationName = vi.fn(async () => null)
+  await booksOnReader({ files: [{ name: 'Known.epub', size: 1, folder: '/' }], prefs, books: [{ name: 'Known.epub', size: 1 }, { name: 'Other.epub', size: 2 }], destinationName, readHistory: () => ({}) })
+  expect(destinationName.mock.calls.map(([name]) => name)).toEqual(['Other.epub'])
+})
+
+it('lists the books in all folders of the reader, without its own files', async () => {
+  const folder = name => ({ name, isDirectory: true })
+  const file = name => ({ name, size: 1 })
+  const card = {
+    '/': [folder('Books'), folder('.crosspoint'), folder('.Trashes'), folder('fonts'), file('Zebra.txt'), file('crash_report.txt'), file('My Clippings.txt'), file('sleep.bmp'), file('._Emma.epub')],
+    '/Books': [folder('Austen'), file('Comic.xtch')],
+    '/Books/Austen': [file('Emma.epub')],
+    '/.crosspoint': [file('inside.epub')], '/.Trashes': [file('Old.epub')], '/fonts': [file('OFL.txt')],
+  }
+  const books = readableFiles(await filesOnReader('http://reader', async (_, path) => card[path]))
+  expect(books.map(({ folder, name }) => [folder, name])).toEqual([['/Books', 'Comic.xtch'], ['/Books/Austen', 'Emma.epub'], ['/', 'Zebra.txt']])
 })

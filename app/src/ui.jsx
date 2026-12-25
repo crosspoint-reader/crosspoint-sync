@@ -123,12 +123,12 @@ export async function copyText(text, title) {
   else notify({ error: true, title: "Couldn't copy", detail: 'Select the text and copy it instead.' })
 }
 
-// A top-bar dropdown under its button; the backdrop closes it. Each entry: { id, title, Icon, run, badge?, destructive? }.
-export function MenuList({ entries, onClose, width = 'w-64' }) {
+// A dropdown under its button, by default in the top bar (place moves it); the backdrop closes it. Each entry: { id, title, Icon, run, badge?, destructive? }.
+export function MenuList({ entries, onClose, width = 'w-64', place = 'native-menu top-12' }) {
   return (
     <>
-      <button type="button" aria-label="Close book menu" className="fixed inset-0 z-30" onClick={onClose} />
-      <div role="menu" className={`native-menu absolute top-12 right-0 z-30 ${width} divide-y divide-stone-100 overflow-hidden rounded-xl bg-surface shadow-lg ring-1 ring-stone-950/10`}>
+      <button type="button" aria-label="Close menu" className="fixed inset-0 z-30" onClick={onClose} />
+      <div role="menu" className={`${place} absolute right-0 z-30 ${width} divide-y divide-stone-100 overflow-hidden rounded-xl bg-surface shadow-lg ring-1 ring-stone-950/10`}>
         {entries.map(({ id, title, Icon, badge, destructive, run }) => (
           <button
             key={id}

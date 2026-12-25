@@ -206,6 +206,18 @@ export const download = async (cat, entry, acq, progress = () => {}) =>
     onProgress: onProgress(progress),
   })
 
+// Copies a book from the reader to this phone and returns the download. book: the library book it belongs to, if any.
+export async function copyToPhone(base, path, book, progress) {
+  const copy = await invoke('download_book', {
+    url: `${base}/download?path=${encodeURIComponent(path)}`,
+    name: path.split('/').pop(),
+    meta: { title: book?.title ?? '', author: book?.author, document: book?.document }, // Without a title the one inside the EPUB shows.
+    onProgress: onProgress(progress),
+  })
+  window.dispatchEvent(new Event('crosspoint-downloads-changed'))
+  return copy
+}
+
 export const downloads = () => invoke('list_downloads')
 
 const epubCovers = new Map()
@@ -220,6 +232,9 @@ export function epubCover({ id, name, size }) {
   }
   return epubCovers.get(key)
 }
+// { title, author } inside an EPUB on this phone, null without a title.
+export const epubDetails = ({ id, name }) => invoke('epub_details', { id, name })
+  .then((found) => found && { title: found[0], author: found[1] }).catch(() => null)
 // book: { title, author, document } of the library book the file belongs to, saved so it is found again.
 // Pages that list the EPUBs on this phone look again on 'crosspoint-downloads-changed'.
 export async function keepBook(file, book = {}) {

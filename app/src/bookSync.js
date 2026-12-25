@@ -42,22 +42,58 @@ export function forgetSentBookEverywhere(sourceName) {
   } catch { /* storage unavailable */ }
 }
 
-export async function syncBooks({ base, status, prefs, session, now = () => new Date(), listFiles, downloads, sendBook, crossPaperEpub, destinationName = async name => name, downloadGeneration = () => 0, readHistory = () => storedHistory(bookSyncReaderId(prefs, status)), writeHistory = (history) => storeHistory(bookSyncReaderId(prefs, status), history), onProgress = () => {}, shouldContinue = () => true }) {
-  if (!prefs.syncBooks) return { sent: [], failed: [], crossPaperSatisfied: null }
-
-  // Finish the whole scan before sending: a failed directory listing must not
-  // make a book already on the reader look missing.
-  const present = new Map()
+// Every file on the SD card, in all folders but the reader's own.
+export async function filesOnReader(base, listFiles, shouldContinue = () => true) {
+  const found = []
   const visit = async (path) => {
     if (!shouldContinue()) return
     for (const file of await listFiles(base, path)) {
       if (!shouldContinue()) return
       if (file.isDirectory) {
         if (file.name !== '.crosspoint') await visit(path === '/' ? `/${file.name}` : `${path}/${file.name}`)
-      } else present.set(readerName(file.name), file.name.normalize('NFC'))
+      } else found.push({ ...file, folder: path })
     }
   }
   await visit('/')
+  return found
+}
+
+// The ones to read, by title: no hidden files, font licenses or text files the reader writes itself.
+export const readableFiles = (files) => files
+  .filter(({ name, folder }) => /\.(epub|xtch?|txt|md)$/i.test(name) && !/^(crash_report|reset_report|my clippings)\.txt$/i.test(name) && !/\/\.|^\/fonts(\/|$)/i.test(`${folder}/${name}`))
+  .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
+
+// The books that are already among the reader's files, however they got there: id, or name without one -> its file there.
+// phone: all EPUBs on this phone, downloaded or waiting, when books is only a part of them.
+export async function booksOnReader({ files, status, prefs, books, phone = books, destinationName, readHistory = () => storedHistory(bookSyncReaderId(prefs, status)) }) {
+  const names = new Map(files.map(file => [readerName(file.name), file]))
+  const named = name => names.get(readerName(name ?? ''))
+  // Another app may have named the file differently: the only EPUB of a size on both sides is taken for the same book.
+  const bySize = all => {
+    const sizes = new Map()
+    for (const file of all) if (/\.epub$/i.test(file.name) && file.size > 0) sizes.set(file.size, sizes.has(file.size) ? null : file)
+    return sizes
+  }
+  const there = bySize(files)
+  const here = bySize(phone)
+  const history = readHistory()
+  const found = new Map()
+  for (const { id, name, size } of books) {
+    if (!/\.(epub|md|txt)$/i.test(name)) continue
+    const file = named(name) ?? named(history[`manual:${name}`]?.name) ?? named(history[name]?.name)
+      ?? named(await destinationName(name, prefs).catch(() => null)) // reads the whole EPUB, so only when needed
+      ?? (/\.epub$/i.test(name) && here.get(size) && there.get(size))
+    if (file) found.set(id ?? name, file)
+  }
+  return found
+}
+
+export async function syncBooks({ base, status, prefs, session, now = () => new Date(), listFiles, downloads, sendBook, crossPaperEpub, destinationName = async name => name, downloadGeneration = () => 0, readHistory = () => storedHistory(bookSyncReaderId(prefs, status)), writeHistory = (history) => storeHistory(bookSyncReaderId(prefs, status), history), onProgress = () => {}, shouldContinue = () => true }) {
+  if (!prefs.syncBooks) return { sent: [], failed: [], crossPaperSatisfied: null }
+
+  // Finish the whole scan before sending: a failed directory listing must not
+  // make a book already on the reader look missing.
+  const present = new Map((await filesOnReader(base, listFiles, shouldContinue)).map(file => [readerName(file.name), file.name.normalize('NFC')]))
 
   const sent = []
   const failed = []
