@@ -12,8 +12,8 @@ export function editMark(key, item) {
   localStorage.setItem(key, JSON.stringify(next))
 }
 
-export async function bookmarkId(xpath) {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(xpath))
+export async function itemId(source) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source))
   return [...new Uint8Array(digest, 0, 8)].map(b => b.toString(16).padStart(2, '0')).join('')
 }
 

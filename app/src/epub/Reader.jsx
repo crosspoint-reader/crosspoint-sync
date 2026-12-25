@@ -1,14 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { ArrowLeft, Bookmark, BookmarkCheck, Link, List, MoreHorizontal, RefreshCw, Type, X } from 'lucide-react'
-import { cached } from '../api.js'
+import { ArrowLeft, Bookmark, BookmarkCheck, CircleMinus, Link, List, MoreHorizontal, Pencil, Quote, RefreshCw, Type, X } from 'lucide-react'
+import { api, cached, isApp } from '../api.js'
+import { isIosApp } from '../shareCard.js'
 import { readImport } from '../importQueue.js'
 import { useNativeButton, useSheet } from '../tabbar.js'
 import { openEpub, spine } from './read.js'
 import { readerState, savedPlace } from './position.js'
 import { usePosition } from './usePosition.js'
 import { boldWordStarts, metrics, restore, visiblePlace } from './layout.js'
-import { bookmarkId, bookmarkSummary, editMark, marks, syncMarks, syncTime } from './annotations.js'
+import { covers, paint, passageBox, passageRange, selectedPassage } from './clippings.js'
+import { ClippingMenu, NoteSheet } from './ClippingMenu.jsx'
+import { itemId, bookmarkSummary, editMark, marks, syncMarks, syncTime } from './annotations.js'
 import { preferenceKey, preferences, twoPageSupported, typography, useFonts } from './preferences.jsx'
 import { android, useDisplay, useReadingTime } from './platform.js'
 import Panels from './Panels.jsx'
@@ -64,6 +67,7 @@ function Pages({ book, close }) {
   const lastDuoPages = useRef(false)
   const history = useRef([])
   const touch = useRef(null)
+  const dismissing = useRef(false) // this tap only clears the selection
   const active = useRef(false)
   const [prefs, setPrefs] = useState(preferences)
   const spread = prefs.spread && twoPageSupported(duo) && !prefs.continuous
@@ -85,6 +89,14 @@ function Pages({ book, close }) {
   const [target, setTarget] = useState(() => ({ index: spine(initial, ends), position: initial }))
   const bookmarkKey = state.key + ':bookmarks'
   const [bookmarks, setBookmarks] = useState(() => activeItems(bookmarkKey))
+  const clippingKey = state.key + ':clippings'
+  const [clips, setClips] = useState(() => activeItems(clippingKey))
+  // Each clipping in this chapter with its place on the page: [clip, range].
+  const painted = useRef([])
+  const [passage, setPassage] = useState(null) // the selected text, for the bar at it
+  const [openClip, setOpenClip] = useState(null) // a tapped clipping: { id, box }
+  const [noting, setNoting] = useState(null) // the clipping whose note is being written
+  const [clipped, setClipped] = useState('') // for screen readers
   const [syncMessage, setSyncMessage] = useState('')
   const { place, fraction, status, conflict, resolve, sync, save } = usePosition(book, setTarget, warn)
   // An imported font can arrive after the page was placed; place it again once the text has reflowed.
@@ -184,6 +196,50 @@ function Pages({ book, close }) {
 
   useEffect(() => { if (fontsLoaded && !loading && current.current?.readable) replace(view.current) }, [fontsLoaded])
 
+  useEffect(() => {
+    if (loading || !current.current?.readable) return
+    painted.current = clips.filter(c => c.spine === index).map(c => [c, passageRange(current.current, c)]).filter(([, range]) => range)
+    paint(painted.current)
+    return () => { painted.current = []; paint([]) }
+  }, [clips, loading, target])
+
+  useEffect(() => { syncClips().catch(() => {}) }, [])
+
+  // The bar follows the selection once it settles. The iOS app has its buttons in the system's own menu.
+  useEffect(() => {
+    if (isApp && isIosApp()) return
+    let timer, pressed = false
+    const settle = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        if (pressed) return
+        const found = selectedPassage(current.current)
+        const box = found && passageBox(window.getSelection().getRangeAt(0), view.current)
+        setPassage(box ? { ...found, box } : null)
+      }, 200)
+    }
+    const press = e => { pressed = e.type === 'pointerdown' && e.pointerType === 'mouse'; if (!pressed) settle() }
+    const hide = () => { setPassage(null); settle() }
+    document.addEventListener('selectionchange', settle)
+    document.addEventListener('scroll', hide, true)
+    document.addEventListener('pointerdown', press)
+    document.addEventListener('pointerup', press)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('selectionchange', settle)
+      document.removeEventListener('scroll', hide, true)
+      document.removeEventListener('pointerdown', press)
+      document.removeEventListener('pointerup', press)
+    }
+  }, [])
+
+  // Reader.swift sends which button of the iOS menu was tapped.
+  useEffect(() => {
+    const chosen = e => { const found = selectedPassage(current.current); if (found) clip(found, e.detail === 'note') }
+    window.addEventListener('reader-clip', chosen)
+    return () => window.removeEventListener('reader-clip', chosen)
+  })
+
   function go(item, remember = true) {
     if (conflict) { setPanel(''); return }
     if (remember && current.current?.readable) history.current.push({ index, position: currentPlace(view.current, current.current) })
@@ -197,7 +253,7 @@ function Pages({ book, close }) {
   }
 
   function turn(direction, keyboard = false) {
-    if (panel || menu || loading || document.hidden || conflict || window.getSelection()?.isCollapsed === false) return
+    if (panel || menu || tapped || noting || loading || document.hidden || conflict || window.getSelection()?.isCollapsed === false) return
     if (!keyboard) setControls(false)
     const box = view.current
     const { paged, offset, size } = metrics(box)
@@ -210,7 +266,9 @@ function Pages({ book, close }) {
   }
 
   function back() {
-    if (menu) setMenu(false)
+    if (noting) setNoting(null)
+    else if (tapped) setOpenClip(null)
+    else if (menu) setMenu(false)
     else if (panel) setPanel('')
     else if (history.current.length) go(history.current.pop(), false)
     else close()
@@ -219,7 +277,7 @@ function Pages({ book, close }) {
   useEffect(() => {
     const key = e => {
       if (e.detail === 'back' || e.key === 'Escape') { e.preventDefault(); return back() }
-      if (panel || e.target.closest?.('input,select,textarea')) return
+      if (panel || noting || e.target.closest?.('input,select,textarea')) return
       const side = prefs.keys.split(' / ')[e.detail === 'up' ? 0 : 1]
       if (e.type === 'reader-key') turn(side === 'Next' ? 1 : -1)
       else if (steps[e.key]) {
@@ -235,7 +293,9 @@ function Pages({ book, close }) {
   function tap(e) {
     const link = e.target.closest('a')
     if (link) { e.preventDefault(); return go(current.current.links[link.dataset.link]) }
-    if (!window.getSelection().isCollapsed || touch.current?.swiped) return
+    if (!window.getSelection().isCollapsed || touch.current?.swiped || dismissing.current) return
+    const hit = painted.current.find(([, range]) => covers(range, e.clientX, e.clientY))
+    if (hit) return setOpenClip({ id: hit[0].id, box: passageBox(hit[1], view.current) })
     const rect = view.current.getBoundingClientRect()
     const x = (e.clientX - rect.left) / rect.width
     if (x > 1/3 && x < 2/3) return setControls(!controls)
@@ -267,6 +327,7 @@ function Pages({ book, close }) {
     try {
       await syncMarks(state, 'bookmarks')
       setBookmarks(activeItems(bookmarkKey))
+      await syncClips()
       await syncTime(state)
     } catch (e) { setSyncMessage('Extra data could not sync. ' + e.message) }
   }
@@ -283,8 +344,55 @@ function Pages({ book, close }) {
     const xpath = page.progress
     if (!xpath || xpath.length > 512) return warn('This passage cannot be bookmarked.')
     const summary = bookmarkSummary(current.current, page)
-    edit({ id: await bookmarkId(xpath), xpath, percentage: page.percentage, si: index, ...summary })
+    edit({ id: await itemId(xpath), xpath, percentage: page.percentage, si: index, ...summary })
   }
+
+  async function syncClips() {
+    if (!state.session) return
+    const changed = marks(clippingKey).some(c => c.pending)
+    await syncMarks(state, 'clippings')
+    setClips(activeItems(clippingKey))
+    if (changed) window.dispatchEvent(new Event('crosspoint-clippings-saved'))
+  }
+
+  // Saved here first; without a connection it waits for the next sync.
+  function saveClip(item, message) {
+    try { editMark(clippingKey, item) } catch { throw Error('Could not save. Check available storage.') }
+    setClips(activeItems(clippingKey))
+    setClipped(message)
+    syncClips().catch(() => {})
+  }
+
+  async function clip({ text, start_offset, end_offset }, withNote) {
+    if (new TextEncoder().encode(text).length > 4096) return warn('This passage is too long to save. Select less text.')
+    const created_at = Math.floor(Date.now() / 1000)
+    const item = { id: await itemId(created_at + text), spine: index, pages: 1, chapter: title.slice(0, 64), text, start_offset, end_offset, created_at }
+    window.getSelection().removeAllRanges()
+    setPassage(null)
+    warn('')
+    if (withNote) return setNoting(item)
+    try { saveClip(item, 'Clipping saved.') } catch (e) { warn(e.message) }
+  }
+
+  async function saveNote(note) {
+    const saved = marks(clippingKey).find(c => c.id === noting.id)
+    if (!saved && noting.revision) throw Error('This clipping was deleted on another device.')
+    if (!saved || saved.pending) return saveClip({ ...noting, ...saved, note }, 'Clipping saved.')
+    // A note on a clipping the server has: it checks that nobody changed the note meanwhile.
+    try {
+      const result = await api.saveClippingNote(state.session, state.document, saved.id, note, saved.revision)
+      localStorage.setItem(clippingKey, JSON.stringify(marks(clippingKey).map(c => c.id === saved.id ? { ...c, ...result } : c)))
+      setClips(activeItems(clippingKey))
+      window.dispatchEvent(new Event('crosspoint-clippings-saved'))
+    } catch (e) {
+      if (e.status !== 409) throw e
+      await syncClips()
+      const latest = marks(clippingKey).find(c => c.id === noting.id)?.note
+      throw Error(`Another device changed this note${latest ? `: “${latest}”` : ''}. Save again to replace it.`)
+    }
+  }
+
+  const tapped = openClip && clips.find(c => c.id === openClip.id)
 
   // On iOS the top buttons and their menus are the system ones, as on the book page;
   // the HTML ones below are hidden there.
@@ -353,6 +461,7 @@ function Pages({ book, close }) {
             const run = () => { scrolling.current = null; scrolled() }
             scrolling.current = { run, timer: setTimeout(run, 200) }
           }}
+          onPointerDown={() => { dismissing.current = !window.getSelection().isCollapsed }}
           onClick={tap}
           onTouchStart={e => {
             const { offset, extent, size } = metrics(view.current)
@@ -365,6 +474,16 @@ function Pages({ book, close }) {
       <span className="min-w-0 flex-1 truncate">{title}</span>
       <span className="shrink-0">{conflict ? 'Sync paused · ' : ''}{page.page} / {page.pages} · {Math.round(fraction * 100)}%</span>
     </div>}
+    <p role="status" className="sr-only">{clipped}</p>
+    {passage && !noting && <ClippingMenu box={passage.box} entries={[
+      { id: 'clip', title: 'Save clipping', Icon: Quote, run: () => clip(passage) },
+      { id: 'note', title: 'Add note', Icon: Pencil, run: () => clip(passage, true) },
+    ]} />}
+    {tapped && <ClippingMenu box={openClip.box} onClose={() => setOpenClip(null)} entries={[
+      { id: 'note', title: tapped.note ? 'Edit note' : 'Add note', Icon: Pencil, sfSymbol: 'pencil', run: () => setNoting(tapped) },
+      { id: 'remove', title: 'Remove clipping', Icon: CircleMinus, sfSymbol: 'minus.circle', destructive: true, run: () => { try { saveClip({ id: tapped.id, deleted: 1 }, 'Clipping removed.') } catch (e) { warn(e.message) } } },
+    ]} />}
+    {noting && <NoteSheet clip={noting} onSave={saveNote} onClose={() => setNoting(null)} />}
     {panel && <Panels key={panel} panel={panel} close={() => setPanel('')} entry={entry} links={current.current?.links ?? []}
       book={book} go={go} prefs={prefs} fonts={fonts} change={change} bookmarks={bookmarks} edit={edit} duo={duo}
       />}

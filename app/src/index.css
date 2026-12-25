@@ -51,6 +51,8 @@
   --color-raised: #ffffff;
   /* Placeholder cover paper for books without artwork. */
   --color-cover: #f1f1f4;
+  /* Clippings in the reader, like a highlighter pen. */
+  --color-highlight: #fbf6b6;
   --color-star-empty: #d1d1d6;
 
   /* Royalty.dev funding gold */
@@ -108,6 +110,7 @@ option { background-color: var(--color-surface); color: var(--color-stone-900); 
   --color-surface: #1c1c1e;
   --color-raised: #636366;
   --color-cover: #2c2c2e;
+  --color-highlight: #565633;
   --color-star-empty: rgb(255 255 255 / 0.5);
   --color-stone-50: #000000;
   --color-stone-100: #2c2c2e;

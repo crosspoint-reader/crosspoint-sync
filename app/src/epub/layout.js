@@ -34,6 +34,7 @@ const words = new RegExp(`${letter}(?:['’]?${letter})*`, 'gu')
 // in the book's own text. This finds the pieces drawn in its stead: [offset in the node, piece],
 // and whether extra spaces collapse there.
 const drawn = new WeakMap()
+export const pieces = node => drawn.get(node)?.pieces ?? [[0, node]]
 // Every word adds a few nodes. A longer chapter, such as a whole book in one file, stays plain so it still opens.
 const maxLength = 500_000
 

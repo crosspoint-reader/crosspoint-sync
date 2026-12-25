@@ -195,7 +195,8 @@ export function SaveRecoveryToken({ token, onDone }) {
 
 // Async confirmations and text entry must work in native WebViews too.
 // `rows` (with onRow, onField) replace children that hold a control in the native sheet.
-export function ActionSheet({ title, children, rows, onRow, onField, actionLabel, pendingLabel, onConfirm, onClose, inputLabel, initialValue = '', isValid = () => true, danger = false }) {
+// check: on iPhone, save with a check at the top; the X there cancels.
+export function ActionSheet({ title, children, rows, onRow, onField, check = false, actionLabel, pendingLabel, onConfirm, onClose, inputLabel, initialValue = '', isValid = () => true, danger = false }) {
   const [value, setValue] = useState(initialValue)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
@@ -229,8 +230,8 @@ export function ActionSheet({ title, children, rows, onRow, onField, actionLabel
       text && { id: 'text', kind: 'text', label: text },
       inputLabel && { id: 'value', kind: 'textfield', label: inputLabel, value, disabled: busy, keyboard: 'plain', focus: true },
       error && { id: 'error', kind: 'text', label: error, destructive: true },
-      { id: 'submit', kind: 'submit', label: busy ? pendingLabel : actionLabel, destructive: danger, disabled: busy || !valid },
-      { id: 'cancel', label: 'Cancel', button: true, disabled: busy },
+      { id: 'submit', kind: 'submit', ...(check && { check }), label: busy ? pendingLabel : actionLabel, destructive: danger, disabled: busy || !valid },
+      !check && { id: 'cancel', label: 'Cancel', button: true, disabled: busy },
     ].filter(Boolean),
   }, {
     onField: (id, v) => id === 'value' ? setValue(v) : onField?.(id, v),

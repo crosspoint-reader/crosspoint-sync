@@ -1,4 +1,5 @@
 import UIKit
+import WebKit
 
 @_cdecl("crosspoint_reader_is_duo")
 public func readerIsDuo() -> Bool {
@@ -30,11 +31,74 @@ private func followReaderOrientations(_ controller: UIViewController) {
   class_replaceMethod(cls, selector, imp_implementationWithBlock(answer), method_getTypeEncoding(method))
 }
 
+private var readerOpen = false
+
+// The bar at selected text shows an icon or a title, never both, so one picture holds the two.
+private func iconAndText(_ symbol: String, _ title: String) -> UIImage {
+  let font = UIFont.preferredFont(forTextStyle: .subheadline)
+  let text = NSMutableAttributedString()
+  if let icon = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(font: font)) {
+    text.append(NSAttributedString(attachment: NSTextAttachment(image: icon)))
+  }
+  text.append(NSAttributedString(string: " " + title))
+  text.addAttribute(.font, value: font, range: NSRange(location: 0, length: text.length))
+  let size = text.size()
+  let image = UIGraphicsImageRenderer(size: CGSize(width: ceil(size.width), height: ceil(size.height)))
+    .image { _ in text.draw(at: .zero) }.withRenderingMode(.alwaysTemplate)
+  image.accessibilityLabel = title
+  return image
+}
+
+// Adds the clipping buttons to the menu iOS shows at selected text, while a book is open.
+private let addClippingMenu: Void = {
+  let selector = #selector(UIResponder.buildMenu(with:))
+  guard let method = class_getInstanceMethod(WKWebView.self, selector) else { return }
+  typealias Build = @convention(c) (AnyObject, Selector, AnyObject) -> Void
+  let original = unsafeBitCast(method_getImplementation(method), to: Build.self)
+  let build: @convention(block) (AnyObject, AnyObject) -> Void = { page, builder in
+    original(page, selector, builder)
+    guard readerOpen, let page = page as? WKWebView, let builder = builder as? UIMenuBuilder, builder.system == .context else { return }
+    // In the bar as one picture, in the list behind the arrow as a normal row.
+    let clipping = { (inBar: Bool) in
+      [("Clip", "quote.opening", "clip"), ("Add note", "pencil", "note")].map { title, symbol, id in
+        UIAction(title: inBar ? "" : title, image: inBar ? iconAndText(symbol, title) : UIImage(systemName: symbol)) { [weak page] _ in
+          page?.evaluateJavaScript("dispatchEvent(new CustomEvent('reader-clip',{detail:'\(id)'}))")
+        }
+      }
+    }
+    // iOS adds its own only next to a Look Up in the bar.
+    let search = UIAction(title: "Search Web", image: UIImage(systemName: "magnifyingglass")) { [weak page] _ in
+      page?.evaluateJavaScript("getSelection().toString()") { text, _ in
+        var url = URLComponents(string: "x-web-search://")
+        url?.queryItems = [URLQueryItem(name: text as? String ?? "", value: nil)]
+        if let url = url?.url { UIApplication.shared.open(url) }
+      }
+    }
+    builder.replaceChildren(ofMenu: .root) { items in
+      let list = items.map { item in
+        guard let menu = item as? UIMenu else { return item }
+        if menu.identifier == .standardEdit { menu.preferredElementSize = .large }
+        guard menu.identifier == .lookup else { return menu }
+        // The Look Up icon of Apple Books.
+        if let lookUp = menu.children.first as? UICommand,
+           let icon = UIImage(systemName: "text.page.badge.magnifyingglass") { lookUp.image = icon }
+        return menu.replacingChildren(menu.children + [search])
+      }
+      let arrow = UIImage(systemName: "chevron.right")
+      arrow?.accessibilityLabel = "More"
+      return clipping(true) + [UIMenu(image: arrow, children: [UIMenu(options: .displayInline, children: clipping(false))] + list)]
+    }
+  }
+  class_replaceMethod(WKWebView.self, selector, imp_implementationWithBlock(build), method_getTypeEncoding(method))
+}()
+
 @_cdecl("crosspoint_reader")
 public func readerDisplay(_ open: Bool, _ orientation: Int32) {
   func update() {
     // Keep the screen on while reading. iOS ignores this while the app is in the background.
     UIApplication.shared.isIdleTimerDisabled = open
+    _ = addClippingMenu
+    readerOpen = open
     guard orientation >= 0 else { return }
     // Index 0 is Device: no lock.
     let modes: [UIInterfaceOrientationMask] = [[], .portrait, .landscapeRight, .portraitUpsideDown, .landscapeLeft]

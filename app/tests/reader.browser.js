@@ -659,3 +659,67 @@ test('keeps a full-page illustration with publisher margins in one column after 
   await page.setViewportSize({ width: 390, height: 844 })
   await expect.poll(async () => (await view.locator('img').boundingBox()).height).toBeGreaterThan(400)
 })
+
+// Select words in the visible text, as a finger or mouse would.
+const selectWords = (book, words) => book.evaluate((el, words) => {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  while (walker.nextNode()) {
+    const at = walker.currentNode.data.indexOf(words)
+    if (at < 0) continue
+    window.getSelection().setBaseAndExtent(walker.currentNode, at, walker.currentNode, at + words.length)
+    return
+  }
+}, words)
+const clippings = async page => JSON.parse(await page.evaluate(key => localStorage.getItem(key + ':clippings'), await guestKey(page)) || '[]')
+const drawnClippings = (page, name) => page.evaluate(name => [...(CSS.highlights?.get(name) ?? [])].map(String), name)
+const middle = (book, name) => book.evaluate((_, name) => {
+  const { x, y, width, height } = [...CSS.highlights.get(name)][0].getBoundingClientRect()
+  return [x + width / 2, y + height / 2]
+}, name)
+
+test('saves a clipping, shows it again after reopening, adds a note and removes it', async ({ page }) => {
+  const book = await openReader(page)
+  await openChapter(page)
+  await expect(book).toContainText('Words to read')
+  await selectWords(book, 'Words to read')
+  await page.getByRole('button', { name: 'Save clipping' }).click()
+  await expect(page.getByRole('toolbar', { name: 'Clipping' })).toHaveCount(0)
+  await expect.poll(() => drawnClippings(page, 'clippings')).toEqual(['Words to read'])
+  expect(await clippings(page)).toMatchObject([{ text: 'Words to read', spine: 1, pages: 1, chapter: 'Chapter one', pending: true }])
+
+  await page.reload()
+  await page.getByRole('button', { name: 'Read Book.epub' }).click()
+  await expect.poll(() => drawnClippings(page, 'clippings')).toEqual(['Words to read'])
+  await page.mouse.click(...await middle(book, 'clippings'))
+  await page.getByRole('button', { name: 'Add note' }).click()
+  await page.getByRole('textbox', { name: 'Your note' }).fill('Remember this')
+  await page.getByRole('button', { name: 'Save note' }).click()
+  await expect.poll(() => drawnClippings(page, 'clipping-notes')).toEqual(['Words to read'])
+  expect(await clippings(page)).toMatchObject([{ note: 'Remember this' }])
+
+  await page.mouse.click(...await middle(book, 'clipping-notes'))
+  await page.getByRole('button', { name: 'Remove clipping' }).click()
+  await expect.poll(() => drawnClippings(page, 'clipping-notes')).toEqual([])
+  expect(await clippings(page)).toMatchObject([{ deleted: 1 }])
+})
+
+test('saves a clipping only together with its note when the note is written first', async ({ page }) => {
+  const book = await openReader(page, { prefs: { focus: true } })
+  await openChapter(page)
+  await expect(book).toContainText('Words to read')
+  await book.evaluate(el => {
+    const p = [...el.querySelectorAll('p')].find(p => p.textContent.startsWith('Words'))
+    window.getSelection().selectAllChildren(p)
+  })
+  await page.getByRole('button', { name: 'Add note' }).click()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  expect(await clippings(page)).toEqual([])
+  // A click that only clears a selection does not turn the page.
+  const before = await book.evaluate(el => el.scrollLeft)
+  await selectWords(book, 'tence')
+  await expect(page.getByRole('toolbar', { name: 'Clipping' })).toBeVisible()
+  const { x, y, width, height } = await book.boundingBox()
+  await page.mouse.click(x + width - 10, y + height - 60)
+  await expect(page.getByRole('toolbar', { name: 'Clipping' })).toHaveCount(0)
+  expect(await book.evaluate(el => el.scrollLeft)).toBe(before)
+})

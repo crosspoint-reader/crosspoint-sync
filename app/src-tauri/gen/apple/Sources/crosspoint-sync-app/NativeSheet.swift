@@ -662,6 +662,7 @@ private struct LiveRow: View {
   let look: Look
   @Binding var value: String
   @Environment(SheetModel.self) private var model
+  @FocusState private var writing: Bool
 
   var body: some View {
     switch row.kind {
@@ -674,6 +675,7 @@ private struct LiveRow: View {
           TextEditor(text: $value).font(SheetFont.of(16)).scrollContentBackground(.hidden).scrollDisabled(true)
             .padding(.horizontal, 11).padding(.vertical, 4).frame(minHeight: 140).fixedSize(horizontal: false, vertical: true)
             .boxed(look).accessibilityLabel(row.name)
+            .focused($writing).onAppear { if row.focus == true { writing = true } }
         } else if row.kind == .chips {
           Chips(row: row, look: look, value: $value)
         } else {
