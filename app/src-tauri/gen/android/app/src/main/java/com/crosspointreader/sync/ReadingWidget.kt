@@ -271,7 +271,7 @@ open class ReadingWidget : AppWidgetProvider() {
         val item = covers.getJSONObject(n)
         if (item.optString("image").isNotEmpty()) continue
         val url = item.optString("cover_url").takeIf { it.isNotEmpty() } ?: continue
-        val image = runCatching { coverPng(url, 56, 84)?.let { Base64.encodeToString(it, Base64.NO_WRAP) } }.getOrNull()
+        val image = runCatching { coverPng(url, 112, 168)?.let { Base64.encodeToString(it, Base64.NO_WRAP) } }.getOrNull()
         if (!image.isNullOrEmpty()) { item.put("image", image); changed = true }
       }
       if (!changed) return false
@@ -303,12 +303,22 @@ open class ReadingWidget : AppWidgetProvider() {
       }
     }
     private fun render(context: Context, manager: AppWidgetManager, id: Int, focus: String): RemoteViews {
+      // Android gives the landscape height as the minimum and the portrait height as the maximum.
+      val options = manager.getAppWidgetOptions(id)
+      val landscape = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110)
+      val portrait = max(landscape, options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 110))
+      return RemoteViews(render(context, manager, id, focus, landscape), render(context, manager, id, focus, portrait))
+    }
+    private fun render(context: Context, manager: AppWidgetManager, id: Int, focus: String, height: Int): RemoteViews {
       val views = RemoteViews(context.packageName, R.layout.reading_widget)
       val data = synchronized(lock) { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("data", null)?.let { runCatching { JSONObject(it) }.getOrNull() } }
       val options = manager.getAppWidgetOptions(id)
-      val compact = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250) < 220
-      val expanded = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110) >= 220
-      val short = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110) < 145
+      val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250)
+      val compact = width < 220
+      val expanded = height >= 300
+      val short = height < 145
+      // Rows of reading days that fit under the content.
+      fun weeks(content: Int) = ((height - content) / 27).coerceIn(0, 5)
       val signedIn = data?.optJSONObject("session") != null
       var destination = "library"
       views.setViewVisibility(R.id.widget_cover, View.GONE)
@@ -345,13 +355,13 @@ open class ReadingWidget : AppWidgetProvider() {
         if (bitmap != null) views.setImageViewBitmap(R.id.widget_cover, bitmap) else views.setImageViewResource(R.id.widget_cover, R.drawable.widget_cover_empty)
         if (bitmap != null || (!compact && percent >= 0)) views.setViewVisibility(R.id.widget_cover, View.VISIBLE)
         if (!compact && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-          val height = if (expanded) 120f else if (short) 84f else 96f // as tall as the text beside it needs
-          views.setViewLayoutWidth(R.id.widget_cover, height / 1.5f, TypedValue.COMPLEX_UNIT_DIP)
-          views.setViewLayoutHeight(R.id.widget_cover, height, TypedValue.COMPLEX_UNIT_DIP)
-          views.setViewLayoutHeight(R.id.widget_text, height, TypedValue.COMPLEX_UNIT_DIP) // the progress bar ends level with the cover
+          val cover = if (expanded) 120f else if (short) 84f else 96f // as tall as the text beside it needs
+          views.setViewLayoutWidth(R.id.widget_cover, cover / 1.5f, TypedValue.COMPLEX_UNIT_DIP)
+          views.setViewLayoutHeight(R.id.widget_cover, cover, TypedValue.COMPLEX_UNIT_DIP)
+          views.setViewLayoutHeight(R.id.widget_text, cover, TypedValue.COMPLEX_UNIT_DIP) // the progress bar ends level with the cover
         }
         if (!data.isNull("book_document")) destination = "book/${data.optString("book_document")}"
-        if (expanded && data.optBoolean("history_known")) history(context, views, data, 35)
+        if (data.optBoolean("history_known")) history(context, views, data, weeks(if (expanded) 185 else 161))
       } else if (focus == "streak") {
         destination = "stats"
         views.setTextViewText(R.id.widget_label, "READING STREAK")
@@ -359,7 +369,7 @@ open class ReadingWidget : AppWidgetProvider() {
           val streak = currentStreak(data)
           views.setTextViewText(R.id.widget_title, "$streak ${if (streak == 1) "day" else "days"}")
           views.setTextViewText(R.id.widget_stats, "Longest streak: ${data.optInt("longest_streak")} days")
-          history(context, views, data, if (expanded) 35 else 7)
+          history(context, views, data, weeks(125).coerceAtLeast(1))
         } else {
           views.setTextViewText(R.id.widget_title, "Your reading days")
           views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, 18f)
@@ -392,15 +402,21 @@ open class ReadingWidget : AppWidgetProvider() {
               val bytes = Base64.decode(covers.getJSONObject(index).getString("image"), Base64.DEFAULT)
               BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             }.getOrNull()
-          }.take(if (expanded) 3 else 1)
-          if (expanded && images.isNotEmpty()) {
+          }
+          if (height >= 214 && images.isNotEmpty()) {
             views.setViewVisibility(R.id.widget_goal_covers, View.VISIBLE)
-            images.forEach { image ->
+            val shown = images.take(3)
+            val tileWidth = minOf(72f, (width - 24f) / shown.size - 6, (height - 154) / 1.5f)
+            shown.forEach { image ->
               val tile = RemoteViews(context.packageName, R.layout.widget_goal_cover)
+              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                tile.setViewLayoutWidth(R.id.widget_goal_cover, tileWidth, TypedValue.COMPLEX_UNIT_DIP)
+                tile.setViewLayoutHeight(R.id.widget_goal_cover, tileWidth * 1.5f, TypedValue.COMPLEX_UNIT_DIP)
+              }
               tile.setImageViewBitmap(R.id.widget_goal_cover, image)
               views.addView(R.id.widget_goal_covers, tile)
             }
-          } else if (images.isNotEmpty()) {
+          } else if (images.isNotEmpty() && !compact) {
             views.setViewVisibility(R.id.widget_cover, View.VISIBLE)
             views.setImageViewBitmap(R.id.widget_cover, images.first())
           }
@@ -417,15 +433,16 @@ open class ReadingWidget : AppWidgetProvider() {
       views.setOnClickPendingIntent(R.id.widget_root, open)
       return views
     }
-    private fun history(context: Context, views: RemoteViews, data: JSONObject, count: Int) {
+    private fun history(context: Context, views: RemoteViews, data: JSONObject, weeks: Int) {
+      if (weeks == 0) return
       val dates = data.optJSONArray("history_days") ?: JSONArray()
       val known = (0 until dates.length()).map { dates.optString(it) }.toSet()
       views.setViewVisibility(R.id.widget_history, View.VISIBLE)
       views.removeAllViews(R.id.widget_history)
-      for (week in 0 until count / 7) {
+      for (week in 0 until weeks) {
         val row = RemoteViews(context.packageName, R.layout.widget_history_row)
         for (weekday in 0..6) {
-          val cursor = Calendar.getInstance().apply { add(Calendar.DATE, week * 7 + weekday - count + 1) }
+          val cursor = Calendar.getInstance().apply { add(Calendar.DATE, (week - weeks) * 7 + weekday + 1) }
           val read = known.contains(day(cursor))
           val cell = RemoteViews(context.packageName, R.layout.widget_day)
           cell.setTextViewText(R.id.widget_day, cursor.get(Calendar.DAY_OF_MONTH).toString())

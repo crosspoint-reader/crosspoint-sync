@@ -182,7 +182,7 @@ struct Provider: TimelineProvider {
     // All at once, so a slow image does not add to the others.
     async let coverRequest = original.cover == nil ? await picture(data.cover_url) : nil
     let goalRequests = (goalActive ? data.goal_covers ?? [] : []).map { cover in
-      Task { cover.image.isEmpty ? await picture(cover.cover_url, size: CGSize(width: 56, height: 84)) : nil }
+      Task { cover.image.isEmpty ? await picture(cover.cover_url, size: CGSize(width: 112, height: 168)) : nil }
     }
     let newCover = await coverRequest
     var changed = newCover != nil
