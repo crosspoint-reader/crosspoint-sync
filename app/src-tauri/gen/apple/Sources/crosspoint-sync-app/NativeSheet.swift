@@ -348,11 +348,12 @@ private struct SheetView: View {
   let model: SheetModel
   @State private var height: CGFloat = 0
   @State private var scrolled: CGFloat = 0
+  // A closed iPhone Duo keeps the side with its camera and clock free. A sheet that starts below them needs no such space,
+  // until the keyboard moves it up.
+  @State private var below = true
 
   var body: some View {
-    let sheet = model.sheet
-    // A closed iPhone Duo keeps the side with its camera and clock free. A sheet that starts below them needs no such space.
-    let below = model.screen.height > model.screen.width && height < model.screen.height * 0.7
+    let sheet = model.sheet, screen = model.screen
     ScrollViewReader { reader in
       ScrollView {
         // Where the sheet cannot be as tall as `fit`, such as in landscape, everything scrolls.
@@ -365,6 +366,7 @@ private struct SheetView: View {
       .scrollDismissesKeyboard(.interactively)
       .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { scrolled = $1 }
       .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+      .onGeometryChange(for: Bool.self) { screen.height > screen.width && $0.frame(in: .global).minY > screen.height * 0.3 } action: { below = $0 }
       // A new error can be below the visible rows, away from a check button in the header.
       .onChange(of: sheet.rows.first { $0.destructive == true && $0.kind == .text }?.id) { _, error in
         if let error { withAnimation { reader.scrollTo(error) } }
