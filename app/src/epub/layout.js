@@ -79,7 +79,7 @@ export function boldWordStarts(entries) {
   }
 }
 
-function textRect(node, offset) {
+export function textRect(node, offset) {
   const range = document.createRange()
   // WebKit reports an empty caret inside text styled with ::first-letter.
   let start = Math.min(offset, node.length - 1)

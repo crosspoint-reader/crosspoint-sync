@@ -72,6 +72,7 @@ private let addClippingMenu: Void = {
   let build: @convention(block) (AnyObject, AnyObject) -> Void = { page, builder in
     original(page, selector, builder)
     guard readerOpen, let page = page as? WKWebView, let builder = builder as? UIMenuBuilder, builder.system == .context else { return }
+    page.evaluateJavaScript("dispatchEvent(new Event('reader-menu'))")
     // In the bar as one picture, in the list behind the arrow as a normal row.
     let note = (selectedClipping == 2 ? "Edit note" : "Add note", "pencil", "note")
     let buttons = selectedClipping > 0 ? [note, ("Remove clipping", "minus.circle", "remove")] : [("Clip", "quote.opening", "clip"), note]

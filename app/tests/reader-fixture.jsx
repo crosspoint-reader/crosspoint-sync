@@ -22,6 +22,10 @@ if (location.search === '?sections') {
   zip.file('OPS/toc.ncx', '<ncx><navMap><navPoint><navLabel><text>Chapter one</text></navLabel><content src="text/page.xhtml"/></navPoint>' +
     '<navPoint><navLabel><text>Chapter two</text></navLabel><content src="text/page.xhtml#two"/></navPoint></navMap></ncx>')
 }
+if (location.search === '?hidden-marks') {
+  const text = await zip.file('OPS/text/page.xhtml').async('string')
+  zip.file('OPS/text/page.xhtml', text.replaceAll('Here is', '<span style="display:none">Page 7</span>Here is'))
+}
 if (location.search === '?illustration') {
   zip.file('OPS/text/cover.xhtml', '<html xmlns="http://www.w3.org/1999/xhtml"><body><p style="margin:1em 0"><img src="../images/cover.png"/></p></body></html>')
 }

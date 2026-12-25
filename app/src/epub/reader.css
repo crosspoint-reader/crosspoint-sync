@@ -42,6 +42,8 @@
 .reader-text table { width: 100%; table-layout: fixed; font-size: .85em; }
 .reader-text :is(th,td) { padding: .2em; border: 1px solid var(--color-stone-300); }
 .reader-text img { margin: auto; max-height: var(--page-height, 65dvh); object-fit: contain; break-inside: avoid; }
+/* Left out of selected text, as on the e-reader. */
+.reader-text rt { -webkit-user-select: none; user-select: none; }
 /* Clippings. A note adds a wavy line, so it does not show by color alone. */
 ::highlight(clippings), ::highlight(clipping-notes) { background-color: var(--color-highlight); }
 ::highlight(clipping-notes) { text-decoration: underline wavy 1.5px var(--color-highlight-note); }

@@ -723,7 +723,34 @@ test('offers to remove a clipping when all or part of it is selected', async ({ 
   expect(await clippings(page)).toMatchObject([{ deleted: 1 }])
 })
 
-test('saves a clipping only together with its note when the note is written first', async ({ page }) => {
+for (const query of ['', '?hidden-marks']) test('turns the page while a selection is held at its end, and clips across both' + query, async ({ page }) => {
+  const book = await openReader(page, { query })
+  await openChapter(page)
+  await expect(book).toContainText('Words to read')
+  await page.evaluate(() => document.fonts.ready)
+  const { x, y, width, height } = await book.boundingBox()
+  await page.mouse.move(x + 60, y + height - 100)
+  await page.mouse.down()
+  await page.mouse.move(x + width - 5, y + height - 10, { steps: 5 })
+  await expect.poll(() => book.evaluate(el => el.scrollLeft)).toBe(width)
+  await page.mouse.move(x + width / 2, y + 40, { steps: 5 })
+  await page.mouse.up()
+  await page.getByRole('button', { name: 'Save clipping' }).click()
+  const [{ text }] = await clippings(page)
+  const drawn = () => book.evaluate(el => {
+    const { left, right } = el.getBoundingClientRect()
+    const rects = [...[...CSS.highlights.get('clippings')][0].getClientRects()].filter(r => r.width)
+    return [rects.some(r => r.right <= left), rects.some(r => r.left >= left && r.right <= right + 1)]
+  })
+  await expect.poll(drawn).toEqual([true, true])
+  expect(text.length).toBeGreaterThan(60)
+  // Another font size draws the same words elsewhere.
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  await page.getByRole('combobox', { name: 'Font size' }).selectOption({ index: 0 })
+  await expect.poll(async () => (await drawnClippings(page, 'clippings')).map(t => t.replace(/\s|Page 7/g, ''))).toEqual([text.replace(/\s/g, '')])
+})
+
+test('saves a clipping before its note is written', async ({ page }) => {
   const book = await openReader(page, { prefs: { focus: true } })
   await openChapter(page)
   await expect(book).toContainText('Words to read')
@@ -733,7 +760,7 @@ test('saves a clipping only together with its note when the note is written firs
   })
   await page.getByRole('button', { name: 'Add note' }).click()
   await page.getByRole('button', { name: 'Cancel' }).click()
-  expect(await clippings(page)).toEqual([])
+  expect(await clippings(page)).toMatchObject([{ text: expect.stringContaining('Words to read'), pending: true }])
   // A click that only clears a selection does not turn the page.
   const before = await book.evaluate(el => el.scrollLeft)
   await selectWords(book, 'tence')

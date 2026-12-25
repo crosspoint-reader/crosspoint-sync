@@ -1,7 +1,14 @@
-import { pieces } from './layout.js'
+import { metrics, pieces, textRect } from './layout.js'
 
+// Not part of a clipping's text, as on the e-reader.
+const furigana = ({ node }) => node.parentElement?.closest('rt')
 const points = text => Array.from(text).length
 const place = (entry, offset) => entry.visible + points(entry.node.data.slice(0, offset))
+
+const point = ({ node }, offset, after = 0) => {
+  const [start, piece] = pieces(node).findLast(([start]) => start <= offset)
+  return [piece, offset - start + after]
+}
 
 // The selected text and where it is in the chapter, counted in characters as the e-reader counts them.
 export function selectedPassage(chapter) {
@@ -36,7 +43,7 @@ const indexes = new WeakMap()
 function indexed(chapter) {
   if (!indexes.has(chapter)) {
     const text = [], entries = [], offsets = []
-    for (const entry of chapter.readable) {
+    for (const entry of chapter.readable.filter(entry => !furigana(entry))) {
       letters(entry.node.data, (letter, offset) => { text.push(letter); entries.push(entry); offsets.push(offset) })
     }
     indexes.set(chapter, { text: text.join(''), entries, offsets })
@@ -44,8 +51,52 @@ function indexed(chapter) {
   return indexes.get(chapter)
 }
 
+// When the selection reaches the end of the page at scroll position `place` and the text goes on:
+// the last place on that page, and whether the selection runs past it.
+export function pageEnd(chapter, view, place) {
+  const selection = window.getSelection()
+  if (!chapter?.readable || !metrics(view).paged || selection.isCollapsed) return null
+  const { entries, offsets } = indexed(chapter)
+  const right = view.getBoundingClientRect().right + place - view.scrollLeft
+  // Hidden text, such as a page number of the printed book, has no box.
+  const box = at => { const rect = textRect(entries[at].node, offsets[at]); return rect.width || rect.height ? rect : null }
+  let last = -1, next = 0, limit = entries.length // the last letter of this page, the first of the next one
+  while (next < limit) {
+    const mid = (next + limit) >> 1
+    let at = mid
+    while (at < limit && !box(at)) at++
+    if (at < limit && box(at).left < right - 1) { last = at; next = at + 1 }
+    else limit = mid
+  }
+  while (next < entries.length && !box(next)) next++
+  if (last < 0 || next === entries.length) return null
+  const range = selection.getRangeAt(0)
+  // A finger rarely stops exactly behind the last letter, so the few before it count too.
+  let near = last
+  while (last - near < 3 && entries[near - 1] === entries[last] && offsets[near - 1] === offsets[near] - 1) near--
+  if (range.comparePoint(...point(entries[near], offsets[near], 1))) return null
+  return { end: point(entries[last], offsets[last], 1), past: !range.comparePoint(...point(entries[next], offsets[next])) }
+}
+
+// The text between a clipping's saved places.
+function placeRange(chapter, { start_offset: start, end_offset: end }) {
+  if (!(end > start)) return null
+  const at = visible => {
+    const entry = chapter.readable.findLast(entry => entry.visible <= visible)
+    const offset = entry && Array.from(entry.node.data).slice(0, visible - entry.visible).join('').length
+    return entry && offset < entry.node.length ? [entry, offset] : null
+  }
+  const first = at(start), last = at(end - 1)
+  if (!first || !last) return null
+  const range = document.createRange()
+  range.setStart(...point(...first))
+  range.setEnd(...point(...last, 1))
+  return range
+}
+
 // Where a clipping is on the page. Found by its text, since not every reader sends a place;
-// the place picks one when the same words appear more than once.
+// the place picks one when the same words appear more than once, and is used when the text differs,
+// for example by a hidden page number in the middle.
 export function passageRange(chapter, clip) {
   const wanted = []
   letters(clip.text, letter => wanted.push(letter))
@@ -57,14 +108,11 @@ export function passageRange(chapter, clip) {
     const away = clip.start_offset == null ? at : Math.abs(place(entries[at], offsets[at]) - clip.start_offset)
     if (away < distance) { found = at; distance = away }
   }
-  if (found < 0) return null
+  if (found < 0) return placeRange(chapter, clip)
   const range = document.createRange()
-  const point = (at, after) => {
-    const [start, piece] = pieces(entries[at].node).findLast(([start]) => start <= offsets[at])
-    return [piece, offsets[at] - start + after]
-  }
-  range.setStart(...point(found, 0))
-  range.setEnd(...point(found + passage.length - 1, 1))
+  const last = found + passage.length - 1
+  range.setStart(...point(entries[found], offsets[found]))
+  range.setEnd(...point(entries[last], offsets[last], 1))
   return range
 }
 

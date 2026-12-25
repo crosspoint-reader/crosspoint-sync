@@ -48,3 +48,20 @@ it('finds a clipping from another reader by its text, whatever its spaces and ca
   expect(passageRange(book, { text: 'The end\nof a long', start_offset: null }).toString()).toContain('of a  long')
   expect(passageRange(book, { text: 'Not in this book' })).toBeNull()
 })
+
+it('leaves furigana out, as the e-reader does', () => {
+  document.body.innerHTML = '<p><ruby>漢<rt>かん</rt>字<rt>じ</rt></ruby>を読む。</p>'
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), readable = []
+  for (let visible = 0; walker.nextNode(); visible += walker.currentNode.length) readable.push({ node: walker.currentNode, visible })
+  const range = passageRange({ readable }, { text: '漢字を読む', start_offset: 0 })
+  expect(range.startContainer.data).toBe('漢')
+  expect(range.endContainer.data).toBe('を読む。')
+})
+
+it('finds a clipping by its place when the text differs', () => {
+  document.body.innerHTML = '<p>One two <span>Page 7</span>three four.</p>'
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), readable = []
+  for (let visible = 0; walker.nextNode(); visible += walker.currentNode.length) readable.push({ node: walker.currentNode, visible })
+  expect(passageRange({ readable }, { text: 'two three', start_offset: 4, end_offset: 19 }).toString()).toBe('two Page 7three')
+  expect(passageRange({ readable }, { text: 'two three' })).toBeNull()
+})

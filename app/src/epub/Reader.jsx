@@ -9,7 +9,7 @@ import { openEpub, spine } from './read.js'
 import { readerState, savedPlace } from './position.js'
 import { usePosition } from './usePosition.js'
 import { boldWordStarts, metrics, restore, visiblePlace } from './layout.js'
-import { covers, paint, passageBox, passageRange, selectedClip, selectedPassage } from './clippings.js'
+import { covers, pageEnd, paint, passageBox, passageRange, selectedClip, selectedPassage } from './clippings.js'
 import { ClippingMenu, NoteSheet } from './ClippingMenu.jsx'
 import { itemId, bookmarkSummary, editMark, marks, syncMarks, syncTime } from './annotations.js'
 import { preferenceKey, preferences, twoPageSupported, typography, useFonts } from './preferences.jsx'
@@ -230,6 +230,7 @@ function Pages({ book, close }) {
     }
     const press = e => { pressed = e.type === 'pointerdown' && e.pointerType === 'mouse'; if (!pressed) settle() }
     const hide = () => { setPassage(null); settle() }
+    settle() // text selected while the chapter was loading
     document.addEventListener('selectionchange', settle)
     document.addEventListener('scroll', hide, true)
     document.addEventListener('pointerdown', press)
@@ -240,6 +241,64 @@ function Pages({ book, close }) {
       document.removeEventListener('scroll', hide, true)
       document.removeEventListener('pointerdown', press)
       document.removeEventListener('pointerup', press)
+    }
+  }, [loading])
+
+  // Holding a selection at the end of the page turns it, to select on. A finger on the handles sends no
+  // pointer events. The menu opens when it lifts: Android sends contextmenu then, and Reader.swift reader-menu.
+  useEffect(() => {
+    const droid = /android/i.test(navigator.userAgent) // in the browser too
+    const touch = isApp && isIosApp() || droid
+    let timer, last, turned, held = touch, place = view.current.scrollLeft
+    const reached = () => held && pageEnd(current.current, view.current, place)
+    const stop = () => { clearTimeout(timer); timer = null }
+    const keep = end => {
+      const { startContainer, startOffset } = window.getSelection().getRangeAt(0)
+      window.getSelection().setBaseAndExtent(startContainer, startOffset, ...end)
+    }
+    // Android scrolls along with the selection, between two pages, so the page's own place is kept.
+    const scrolled = () => { if (window.getSelection().isCollapsed) place = view.current.scrollLeft }
+    const turnOn = () => {
+      timer = null
+      turned = true // once, until the end leaves the end of the page
+      const { size } = metrics(view.current)
+      place = view.current.scrollLeft = (Math.round(place / size) + 1) * size
+    }
+    const select = () => {
+      const before = last
+      last = window.getSelection().rangeCount ? window.getSelection().getRangeAt(0).cloneRange() : null
+      const at = reached()
+      if (!at) { turned = false; return stop() }
+      // With a finger, a new word or Select all moves the start too; dragging the start leaves the end.
+      const same = edge => before?.compareBoundaryPoints(edge, last) === 0
+      if (held === touch && !same(Range.START_TO_START) || !at.past && (droid || same(Range.END_TO_END))) return
+      if (!turned) timer ??= setTimeout(turnOn, 700)
+      // Dragged past the edge, browsers select up to the end of the chapter or the next page.
+      // Android would let go of the handle if that changed under the finger.
+      if (at.past && !droid) keep(at.end)
+    }
+    const lift = () => {
+      const at = (timer || turned) && reached()
+      stop()
+      turned = false
+      if (!at?.past) return
+      keep(at.end)
+      view.current.scrollLeft = place
+    }
+    const press = e => { if (e.pointerType === 'mouse') { held = e.type === 'pointerdown' && 'mouse'; stop() } else held = touch }
+    const lifts = ['pointercancel', 'contextmenu', 'reader-menu']
+    document.addEventListener('selectionchange', select)
+    document.addEventListener('pointerdown', press)
+    document.addEventListener('pointerup', press)
+    document.addEventListener('scroll', scrolled, true)
+    lifts.forEach(name => window.addEventListener(name, lift))
+    return () => {
+      stop()
+      document.removeEventListener('selectionchange', select)
+      document.removeEventListener('pointerdown', press)
+      document.removeEventListener('pointerup', press)
+      document.removeEventListener('scroll', scrolled, true)
+      lifts.forEach(name => window.removeEventListener(name, lift))
     }
   }, [])
 
@@ -280,7 +339,7 @@ function Pages({ book, close }) {
   }
 
   function back() {
-    if (noting) setNoting(null)
+    if (noting) closeNote()
     else if (tapped) setOpenClip(null)
     else if (menu) setMenu(false)
     else if (panel) setPanel('')
@@ -370,11 +429,11 @@ function Pages({ book, close }) {
   }
 
   // Saved here first; without a connection it waits for the next sync.
-  function saveClip(item, message) {
+  function saveClip(item, message, send = true) {
     try { editMark(clippingKey, item) } catch { throw Error('Could not save. Check available storage.') }
     setClips(activeItems(clippingKey))
     setClipped(message)
-    syncClips().catch(() => {})
+    if (send) syncClips().catch(() => {})
   }
 
   function deselect() {
@@ -394,8 +453,14 @@ function Pages({ book, close }) {
     const item = { id: await itemId(created_at + text), spine: index, pages: 1, chapter: title.slice(0, 64), text, start_offset, end_offset, created_at }
     deselect()
     warn('')
-    if (withNote) return setNoting(item)
-    try { saveClip(item, 'Clipping saved.') } catch (e) { warn(e.message) }
+    // With a note, both are sent together once the note is closed.
+    try { saveClip(item, 'Clipping saved.', !withNote) } catch (e) { return warn(e.message) }
+    if (withNote) setNoting(item)
+  }
+
+  function closeNote() {
+    setNoting(null)
+    syncClips().catch(() => {})
   }
 
   async function saveNote(note) {
@@ -504,7 +569,7 @@ function Pages({ book, close }) {
       { id: 'note', title: 'Add note', Icon: Pencil, run: () => clip(passage, true) },
     ]} />}
     {tapped && <ClippingMenu box={openClip.box} onClose={() => setOpenClip(null)} entries={clipActions(tapped)} />}
-    {noting && <NoteSheet clip={noting} onSave={saveNote} onClose={() => setNoting(null)} />}
+    {noting && <NoteSheet clip={noting} onSave={saveNote} onClose={closeNote} />}
     {panel && <Panels key={panel} panel={panel} close={() => setPanel('')} entry={entry} links={current.current?.links ?? []}
       book={book} go={go} prefs={prefs} fonts={fonts} change={change} bookmarks={bookmarks} edit={edit} duo={duo}
       />}
