@@ -405,7 +405,8 @@ open class ReadingWidget : AppWidgetProvider() {
           }
           if (height >= 214 && images.isNotEmpty()) {
             views.setViewVisibility(R.id.widget_goal_covers, View.VISIBLE)
-            val shown = images.take(3)
+            // Before Android 12 the tiles keep their 40dp width and 6dp gap: show only those that fit.
+            val shown = images.take(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 3 else ((width - 18) / 46).coerceIn(1, 3))
             val tileWidth = minOf(72f, (width - 24f) / shown.size - 6, (height - 154) / 1.5f)
             shown.forEach { image ->
               val tile = RemoteViews(context.packageName, R.layout.widget_goal_cover)
