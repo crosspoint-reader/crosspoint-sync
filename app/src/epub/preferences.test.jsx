@@ -95,7 +95,7 @@ it('sets size, font and page layout, with the rest under More options', () => {
   expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ word: 125 }))
   fireEvent.click(screen.getByRole('switch', { name: 'Focus Reading' }))
   expect(change).toHaveBeenLastCalledWith({ ...prefs, focus: true })
-  expect(screen.getByRole('combobox', { name: 'Publisher fonts' })).toBeTruthy()
+  expect(screen.getByRole('combobox', { name: 'Publisher fonts' }).selectedOptions[0].textContent).toBe('Headings only')
   expect(screen.getByRole('heading', { name: 'Page' })).toBeTruthy()
   expect(screen.getByRole('switch', { name: 'Continuous scroll' })).toBeTruthy()
 })

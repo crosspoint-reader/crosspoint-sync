@@ -93,7 +93,7 @@ export function typography(p) {
 const svg = children => <svg aria-hidden="true" className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">{children}</svg>
 const LinesIcon = ({ gap }) => svg([-1, 0, 1].map(i => <path key={i} d={`M6 ${12 + i * gap}h12`} />))
 // How a menu shows each value.
-const formats = { margin: v => v + ' px', word: v => v + '%', letter: v => (v > 0 ? '+' : '') + v }
+const formats = { publisher: v => v === 'Ignore body font' ? 'Headings only' : v, margin: v => v + ' px', word: v => v + '%', letter: v => (v > 0 ? '+' : '') + v }
 const lineGaps = [[10, 'Tight', 3], [20, 'Normal', 5], [45, 'Relaxed', 6.5]]
 // The same icon as a 3x bitmap, for the native sheet.
 function linesImage(gap) {
@@ -172,7 +172,7 @@ export function Preferences({ prefs, fonts, change, duo = false, more = false, s
       {group('Text', <>
         {toggle('Hyphenation', hyphenates(prefs), v => set('hyphens', v), prefs.focus)}
         {toggle('Focus Reading', prefs.focus, v => set('focus', v))}
-        {menu('Publisher fonts', 'publisher')}
+        {menu('Publisher fonts', 'publisher', formats.publisher)}
       </>)}
       {group('Page', <>
         {!macApp() && menu('Orientation', 'orientation', String, iPhone() ? ['Inverted portrait'] : [])}
@@ -256,7 +256,7 @@ export function preferenceRows(prefs, fonts, duo, labels = {}) {
     section('Text'),
     { ...toggle('hyphens', 'Hyphenation'), on: hyphenates(prefs), disabled: prefs.focus },
     toggle('focus', 'Focus Reading'),
-    select('publisher', 'Publisher fonts'),
+    select('publisher', 'Publisher fonts', formats.publisher),
     section('Page'),
     !macApp() && select('orientation', 'Orientation', String, iPhone() ? ['Inverted portrait'] : []),
     toggle('continuous', 'Continuous scroll'),
