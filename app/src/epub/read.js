@@ -75,16 +75,16 @@ async function contents(zip, opf, items, chapters) {
 const properties = /^(font-(style|weight|size|variant(-[\w-]+)?|feature-settings|kerning)|text-(transform|decoration(-line)?|indent)|letter-spacing|vertical-align|margin(-[\w-]+)?|padding(-[\w-]+)?|border(-(top|bottom|left|right))?(-(color|style|width|radius))?|float|clear|white-space|list-style-type|(page-)?break-(before|after|inside)|display|(-webkit-)?initial-letter)$/
 
 // Fixed text sizes would ignore the reader's Font size. Make them a share of it: 16px, a book's normal size, is all of it.
-const pixels = { px: 1, pt: 4 / 3, rem: 16 }
+const pixels = { px: 1, pt: 4 / 3, pc: 16, in: 96, cm: 96 / 2.54, mm: 96 / 25.4, q: 96 / 101.6, rem: 16 }
 const keywords = { 'xx-small': 9, 'x-small': 10, small: 13, medium: 16, large: 18, 'x-large': 24, 'xx-large': 32, 'xxx-large': 48 }
 const share = px => `calc(var(--size) * ${+(px / 16).toFixed(4)})`
 const relativeSize = value => keywords[value] ? share(keywords[value])
-  : value.replace(/([\d.]+)(px|pt|rem)\b/gi, (_, n, unit) => share(n * pixels[unit.toLowerCase()]))
+  : value.replace(/([\d.]+)(px|pt|pc|in|cm|mm|q|rem)\b/gi, (_, n, unit) => share(n * pixels[unit.toLowerCase()]))
 
 // Spacing changed in this book replaces the publisher's.
 const replaced = ({ own = [], gap }, prop, tag) => (prop === 'letter-spacing' && own.includes('letter'))
   || (tag === 'p' && ((prop === 'text-indent' && own.includes('indent'))
-    || (own.includes('gap') && (prop === 'margin-bottom' || (prop === 'margin-top' && !gap)))))
+    || (own.includes('gap') && (/^margin-(bottom|block-end)$/.test(prop) || (!gap && /^margin-(top|block-start)$/.test(prop))))))
 
 let styleId = 0
 

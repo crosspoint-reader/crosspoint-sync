@@ -32,10 +32,10 @@ it('gives a place the percentage CrossPoint does: by chapter size, not chapter c
 })
 
 it("makes a book's fixed text sizes follow the font size setting", async () => {
-  const text = '<span style="font-size: 12pt">a</span><span style="font-size: 24px">b</span><span style="font-size: 1rem">c</span><span style="font-size: small">d</span><span style="font-size: 1.2em">e</span>'
+  const text = '<span style="font-size: 12pt">a</span><span style="font-size: 24px">b</span><span style="font-size: 1rem">c</span><span style="font-size: small">d</span><span style="font-size: 1.2em">e</span><span style="font-size: 6mm">f</span>'
   const { content } = await (await book([text])).chapter(0)
   expect([...content.querySelectorAll('span')].map((el) => el.style.fontSize)).toEqual([
-    'calc(var(--size) * 1)', 'calc(var(--size) * 1.5)', 'calc(var(--size) * 1)', 'calc(var(--size) * 0.8125)', '1.2em',
+    'calc(var(--size) * 1)', 'calc(var(--size) * 1.5)', 'calc(var(--size) * 1)', 'calc(var(--size) * 0.8125)', '1.2em', 'calc(var(--size) * 1.4173)',
   ])
 })
 
@@ -48,4 +48,7 @@ it("lets spacing changed in this book replace the publisher's", async () => {
   expect(await styles([], false)).toEqual(['1em', '1em', '2em', '3em', '1px'])
   expect(await styles(['gap'], true)).toEqual(['1em', '', '2em', '3em', '1px'])
   expect(await styles(['gap', 'indent', 'letter'], false)).toEqual(['', '', '2em', '', ''])
+  const logical = await book(['</p><p style="margin-block-start: 1em; margin-block-end: 1em">a'])
+  const { content } = await logical.chapter(0, { own: ['gap'], gap: false })
+  expect(content.querySelectorAll('p')[1].style.cssText).toBe('')
 })
