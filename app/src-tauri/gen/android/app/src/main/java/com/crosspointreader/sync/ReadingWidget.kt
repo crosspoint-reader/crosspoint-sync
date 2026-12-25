@@ -210,9 +210,12 @@ open class ReadingWidget : AppWidgetProvider() {
             .put("author", current?.takeUnless { it.isNull("author") }?.optString("author") ?: "")
             .put("percent", current?.let { ((it.optDouble("percentage", 0.0).takeIf { value -> value.isFinite() } ?: 0.0).coerceIn(0.0, 1.0) * 100).roundToInt() } ?: -1)
             .put("book_document", current?.optString("document") ?: JSONObject.NULL)
+          // The server looks up a new book's cover when asked for it.
+          val link = current?.takeUnless { it.isNull("cover_url") }?.optString("cover_url")
+            ?: current?.let { runCatching { get(session, "/api/v1/documents/${it.optString("document")}/cover") }.getOrNull() }
+              ?.takeUnless { it.isNull("url") }?.optString("url")
           // A cover from the server's own library is a path on the server: resolve it like the app does.
-          val url = current?.takeUnless { it.isNull("cover_url") }?.optString("cover_url")
-            ?.let { if (it.startsWith("/")) session.getString("server") + it else it }
+          val url = link?.let { if (it.startsWith("/")) session.getString("server") + it else it }
           val old = data.takeUnless { it.isNull("cover_url") }?.optString("cover_url")
           changedCover = url != old || current?.optString("document") != oldDocument || !hasCover
           data.put("cover_url", url ?: JSONObject.NULL)
@@ -338,7 +341,8 @@ open class ReadingWidget : AppWidgetProvider() {
           views.setTextViewText(R.id.widget_percent, "$percent%")
         }
         val bitmap = if (!compact) BitmapFactory.decodeFile(File(context.filesDir, COVER).path, BitmapFactory.Options().apply { inSampleSize = 2 }) else null
-        if (bitmap != null) { views.setViewVisibility(R.id.widget_cover, View.VISIBLE); views.setImageViewBitmap(R.id.widget_cover, bitmap) }
+        if (bitmap != null) views.setImageViewBitmap(R.id.widget_cover, bitmap) else views.setImageViewResource(R.id.widget_cover, R.drawable.widget_cover_empty)
+        if (bitmap != null || (!compact && percent >= 0)) views.setViewVisibility(R.id.widget_cover, View.VISIBLE)
         if (!data.isNull("book_document")) destination = "book/${data.optString("book_document")}"
         if (expanded && data.optBoolean("history_known")) history(context, views, data, 35)
       } else if (focus == "streak") {
