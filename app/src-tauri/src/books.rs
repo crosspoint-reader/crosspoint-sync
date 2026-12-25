@@ -496,7 +496,6 @@ mod tests {
       let _ = socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: 100\r\n\r\n<feed>");
     });
     let error = opds::fetch_feed(&opds::Auth::None, &url).await.map(|_| ()).map_err(err).unwrap_err();
-    println!("{error}");
     assert!(error.starts_with("error decoding response body: ") && error.contains("error reading a body from connection"), "{error}");
   }
 
