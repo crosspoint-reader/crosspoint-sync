@@ -30,3 +30,11 @@ it('gives a place the percentage CrossPoint does: by chapter size, not chapter c
   // The chapter named in the place wins over its percentage.
   expect(spine({ progress: '/body/DocFragment[6]/body/p[1]/text()[1].0', percentage: 0 }, ends)).toBe(5)
 })
+
+it("makes a book's fixed text sizes follow the font size setting", async () => {
+  const text = '<span style="font-size: 12pt">a</span><span style="font-size: 24px">b</span><span style="font-size: 1rem">c</span><span style="font-size: small">d</span><span style="font-size: 1.2em">e</span>'
+  const { content } = await (await book([text])).chapter(0)
+  expect([...content.querySelectorAll('span')].map((el) => el.style.fontSize)).toEqual([
+    'calc(var(--size) * 1)', 'calc(var(--size) * 1.5)', 'calc(var(--size) * 1)', 'calc(var(--size) * 0.8125)', '1.2em',
+  ])
+})

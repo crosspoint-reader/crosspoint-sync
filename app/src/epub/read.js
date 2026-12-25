@@ -74,6 +74,13 @@ async function contents(zip, opf, items, chapters) {
 // No background-color: the reader's text color follows the theme, and a publisher background would not.
 const properties = /^(font-(style|weight|size|variant(-[\w-]+)?|feature-settings|kerning)|text-(transform|decoration(-line)?|indent)|letter-spacing|vertical-align|margin(-[\w-]+)?|padding(-[\w-]+)?|border(-(top|bottom|left|right))?(-(color|style|width|radius))?|float|clear|white-space|list-style-type|(page-)?break-(before|after|inside)|display|(-webkit-)?initial-letter)$/
 
+// Fixed text sizes would ignore the reader's Font size. Make them a share of it: 16px, a book's normal size, is all of it.
+const pixels = { px: 1, pt: 4 / 3, rem: 16 }
+const keywords = { 'xx-small': 9, 'x-small': 10, small: 13, medium: 16, large: 18, 'x-large': 24, 'xx-large': 32, 'xxx-large': 48 }
+const share = px => `calc(var(--size) * ${+(px / 16).toFixed(4)})`
+const relativeSize = value => keywords[value] ? share(keywords[value])
+  : value.replace(/([\d.]+)(px|pt|rem)\b/gi, (_, n, unit) => share(n * pixels[unit.toLowerCase()]))
+
 let styleId = 0
 
 // Split a CSSOM selector list without splitting attribute values or :is(...).
@@ -159,6 +166,7 @@ async function styles(zip, doc, source, prefs, fonts, copies) {
         if (!/^(::first-letter|span|img|image|b|strong|em|i)$/.test(tag)) continue
       } else if (!properties.test(prop)) continue
       if (/url|var\(|attr\(|image|\\/i.test(value)) continue
+      if (prop === 'font-size') value = relativeSize(value)
       if (prop === 'margin-left' && tag === 'li' && value.startsWith('-')) continue
       if (prop === 'display' && !/^(none|block|inline|inline-block)$/.test(value)) continue
       if (prop.includes('break') && /^(always|page|left|right|recto|verso)$/.test(value)) {

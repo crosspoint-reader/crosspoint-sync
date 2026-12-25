@@ -69,7 +69,7 @@ const hyphenates = p => p.hyphens && !p.focus
 
 export function typography(p) {
   return {
-    fontFamily: '"' + p.family + '", serif', fontSize: p.size, lineHeight: 1.15 + p.line / 100,
+    fontFamily: '"' + p.family + '", serif', fontSize: p.size, '--size': p.size + 'px', lineHeight: 1.15 + p.line / 100,
     wordSpacing: ((p.word - 100) / 400) + 'em', letterSpacing: p.letter,
     textAlign: p.align.toLowerCase(),
     hyphens: hyphenates(p) ? 'auto' : 'manual', WebkitHyphens: hyphenates(p) ? 'auto' : 'manual',
