@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it } from 'vitest'
-import { passageRange, selectedPassage } from './clippings.js'
+import { onPage, passageRange, selectedPassage, wholeSelection } from './clippings.js'
 import { boldWordStarts } from './layout.js'
 
 afterEach(() => { window.getSelection().removeAllRanges(); document.body.replaceChildren() })
@@ -64,4 +64,18 @@ it('finds a clipping by its place when the text differs', () => {
   for (let visible = 0; walker.nextNode(); visible += walker.currentNode.length) readable.push({ node: walker.currentNode, visible })
   expect(passageRange({ readable }, { text: 'two three', start_offset: 4, end_offset: 19 }).toString()).toBe('two Page 7three')
   expect(passageRange({ readable }, { text: 'two three' })).toBeNull()
+})
+
+it('keeps a selection carried over from the page before on this page', () => {
+  const { node } = chapter('One two three four.').readable[0]
+  const carried = { start: [node, 0], first: [node, 8, node, 13] } // the page starts at "three"
+  const kept = (from, to) => { select(node, from, node, to); return onPage(carried) }
+  expect(kept(8, 18)).toBeNull()
+  expect(wholeSelection(carried).toString()).toBe('One two three four')
+  expect(kept(4, 8)).toEqual(carried.first)
+  expect(kept(4, 18)).toEqual([node, 8, node, 18])
+  expect(kept(13, 18)).toEqual([node, 8, node, 18])
+  expect(kept(14, 18)).toEqual([node, 8, node, 18])
+  expect(kept(15, 18)).toBeNull()
+  expect(wholeSelection(carried).toString()).toBe('our')
 })

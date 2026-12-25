@@ -20,6 +20,15 @@
   -webkit-text-size-adjust: 100%;
 }
 .reader-text.paged { column-width: 100vw; column-gap: 0; column-fill: auto; overflow: hidden; }
+/* iOS shows no selection in a paragraph that began outside the scroll box, so the box reaches five pages
+   further left, where they are cut off. */
+@supports (-webkit-touch-callout: none) {
+  .reader-text.paged { box-sizing: content-box; padding-left: 500%; margin-left: -500%; clip-path: inset(0 0 0 calc(500% / 6)); }
+  .reader-dialog { overflow: visible; }
+  /* Just above a paragraph, WebKit takes a finger to be at that paragraph's end, so the selection jumped there. */
+  .reader-text * { pointer-events: none; }
+  .reader-text a { pointer-events: auto; }
+}
 @media (prefers-reduced-motion: no-preference) { .reader-duo-spread .reader-text { transition: opacity .2s ease; } }
 .reader-page-frame { max-width: 42rem; }
 @media (min-width: 900px) and (orientation: landscape) {

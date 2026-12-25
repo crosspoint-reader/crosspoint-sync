@@ -8,8 +8,8 @@ import { useNativeButton, useSheet } from '../tabbar.js'
 import { openEpub, spine } from './read.js'
 import { readerState, savedPlace } from './position.js'
 import { usePosition } from './usePosition.js'
-import { boldWordStarts, metrics, restore, visiblePlace } from './layout.js'
-import { covers, pageEnd, paint, passageBox, passageRange, selectedClip, selectedPassage } from './clippings.js'
+import { boldWordStarts, metrics, pageBox, restore, visiblePlace } from './layout.js'
+import { covers, onPage, pageEnd, paint, passageBox, passageRange, selectedClip, selectedPassage, wholeSelection } from './clippings.js'
 import { ClippingMenu, NoteSheet } from './ClippingMenu.jsx'
 import { itemId, bookmarkSummary, editMark, marks, syncMarks, syncTime } from './annotations.js'
 import { preferenceKey, preferences, twoPageSupported, typography, useFonts } from './preferences.jsx'
@@ -93,6 +93,7 @@ function Pages({ book, close }) {
   const [clips, setClips] = useState(() => activeItems(clippingKey))
   // Each clipping in this chapter with its place on the page: [clip, range].
   const painted = useRef([])
+  const carried = useRef(null) // where a selection began that now starts at the top of a later page, and the first word there
   const [passage, setPassage] = useState(null) // the selected text, for the bar at it
   const [openClip, setOpenClip] = useState(null) // a tapped clipping: { id, box }
   const [noting, setNoting] = useState(null) // the clipping whose note is being written
@@ -211,7 +212,7 @@ function Pages({ book, close }) {
     if (isApp && isIosApp()) {
       let told
       const tell = () => {
-        const saved = selectedClip(painted.current)
+        const saved = selectedClip(painted.current, carried.current)
         const clipping = saved ? saved.note ? 2 : 1 : 0
         if (clipping !== told) invoke('reader_selection', { clipping: told = clipping }).catch(() => {})
       }
@@ -244,13 +245,33 @@ function Pages({ book, close }) {
     }
   }, [loading])
 
+  // The selection as it really is, for what is clipped or copied.
+  function restoreSelection() {
+    if (!carried.current || window.getSelection().isCollapsed) return
+    const { startContainer, startOffset, endContainer, endOffset } = wholeSelection(carried.current)
+    carried.current = null
+    window.getSelection().setBaseAndExtent(startContainer, startOffset, endContainer, endOffset)
+  }
+
+  function copied() {
+    const from = carried.current
+    if (!from || window.getSelection().isCollapsed) return
+    const { startContainer, startOffset, endContainer, endOffset } = window.getSelection().getRangeAt(0)
+    restoreSelection()
+    // iOS would show the part on the page before in the margin.
+    setTimeout(() => {
+      carried.current = from
+      window.getSelection().setBaseAndExtent(startContainer, startOffset, endContainer, endOffset)
+    })
+  }
+
   // Holding a selection at the end of the page turns it, to select on. A finger on the handles sends no
   // pointer events. The menu opens when it lifts: Android sends contextmenu then, and Reader.swift reader-menu.
   useEffect(() => {
     const droid = /android/i.test(navigator.userAgent) // in the browser too
-    const touch = isApp && isIosApp() || droid
+    const ios = isApp && isIosApp(), touch = ios || droid
     let timer, last, turned, held = touch, place = view.current.scrollLeft
-    const reached = () => held && pageEnd(current.current, view.current, place)
+    const reached = lines => held && pageEnd(current.current, view.current, place, lines)
     const stop = () => { clearTimeout(timer); timer = null }
     const keep = end => {
       const { startContainer, startOffset } = window.getSelection().getRangeAt(0)
@@ -260,13 +281,27 @@ function Pages({ book, close }) {
     const scrolled = () => { if (window.getSelection().isCollapsed) place = view.current.scrollLeft }
     const turnOn = () => {
       timer = null
-      turned = true // once, until the end leaves the end of the page
+      const at = ios && reached()
+      turned = at?.next ?? true // once, until the end leaves the end of the page
       const { size } = metrics(view.current)
       place = view.current.scrollLeft = (Math.round(place / size) + 1) * size
+      if (!at) return
+      // iOS measures a drag from the height of the selection's start, so it goes on from the top of this page.
+      const { startContainer, startOffset } = wholeSelection(carried.current)
+      carried.current = { start: [startContainer, startOffset], first: at.next }
+      window.getSelection().setBaseAndExtent(...at.next)
     }
     const select = () => {
       const before = last
       last = window.getSelection().rangeCount ? window.getSelection().getRangeAt(0).cloneRange() : null
+      if (window.getSelection().isCollapsed) { carried.current = null; scrolled() }
+      // iOS: the finger is still at the end, which would select all of the new page. Only its first word is, until the finger moves up.
+      if (turned?.length) {
+        if (last?.endContainer === turned[2] && last.endOffset === turned[3]) return
+        if (reached(true)) return window.getSelection().setBaseAndExtent(...turned)
+      }
+      const kept = carried.current && onPage(carried.current)
+      if (kept) return window.getSelection().setBaseAndExtent(...kept)
       const at = reached()
       if (!at) { turned = false; return stop() }
       // With a finger, a new word or Select all moves the start too; dragging the start leaves the end.
@@ -291,6 +326,7 @@ function Pages({ book, close }) {
     document.addEventListener('pointerdown', press)
     document.addEventListener('pointerup', press)
     document.addEventListener('scroll', scrolled, true)
+    document.addEventListener('copy', copied)
     lifts.forEach(name => window.addEventListener(name, lift))
     return () => {
       stop()
@@ -298,6 +334,7 @@ function Pages({ book, close }) {
       document.removeEventListener('pointerdown', press)
       document.removeEventListener('pointerup', press)
       document.removeEventListener('scroll', scrolled, true)
+      document.removeEventListener('copy', copied)
       lifts.forEach(name => window.removeEventListener(name, lift))
     }
   }, [])
@@ -305,6 +342,7 @@ function Pages({ book, close }) {
   // Reader.swift sends which button of the iOS menu was tapped.
   useEffect(() => {
     const chosen = e => {
+      restoreSelection()
       const saved = selectedClip(painted.current), found = selectedPassage(current.current)
       if (saved && e.detail !== 'clip') clipActions(saved).find(a => a.id === e.detail).run()
       else if (found && e.detail !== 'remove') clip(found, e.detail === 'note')
@@ -369,7 +407,7 @@ function Pages({ book, close }) {
     if (!window.getSelection().isCollapsed || touch.current?.swiped || dismissing.current) return
     const hit = painted.current.find(([, range]) => covers(range, e.clientX, e.clientY))
     if (hit) return setOpenClip({ id: hit[0].id, box: passageBox(hit[1], view.current) })
-    const rect = view.current.getBoundingClientRect()
+    const rect = pageBox(view.current)
     const x = (e.clientX - rect.left) / rect.width
     if (x > 1/3 && x < 2/3) return setControls(!controls)
     if (touchTurns) turn(x > 0.5 ? 1 : -1)

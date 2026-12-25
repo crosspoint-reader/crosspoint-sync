@@ -3,13 +3,24 @@ import { anchor, locate, percentageAt } from './read.js'
 // Columns follow the fractional width; whole-pixel clientWidth drifts a pixel every few pages.
 const width = (view, style = getComputedStyle(view)) => parseFloat(style.width) || view.clientWidth
 
+// On iOS the box also covers the pages before this one, hidden by reader.css.
+const before = style => parseFloat(style.paddingLeft) || 0
+
+// The part of the box that shows the page.
+export function pageBox(view) {
+  const { left, right, top, bottom, width: full } = view.getBoundingClientRect()
+  const style = getComputedStyle(view), hidden = before(style)
+  const start = hidden ? right - full * width(view, style) / (width(view, style) + hidden) : left
+  return { left: start, right, top, bottom, width: right - start }
+}
+
 export function metrics(view) {
   const paged = view.classList.contains('paged')
   const style = paged && getComputedStyle(view)
   const gap = style?.columnCount === '2' ? parseFloat(style.columnGap) || 0 : 0
   const size = Math.max(1, paged ? width(view, style) + gap : view.clientHeight)
   const offset = paged ? view.scrollLeft : view.scrollTop
-  const extent = paged ? view.scrollWidth + gap : view.scrollHeight
+  const extent = paged ? view.scrollWidth + gap - before(style) : view.scrollHeight
   const pages = Math.max(1, paged ? Math.round(extent / size) : Math.ceil(extent / size))
   const page = offset + size >= extent - 1 ? pages : Math.max(1, Math.min(pages, Math.round(offset / size) + 1))
   return { paged, offset, extent, size, page, pages }
@@ -102,7 +113,7 @@ export function textRect(node, offset) {
 // Find the first visible character without scanning every line of a long chapter.
 export function visiblePlace(view, chapter, index, ends, right = false) {
   const { paged, offset: scroll, extent, size } = metrics(view)
-  const box = view.getBoundingClientRect()
+  const box = pageBox(view)
   const left = right && paged ? box.left + box.width / 2 : box.left
   function before(node, offset) {
     const rect = textRect(node, offset)
@@ -146,7 +157,7 @@ export function restore(view, chapter, index, ends, position, fragment, right = 
   // Hidden text has an empty box; its percentage places it instead.
   const rect = found?.width || found?.height ? found : null
   const { paged, size, extent, offset } = metrics(view)
-  const box = view.getBoundingClientRect()
+  const box = pageBox(view)
   const start = ends[index - 1] ?? 0
   const fraction = Math.max(0, Math.min(1, ((position?.percentage || 0) - start) / (ends[index] - start || 1)))
   if (paged) {
