@@ -614,3 +614,16 @@ it('says in plain words that a change could not be sent', async () => {
   fetchMock.mockRejectedValueOnce('error sending request for url (https://sync.test/)')
   await expect(api.setReadingGoal(session('writes'), 2026, 24)).rejects.toMatchObject({ message: 'Can’t connect.' })
 })
+
+it('reports a connection lost during the answer when saved goals are shown', async () => {
+  const s = session('lost-during-answer')
+  const goals = { year: new Date().getFullYear(), goals: [] }
+  fetchMock.mockResolvedValueOnce(response(goals))
+  await api.readingGoals(s)
+  const onOffline = vi.fn()
+  offline.addEventListener('offline', onOffline)
+  fetchMock.mockResolvedValueOnce({ ...response(goals), ok: true, status: 200, json: async () => { throw new TypeError('network error') } })
+  expect(await api.readingGoals(s)).toEqual(goals)
+  offline.removeEventListener('offline', onOffline)
+  expect(onOffline).toHaveBeenCalled()
+})

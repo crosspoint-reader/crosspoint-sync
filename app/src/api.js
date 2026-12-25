@@ -300,6 +300,7 @@ async function readClippings(s, doc, requireOnline = false) {
     }
   } catch (error) {
     if (requireOnline || !complete || error.status || error.stale) throw error
+    if (!error.unreachable) offline.dispatchEvent(new Event('offline')) // lost during the answer: call() did not say so
     return { items: sortClippings(complete.items), fromCache: true }
   }
   const live = sortClippings(items.filter((c) => !c.deleted))
@@ -698,6 +699,7 @@ export const api = {
       // saved snapshot until a successful read in the new timezone.
       const fallback = !error.status && saved(s, GOALS_CACHE)
       if (!fallback) throw error
+      if (!error.unreachable) offline.dispatchEvent(new Event('offline'))
       offlineCopies.add(fallback)
       result = fallback
     }
