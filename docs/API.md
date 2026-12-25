@@ -1018,6 +1018,11 @@ It lists every synced book, newest first, 500 per page, with the same `next`/`cu
 Manually set a match (sticky — never auto-recomputed). Body `{"external_id": "42"}`, or
 `{"external_id": null}` to mark "never sync this document".
 
+#### DELETE /api/v1/connectors/{id}/matches/{document}
+
+Undo "never sync this document", so the book is matched automatically again. Keeps a match to a book.
+Returns `{"document"}`.
+
 #### POST /api/v1/connectors/{id}/rematch/{document}
 
 Force (re)matching now; returns the resolved match or null. Preserves manual overrides.

@@ -142,6 +142,25 @@ it('retries only clippings when Reader has no matching document', async () => {
   expect(f.db.prepare('SELECT status FROM connector_queue').all()).toEqual([{ status: 'dead' }]);
 });
 
+it('syncs a book again after "never sync this document" is undone, and keeps a match to a book', async () => {
+  const f = await fixture('readwise-reader');
+  const undo = (document: string) => f.app.request(`/api/v1/connectors/readwise-reader/matches/${document}`, { method: 'DELETE', headers: f.headers });
+  await f.app.request('/api/v1/documents', { method: 'PUT', headers: f.headers,
+    body: JSON.stringify({ items: [{ document: DOC, title: 'Book', author: 'Writer' }] }) });
+  await f.app.request(`/api/v1/clippings/${DOC}`, { method: 'PUT', headers: f.headers,
+    body: JSON.stringify({ items: [{ id: 'c0ffee0011223344', spine: 1, text: 'A clipping', created_at: 1752300000 }] }) });
+  f.db.prepare("UPDATE connector_queue SET status='dead', last_error='no book match'").run();
+  saveMatch(f.db, f.userId, 'readwise-reader', DOC, null, 'manual');
+  vi.spyOn(getConnector('readwise-reader')!, 'listCurrentlyReading').mockResolvedValue([]);
+  vi.spyOn(getConnector('readwise-reader')!, 'match').mockResolvedValue(null);
+  expect(await (await f.sync()).json()).toEqual({ applied: 0, queued: 0, matched: false });
+  expect((await undo(DOC)).status).toBe(200);
+  expect(await (await f.sync()).json()).toEqual({ applied: 0, queued: 1, matched: false });
+  expect(f.db.prepare('SELECT kind, status FROM connector_queue').all()).toEqual([{ kind: 'highlight:c0ffee0011223344', status: 'pending' }]);
+  await undo(OTHER);
+  expect(getMatch(f.db, f.userId, 'readwise-reader', OTHER)?.external_id).toBe(OTHER);
+});
+
 it('Kindle pulls without queueing a write back', async () => {
   const f = await fixture('kindle');
   vi.spyOn(getConnector('kindle')!, 'pullProgress').mockResolvedValue({

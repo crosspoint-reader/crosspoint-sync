@@ -173,6 +173,7 @@ class MainActivity : TauriActivity() {
     fun configure(open: Boolean, keys: Boolean, orientation: Int) {
       runOnUiThread {
         readerKeys = open && keys
+        webView?.keepScreenOn = open
         requestedOrientation = if (open && orientation in 1..4) intArrayOf(-1, 1, 0, 9, 8)[orientation] else -1
       }
     }

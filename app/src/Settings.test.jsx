@@ -25,7 +25,7 @@ const { default: Settings, LinkForm, AccountTransfer, Matches, Picker } = await 
 vi.mock('./tabbar.js', async (orig) => ({ ...(await orig()), useNativeBack: vi.fn() }))
 const { useNativeBack } = await import('./tabbar.js')
 vi.mock('./ui.jsx', async (orig) => ({ ...(await orig()), notify: vi.fn() }))
-const { notify } = await import('./ui.jsx')
+const { notify, OfflineContext } = await import('./ui.jsx')
 
 const session = { server: 'https://sync.test' }
 const OWN = 'abcdef0123456789abcdef0123456789'
@@ -625,6 +625,13 @@ it('says on the matches page that there is no connection', async () => {
   api.review.mockRejectedValue(Object.assign(new Error('Can’t connect.'), { unreachable: true }))
   render(<Matches session={session} id="hardcover" />)
   expect((await screen.findByRole('alert')).textContent).toBe('Can’t connect. Nothing is saved here yet.')
+})
+
+it('says on the matches page that saved matches may be old', async () => {
+  api.connectors.mockResolvedValue({ connectors: [] })
+  api.review.mockResolvedValue([])
+  render(<OfflineContext.Provider value><Matches session={session} id="hardcover" /></OfflineContext.Provider>)
+  expect(await screen.findByText(/This may be out of date/)).toBeTruthy()
 })
 
 describe('Versions', () => {

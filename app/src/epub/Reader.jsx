@@ -7,7 +7,7 @@ import { useNativeButton, useSheet } from '../tabbar.js'
 import { openEpub, spine } from './read.js'
 import { readerState, savedPlace } from './position.js'
 import { usePosition } from './usePosition.js'
-import { metrics, restore, visiblePlace } from './layout.js'
+import { boldWordStarts, metrics, restore, visiblePlace } from './layout.js'
 import { bookmarkId, bookmarkSummary, editMark, marks, syncMarks, syncTime } from './annotations.js'
 import { preferenceKey, preferences, twoPageSupported, typography, useFonts } from './preferences.jsx'
 import { android, useDisplay, useReadingTime } from './platform.js'
@@ -141,10 +141,12 @@ function Pages({ book, close }) {
       current.current = chapter
       box.style.setProperty('--page-height', box.clientHeight + 'px')
       box.replaceChildren(chapter.content)
+      const readable = chapter.nodes.filter(entry => !entry.node.parentElement.closest('[style*="display: none"]'))
+      if (prefs.focus) boldWordStarts(readable)
       box.getBoundingClientRect()
       await document.fonts.ready
       if (!live) return
-      chapter.readable = chapter.nodes.filter(entry => !entry.node.parentElement.closest('[style*="display: none"]'))
+      chapter.readable = readable
       restore(box, chapter, index, ends, position, target.fragment, duoPages(box))
       if (target.backward) {
         box.scrollTop = box.scrollHeight

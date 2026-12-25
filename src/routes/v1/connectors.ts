@@ -1096,6 +1096,17 @@ export function connectorRoutes(
     return c.json({ document, external_id: externalId, source: 'manual' });
   });
 
+  // Undo "never sync this document": the book is matched automatically again.
+  app.delete('/connectors/:id/matches/:document', (c) => {
+    const conn = getConnector(c.req.param('id'));
+    if (!conn) return c.json({ code: 2003, message: 'Unknown connector' }, 404);
+    const document = c.req.param('document');
+    if (!isValidDocument(document)) return kosyncError(c, 403, 2004, "Field 'document' not provided.");
+    db.prepare('DELETE FROM connector_matches WHERE user_id = ? AND connector_id = ? AND document = ? AND external_id IS NULL')
+      .run(c.get('user').id, conn.id, document);
+    return c.json({ document });
+  });
+
   // Force (re)matching of a document now - useful for testing and the review UI.
   app.post('/connectors/:id/rematch/:document', async (c) => {
     const conn = getConnector(c.req.param('id'));

@@ -13,7 +13,7 @@ use unicode_normalization::UnicodeNormalization;
 
 type Res<T> = Result<T, String>;
 fn err(e: impl std::fmt::Display) -> String {
-  e.to_string()
+  format!("{e:#}") // with the cause: connection.js looks for a lost connection in it
 }
 
 /// What we know about a downloaded file (from the catalog entry it came from).
@@ -483,6 +483,22 @@ fn disposition_filename(cd: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  // app/src/connection.js reads this text.
+  #[tokio::test]
+  async fn a_connection_lost_during_the_answer_is_named_in_the_error() {
+    use std::io::{Read, Write};
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", server.local_addr().unwrap());
+    std::thread::spawn(move || {
+      let (mut socket, _) = server.accept().unwrap();
+      let _ = socket.read(&mut [0; 1024]);
+      let _ = socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: 100\r\n\r\n<feed>");
+    });
+    let error = opds::fetch_feed(&opds::Auth::None, &url).await.map(|_| ()).map_err(err).unwrap_err();
+    println!("{error}");
+    assert!(error.starts_with("error decoding response body: ") && error.contains("error reading a body from connection"), "{error}");
+  }
 
   #[test]
   fn upload_names_are_nfc_with_or_without_metadata_renaming() {

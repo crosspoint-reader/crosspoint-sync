@@ -33,6 +33,8 @@ it('puts a lost connection in plain words and keeps every other error', () => {
   expect(plainError('error sending request for url (https://m.gutenberg.org/ebooks.opds/)')).toBe('Can’t connect.')
   expect(plainError('TypeError: Failed to fetch')).toBe('Can’t connect.')
   expect(plainError("Couldn't reach your reader: error sending request for url (http://crosspoint.local/)")).toBe("Couldn't reach your reader.")
+  expect(plainError('error decoding response body: request or response body error: error reading a body from connection: end of file before message length reached')).toBe('Can’t connect.')
+  expect(plainError('error decoding response body: Invalid gzip header')).toBe('error decoding response body: Invalid gzip header')
   expect(plainError('Server error 500')).toBe('Server error 500')
   expect(plainError(undefined)).toBe(undefined)
 })

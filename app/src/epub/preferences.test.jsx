@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
-import { Preferences, preferenceKey, preferences, useFonts } from './preferences.jsx'
+import { Preferences, preferenceKey, preferenceRows, preferences, typography, useFonts } from './preferences.jsx'
 vi.mock('../fonts/saved.js', () => ({
   isPrebuilt: () => false,
   savedFonts: async () => [{ family: 'My Font' }],
@@ -93,9 +93,21 @@ it('sets size, font and page layout, with the rest under More options', () => {
   expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ margin: 30 }))
   fireEvent.change(screen.getByRole('combobox', { name: 'Word spacing' }), { target: { value: '125' } })
   expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ word: 125 }))
+  fireEvent.click(screen.getByRole('switch', { name: 'Focus Reading' }))
+  expect(change).toHaveBeenLastCalledWith({ ...prefs, focus: true })
   expect(screen.getByRole('combobox', { name: 'Publisher fonts' })).toBeTruthy()
   expect(screen.getByRole('heading', { name: 'Page' })).toBeTruthy()
   expect(screen.getByRole('switch', { name: 'Continuous scroll' })).toBeTruthy()
+})
+
+it('turns hyphenation off while Focus Reading splits words, and keeps the choice', () => {
+  const prefs = { ...preferences(), focus: true }
+  expect(typography(prefs).hyphens).toBe('manual')
+  show({ prefs })
+  const web = screen.getByRole('switch', { name: 'Hyphenation' })
+  expect([web.getAttribute('aria-checked'), web.disabled]).toEqual(['false', true])
+  expect(preferenceRows(prefs, []).find(row => row.id === 'hyphens')).toMatchObject({ on: false, disabled: true })
+  expect(typography({ ...prefs, focus: false }).hyphens).toBe('auto')
 })
 
 it('reports when an imported font is in use, so the reader can place the page again', async () => {

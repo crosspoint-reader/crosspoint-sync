@@ -13,7 +13,7 @@ import { ReadButton, ReaderSheet, TopRead, bookFiles, catalogSearchHref, fileBoo
 import { savedPlace } from './epub/position.js'
 import SpotifyCard from './SpotifyCard.jsx'
 import AbsCard from './AbsCard.jsx'
-import { Picker, useMatchPicker } from './Settings.jsx'
+import { isOff, Picker, useMatchPicker } from './Settings.jsx'
 import { STATUS, ActionSheet, Card, Cover, EmptyState, ErrorNote, MenuList, OfflineNote, ProgressBar, ShareIcon, Sheet, Spinner, ViaHardcover, ago, duration, notify, pct, useLoad } from './ui.jsx'
 
 const date = (unix, opts) =>
@@ -1179,14 +1179,14 @@ function Details({ book }) {
 
 // Readwise's two services share one row and one sheet.
 const partName = (m) => m.id === 'readwise-reader' ? 'Reader' : 'Books'
-const matchStatus = (m) => m.matched ? (m.match_by === 'document' ? 'Linked by document' : m.source === 'manual' ? 'Matched by you' : 'Matched') : m.source === 'manual' ? 'Not syncing' : 'Not matched'
+const matchStatus = (m) => m.matched ? (m.match_by === 'document' ? 'Linked by document' : m.source === 'manual' ? 'Matched by you' : 'Matched') : isOff(m) ? 'Not syncing' : 'Not matched'
 
 // A book's match on a service. list: the services to choose from first; picked: the one that is open.
 function MatchSheet({ session, book, list, picked, onPick, onBack, onDone, onClose }) {
   const title = picked ? picked.name : 'Readwise'
   const status = (m) => `${matchStatus(m)}${m.sync?.enabled === false ? ' · Sync unavailable' : ''}`
   // The web sheet's Picker finds its own matches.
-  const match = useMatchPicker({ session, id: nativeSheets() ? picked?.id : undefined, name: title, book, onDone })
+  const match = useMatchPicker({ session, id: nativeSheets() ? picked?.id : undefined, name: title, book, off: isOff(picked), onDone })
   const typing = useRef()
   useEffect(() => () => clearTimeout(typing.current), [picked?.id])
   const choices = [
@@ -1202,7 +1202,7 @@ function MatchSheet({ session, book, list, picked, onPick, onBack, onDone, onClo
       error && { id: 'error', kind: 'text', label: error, destructive: true },
       ...choices.map(({ id, pick, badge }) => ({ id, label: pick.title, detail: pick.author || undefined, badge, on: false, disabled: match.busy })),
       match.q.trim() && !match.searchError && !match.results?.length && { id: 'status', kind: 'text', label: match.results ? 'No matches found.' : 'Searching…' },
-      { id: 'none', label: "Don't sync this book", link: true, disabled: match.busy },
+      { id: 'none', label: match.toggle, link: true, disabled: match.busy },
     ].filter(Boolean) : list.map((m) => ({ id: m.id, label: partName(m), detail: status(m) })),
   }, {
     // The native search runs as you type, after a pause.
@@ -1225,7 +1225,7 @@ function MatchSheet({ session, book, list, picked, onPick, onBack, onDone, onClo
     <Sheet title={title} onClose={onClose} onBack={picked && list ? onBack : undefined}>
       {picked ? (
         <div className="-mx-2">
-          <Picker key={picked.id} session={session} id={picked.id} name={picked.name} book={book} onDone={onDone} />
+          <Picker key={picked.id} session={session} id={picked.id} name={picked.name} book={book} off={isOff(picked)} onDone={onDone} />
         </div>
       ) : (
         <Card className="mt-4 divide-y divide-stone-100">
@@ -1258,7 +1258,7 @@ function Services({ session, book, onSync }) {
   const canSync = (m) => m.sync?.enabled && (m.sync.read || m.sync.write)
   // One row per service; Readwise's two share one, and find their own match while syncing.
   const rows = (data ?? []).filter((m) => !readwise.includes(m) || m === readwise[0]).map((m) => readwise.includes(m)
-    ? { id: 'readwise', name: 'Readwise', parts: readwise, targets: readwise.filter((r) => canSync(r) && (r.matched || r.source !== 'manual')) }
+    ? { id: 'readwise', name: 'Readwise', parts: readwise, targets: readwise.filter((r) => canSync(r) && !isOff(r)) }
     : { id: m.id, name: m.name, parts: [m], targets: m.matched && canSync(m) ? [m] : [] })
   function rowStatus(parts) {
     if (new Set(parts.map(matchStatus)).size === 1) return matchStatus(parts[0])
