@@ -474,8 +474,8 @@ function ReaderBooks({ session, base, files, error, onPhone, onCopied, onRemoved
   )
 }
 
-// Browse and tidy the reader's SD card over its File Transfer server.
-function ReaderFiles({ base }) {
+// Browse and tidy the reader's SD card over its File Transfer server. sends: each change loads the folder again.
+function ReaderFiles({ base, sends }) {
   const [path, setPath] = useState('/')
   const [files, setFiles] = useState(null)
   const [listError, setListError] = useState(null)
@@ -495,7 +495,7 @@ function ReaderFiles({ base }) {
     return () => {
       live = false
     }
-  }, [base, path, tick])
+  }, [base, path, tick, sends])
 
   async function run(fn) {
     setBusy(true)
@@ -629,12 +629,13 @@ const TABS = [
 ]
 
 // Today's edition, straight from Reader. CrossPaper itself opens from the Library.
-function SendCrossPaper({ session }) {
+function SendCrossPaper({ session, onSent }) {
   const [busy, setBusy] = useState(false)
   const send = async () => {
     setBusy(true)
     try {
       await sendEdition(session, await api.crossPaperEpub(session, 'today'))
+      onSent()
     } catch (e) {
       notify({ error: true, title: e.message || "Couldn't build that edition" })
     }
@@ -724,6 +725,7 @@ export default function Send({ view = 'send', tab = '', session = null }) {
           onProgress: ({ name, state }) => { if (live && state === 'sending') setSyncState(`Sending ${name}…`) },
           shouldContinue: () => live,
         })
+        if (sent.length) bookSent()
         if (crossPaperSatisfied) {
           try { await clearQueuedCrossPaper(session, crossPaperSatisfied) } catch (error) {
             if (live) notify({ error: true, title: "Couldn't clear queued CrossPaper", detail: error.message ?? String(error) })
@@ -928,9 +930,9 @@ export default function Send({ view = 'send', tab = '', session = null }) {
               <Card className="mt-4 divide-y divide-stone-100">
                 <a href="#/reader/settings" className={linkRow}><span className="flex-1">E-reader settings</span><ChevronRight className="size-4 text-stone-400" /></a>
                 <a href="#/send" className={linkRow}><span className="flex-1">Send books and files</span>{waiting > 0 && <span className="text-stone-500 tabular-nums">{waiting} waiting</span>}<ChevronRight className="size-4 text-stone-400" /></a>
-                {session && paper && <SendCrossPaper session={session} />}
+                {session && paper && <SendCrossPaper session={session} onSent={bookSent} />}
               </Card>
-              {device.state === 'ok' && <ReaderFiles base={device.base} />}
+              {device.state === 'ok' && <ReaderFiles base={device.base} sends={sends} />}
             </>
           )}
         </div>

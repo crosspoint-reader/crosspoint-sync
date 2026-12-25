@@ -430,6 +430,22 @@ it('sends today\'s CrossPaper from Reader', async () => {
   await waitFor(() => expect(sendEdition).toHaveBeenCalledWith(expect.objectContaining({ username: 'maya' }), file))
 })
 
+it('shows new books in the list on the Reader tab after a sync and after sending CrossPaper', async () => {
+  loadDevicePrefs.mockReturnValue({ host: 'reader.local', folder: '/', optimize: false, quality: 85, syncBooks: true, syncCrossPaper: false })
+  const onCard = [{ name: 'Old.epub', isDirectory: false, size: 1 }]
+  listFiles.mockImplementation(async () => [...onCard])
+  let finish
+  syncBooks.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  render(<Send view="reader" session={{ server: 'https://sync.example', username: 'maya' }} />)
+  await screen.findByText('Old.epub')
+  onCard.push({ name: 'Synced.epub', isDirectory: false, size: 1 })
+  await act(async () => finish({ sent: ['Synced.epub'], failed: [] }))
+  expect(await screen.findByText('Synced.epub')).toBeTruthy()
+  sendEdition.mockImplementationOnce(async () => { onCard.push({ name: 'CrossPaper.epub', isDirectory: false, size: 1 }) })
+  fireEvent.click(screen.getByRole('button', { name: "Send today's CrossPaper" }))
+  expect(await screen.findByText('CrossPaper.epub')).toBeTruthy()
+})
+
 const twoDownloads = () => {
   loadDevicePrefs.mockReturnValue({ host: 'reader.local', folder: '/', syncBooks: false })
   downloads.mockResolvedValue([{ name: 'Dubliners.epub', size: 3000 }, { name: 'Emma.epub', size: 4000 }])
