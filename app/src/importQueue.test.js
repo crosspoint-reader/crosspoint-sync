@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 vi.mock('./api.js', () => ({ ipcBytes: async () => new Uint8Array([1, 2]) }))
 import { invoke } from '@tauri-apps/api/core'
-import { clearQueuedCrossPaper, readImport, trackQueuedCrossPaper, watchImports, newEpub } from './importQueue.js'
+import { addImport, clearQueuedCrossPaper, readImport, trackQueuedCrossPaper, watchImports, newEpub } from './importQueue.js'
 let stop
 beforeEach(() => { vi.useFakeTimers(); invoke.mockReset(); localStorage.clear() })
 afterEach(() => { stop?.(); vi.useRealTimers() })
@@ -109,4 +109,35 @@ it('reads an EPUB that came in alone', () => {
   expect(newEpub([{ id: 'a', name: 'Harbour.epub' }])).toEqual({ id: 'a', name: 'Harbour.epub' })
   expect(newEpub([{ id: 'b', name: 'Notes.md' }])).toBe(null)
   expect(newEpub([{ id: 'c', name: 'One.epub' }, { id: 'd', name: 'Two.epub' }])).toBe(null)
+})
+
+it('does not take a file added in the app as incoming, also when it is listed before its id is known', async () => {
+  let entries = [], finish
+  invoke.mockImplementation(command => command === 'add_import' ? new Promise(resolve => { finish = resolve }) : Promise.resolve(entries))
+  const incoming = vi.fn()
+  stop = watchImports(incoming, vi.fn())
+  await vi.advanceTimersByTimeAsync(0)
+  const added = addImport(new File(['book'], 'Mine.epub'))
+  await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+  entries = [{ id: 'mine', name: 'Mine.epub', size: 4 }]
+  await vi.advanceTimersByTimeAsync(3000)
+  finish(entries[0])
+  await added
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(incoming).not.toHaveBeenCalled()
+  entries = [...entries, { id: 'shared', name: 'Shared.epub', size: 4 }]
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(incoming).toHaveBeenCalledExactlyOnceWith([entries[1]])
+})
+
+it('does not take a file added in the app as incoming after a restart before the next check', async () => {
+  const entry = { id: 'mine', name: 'Mine.epub', size: 4 }
+  invoke.mockImplementation(async command => command === 'add_import' ? entry : [entry])
+  await addImport(new File(['book'], 'Mine.epub'))
+  vi.resetModules() // a new launch remembers only what was stored
+  const incoming = vi.fn()
+  stop = (await import('./importQueue.js')).watchImports(incoming, vi.fn())
+  await vi.advanceTimersByTimeAsync(0)
+  expect(invoke).toHaveBeenLastCalledWith('list_imports')
+  expect(incoming).not.toHaveBeenCalled()
 })

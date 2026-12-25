@@ -3,7 +3,19 @@ import { ipcBytes } from './api.js'
 
 export const listImports = () => invoke('list_imports')
 export const removeImport = id => invoke('remove_import', { id })
-export const addImport = async file => invoke('add_import', await ipcBytes(file), { headers: { 'x-name': encodeURIComponent(file.name) } })
+// Files added in the app wait in the same queue, but are not incoming.
+const own = new Set()
+let adding = 0
+export async function addImport(file) {
+  adding++
+  try {
+    const entry = await invoke('add_import', await ipcBytes(file), { headers: { 'x-name': encodeURIComponent(file.name) } })
+    own.add(entry.id)
+    // Also when the app closes before the next check.
+    try { localStorage.setItem(HANDLED, JSON.stringify([...handledImports(), entry.id])) } catch { /* may open again */ }
+    return entry
+  } finally { adding-- }
+}
 export async function readImport(entry) {
   const bytes = await invoke('read_import', { id: entry.id })
   return new File([bytes instanceof ArrayBuffer ? bytes : new Uint8Array(bytes)], entry.name)
@@ -63,13 +75,14 @@ const handledImports = () => {
 export function watchImports(onIncoming, onError) {
   let live = true, busy = false, seen = handledImports()
   const check = async () => {
-    if (!live || busy || document.visibilityState === 'hidden') return
+    if (!live || busy || adding || document.visibilityState === 'hidden') return
     busy = true
     try {
       const entries = await listImports()
-      if (!live) return
-      const incoming = entries.filter(e => !seen.has(e.id))
-      const changed = incoming.length > 0 || entries.length !== seen.size
+      if (!live || adding) return // the list may hold a file whose id is not known yet
+      const added = entries.filter(e => !seen.has(e.id))
+      const incoming = added.filter(e => !own.has(e.id))
+      const changed = added.length > 0 || entries.length !== seen.size
       seen = new Set(entries.map(e => e.id))
       if (changed) {
         try { localStorage.setItem(HANDLED, JSON.stringify([...seen])) } catch { /* may open again */ }

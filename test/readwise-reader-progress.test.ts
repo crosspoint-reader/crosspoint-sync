@@ -75,6 +75,20 @@ it('writes progress synced in the same sync as a highlight', async () => {
   expect(r.doc.reading_progress).toBe(0.5);
 });
 
+it.each(['matched before', 'newly matched'])('writes progress to a book not started in Reader but edited later (%s)', async (state) => {
+  const r = reader(0, new Date(Date.now() + 60_000).toISOString());
+  const f = await app(r.http, r.cred.token);
+  if (state === 'newly matched') f.db.prepare('DELETE FROM connector_matches').run();
+  await f.app.request('/syncs/progress', {
+    method: 'PUT', headers: f.headers,
+    body: JSON.stringify({ document: DOC, progress: 'p', percentage: 0.5, device_id: 'd1', metadata: { title: r.doc.title, author: r.doc.author } }),
+  });
+  await drainQueue(f.db, r.http, 10);
+  expect(r.doc.reading_progress).toBe(0.5);
+  expect(await (await f.app.request(`/syncs/progress/${DOC}`, { headers: f.headers })).json()).toMatchObject({ percentage: 0.5, device_id: 'd1' });
+  expect(f.db.prepare('SELECT percentage FROM progress_log').all()).toEqual([{ percentage: 0.5 }]);
+});
+
 it('does not take a highlight write in Reader for newer reading there', async () => {
   const r = reader(0.3, new Date(Date.now() + 60_000).toISOString());
   const f = await app(r.http, r.cred.token);

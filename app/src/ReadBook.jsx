@@ -16,7 +16,7 @@ export function ReaderSheet({ session, file, onClose, onOpen }) {
 }
 export const catalogSearchHref = title => `#/browse/search/${encodeURIComponent(title)}`
 
-const isEpub = file => /\.epub$/i.test(file.name)
+export const isEpub = file => /\.epub$/i.test(file.name)
 export const libraryMatchKey = books => books?.map((b) => [b.document, b.filename, b.title, b.author].join('\n')).join('\n')
 // A file input's change handler: an EPUB goes to pick, any other file gets a notice.
 const pickEpub = pick => e => {
