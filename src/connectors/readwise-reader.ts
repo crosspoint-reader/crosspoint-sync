@@ -88,7 +88,8 @@ function knownProgress(ctx: ConnectorContext | undefined, m: Match): ProgressSna
 function rememberProgress(ctx: ConnectorContext | undefined, m: Match, progress: number, at: number): void {
   if (ctx) setMatchSnapshot(ctx.db, ctx.userId, 'readwise-reader', m.externalId, { progress, at } satisfies ProgressSnapshot);
 }
-const unchanged = (known: ProgressSnapshot | null, progress: number) => known != null && Math.abs(progress - known.progress) < SAME_PROGRESS;
+// 0 in a book we never wrote to is not a place: it was not started in Reader.
+const unchanged = (known: ProgressSnapshot | null, progress: number) => Math.abs(progress - (known?.progress ?? 0)) < SAME_PROGRESS;
 
 function tokenOf(cred: Credential): string {
   const t = (cred as ReadwiseCred).token;
