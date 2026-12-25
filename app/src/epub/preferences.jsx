@@ -29,11 +29,23 @@ const settings = [
 ]
 
 export const preferenceKey = 'crosspoint-reading-preferences'
-export function preferences() {
-  const result = Object.fromEntries(settings.map(([key, value]) => [key, value]))
-  try { Object.assign(result, JSON.parse(localStorage.getItem(preferenceKey))) } catch { /* Use defaults. */ }
+// Changing one of these in a book also replaces the publisher's own spacing there. Other books keep theirs.
+const spacing = ['letter', 'gap', 'indent']
+const stored = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback } catch { return fallback } }
+// book: its storage key. own: the spacing that replaces the publisher's in it.
+export function preferences(book) {
+  const result = { ...Object.fromEntries(settings), ...stored(preferenceKey, {}), own: stored(book + ':spacing', []) }
   if (macApp() || (iPhone() && result.orientation === 'Inverted portrait')) result.orientation = 'Device'
   return result
+}
+
+export function savePreferences(before, next, book) {
+  const { own, ...shared } = next
+  localStorage.setItem(preferenceKey, JSON.stringify(shared))
+  const changed = spacing.filter(key => next[key] !== before[key] && !own.includes(key))
+  if (!changed.length) return next
+  localStorage.setItem(book + ':spacing', JSON.stringify([...own, ...changed]))
+  return { ...next, own: [...own, ...changed] }
 }
 
 // loaded: called once an imported family's faces are in use, so the page can be placed again.

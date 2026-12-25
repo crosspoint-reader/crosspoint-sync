@@ -38,3 +38,14 @@ it("makes a book's fixed text sizes follow the font size setting", async () => {
     'calc(var(--size) * 1)', 'calc(var(--size) * 1.5)', 'calc(var(--size) * 1)', 'calc(var(--size) * 0.8125)', '1.2em',
   ])
 })
+
+it("lets spacing changed in this book replace the publisher's", async () => {
+  const zip = await book(['</p><p style="margin-top: 1em; margin-bottom: 1em; margin-left: 2em; text-indent: 3em; letter-spacing: 1px">a'])
+  const styles = async (own, gap) => {
+    const { style } = (await zip.chapter(0, { own, gap })).content.querySelectorAll('p')[1]
+    return [style.marginTop, style.marginBottom, style.marginLeft, style.textIndent, style.letterSpacing]
+  }
+  expect(await styles([], false)).toEqual(['1em', '1em', '2em', '3em', '1px'])
+  expect(await styles(['gap'], true)).toEqual(['1em', '', '2em', '3em', '1px'])
+  expect(await styles(['gap', 'indent', 'letter'], false)).toEqual(['', '', '2em', '', ''])
+})

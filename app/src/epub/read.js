@@ -81,6 +81,11 @@ const share = px => `calc(var(--size) * ${+(px / 16).toFixed(4)})`
 const relativeSize = value => keywords[value] ? share(keywords[value])
   : value.replace(/([\d.]+)(px|pt|rem)\b/gi, (_, n, unit) => share(n * pixels[unit.toLowerCase()]))
 
+// Spacing changed in this book replaces the publisher's.
+const replaced = ({ own = [], gap }, prop, tag) => (prop === 'letter-spacing' && own.includes('letter'))
+  || (tag === 'p' && ((prop === 'text-indent' && own.includes('indent'))
+    || (own.includes('gap') && (prop === 'margin-bottom' || (prop === 'margin-top' && !gap)))))
+
 let styleId = 0
 
 // Split a CSSOM selector list without splitting attribute values or :is(...).
@@ -156,6 +161,7 @@ async function styles(zip, doc, source, prefs, fonts, copies) {
   }
   function apply(style, target, tag) {
     for (let prop of style) {
+      if (replaced(prefs, prop, tag)) continue
       let value = style.getPropertyValue(prop)
       const priority = style.getPropertyPriority(prop)
       if (prop === 'font-family') {
