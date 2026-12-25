@@ -162,14 +162,17 @@ export function importTracker(db: DB, userId: number, tracker: Tracker, input: u
     if (!choice || typeof choice !== 'object') return fail('Missing book choice.');
     if (choice.target === null) return [];
     if (!STATUSES.includes(choice.status)) fail('Invalid reading status.');
-    const start = parseCalendarDate(choice.start_date), finish = parseCalendarDate(choice.finished_date);
-    if (start === undefined || finish === undefined || (start !== null && finish !== null && start > finish) || (choice.status !== 'finished' && finish !== null)) return fail('Invalid reading dates.');
+    let start = parseCalendarDate(choice.start_date), finish = parseCalendarDate(choice.finished_date);
+    if (start === undefined || finish === undefined || (choice.status !== 'finished' && finish !== null)) return fail(`Invalid reading dates for ${b.title}.`);
     const document = choice.target === 'new' ? b.source_id : choice.target;
     if (typeof document !== 'string' || (choice.target !== 'new' && !preview.library.some(l => l.document === document))) fail('Choose a book in your own library or create a new book.');
     if (b.locked && document !== b.target) fail('This source book was already imported. Keep its existing match.');
     const stored = db.prepare('SELECT start_date, finished_date FROM documents WHERE user_id = ? AND document = ?').get(userId, document);
     const finalStart = stored?.start_date ?? start, finalFinish = stored?.finished_date ?? finish;
-    if (finalStart != null && finalFinish != null && Number(finalStart) > Number(finalFinish)) fail('Imported dates conflict with saved reading dates. Adjust the dates or skip this book.');
+    // One book's conflict must not stop the others: keep saved dates, then the finish, and leave the other date unknown.
+    if (finalStart != null && finalFinish != null && Number(finalStart) > Number(finalFinish)) {
+      if (stored?.start_date != null) finish = null; else start = null;
+    }
     if (targets.has(document)) fail('Two rows match the same book. Skip one or choose separate editions.');
     targets.add(document);
     return [{ b, choice, document, start, finish }];

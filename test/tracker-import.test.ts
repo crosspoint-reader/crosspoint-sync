@@ -25,6 +25,7 @@ async function setup() {
   };
   return { ...s, ...user, id, upload };
 }
+const day = (date: string | null) => date && Date.parse(`${date}T00:00:00Z`) / 1000;
 const selections = (preview: any) => Object.fromEntries(preview.books.map((b: any) => [b.source_id,
   { target: b.target, status: b.status, start_date: b.start_date, finished_date: b.finished_date }]));
 
@@ -183,8 +184,40 @@ describe('tracker import API', () => {
     expect((await s.upload(csv, choices)).status).toBe(400);
     expect(s.db.prepare('SELECT * FROM documents WHERE user_id = ?').all(s.id)).toEqual([]);
     choices['goodreads.102'].target = 'new'; choices['goodreads.102'].finished_date = '2000-02-30';
-    expect((await s.upload(csv, choices)).status).toBe(400);
+    const invalid = await s.upload(csv, choices);
+    expect(invalid.status).toBe(400);
+    expect((await invalid.json()).message).toBe('Invalid reading dates for Undated Book.');
     expect((await s.app.request('/api/v1/account/import/history', { method: 'POST' })).status).toBe(401);
+  });
+
+  it('imports every book when one start date follows its finish date', async () => {
+    const s = await setup(); const csv = fixtureFile('goodreads');
+    const choices = selections(await (await s.upload(csv)).json());
+    choices['goodreads.101'].start_date = '2024-05-01'; // finished 2020-03-10
+    const res = await s.upload(csv, choices);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ books: 3 });
+    expect(s.db.prepare('SELECT status, start_date, finished_date FROM documents WHERE document = ?').get('goodreads.101'))
+      .toEqual({ status: 'finished', start_date: null, finished_date: day('2020-03-10') });
+  });
+
+  it.each([
+    // saved start, saved finish, imported start, expected start, expected finish; the imported finish is 2020-03-10
+    ['2024-01-01', null, null, '2024-01-01', null],
+    [null, '2019-01-01', '2020-03-01', null, '2019-01-01'],
+    [null, '2024-06-01', '2024-05-01', '2024-05-01', '2024-06-01'],
+    ['2020-03-01', null, '2024-05-01', '2020-03-01', '2020-03-10'],
+    ['2024-01-01', '2023-01-01', null, '2024-01-01', '2023-01-01'],
+  ])('keeps saved dates %s to %s when imported dates conflict', async (savedStart, savedFinish, start, expectedStart, expectedFinish) => {
+    const s = await setup(); const csv = fixtureFile('goodreads');
+    s.db.prepare('INSERT INTO documents (user_id, document, title, start_date, finished_date, updated_at) VALUES (?, ?, ?, ?, ?, 0)')
+      .run(s.id, DOC, 'Saved copy', day(savedStart), day(savedFinish));
+    const choices = selections(await (await s.upload(csv)).json());
+    Object.assign(choices['goodreads.101'], { target: DOC, start_date: start });
+    expect((await s.upload(csv, choices)).status).toBe(200);
+    expect(s.db.prepare('SELECT start_date, finished_date FROM documents WHERE document = ?').get(DOC))
+      .toEqual({ start_date: day(expectedStart), finished_date: day(expectedFinish) });
+    expect(s.db.prepare('SELECT COUNT(*) AS n FROM documents').get()).toEqual({ n: 3 });
   });
 
   it('carries imported identity and ratings through merges and account archives', async () => {

@@ -83,6 +83,9 @@ imports reuse source identities even if a book has since been merged.
 - A finished book with no date stays finished with an unknown date. It counts
   toward all-time finished books, but not a particular year or timeline day.
   **Date Added is never used as a reading date.**
+- If the reviewed start date is after the finish date, the finish date is kept and
+  the start date stays unknown. An imported date that conflicts with a date
+  already saved for the book is left out. The other books still import.
 - Goodreads imports `Date Read`, `Number of Pages`, ISBN/ISBN13 and `My Rating`.
   Its zero rating means unrated. Personal ratings are stored separately from
   Hardcover's community rating and displayed as **Your rating**.
