@@ -10,6 +10,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.util.Base64
 import android.util.TypedValue
@@ -320,8 +321,8 @@ open class ReadingWidget : AppWidgetProvider() {
       views.removeAllViews(R.id.widget_goal_covers)
       views.setTextViewText(R.id.widget_author, "")
       views.setTextViewText(R.id.widget_percent, "")
-      views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, if (focus == "reading") (if (expanded) 22f else 16f) else (if (compact) 28f else 36f))
-      views.setInt(R.id.widget_title, "setMaxLines", if (expanded) 4 else 2)
+      views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, if (focus == "reading") (if (expanded) 18f else 16f) else (if (compact) 28f else 36f))
+      views.setInt(R.id.widget_title, "setMaxLines", if (expanded) 3 else 2)
       if (!signedIn || data == null) {
         views.setTextViewText(R.id.widget_label, "CROSSPOINT SYNC")
         views.setTextViewText(R.id.widget_title, "Open the app to sign in")
@@ -340,9 +341,15 @@ open class ReadingWidget : AppWidgetProvider() {
           views.setProgressBar(R.id.widget_progress, 100, percent.coerceIn(0, 100), false)
           views.setTextViewText(R.id.widget_percent, "$percent%")
         }
-        val bitmap = if (!compact) BitmapFactory.decodeFile(File(context.filesDir, COVER).path, BitmapFactory.Options().apply { inSampleSize = 2 }) else null
+        val bitmap = if (!compact) BitmapFactory.decodeFile(File(context.filesDir, COVER).path) else null
         if (bitmap != null) views.setImageViewBitmap(R.id.widget_cover, bitmap) else views.setImageViewResource(R.id.widget_cover, R.drawable.widget_cover_empty)
         if (bitmap != null || (!compact && percent >= 0)) views.setViewVisibility(R.id.widget_cover, View.VISIBLE)
+        if (!compact && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+          val height = if (expanded) 120f else 84f // expanded: room for a longer title beside the cover
+          views.setViewLayoutWidth(R.id.widget_cover, height / 1.5f, TypedValue.COMPLEX_UNIT_DIP)
+          views.setViewLayoutHeight(R.id.widget_cover, height, TypedValue.COMPLEX_UNIT_DIP)
+          views.setViewLayoutHeight(R.id.widget_text, height, TypedValue.COMPLEX_UNIT_DIP) // the progress bar ends level with the cover
+        }
         if (!data.isNull("book_document")) destination = "book/${data.optString("book_document")}"
         if (expanded && data.optBoolean("history_known")) history(context, views, data, 35)
       } else if (focus == "streak") {

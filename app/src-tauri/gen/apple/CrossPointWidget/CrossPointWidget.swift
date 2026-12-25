@@ -357,12 +357,19 @@ struct ReadingWidgetView: View {
       }
     }.widgetURL(destination).widgetBackground(paper)
   }
+  // The progress bar ends level with the cover.
+  private func coverAndBook(_ data: ReadingData, width: CGFloat, spacing: CGFloat, wide: Bool) -> some View {
+    HStack(alignment: .top, spacing: spacing) {
+      CoverView(image: entry.cover, width: width)
+      book(data, wide: wide).padding(.bottom, family == .systemMedium ? -5 : 0).frame(height: width * 1.5) // the bar is centered on the taller percentage
+    }
+  }
   private func book(_ data: ReadingData, wide: Bool) -> some View {
-    VStack(alignment: .leading, spacing: wide ? 7 : 4) {
+    VStack(alignment: .leading, spacing: family == .systemMedium ? 2 : 4) {
       Eyebrow(text: data.label)
       Text(data.title).font(wide ? .system(.title2, design: .serif).weight(.semibold) : .system(size: small ? 18 : 16, weight: .semibold, design: .serif)).foregroundStyle(ink).lineLimit(wide ? 4 : small ? 3 : 2).minimumScaleFactor(0.8)
       if !small && !data.author.isEmpty { Text(data.author).font(.system(size: 12)).foregroundStyle(soft).lineLimit(wide ? 2 : 1) }
-      Spacer(minLength: 3)
+      Spacer(minLength: 0)
       if data.percent >= 0 {
         if family == .systemMedium {
           HStack(spacing: 10) {
@@ -380,7 +387,7 @@ struct ReadingWidgetView: View {
     if small { book(data, wide: false) }
     else if family == .systemExtraLarge {
       HStack(alignment: .top, spacing: 28) {
-        HStack(alignment: .top, spacing: 18) { CoverView(image: entry.cover, width: 110); book(data, wide: true) }.frame(maxWidth: .infinity)
+        coverAndBook(data, width: 110, spacing: 18, wide: true).frame(maxWidth: .infinity)
         VStack(alignment: .leading, spacing: 18) {
           readingTotals(data)
           if data.history_known == true { HistoryGrid(data: data, now: entry.date, count: 56) }
@@ -390,7 +397,7 @@ struct ReadingWidgetView: View {
       }
     } else {
       VStack(alignment: .leading, spacing: 16) {
-        HStack(alignment: .top, spacing: expanded ? 20 : 14) { CoverView(image: entry.cover, width: expanded ? 90 : 56); book(data, wide: expanded) }
+        coverAndBook(data, width: expanded ? 104 : 56, spacing: expanded ? 20 : 14, wide: expanded)
         if expanded {
           readingTotals(data)
           if data.history_known == true { HistoryGrid(data: data, now: entry.date, count: 21) }
