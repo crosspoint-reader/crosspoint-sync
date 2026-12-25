@@ -17,12 +17,12 @@ export function ClippingMenu({ box, entries, onClose }) {
   const top = below + 48 < innerHeight - 24 ? below : Math.max(64, box.y - gap - 48)
   return <>
     {onClose && <button type="button" aria-label="Close menu" className="fixed inset-0 z-30" onClick={onClose} />}
-    <div role="toolbar" aria-label="Clipping" className="reader-glass fixed z-40 flex -translate-x-1/2 overflow-hidden rounded-full px-1 whitespace-nowrap select-none"
+    <div role="toolbar" aria-label="Clipping" className="reader-glass fixed z-40 flex -translate-x-1/2 rounded-full p-1 whitespace-nowrap select-none"
       style={{ top, left: `clamp(9rem, ${box.x + box.width / 2}px, calc(100vw - 9rem))` }}>
       {entries.map(({ id, title, Icon, destructive, run }) =>
         // The selection stays while a button is pressed.
         <button key={id} type="button" onPointerDown={e => e.preventDefault()} onMouseDown={e => e.preventDefault()} onClick={() => { onClose?.(); run() }}
-          className={`flex min-h-11 items-center gap-1.5 px-3 text-sm font-medium active:bg-stone-950/5 md:hover:bg-stone-950/5 ${destructive ? 'text-red-600' : ''}`}>
+          className={`flex min-h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium active:bg-stone-950/5 md:hover:bg-stone-950/5 ${destructive ? 'text-red-600' : ''}`}>
           <Icon aria-hidden="true" className="size-4" />{title}
         </button>)}
     </div>

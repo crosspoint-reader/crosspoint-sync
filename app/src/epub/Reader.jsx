@@ -201,7 +201,9 @@ function Pages({ book, close }) {
 
   useEffect(() => {
     if (loading || !current.current?.readable) return
+    // The shortest first, so a clipping inside a longer one can be opened.
     painted.current = clips.filter(c => c.spine === index).map(c => [c, passageRange(current.current, c)]).filter(([, range]) => range)
+      .sort(([a], [b]) => a.text.length - b.text.length)
     paint(painted.current)
     return () => { painted.current = []; paint([]) }
   }, [clips, loading, target])
@@ -628,7 +630,7 @@ function Pages({ book, close }) {
     </div>}
     <p role="status" className="sr-only">{clipped}</p>
     {passage && !noting && <ClippingMenu box={passage.box} entries={passage.saved ? clipActions(passage.saved) : [
-      { id: 'clip', title: 'Save clipping', Icon: Quote, run: () => clip(passage) },
+      { id: 'clip', title: 'Add clipping', Icon: Quote, run: () => clip(passage) },
       { id: 'note', title: 'Add note', Icon: Pencil, run: () => clip(passage, true) },
     ]} />}
     {tapped && <ClippingMenu box={openClip.box} onClose={() => setOpenClip(null)} entries={clipActions(tapped)} />}

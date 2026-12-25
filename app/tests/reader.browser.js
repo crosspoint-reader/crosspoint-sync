@@ -682,7 +682,7 @@ test('saves a clipping, shows it again after reopening, adds a note and removes 
   await openChapter(page)
   await expect(book).toContainText('Words to read')
   await selectWords(book, 'Words to read')
-  await page.getByRole('button', { name: 'Save clipping' }).click()
+  await page.getByRole('button', { name: 'Add clipping' }).click()
   await expect(page.getByRole('toolbar', { name: 'Clipping' })).toHaveCount(0)
   await expect.poll(() => drawnClippings(page, 'clippings')).toEqual(['Words to read'])
   expect(await clippings(page)).toMatchObject([{ text: 'Words to read', spine: 1, pages: 1, chapter: 'Chapter one', pending: true }])
@@ -707,7 +707,7 @@ test('offers to remove a clipping when all or part of it is selected', async ({ 
   const book = await openReader(page)
   await openChapter(page)
   await expect(book).toContainText('Words to read')
-  const remove = page.getByRole('button', { name: 'Remove clipping' }), save = page.getByRole('button', { name: 'Save clipping' })
+  const remove = page.getByRole('button', { name: 'Remove clipping' }), save = page.getByRole('button', { name: 'Add clipping' })
   await selectWords(book, 'Words to read')
   await save.click()
   await expect.poll(() => drawnClippings(page, 'clippings')).toEqual(['Words to read'])
@@ -723,6 +723,32 @@ test('offers to remove a clipping when all or part of it is selected', async ({ 
   expect(await clippings(page)).toMatchObject([{ deleted: 1 }])
 })
 
+test('opens the clipping inside a longer one', async ({ page }) => {
+  const book = await openReader(page)
+  await openChapter(page)
+  await expect(book).toContainText('Words to read')
+  const save = page.getByRole('button', { name: 'Add clipping' })
+  await selectWords(book, 'to')
+  await save.click()
+  await expect.poll(() => drawnClippings(page, 'clippings')).toEqual(['to'])
+  const inside = await middle(book, 'clippings')
+  await selectWords(book, 'Words to read')
+  await save.click()
+  await expect.poll(async () => (await clippings(page)).length).toBe(2)
+  // The longer one first, as when it is the older one.
+  await page.evaluate(([key, clips]) => localStorage.setItem(key, JSON.stringify(clips)),
+    [await guestKey(page) + ':clippings', (await clippings(page)).sort((a, b) => b.text.length - a.text.length)])
+  await page.reload()
+  await page.getByRole('button', { name: 'Read Book.epub' }).click()
+  await expect.poll(async () => (await drawnClippings(page, 'clippings')).sort()).toEqual(['Words to read', 'to'])
+  await page.mouse.click(...inside)
+  await page.getByRole('button', { name: 'Remove clipping' }).click()
+  await expect.poll(() => drawnClippings(page, 'clippings')).toEqual(['Words to read'])
+  await selectWords(book, 'to')
+  await page.getByRole('button', { name: 'Remove clipping' }).click()
+  await expect.poll(() => drawnClippings(page, 'clippings')).toEqual([])
+})
+
 for (const query of ['', '?hidden-marks']) test('turns the page while a selection is held at its end, and clips across both' + query, async ({ page }) => {
   const book = await openReader(page, { query })
   await openChapter(page)
@@ -735,7 +761,7 @@ for (const query of ['', '?hidden-marks']) test('turns the page while a selectio
   await expect.poll(() => book.evaluate(el => el.scrollLeft)).toBe(width)
   await page.mouse.move(x + width / 2, y + 40, { steps: 5 })
   await page.mouse.up()
-  await page.getByRole('button', { name: 'Save clipping' }).click()
+  await page.getByRole('button', { name: 'Add clipping' }).click()
   const [{ text }] = await clippings(page)
   const drawn = () => book.evaluate(el => {
     const { left, right } = el.getBoundingClientRect()
@@ -767,7 +793,7 @@ test('turns back while a selection is held at the start of the page, and clips a
   await expect.poll(() => book.evaluate(el => el.scrollLeft)).toBe(0)
   await page.mouse.move(x + width / 2, y + height - 150, { steps: 5 })
   await page.mouse.up()
-  await page.getByRole('button', { name: 'Save clipping' }).click()
+  await page.getByRole('button', { name: 'Add clipping' }).click()
   await expect.poll(() => clippings(page)).toHaveLength(1)
   await expect.poll(() => book.evaluate(el => {
     const { left, right } = el.getBoundingClientRect()
