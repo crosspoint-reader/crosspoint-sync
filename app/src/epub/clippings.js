@@ -51,37 +51,40 @@ function indexed(chapter) {
   return indexes.get(chapter)
 }
 
-// When the selection reaches the end of the page at scroll position `place` and the text goes on:
-// the last place on that page, whether the selection runs past it, and the next page's first word.
-// `lines`: anywhere in the last two lines counts as the end.
-export function pageEnd(chapter, view, place, lines) {
+// When the selection reaches the end of the page at scroll position `place` and the text goes on (`back`: its start,
+// with text before it): the last place on that page, whether the selection runs past it, and the nearest word of the
+// other page. `lines`: anywhere in the last two lines counts as the end (`back`: the first two).
+export function pageEdge(chapter, view, place, back, lines) {
   const selection = window.getSelection()
   if (!chapter?.readable || !metrics(view).paged || selection.isCollapsed) return null
   const { entries, offsets } = indexed(chapter)
-  const right = view.getBoundingClientRect().right + place - view.scrollLeft
+  const edge = pageBox(view)[back ? 'left' : 'right'] + place - view.scrollLeft
   // Hidden text, such as a page number of the printed book, has no box.
   const box = at => { const rect = textRect(entries[at].node, offsets[at]); return rect.width || rect.height ? rect : null }
-  let last = -1, next = 0, limit = entries.length // the last letter of this page, the first of the next one
+  let last = -1, next = 0, limit = entries.length // the last letter before the edge, the first after it
   while (next < limit) {
     const mid = (next + limit) >> 1
     let at = mid
     while (at < limit && !box(at)) at++
-    if (at < limit && box(at).left < right - 1) { last = at; next = at + 1 }
+    if (at < limit && box(at).left < edge - 1) { last = at; next = at + 1 }
     else limit = mid
   }
   while (next < entries.length && !box(next)) next++
   if (last < 0 || next === entries.length) return null
   const range = selection.getRangeAt(0)
-  // A finger rarely stops exactly behind the last letter, so the few before it count too.
-  let near = last
-  while (last - near < 3 && entries[near - 1] === entries[last] && offsets[near - 1] === offsets[near] - 1) near--
-  if (lines) for (const { top, height } = box(last); near && (!box(near - 1) || Math.abs(box(near - 1).top - top) < height * 2);) near--
-  if (range.comparePoint(...point(entries[near], offsets[near], 1))) return null
-  const word = entries[next].node.data.slice(offsets[next]).search(/\s|$/)
+  const [here, there, step] = back ? [next, last, 1] : [last, next, -1]
+  // A finger rarely stops exactly at the last letter, so the few before it count too.
+  let near = here
+  while (Math.abs(here - near) < 3 && entries[near + step] === entries[here] && offsets[near + step] === offsets[near] + step) near += step
+  if (lines) for (const { top, height } = box(here); entries[near + step] && (!box(near + step) || Math.abs(box(near + step).top - top) < height * 2);) near += step
+  if (range.comparePoint(...point(entries[near], offsets[near], back ? 0 : 1))) return null
+  const { data } = entries[there].node, at = offsets[there]
+  const from = back ? Math.max(data.slice(0, at + 1).search(/\S+$/), at - 11) : at
+  const to = back ? at : at + Math.min(data.slice(at).search(/\s|$/), 12) - 1
   return {
-    end: point(entries[last], offsets[last], 1),
-    past: !range.comparePoint(...point(entries[next], offsets[next])),
-    next: [...point(entries[next], offsets[next]), ...point(entries[next], offsets[next] + Math.min(word, 12) - 1, 1)],
+    end: point(entries[here], offsets[here], back ? 0 : 1),
+    past: !range.comparePoint(...point(entries[there], at, back ? 1 : 0)),
+    word: [...point(entries[there], from), ...point(entries[there], to, 1)],
   }
 }
 
@@ -130,23 +133,27 @@ const outside = (from, to) => {
   return /[\p{L}\p{N}]/u.test(rest.toString())
 }
 
-// The selection from where it really began, when it was carried over from the page before.
+const same = (a, b) => !outside(a, b) && !outside(b, a)
+
+// The selection with its part on another page, when it was carried over from there.
 export function wholeSelection(carried) {
   const range = window.getSelection().getRangeAt(0).cloneRange()
-  const start = [range.startContainer, range.startOffset]
-  const top = carried?.first.slice(0, 2)
-  if (carried && !outside(start, top) && !outside(top, start)) range.setStart(...carried.start)
+  if (carried?.back) { if (same([range.endContainer, range.endOffset], carried.word.slice(2))) range.setEnd(...carried.rest) }
+  else if (carried && same([range.startContainer, range.startOffset], carried.word.slice(0, 2))) range.setStart(...carried.rest)
   return range
 }
 
-// A finger above the first line selects text of the page before, which is hidden. What to select then:
-// at least the first word of this page. When the finger comes back down, iOS starts behind that word.
-export function onPage({ first }) {
+// A finger beyond the first line (`back`: the last) selects text of the other page, which is hidden. What to select then:
+// at least the word at that edge of this page. When the finger comes back, iOS starts behind that word.
+export function onPage({ word, back }) {
   const { startContainer, startOffset, endContainer, endOffset } = window.getSelection().getRangeAt(0)
-  const top = first.slice(0, 2), word = first.slice(2), start = [startContainer, startOffset]
-  if (!outside(top, [endContainer, endOffset])) return first
-  const behind = outside(top, start) && !outside(word, start) && !outside(start, word)
-  return behind || outside(start, top) ? [...top, endContainer, endOffset] : null
+  const start = [startContainer, startOffset], end = [endContainer, endOffset], first = word.slice(0, 2), last = word.slice(2)
+  if (back) {
+    if (!outside(start, last)) return word
+    return outside(last, end) || same(end, first) ? [...start, ...last] : null
+  }
+  if (!outside(first, end)) return word
+  return outside(start, first) || same(start, last) ? [...first, ...end] : null
 }
 
 // The saved clipping the selection is in; spaces and punctuation around it do not matter.

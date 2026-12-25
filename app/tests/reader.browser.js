@@ -750,6 +750,29 @@ for (const query of ['', '?hidden-marks']) test('turns the page while a selectio
   await expect.poll(async () => (await drawnClippings(page, 'clippings')).map(t => t.replace(/\s|Page 7/g, ''))).toEqual([text.replace(/\s/g, '')])
 })
 
+test('turns back while a selection is held at the start of the page, and clips across both', async ({ page }) => {
+  const book = await openReader(page)
+  await openChapter(page)
+  await expect(book).toContainText('Words to read')
+  await page.evaluate(() => document.fonts.ready)
+  const { x, y, width, height } = await book.boundingBox()
+  await tap(book)
+  await expect.poll(() => book.evaluate(el => el.scrollLeft)).toBe(width)
+  await page.mouse.move(x + width / 2, y + 100)
+  await page.mouse.down()
+  await page.mouse.move(x + 1, y + 5, { steps: 5 })
+  await expect.poll(() => book.evaluate(el => el.scrollLeft)).toBe(0)
+  await page.mouse.move(x + width / 2, y + height - 150, { steps: 5 })
+  await page.mouse.up()
+  await page.getByRole('button', { name: 'Save clipping' }).click()
+  await expect.poll(() => clippings(page)).toHaveLength(1)
+  await expect.poll(() => book.evaluate(el => {
+    const { left, right } = el.getBoundingClientRect()
+    const rects = [...[...CSS.highlights.get('clippings')][0].getClientRects()].filter(r => r.width)
+    return [rects.some(r => r.left >= left && r.right <= right + 1), rects.some(r => r.left >= right - 1)]
+  })).toEqual([true, true])
+})
+
 test('saves a clipping before its note is written', async ({ page }) => {
   const book = await openReader(page, { prefs: { focus: true } })
   await openChapter(page)

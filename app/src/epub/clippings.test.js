@@ -68,14 +68,27 @@ it('finds a clipping by its place when the text differs', () => {
 
 it('keeps a selection carried over from the page before on this page', () => {
   const { node } = chapter('One two three four.').readable[0]
-  const carried = { start: [node, 0], first: [node, 8, node, 13] } // the page starts at "three"
+  const carried = { rest: [node, 0], word: [node, 8, node, 13] } // the page starts at "three"
   const kept = (from, to) => { select(node, from, node, to); return onPage(carried) }
   expect(kept(8, 18)).toBeNull()
   expect(wholeSelection(carried).toString()).toBe('One two three four')
-  expect(kept(4, 8)).toEqual(carried.first)
+  expect(kept(4, 8)).toEqual(carried.word)
   expect(kept(4, 18)).toEqual([node, 8, node, 18])
   expect(kept(13, 18)).toEqual([node, 8, node, 18])
   expect(kept(14, 18)).toEqual([node, 8, node, 18])
   expect(kept(15, 18)).toBeNull()
   expect(wholeSelection(carried).toString()).toBe('our')
+})
+
+it('keeps a selection carried back from the next page on this page', () => {
+  const { node } = chapter('One two three four.').readable[0]
+  const carried = { rest: [node, 18], word: [node, 4, node, 7], back: true } // the page ends at "two"
+  const kept = (from, to) => { select(node, from, node, to); return onPage(carried) }
+  expect(kept(0, 7)).toBeNull()
+  expect(wholeSelection(carried).toString()).toBe('One two three four')
+  expect(kept(7, 13)).toEqual(carried.word)
+  expect(kept(0, 13)).toEqual([node, 0, node, 7])
+  expect(kept(0, 4)).toEqual([node, 0, node, 7])
+  expect(kept(0, 2)).toBeNull()
+  expect(wholeSelection(carried).toString()).toBe('On')
 })

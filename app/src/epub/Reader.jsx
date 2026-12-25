@@ -9,7 +9,7 @@ import { openEpub, spine } from './read.js'
 import { readerState, savedPlace } from './position.js'
 import { usePosition } from './usePosition.js'
 import { boldWordStarts, metrics, pageBox, restore, visiblePlace } from './layout.js'
-import { covers, onPage, pageEnd, paint, passageBox, passageRange, selectedClip, selectedPassage, wholeSelection } from './clippings.js'
+import { covers, onPage, pageEdge, paint, passageBox, passageRange, selectedClip, selectedPassage, wholeSelection } from './clippings.js'
 import { ClippingMenu, NoteSheet } from './ClippingMenu.jsx'
 import { itemId, bookmarkSummary, editMark, marks, syncMarks, syncTime } from './annotations.js'
 import { preferenceKey, preferences, twoPageSupported, typography, useFonts } from './preferences.jsx'
@@ -93,7 +93,9 @@ function Pages({ book, close }) {
   const [clips, setClips] = useState(() => activeItems(clippingKey))
   // Each clipping in this chapter with its place on the page: [clip, range].
   const painted = useRef([])
-  const carried = useRef(null) // where a selection began that now starts at the top of a later page, and the first word there
+  // A selection that goes on from another page, where iOS only gets the part on this one:
+  // { rest: its end over there, word: the word at the edge here, back: the other page is the next one }.
+  const carried = useRef(null)
   const [passage, setPassage] = useState(null) // the selected text, for the bar at it
   const [openClip, setOpenClip] = useState(null) // a tapped clipping: { id, box }
   const [noting, setNoting] = useState(null) // the clipping whose note is being written
@@ -265,48 +267,68 @@ function Pages({ book, close }) {
     })
   }
 
-  // Holding a selection at the end of the page turns it, to select on. A finger on the handles sends no
-  // pointer events. The menu opens when it lifts: Android sends contextmenu then, and Reader.swift reader-menu.
+  // Holding a selection at the end of the page turns it, to select on, and at the start turns it back. A finger on
+  // the handles sends no pointer events. The menu opens when it lifts: Android sends contextmenu then, and Reader.swift reader-menu.
   useEffect(() => {
     const droid = /android/i.test(navigator.userAgent) // in the browser too
     const ios = isApp && isIosApp(), touch = ios || droid
-    let timer, last, turned, held = touch, place = view.current.scrollLeft
-    const reached = lines => held && pageEnd(current.current, view.current, place, lines)
+    let timer, last, turned, back, held = touch, place = view.current.scrollLeft
+    const reached = lines => held && pageEdge(current.current, view.current, place, back, lines)
     const stop = () => { clearTimeout(timer); timer = null }
-    const keep = end => {
-      const { startContainer, startOffset } = window.getSelection().getRangeAt(0)
-      window.getSelection().setBaseAndExtent(startContainer, startOffset, ...end)
+    const put = (...ends) => {
+      window.getSelection().setBaseAndExtent(...ends)
+      last = window.getSelection().getRangeAt(0).cloneRange()
+    }
+    const keep = edge => {
+      const { startContainer, startOffset, endContainer, endOffset } = window.getSelection().getRangeAt(0)
+      if (!back) put(startContainer, startOffset, ...edge)
+      // A mouse goes on from the end that stays.
+      else if (held === 'mouse') put(endContainer, endOffset, ...edge)
+      else put(...edge, endContainer, endOffset)
     }
     // Android scrolls along with the selection, between two pages, so the page's own place is kept.
     const scrolled = () => { if (window.getSelection().isCollapsed) place = view.current.scrollLeft }
     const turnOn = () => {
       timer = null
       const at = ios && reached()
-      turned = at?.next ?? true // once, until the end leaves the end of the page
+      turned = at?.word ?? true // once, until the selection leaves the end of the page
       const { size } = metrics(view.current)
-      place = view.current.scrollLeft = (Math.round(place / size) + 1) * size
+      place = view.current.scrollLeft = (Math.round(place / size) + (back ? -1 : 1)) * size
       if (!at) return
-      // iOS measures a drag from the height of the selection's start, so it goes on from the top of this page.
-      const { startContainer, startOffset } = wholeSelection(carried.current)
-      carried.current = { start: [startContainer, startOffset], first: at.next }
-      window.getSelection().setBaseAndExtent(...at.next)
+      // iOS measures a drag from the height of the selection's other end, so it goes on from the edge of this page.
+      const { startContainer, startOffset, endContainer, endOffset } = wholeSelection(carried.current)
+      carried.current = { rest: back ? [endContainer, endOffset] : [startContainer, startOffset], word: at.word, back }
+      put(...at.word)
     }
     const select = () => {
-      const before = last
-      last = window.getSelection().rangeCount ? window.getSelection().getRangeAt(0).cloneRange() : null
-      if (window.getSelection().isCollapsed) { carried.current = null; scrolled() }
-      // iOS: the finger is still at the end, which would select all of the new page. Only its first word is, until the finger moves up.
+      const before = last, selection = window.getSelection()
+      last = selection.rangeCount ? selection.getRangeAt(0).cloneRange() : null
+      if (selection.isCollapsed) { carried.current = null; scrolled() }
+      // iOS: the finger is still at the edge, which would select all of the new page. Only the word there is, until the finger moves away.
       if (turned?.length) {
-        if (last?.endContainer === turned[2] && last.endOffset === turned[3]) return
-        if (reached(true)) return window.getSelection().setBaseAndExtent(...turned)
+        const [node, offset] = back ? turned : turned.slice(2)
+        if (last && (back ? last.startContainer === node && last.startOffset === offset : last.endContainer === node && last.endOffset === offset)) return
+        if (reached(true)) return put(...turned)
       }
-      const kept = carried.current && onPage(carried.current)
-      if (kept) return window.getSelection().setBaseAndExtent(...kept)
+      const kept = carried.current && last && !last.collapsed && onPage(carried.current)
+      if (kept) return put(...kept)
+      const still = edge => before?.compareBoundaryPoints(edge, last) === 0
+      if (last && held === touch) {
+        const start = still(Range.START_TO_START), end = still(Range.END_TO_END)
+        if (start && end) return
+        // With a finger, a new word or Select all moves both ends; dragging a handle leaves the other.
+        if (!start && !end) { turned = false; return stop() }
+        if (back !== end) { turned = false; stop() }
+        back = end
+      } else if (last) {
+        const drag = document.createRange()
+        drag.setStart(selection.anchorNode, selection.anchorOffset)
+        drag.setEnd(selection.focusNode, selection.focusOffset)
+        back = drag.collapsed
+      }
       const at = reached()
       if (!at) { turned = false; return stop() }
-      // With a finger, a new word or Select all moves the start too; dragging the start leaves the end.
-      const same = edge => before?.compareBoundaryPoints(edge, last) === 0
-      if (held === touch && !same(Range.START_TO_START) || !at.past && (droid || same(Range.END_TO_END))) return
+      if (droid && held === touch && !at.past) return
       if (!turned) timer ??= setTimeout(turnOn, 700)
       // Dragged past the edge, browsers select up to the end of the chapter or the next page.
       // Android would let go of the handle if that changed under the finger.
