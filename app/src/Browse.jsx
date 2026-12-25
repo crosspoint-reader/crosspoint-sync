@@ -9,7 +9,7 @@ import { CrossPointOpds } from './Settings.jsx'
 import ConversionLog from './ConversionLog.jsx'
 import { useNativeButton } from './tabbar.js'
 import { transferProgress } from './epub/log.js'
-import { BackBar, Card, EmptyAction, EmptyState, SearchField, SearchToggle, Sheet, Spinner, notify, segment, segments } from './ui.jsx'
+import { BackBar, Card, ConnectionLine, EmptyAction, EmptyState, lostConnection, OfflineNote, plainError, SearchField, SearchToggle, Sheet, Spinner, notify, segment, segments } from './ui.jsx'
 import { useNativeSheet } from './nativeSheet.js'
 import { ReaderSheet, localEpubs, preloadReader } from './ReadBook.jsx'
 
@@ -259,7 +259,7 @@ function BookPage({ cat, entryKey, session }) {
       setJob(null)
       setReading(book)
     } catch (e) {
-      setJob((j) => ({ ...j, state: 'error', error: String(e) }))
+      setJob((j) => ({ ...j, state: 'error', error: plainError(String(e)) }))
       notify({ error: true, title: "Couldn't open that book", detail: String(e) })
     }
   }
@@ -281,7 +281,7 @@ function BookPage({ cat, entryKey, session }) {
           : { title: 'Downloaded', detail: `${entry.title} is on your shelf in Send` }
       )
     } catch (e) {
-      setJob((j) => ({ ...j, state: 'error', error: String(e) }))
+      setJob((j) => ({ ...j, state: 'error', error: plainError(String(e)) }))
       notify({ error: true, title: alsoSend ? "Couldn't send that book" : "Couldn't download that book", detail: String(e) })
     }
   }
@@ -465,6 +465,12 @@ function SectionRail({ cat, link }) {
   )
 }
 
+// named: the page shows several catalogs, so say whose error it is.
+function CatalogError({ cat, error, named, className = 'mt-3' }) {
+  if (lostConnection(error)) return <ConnectionLine role="alert" className={className}>Can’t connect to {cat.name}.</ConnectionLine>
+  return <p role="alert" className={`text-sm text-red-600 ${className}`}>{named && `${cat.name}: `}{error}</p>
+}
+
 // A catalog on the storefront: its root feed fanned out into rails (common-stacks' Library layout).
 function CatalogBlock({ cat }) {
   const [root, setRoot] = useState(null)
@@ -481,7 +487,7 @@ function CatalogBlock({ cat }) {
   }, [cat])
 
   let body
-  if (error) body = <p className="mt-3 text-sm text-red-600">{error}</p>
+  if (error) body = <CatalogError cat={cat} error={error} />
   else if (!root) body = <SkeletonRail title="Loading…" />
   else if (root.entries.length && !root.groups.length) {
     body = <CoverRail cat={cat} title={root.title} more={href(cat)} entries={root.entries.slice(0, 24)} onOpen={openBook(cat)} />
@@ -546,6 +552,7 @@ function Storefront({ catalogs }) {
   return (
     <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
       <h1 className="font-display text-[2.125rem]/11 font-semibold text-title">Online Catalogs</h1>
+      <OfflineNote stale={false} />
       <SearchBox className="right-14" label="Search all catalogs" onSubmit={searchAll} />
       {catalogs.length === 0 && (
         <div className="mt-6 md:max-w-2xl">
@@ -587,7 +594,7 @@ function SearchAll({ catalogs, query, home }) {
       <SearchBox value={query} label="Search all catalogs" onSubmit={searchAll} />
       {loading && <p role="status" className="mt-6 text-sm text-stone-500">Searching catalogs…</p>}
       {errors.map((cat) => (
-        <p key={cat.id} role="alert" className="mt-3 text-sm text-red-600">{cat.name}: {results[cat.id].error}</p>
+        <CatalogError key={cat.id} cat={cat} error={results[cat.id].error} named />
       ))}
       {entries.length > 0 && (
         <ul aria-label="Search results" className={`mt-6 ${gridClass}`}>
@@ -655,10 +662,10 @@ function FeedView({ cat, url, query, home }) {
       <h1 className="mt-2 font-display text-3xl/tight font-semibold tracking-tight text-title">
         {query ? `“${query}”` : (feed?.title ?? cat.name)}
       </h1>
-      {(query || feed?.title !== cat.name) && <p className="mt-1 text-sm text-stone-500">{cat.name}</p>}
+      {(query || (feed && feed.title !== cat.name)) && <p className="mt-1 text-sm text-stone-500">{cat.name}</p>}
       <SearchBox value={query} label={`Search ${cat.name}`} onSubmit={(q) => (location.hash = href(cat, 's', q))} />
 
-      {error && <Card className="mt-6 p-4 text-sm/6 text-red-700">{error}</Card>}
+      {error && <CatalogError cat={cat} error={error} className="mt-1" />}
       {!feed && !error && <Spinner />}
 
       {feed && (
@@ -737,7 +744,7 @@ function CatalogForm({ initial, onSave, onCancel }) {
       const f = await fetchFeed({ ...c, url })
       onSave({ ...c, url, id: c.id ?? crypto.randomUUID(), name: c.name.trim() || f.title || new URL(url).host })
     } catch (err) {
-      setError(String(err))
+      setError(plainError(String(err)))
     }
     setBusy(false)
   }
@@ -888,6 +895,7 @@ function Manage({ session, catalogs, setCatalogs, onAccountCatalogs }) {
     <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
       <BackBar back="history" label="Back" />
       <h1 className="mt-2 font-display text-[2.125rem]/11 font-semibold text-title">Catalogs</h1>
+      <OfflineNote stale={false} />
       <button type="button" onClick={add} aria-label="Add a catalog" className="native-hide absolute top-6 right-3 z-20 grid size-11 place-items-center rounded-full text-stone-600 active:bg-stone-200/70 md:right-8 lg:right-12">
         <Plus className="size-6" strokeWidth={1.75} />
       </button>

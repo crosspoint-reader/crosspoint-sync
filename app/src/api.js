@@ -1,6 +1,7 @@
 import SparkMD5 from 'spark-md5'
 import { publishShortcuts, supportsShortcuts } from './shortcutsCache.js'
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http'
+import { plainError } from './connection.js'
 
 // In the app, requests go through Rust (plain-http LAN servers, any CORS_ORIGINS);
 // in a plain browser, the webview fetch.
@@ -151,8 +152,9 @@ async function call(session, path, init = {}, keepOffline = true, { offlineFallb
   } catch (e) {
     if (readingGet) assertReadingVersion(version, reading)
     const saved = isGet && version === sessionVersion && localStorage.getItem(key)
-    if (!saved || !offlineFallback) throw e
-    offline.dispatchEvent(new Event('offline'))
+    if (isGet && version === sessionVersion) offline.dispatchEvent(new Event('offline'))
+    // The app's native fetch can reject with a plain string. Pages show the message as it is.
+    if (!saved || !offlineFallback) throw Object.assign(new Error(plainError(String(e?.message ?? e)), { cause: e }), { unreachable: true })
     const data = JSON.parse(saved)
     offlineCopies.add(data)
     return data
@@ -298,7 +300,7 @@ async function readClippings(s, doc, requireOnline = false) {
     }
   } catch (error) {
     if (requireOnline || !complete || error.status || error.stale) throw error
-    offline.dispatchEvent(new Event('offline'))
+    if (!error.unreachable) offline.dispatchEvent(new Event('offline')) // lost during the answer: call() did not say so
     return { items: sortClippings(complete.items), fromCache: true }
   }
   const live = sortClippings(items.filter((c) => !c.deleted))
@@ -697,7 +699,7 @@ export const api = {
       // saved snapshot until a successful read in the new timezone.
       const fallback = !error.status && saved(s, GOALS_CACHE)
       if (!fallback) throw error
-      offline.dispatchEvent(new Event('offline'))
+      if (!error.unreachable) offline.dispatchEvent(new Event('offline'))
       offlineCopies.add(fallback)
       result = fallback
     }

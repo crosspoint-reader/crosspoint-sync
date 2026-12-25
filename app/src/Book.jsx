@@ -14,7 +14,7 @@ import { savedPlace } from './epub/position.js'
 import SpotifyCard from './SpotifyCard.jsx'
 import AbsCard from './AbsCard.jsx'
 import { isOff, Picker, useMatchPicker } from './Settings.jsx'
-import { STATUS, ActionSheet, Card, Cover, EmptyState, ErrorNote, MenuList, ProgressBar, ShareIcon, Sheet, Spinner, ViaHardcover, ago, duration, notify, pct, useLoad } from './ui.jsx'
+import { STATUS, ActionSheet, Card, Cover, EmptyState, ErrorNote, MenuList, OfflineNote, ProgressBar, ShareIcon, Sheet, Spinner, ViaHardcover, ago, duration, notify, pct, useLoad } from './ui.jsx'
 
 const date = (unix, opts) =>
   unix ? new Date(unix * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric', ...opts }) : null
@@ -1519,6 +1519,7 @@ export default function Book({ session, id, book: known, books, activity, back =
       </div>
       <div>
         <div>
+          <OfflineNote className="mt-4 justify-center md:justify-start" />
           {epub && <ReadButton file={epub} onRead={setReading} />}
           {reading && <ReaderSheet session={session} file={reading} onClose={() => setReading(null)} />}
           <Card className="mt-4 px-5 py-1.5">

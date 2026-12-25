@@ -5,7 +5,7 @@ import { includeInFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './c
 import { localDay, longestRun, shadeLevels } from './readingHistory.js'
 import { renderYearCard } from './shareCard.js'
 import ShareSheet from './ShareSheet.jsx'
-import { Card, Cover, FadeIn, ShareIcon, arrowButton, useLoad } from './ui.jsx'
+import { Card, Cover, FadeIn, OfflineNote, ShareIcon, arrowButton, useLoad } from './ui.jsx'
 import { useNativeBack, useNativeButton } from './tabbar.js'
 import WeekGrid, { FALLBACK_PAGES, SHADES, ShadeLegend } from './WeekGrid.jsx'
 
@@ -431,7 +431,7 @@ export default function YearInBooks({ session, books, activity, summary, notice 
       />
       {n > 0 && <NativeButton id="share" sfSymbol="square.and.arrow.up" anchor="topTrailing" label="Share your year" onClick={share} />}
 
-      {notice}
+      {notice || <OfflineNote className="mt-4" />}
       {sharing && <YearShare y={y} covers={sharing} onClose={() => setSharing(null)} />}
       {/* Without activity there is nothing to count yet: never call that an empty year. */}
       {!activity ? (

@@ -19,7 +19,7 @@ import { api, cached, isApp } from './api.js'
 import { DEFAULT_HOST, connect, deleteFiles, folders, isBook, joinPath, listFiles, loadDevicePrefs, makeFolder, renameFile, saveDevicePrefs } from './device.js'
 import { copyToPhone, downloads as listDownloads, epubCover, epubDetails, getDownloadGeneration, plannedDownloadName, rememberReaderConnection, removeDownload, sendBook } from './catalogs.js'
 import { booksOnReader, filesOnReader, readableFiles, syncBooks } from './bookSync.js'
-import { ActionSheet, BackBar, Card, Cover, EmptyState, filesOnly, folderLabel, MenuList, notify, Tabs, Toggle } from './ui.jsx'
+import { ActionSheet, BackBar, Card, Cover, EmptyState, filesOnly, folderLabel, MenuList, notify, OfflineNote, plainError, Tabs, Toggle } from './ui.jsx'
 import { EReader } from './navIcons.js'
 import { useNativeSheet } from './nativeSheet.js'
 import ConversionLog from './ConversionLog.jsx'
@@ -250,7 +250,7 @@ function Status({ state, error, progress, sentAs, fetched, saved }) {
   if (state === 'done' && fetched) return <span className="text-brand-600">Fetched {fetched}</span>
   if (state === 'done' && saved) return <span className="text-amber-700">Saved the .acsm · see Details</span>
   if (state === 'done') return <span className="text-brand-600">{sentAs ? `Sent as ${sentAs}` : 'Sent'}</span>
-  if (state === 'error') return <span className="text-red-600">{error}</span>
+  if (state === 'error') return <span className="text-red-600">{plainError(error)}</span>
   return null
 }
 
@@ -914,6 +914,7 @@ export default function Send({ view = 'send', tab = '', session = null }) {
           <h1 className={title}>{settings ? 'E-Reader Settings' : 'Send'}</h1>
         </>
       )}
+      <OfflineNote stale={false} />
 
       {!isApp ? (
         <p className="mt-3 max-w-md text-sm/6 text-stone-500">

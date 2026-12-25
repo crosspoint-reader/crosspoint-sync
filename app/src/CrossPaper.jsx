@@ -6,7 +6,7 @@ import { bookSyncReaderId, rememberSentBook } from './bookSync.js'
 import { loadDevicePrefs } from './device.js'
 import { addImport, listImports, readImport, removeImport, trackQueuedCrossPaper } from './importQueue.js'
 import { importKind } from './importTypes.js'
-import { EmptyState, ErrorNote, Eyebrow, notify } from './ui.jsx'
+import { EmptyState, ErrorNote, Eyebrow, OfflineNote, notify } from './ui.jsx'
 
 // A few places to start; any RSS feed or site address works in the box below.
 const SUGGESTED = [
@@ -319,6 +319,7 @@ export default function CrossPaper({ session }) {
             {building === 'today' ? 'Building…' : isApp ? 'Send' : 'Download'}
           </button>
         </div>
+        <OfflineNote className="pb-3" error={!data && error} />
         {help && (
           <div id="crosspaper-help" className="max-w-prose space-y-2 border-b border-stone-200 py-4 text-sm/6 text-stone-600">
             <p>
@@ -349,7 +350,6 @@ export default function CrossPaper({ session }) {
       {view === 'today' && (
       <section>
         <UrlForm className="mt-4" label="Page address" placeholder="Paste a link to save a page" action="Save" onSubmit={save} />
-        {error && !data && <ErrorNote error={error} />}
         {waiting.length > 0 ? (
           <ul aria-label="Waiting articles" className="mt-1 divide-y divide-stone-200">
             {(all ? waiting : waiting.slice(0, FEW)).map((a) => (
@@ -376,6 +376,8 @@ export default function CrossPaper({ session }) {
         )}
       </section>
       )}
+
+      {error && !data && !error.unreachable && <ErrorNote error={error} />}
 
       {view === 'feeds' && (
       <section>
@@ -411,7 +413,7 @@ export default function CrossPaper({ session }) {
 
       {view === 'editions' && (
       <section>
-        {editions.length === 0 ? (
+        {editions.length === 0 ? data && (
           <p className="mt-4 text-sm text-stone-500">No past editions yet. Each day&apos;s paper is kept for two weeks.</p>
         ) : (
           <ul aria-label="Editions" className="mt-1 divide-y divide-stone-200">

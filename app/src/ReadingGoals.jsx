@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Check, PenLine } from 'lucide-react'
 import { api, cached } from './api.js'
-import { Card, Cover, useLoad } from './ui.jsx'
+import { Card, Cover, reason, useLoad } from './ui.jsx'
 
 // The newest book in front, the ones before it behind it on the right, all standing on one line.
 function CoverStack({ session, books }) {
@@ -89,7 +89,7 @@ function GoalEditor({ session }) {
   }
   const row = 'flex items-center gap-3 px-4 py-3 text-sm font-medium text-stone-800'
   const inputClass = 'h-9 w-20 rounded-lg bg-stone-100 px-3 text-right text-sm tabular-nums text-stone-900 outline-none focus:ring-2 focus:ring-brand-300 disabled:opacity-50'
-  if (error && !data) return <Card className="mt-3 p-4"><p className="text-sm text-stone-500">{error.status === 404 ? 'This server does not support reading goals yet.' : `Could not load reading goals: ${error.message}`}</p><button className="mt-2 min-h-11 text-sm font-semibold text-brand-600" onClick={reload}>Retry</button></Card>
+  if (error && !data) return <Card className="mt-3 p-4"><p role="alert" className="text-sm text-stone-500">{error.status === 404 ? 'This server does not support reading goals yet.' : `Couldn't load your reading goals${reason(error)}.`}</p><button className="mt-2 min-h-11 text-sm font-semibold text-brand-600" onClick={reload}>Retry</button></Card>
   if (!data) return <p className="mt-3 text-sm text-stone-500">Loading reading goals…</p>
   return (
     <Card className="mt-3 divide-y divide-stone-100">

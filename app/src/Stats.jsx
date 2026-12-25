@@ -5,7 +5,7 @@ import ShareSheet from './ShareSheet.jsx'
 import WeekGrid, { FALLBACK_PAGES, SHADES, ShadeLegend, UNKNOWN_SHADE, WEEKDAYS } from './WeekGrid.jsx'
 import { ReadingGoalCard } from './ReadingGoals.jsx'
 import { renderCalendarCard, renderStatsCard } from './shareCard.js'
-import { BackBar, Card, Cover, EmptyState, arrowButton, ProgressBar, ShareIcon, ViaHardcover, duration, pct } from './ui.jsx'
+import { BackBar, Card, ConnectionLine, Cover, EmptyState, arrowButton, NOTHING_SAVED, OfflineNote, ProgressBar, ShareIcon, ViaHardcover, duration, pct } from './ui.jsx'
 import { useNativeButton } from './tabbar.js'
 import { isPace, moodEmoji } from './moods.js'
 import { countFinishedBooks, includeInFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
@@ -858,17 +858,17 @@ export default function Stats({ session, tab = '', summary, activity, books, goa
   const [sharing, setSharing] = useState(false)
   // Stale or missing activity, with a retry. The year page shows it too.
   const notice = activityError && (
-    <div role={activity ? 'status' : 'alert'} className="mt-4 flex items-center gap-3 rounded-lg bg-surface px-3 py-1 text-xs text-stone-500 ring-1 ring-stone-950/10">
-      <p className="min-w-0 flex-1">{activity
+    <ConnectionLine role={activity ? 'status' : 'alert'}>
+      <p>{activity
         ? activityUpdatedAt
           ? <>Showing data from <time dateTime={new Date(activityUpdatedAt).toISOString()}>{new Date(activityUpdatedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time>.</>
           : 'Showing saved activity.'
-        : 'Reading activity is unavailable.'}</p>
+        : activityError.unreachable && !summary ? NOTHING_SAVED : 'Reading activity is unavailable.'}</p>
       <button type="button" onClick={onRetryActivity} disabled={activityLoading}
-        className="min-h-11 shrink-0 rounded-md px-2 font-semibold text-brand-600 disabled:opacity-50">
+        className="-my-3 min-h-11 shrink-0 rounded-md px-2 font-semibold text-brand-600 disabled:opacity-50">
         {activityLoading ? 'Retrying…' : 'Retry'}
       </button>
-    </div>
+    </ConnectionLine>
   )
   if (tab === 'year') return <YearInBooks session={session} books={books} activity={activity} summary={summary} notice={notice} />
   if (tab === 'timeline') {
@@ -876,7 +876,7 @@ export default function Stats({ session, tab = '', summary, activity, books, goa
       <div className="px-4 pt-4 pb-4 md:px-8 md:pt-6 lg:px-12">
         <BackBar back="#/stats" label="Stats" />
         <h1 className={h1}>Timeline</h1>
-        {notice}
+        {notice || <OfflineNote />}
         {activity ? <Timeline session={session} activity={activity} books={books} /> : !activityError && <p className="py-6 text-sm text-stone-500">Loading…</p>}
       </div>
     )
@@ -889,6 +889,7 @@ export default function Stats({ session, tab = '', summary, activity, books, goa
   return (
     <div className="px-4 pt-4 pb-4 md:px-8 md:pt-6 lg:px-12">
       <h1 className={h1}>Stats</h1>
+      {!notice && <OfflineNote />}
       <TimelineLink />
       {notice}
       {sharing && <StatsShare summary={summary} activity={activity} books={books} includeCrossPaper={includeCrossPaper} onClose={() => setSharing(false)} />}
