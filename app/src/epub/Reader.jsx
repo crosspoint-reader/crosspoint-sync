@@ -9,7 +9,7 @@ import { openEpub, spine } from './read.js'
 import { readerState, savedPlace } from './position.js'
 import { usePosition } from './usePosition.js'
 import { boldWordStarts, metrics, restore, visiblePlace } from './layout.js'
-import { covers, paint, passageBox, passageRange, selectedPassage } from './clippings.js'
+import { covers, paint, passageBox, passageRange, selectedClip, selectedPassage } from './clippings.js'
 import { ClippingMenu, NoteSheet } from './ClippingMenu.jsx'
 import { itemId, bookmarkSummary, editMark, marks, syncMarks, syncTime } from './annotations.js'
 import { preferenceKey, preferences, twoPageSupported, typography, useFonts } from './preferences.jsx'
@@ -205,9 +205,19 @@ function Pages({ book, close }) {
 
   useEffect(() => { syncClips().catch(() => {}) }, [])
 
-  // The bar follows the selection once it settles. The iOS app has its buttons in the system's own menu.
+  // The bar follows the selection once it settles. The iOS app has its buttons in the system's own menu,
+  // which only needs to know if the text is clipped already: 0 no, 1 yes, 2 with a note.
   useEffect(() => {
-    if (isApp && isIosApp()) return
+    if (isApp && isIosApp()) {
+      let told
+      const tell = () => {
+        const saved = selectedClip(painted.current)
+        const clipping = saved ? saved.note ? 2 : 1 : 0
+        if (clipping !== told) invoke('reader_selection', { clipping: told = clipping }).catch(() => {})
+      }
+      document.addEventListener('selectionchange', tell)
+      return () => document.removeEventListener('selectionchange', tell)
+    }
     let timer, pressed = false
     const settle = () => {
       clearTimeout(timer)
@@ -215,7 +225,7 @@ function Pages({ book, close }) {
         if (pressed) return
         const found = selectedPassage(current.current)
         const box = found && passageBox(window.getSelection().getRangeAt(0), view.current)
-        setPassage(box ? { ...found, box } : null)
+        setPassage(box ? { ...found, box, saved: selectedClip(painted.current) } : null)
       }, 200)
     }
     const press = e => { pressed = e.type === 'pointerdown' && e.pointerType === 'mouse'; if (!pressed) settle() }
@@ -235,7 +245,11 @@ function Pages({ book, close }) {
 
   // Reader.swift sends which button of the iOS menu was tapped.
   useEffect(() => {
-    const chosen = e => { const found = selectedPassage(current.current); if (found) clip(found, e.detail === 'note') }
+    const chosen = e => {
+      const saved = selectedClip(painted.current), found = selectedPassage(current.current)
+      if (saved && e.detail !== 'clip') clipActions(saved).find(a => a.id === e.detail).run()
+      else if (found && e.detail !== 'remove') clip(found, e.detail === 'note')
+    }
     window.addEventListener('reader-clip', chosen)
     return () => window.removeEventListener('reader-clip', chosen)
   })
@@ -363,12 +377,22 @@ function Pages({ book, close }) {
     syncClips().catch(() => {})
   }
 
+  function deselect() {
+    window.getSelection().removeAllRanges()
+    setPassage(null)
+  }
+
+  // For a saved clipping, tapped or selected.
+  const clipActions = saved => [
+    { id: 'note', title: saved.note ? 'Edit note' : 'Add note', Icon: Pencil, sfSymbol: 'pencil', run: () => { deselect(); setNoting(saved) } },
+    { id: 'remove', title: 'Remove clipping', Icon: CircleMinus, sfSymbol: 'minus.circle', destructive: true, run: () => { deselect(); try { saveClip({ id: saved.id, deleted: 1 }, 'Clipping removed.') } catch (e) { warn(e.message) } } },
+  ]
+
   async function clip({ text, start_offset, end_offset }, withNote) {
     if (new TextEncoder().encode(text).length > 4096) return warn('This passage is too long to save. Select less text.')
     const created_at = Math.floor(Date.now() / 1000)
     const item = { id: await itemId(created_at + text), spine: index, pages: 1, chapter: title.slice(0, 64), text, start_offset, end_offset, created_at }
-    window.getSelection().removeAllRanges()
-    setPassage(null)
+    deselect()
     warn('')
     if (withNote) return setNoting(item)
     try { saveClip(item, 'Clipping saved.') } catch (e) { warn(e.message) }
@@ -475,14 +499,11 @@ function Pages({ book, close }) {
       <span className="shrink-0">{conflict ? 'Sync paused · ' : ''}{page.page} / {page.pages} · {Math.round(fraction * 100)}%</span>
     </div>}
     <p role="status" className="sr-only">{clipped}</p>
-    {passage && !noting && <ClippingMenu box={passage.box} entries={[
+    {passage && !noting && <ClippingMenu box={passage.box} entries={passage.saved ? clipActions(passage.saved) : [
       { id: 'clip', title: 'Save clipping', Icon: Quote, run: () => clip(passage) },
       { id: 'note', title: 'Add note', Icon: Pencil, run: () => clip(passage, true) },
     ]} />}
-    {tapped && <ClippingMenu box={openClip.box} onClose={() => setOpenClip(null)} entries={[
-      { id: 'note', title: tapped.note ? 'Edit note' : 'Add note', Icon: Pencil, sfSymbol: 'pencil', run: () => setNoting(tapped) },
-      { id: 'remove', title: 'Remove clipping', Icon: CircleMinus, sfSymbol: 'minus.circle', destructive: true, run: () => { try { saveClip({ id: tapped.id, deleted: 1 }, 'Clipping removed.') } catch (e) { warn(e.message) } } },
-    ]} />}
+    {tapped && <ClippingMenu box={openClip.box} onClose={() => setOpenClip(null)} entries={clipActions(tapped)} />}
     {noting && <NoteSheet clip={noting} onSave={saveNote} onClose={() => setNoting(null)} />}
     {panel && <Panels key={panel} panel={panel} close={() => setPanel('')} entry={entry} links={current.current?.links ?? []}
       book={book} go={go} prefs={prefs} fonts={fonts} change={change} bookmarks={bookmarks} edit={edit} duo={duo}

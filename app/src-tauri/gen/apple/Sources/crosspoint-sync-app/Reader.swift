@@ -32,6 +32,7 @@ private func followReaderOrientations(_ controller: UIViewController) {
 }
 
 private var readerOpen = false
+private var selectedClipping: Int32 = 0 // 0 not clipped yet, 1 clipped, 2 clipped with a note
 
 // The bar at selected text shows an icon or a title, never both, so one picture holds the two.
 private func iconAndText(_ symbol: String, _ title: String) -> UIImage {
@@ -49,6 +50,19 @@ private func iconAndText(_ symbol: String, _ title: String) -> UIImage {
   return image
 }
 
+// iOS has no setting for the lines between the buttons of the bar, so they are hidden as it appears.
+private func hideBarLines(_ tries: Int = 30) {
+  func lines(_ view: UIView) -> [UIView] {
+    guard let bar = view as? UICollectionView else { return view.subviews.flatMap(lines) }
+    return bar.subviews.filter { $0 is UICollectionReusableView && !($0 is UICollectionViewCell) && $0.bounds.width <= 1 }.flatMap(\.subviews)
+  }
+  DispatchQueue.main.asyncAfter(deadline: .now() + 1 / 60) {
+    let found = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).flatMap(lines).filter { !$0.isHidden }
+    found.forEach { $0.isHidden = true }
+    if found.isEmpty && tries > 0 { hideBarLines(tries - 1) }
+  }
+}
+
 // Adds the clipping buttons to the menu iOS shows at selected text, while a book is open.
 private let addClippingMenu: Void = {
   let selector = #selector(UIResponder.buildMenu(with:))
@@ -59,9 +73,11 @@ private let addClippingMenu: Void = {
     original(page, selector, builder)
     guard readerOpen, let page = page as? WKWebView, let builder = builder as? UIMenuBuilder, builder.system == .context else { return }
     // In the bar as one picture, in the list behind the arrow as a normal row.
+    let note = (selectedClipping == 2 ? "Edit note" : "Add note", "pencil", "note")
+    let buttons = selectedClipping > 0 ? [note, ("Remove clipping", "minus.circle", "remove")] : [("Clip", "quote.opening", "clip"), note]
     let clipping = { (inBar: Bool) in
-      [("Clip", "quote.opening", "clip"), ("Add note", "pencil", "note")].map { title, symbol, id in
-        UIAction(title: inBar ? "" : title, image: inBar ? iconAndText(symbol, title) : UIImage(systemName: symbol)) { [weak page] _ in
+      buttons.map { title, symbol, id in
+        UIAction(title: inBar ? "" : title, image: inBar ? iconAndText(symbol, title) : UIImage(systemName: symbol), attributes: id == "remove" ? .destructive : []) { [weak page] _ in
           page?.evaluateJavaScript("dispatchEvent(new CustomEvent('reader-clip',{detail:'\(id)'}))")
         }
       }
@@ -74,6 +90,7 @@ private let addClippingMenu: Void = {
         if let url = url?.url { UIApplication.shared.open(url) }
       }
     }
+    hideBarLines()
     builder.replaceChildren(ofMenu: .root) { items in
       let list = items.map { item in
         guard let menu = item as? UIMenu else { return item }
@@ -91,6 +108,11 @@ private let addClippingMenu: Void = {
   }
   class_replaceMethod(WKWebView.self, selector, imp_implementationWithBlock(build), method_getTypeEncoding(method))
 }()
+
+@_cdecl("crosspoint_reader_selection")
+public func readerSelection(_ clipping: Int32) {
+  DispatchQueue.main.async { selectedClipping = clipping }
+}
 
 @_cdecl("crosspoint_reader")
 public func readerDisplay(_ open: Bool, _ orientation: Int32) {

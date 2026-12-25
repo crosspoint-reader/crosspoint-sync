@@ -703,6 +703,26 @@ test('saves a clipping, shows it again after reopening, adds a note and removes 
   expect(await clippings(page)).toMatchObject([{ deleted: 1 }])
 })
 
+test('offers to remove a clipping when all or part of it is selected', async ({ page }) => {
+  const book = await openReader(page)
+  await openChapter(page)
+  await expect(book).toContainText('Words to read')
+  const remove = page.getByRole('button', { name: 'Remove clipping' }), save = page.getByRole('button', { name: 'Save clipping' })
+  await selectWords(book, 'Words to read')
+  await save.click()
+  await expect.poll(() => drawnClippings(page, 'clippings')).toEqual(['Words to read'])
+  await selectWords(book, 'Words to read. Here')
+  await expect(save).toBeVisible()
+  await selectWords(book, 'Words to read.')
+  await expect(remove).toBeVisible()
+  await expect(save).toHaveCount(0)
+  await selectWords(book, 'to')
+  await remove.click()
+  await expect(page.getByRole('toolbar', { name: 'Clipping' })).toHaveCount(0)
+  await expect.poll(() => drawnClippings(page, 'clippings')).toEqual([])
+  expect(await clippings(page)).toMatchObject([{ deleted: 1 }])
+})
+
 test('saves a clipping only together with its note when the note is written first', async ({ page }) => {
   const book = await openReader(page, { prefs: { focus: true } })
   await openChapter(page)

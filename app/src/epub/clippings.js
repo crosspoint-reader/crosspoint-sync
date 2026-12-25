@@ -68,6 +68,22 @@ export function passageRange(chapter, clip) {
   return range
 }
 
+// The saved clipping the selection is in; spaces and punctuation around it do not matter.
+export function selectedClip(painted) {
+  const selection = window.getSelection()
+  if (selection.isCollapsed) return null
+  const range = selection.getRangeAt(0)
+  const outside = (from, to) => {
+    const rest = document.createRange()
+    rest.setStart(...from)
+    rest.setEnd(...to)
+    return /[\p{L}\p{N}]/u.test(rest.toString())
+  }
+  return painted.find(([, saved]) => range.compareBoundaryPoints(Range.START_TO_END, saved) > 0 && range.compareBoundaryPoints(Range.END_TO_START, saved) < 0
+    && !outside([range.startContainer, range.startOffset], [saved.startContainer, saved.startOffset])
+    && !outside([saved.endContainer, saved.endOffset], [range.endContainer, range.endOffset]))?.[0]
+}
+
 // The part of a passage on this page, as a box on the screen.
 export function passageBox(range, view) {
   const page = view.getBoundingClientRect()
