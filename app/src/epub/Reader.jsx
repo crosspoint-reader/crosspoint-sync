@@ -206,6 +206,9 @@ function Pages({ book, close }) {
     return () => { painted.current = []; paint([]) }
   }, [clips, loading, target])
 
+  // WebKit leaves the highlights out of text it lays out again while a panel covers the page.
+  useEffect(() => { if (!panel) paint(painted.current) }, [panel])
+
   useEffect(() => { syncClips().catch(() => {}) }, [])
 
   // The bar follows the selection once it settles. The iOS app has its buttons in the system's own menu,

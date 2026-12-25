@@ -17,7 +17,7 @@ export function pageBox(view) {
 export function metrics(view) {
   const paged = view.classList.contains('paged')
   const style = paged && getComputedStyle(view)
-  const gap = style?.columnCount === '2' ? parseFloat(style.columnGap) || 0 : 0
+  const gap = paged && parseFloat(style.columnGap) || 0
   const size = Math.max(1, paged ? width(view, style) + gap : view.clientHeight)
   const offset = paged ? view.scrollLeft : view.scrollTop
   const extent = paged ? view.scrollWidth + gap - before(style) : view.scrollHeight

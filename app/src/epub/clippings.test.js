@@ -66,6 +66,14 @@ it('finds a clipping by its place when the text differs', () => {
   expect(passageRange({ readable }, { text: 'two three' })).toBeNull()
 })
 
+it('finds a clipping that starts at a list bullet, which only the e-reader adds', () => {
+  const [first, second] = chapter('One item', 'Next item').readable
+  second.visible += 3 // spaces between the two
+  const clip = { text: '• Next item', start_offset: second.visible - 2, end_offset: second.visible + 9 }
+  expect(passageRange({ readable: [first, second] }, clip).toString()).toBe('Next item')
+  expect(passageRange({ readable: [first] }, clip)).toBeNull()
+})
+
 it('keeps a selection carried over from the page before on this page', () => {
   const { node } = chapter('One two three four.').readable[0]
   const carried = { rest: [node, 0], word: [node, 8, node, 13] } // the page starts at "three"

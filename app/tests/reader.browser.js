@@ -746,8 +746,11 @@ for (const query of ['', '?hidden-marks']) test('turns the page while a selectio
   expect(text.length).toBeGreaterThan(60)
   // Another font size draws the same words elsewhere.
   await page.getByRole('button', { name: 'Appearance' }).click()
-  await page.getByRole('combobox', { name: 'Font size' }).selectOption({ index: 0 })
-  await expect.poll(async () => (await drawnClippings(page, 'clippings')).map(t => t.replace(/\s|Page 7/g, ''))).toEqual([text.replace(/\s/g, '')])
+  for (const size of ['12', '40']) {
+    await page.getByRole('combobox', { name: 'Font size' }).selectOption(size)
+    await expect.poll(() => book.evaluate(el => getComputedStyle(el).fontSize)).toBe(size + 'px')
+    await expect.poll(async () => (await drawnClippings(page, 'clippings')).map(t => t.replace(/\s|Page 7/g, ''))).toEqual([text.replace(/\s/g, '')])
+  }
 })
 
 test('turns back while a selection is held at the start of the page, and clips across both', async ({ page }) => {

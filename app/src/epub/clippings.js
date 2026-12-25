@@ -92,9 +92,11 @@ export function pageEdge(chapter, view, place, back, lines) {
 function placeRange(chapter, { start_offset: start, end_offset: end }) {
   if (!(end > start)) return null
   const at = visible => {
-    const entry = chapter.readable.findLast(entry => entry.visible <= visible)
+    const i = chapter.readable.findLastIndex(entry => entry.visible <= visible), entry = chapter.readable[i]
     const offset = entry && Array.from(entry.node.data).slice(0, visible - entry.visible).join('').length
-    return entry && offset < entry.node.length ? [entry, offset] : null
+    if (entry && offset < entry.node.length) return [entry, offset]
+    // In the space before a text: the e-reader puts a list item's bullet there.
+    return visible === start && chapter.readable[i + 1] ? [chapter.readable[i + 1], 0] : null
   }
   const first = at(start), last = at(end - 1)
   if (!first || !last) return null
