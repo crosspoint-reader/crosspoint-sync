@@ -53,6 +53,7 @@
   --color-cover: #f1f1f4;
   /* Clippings in the reader, like a highlighter pen. */
   --color-highlight: #fbf6b6;
+  --color-highlight-note: #c77800; /* at least 3:1 on the highlight */
   --color-star-empty: #d1d1d6;
 
   /* Royalty.dev funding gold */
@@ -111,6 +112,7 @@ option { background-color: var(--color-surface); color: var(--color-stone-900); 
   --color-raised: #636366;
   --color-cover: #2c2c2e;
   --color-highlight: #565633;
+  --color-highlight-note: #edb64a;
   --color-star-empty: rgb(255 255 255 / 0.5);
   --color-stone-50: #000000;
   --color-stone-100: #2c2c2e;
