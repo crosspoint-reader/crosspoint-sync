@@ -119,6 +119,10 @@ export function readTrackerCsv(bytes: Buffer): Tracker {
       const latest = status === 'reading' ? periods.find(p => !p.finish) : periods[0];
       start_date = latest?.start ?? null;
       finished_date = latest?.finish ?? calendar(r['Last Date Read'] || '', 'Last Date Read', true);
+      if (status === 'finished' && start_date && finished_date && start_date > finished_date) {
+        // Last Date Read belongs to an earlier read, not the open reread.
+        start_date = periods.find(p => p.finish === finished_date)?.start ?? null;
+      }
       if (periods.length > 1) warnings.add('For reread books, only the latest available reading period is imported.');
     }
     if (Number(r['Read Count']) > 1) warnings.add('For reread books, only the latest available reading period is imported.');
