@@ -10,6 +10,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.util.Base64
 import android.util.TypedValue
@@ -210,9 +211,12 @@ open class ReadingWidget : AppWidgetProvider() {
             .put("author", current?.takeUnless { it.isNull("author") }?.optString("author") ?: "")
             .put("percent", current?.let { ((it.optDouble("percentage", 0.0).takeIf { value -> value.isFinite() } ?: 0.0).coerceIn(0.0, 1.0) * 100).roundToInt() } ?: -1)
             .put("book_document", current?.optString("document") ?: JSONObject.NULL)
+          // The server looks up a new book's cover when asked for it.
+          val link = current?.takeUnless { it.isNull("cover_url") }?.optString("cover_url")
+            ?: current?.let { runCatching { get(session, "/api/v1/documents/${it.optString("document")}/cover") }.getOrNull() }
+              ?.takeUnless { it.isNull("url") }?.optString("url")
           // A cover from the server's own library is a path on the server: resolve it like the app does.
-          val url = current?.takeUnless { it.isNull("cover_url") }?.optString("cover_url")
-            ?.let { if (it.startsWith("/")) session.getString("server") + it else it }
+          val url = link?.let { if (it.startsWith("/")) session.getString("server") + it else it }
           val old = data.takeUnless { it.isNull("cover_url") }?.optString("cover_url")
           changedCover = url != old || current?.optString("document") != oldDocument || !hasCover
           data.put("cover_url", url ?: JSONObject.NULL)
@@ -267,7 +271,7 @@ open class ReadingWidget : AppWidgetProvider() {
         val item = covers.getJSONObject(n)
         if (item.optString("image").isNotEmpty()) continue
         val url = item.optString("cover_url").takeIf { it.isNotEmpty() } ?: continue
-        val image = runCatching { coverPng(url, 56, 84)?.let { Base64.encodeToString(it, Base64.NO_WRAP) } }.getOrNull()
+        val image = runCatching { coverPng(url, 112, 168)?.let { Base64.encodeToString(it, Base64.NO_WRAP) } }.getOrNull()
         if (!image.isNullOrEmpty()) { item.put("image", image); changed = true }
       }
       if (!changed) return false
@@ -299,12 +303,22 @@ open class ReadingWidget : AppWidgetProvider() {
       }
     }
     private fun render(context: Context, manager: AppWidgetManager, id: Int, focus: String): RemoteViews {
+      // Android gives the landscape height as the minimum and the portrait height as the maximum.
+      val options = manager.getAppWidgetOptions(id)
+      val landscape = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110)
+      val portrait = max(landscape, options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 110))
+      return RemoteViews(render(context, manager, id, focus, landscape), render(context, manager, id, focus, portrait))
+    }
+    private fun render(context: Context, manager: AppWidgetManager, id: Int, focus: String, height: Int): RemoteViews {
       val views = RemoteViews(context.packageName, R.layout.reading_widget)
       val data = synchronized(lock) { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("data", null)?.let { runCatching { JSONObject(it) }.getOrNull() } }
       val options = manager.getAppWidgetOptions(id)
-      val compact = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250) < 220
-      val expanded = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110) >= 220
-      val short = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110) < 145
+      val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250)
+      val compact = width < 220
+      val expanded = height >= 300
+      val short = height < 145
+      // Rows of reading days that fit under the content.
+      fun weeks(content: Int) = ((height - content) / 27).coerceIn(0, 5)
       val signedIn = data?.optJSONObject("session") != null
       var destination = "library"
       views.setViewVisibility(R.id.widget_cover, View.GONE)
@@ -317,8 +331,8 @@ open class ReadingWidget : AppWidgetProvider() {
       views.removeAllViews(R.id.widget_goal_covers)
       views.setTextViewText(R.id.widget_author, "")
       views.setTextViewText(R.id.widget_percent, "")
-      views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, if (focus == "reading") (if (expanded) 22f else 16f) else (if (compact) 28f else 36f))
-      views.setInt(R.id.widget_title, "setMaxLines", if (expanded) 4 else 2)
+      views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, if (focus == "reading") (if (expanded) 18f else 16f) else (if (compact) 28f else 36f))
+      views.setInt(R.id.widget_title, "setMaxLines", if (expanded) 3 else 2)
       if (!signedIn || data == null) {
         views.setTextViewText(R.id.widget_label, "CROSSPOINT SYNC")
         views.setTextViewText(R.id.widget_title, "Open the app to sign in")
@@ -337,10 +351,17 @@ open class ReadingWidget : AppWidgetProvider() {
           views.setProgressBar(R.id.widget_progress, 100, percent.coerceIn(0, 100), false)
           views.setTextViewText(R.id.widget_percent, "$percent%")
         }
-        val bitmap = if (!compact) BitmapFactory.decodeFile(File(context.filesDir, COVER).path, BitmapFactory.Options().apply { inSampleSize = 2 }) else null
-        if (bitmap != null) { views.setViewVisibility(R.id.widget_cover, View.VISIBLE); views.setImageViewBitmap(R.id.widget_cover, bitmap) }
+        val bitmap = if (!compact) BitmapFactory.decodeFile(File(context.filesDir, COVER).path) else null
+        if (bitmap != null) views.setImageViewBitmap(R.id.widget_cover, bitmap) else views.setImageViewResource(R.id.widget_cover, R.drawable.widget_cover_empty)
+        if (bitmap != null || (!compact && percent >= 0)) views.setViewVisibility(R.id.widget_cover, View.VISIBLE)
+        if (!compact && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+          val cover = if (expanded) 120f else if (short) 84f else 96f // as tall as the text beside it needs
+          views.setViewLayoutWidth(R.id.widget_cover, cover / 1.5f, TypedValue.COMPLEX_UNIT_DIP)
+          views.setViewLayoutHeight(R.id.widget_cover, cover, TypedValue.COMPLEX_UNIT_DIP)
+          views.setViewLayoutHeight(R.id.widget_text, cover, TypedValue.COMPLEX_UNIT_DIP) // the progress bar ends level with the cover
+        }
         if (!data.isNull("book_document")) destination = "book/${data.optString("book_document")}"
-        if (expanded && data.optBoolean("history_known")) history(context, views, data, 35)
+        if (data.optBoolean("history_known")) history(context, views, data, weeks(if (expanded) 185 else 161))
       } else if (focus == "streak") {
         destination = "stats"
         views.setTextViewText(R.id.widget_label, "READING STREAK")
@@ -348,7 +369,7 @@ open class ReadingWidget : AppWidgetProvider() {
           val streak = currentStreak(data)
           views.setTextViewText(R.id.widget_title, "$streak ${if (streak == 1) "day" else "days"}")
           views.setTextViewText(R.id.widget_stats, "Longest streak: ${data.optInt("longest_streak")} days")
-          history(context, views, data, if (expanded) 35 else 7)
+          history(context, views, data, weeks(125).coerceAtLeast(1))
         } else {
           views.setTextViewText(R.id.widget_title, "Your reading days")
           views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, 18f)
@@ -381,15 +402,22 @@ open class ReadingWidget : AppWidgetProvider() {
               val bytes = Base64.decode(covers.getJSONObject(index).getString("image"), Base64.DEFAULT)
               BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             }.getOrNull()
-          }.take(if (expanded) 3 else 1)
-          if (expanded && images.isNotEmpty()) {
+          }
+          if (height >= 214 && images.isNotEmpty()) {
             views.setViewVisibility(R.id.widget_goal_covers, View.VISIBLE)
-            images.forEach { image ->
+            // Before Android 12 the tiles keep their 40dp width and 6dp gap: show only those that fit.
+            val shown = images.take(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 3 else ((width - 18) / 46).coerceIn(1, 3))
+            val tileWidth = minOf(72f, (width - 24f) / shown.size - 6, (height - 154) / 1.5f)
+            shown.forEach { image ->
               val tile = RemoteViews(context.packageName, R.layout.widget_goal_cover)
+              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                tile.setViewLayoutWidth(R.id.widget_goal_cover, tileWidth, TypedValue.COMPLEX_UNIT_DIP)
+                tile.setViewLayoutHeight(R.id.widget_goal_cover, tileWidth * 1.5f, TypedValue.COMPLEX_UNIT_DIP)
+              }
               tile.setImageViewBitmap(R.id.widget_goal_cover, image)
               views.addView(R.id.widget_goal_covers, tile)
             }
-          } else if (images.isNotEmpty()) {
+          } else if (images.isNotEmpty() && !compact) {
             views.setViewVisibility(R.id.widget_cover, View.VISIBLE)
             views.setImageViewBitmap(R.id.widget_cover, images.first())
           }
@@ -406,15 +434,16 @@ open class ReadingWidget : AppWidgetProvider() {
       views.setOnClickPendingIntent(R.id.widget_root, open)
       return views
     }
-    private fun history(context: Context, views: RemoteViews, data: JSONObject, count: Int) {
+    private fun history(context: Context, views: RemoteViews, data: JSONObject, weeks: Int) {
+      if (weeks == 0) return
       val dates = data.optJSONArray("history_days") ?: JSONArray()
       val known = (0 until dates.length()).map { dates.optString(it) }.toSet()
       views.setViewVisibility(R.id.widget_history, View.VISIBLE)
       views.removeAllViews(R.id.widget_history)
-      for (week in 0 until count / 7) {
+      for (week in 0 until weeks) {
         val row = RemoteViews(context.packageName, R.layout.widget_history_row)
         for (weekday in 0..6) {
-          val cursor = Calendar.getInstance().apply { add(Calendar.DATE, week * 7 + weekday - count + 1) }
+          val cursor = Calendar.getInstance().apply { add(Calendar.DATE, (week - weeks) * 7 + weekday + 1) }
           val read = known.contains(day(cursor))
           val cell = RemoteViews(context.packageName, R.layout.widget_day)
           cell.setTextViewText(R.id.widget_day, cursor.get(Calendar.DAY_OF_MONTH).toString())

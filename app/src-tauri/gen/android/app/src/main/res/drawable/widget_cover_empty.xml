@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A book without a cover, like the iOS widget's. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="56dp" android:height="84dp" android:viewportWidth="56" android:viewportHeight="84">
+    <path android:fillColor="@color/widget_fill" android:fillAlpha="0.15" android:pathData="M0,0h56v84h-56z" />
+    <path android:strokeColor="@color/widget_brand_text" android:strokeWidth="1.75" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M20,49.5v-15a2.5,2.5 0,0 1,2.5 -2.5h13.5v20h-13.5a2.5,2.5 0,0 1,0 -5h13.5" />
+</vector>

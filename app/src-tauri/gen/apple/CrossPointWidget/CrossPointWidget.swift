@@ -33,6 +33,7 @@ private struct Goals: Decodable {
   let goals: [ReadingGoal]
   let recent_finished: [FinishedBook]?
 }
+private struct CoverLookup: Decodable { let url: String? }
 private enum RefreshError: Error { case unauthorized }
 
 struct Provider: TimelineProvider {
@@ -53,12 +54,12 @@ struct Provider: TimelineProvider {
   func getTimeline(in context: Context, completion: @escaping (Timeline<ReadingEntry>) -> Void) {
     Task {
       await refresh()
+      await refreshImages() // Before completion: iOS may suspend the extension right after it.
       let now = Date()
       // Date-derived views roll over even if the next network refresh fails.
       let midnight = Calendar.current.startOfDay(for: Calendar.current.date(byAdding: .day, value: 1, to: now)!)
       let saved = load()
       let entries = [ReadingEntry(date: now, data: saved.data, cover: saved.cover), ReadingEntry(date: midnight, data: saved.data, cover: saved.cover)]
-      Task { await refreshImages() }
       completion(Timeline(entries: entries, policy: .after(min(now.addingTimeInterval(1800), midnight))))
     }
   }
@@ -133,8 +134,14 @@ struct Provider: TimelineProvider {
         data.title = current?.title ?? current?.filename ?? "Nothing in progress"
         data.author = current?.author ?? ""
         data.percent = current.map { min(100, max(0, Int((($0.percentage ?? 0) * 100).rounded()))) } ?? -1
+        var link = current?.cover_url
+        // The server looks up a new book's cover when asked for it.
+        if link == nil, let document = current?.document {
+          let found: CoverLookup? = try await get(session, "/api/v1/documents/\(document)/cover")
+          link = found?.url
+        }
         // A cover from the server's own library is a path on the server: resolve it like the app does.
-        let currentCover = current?.cover_url.map { $0.hasPrefix("/") ? session.server + $0 : $0 }
+        let currentCover = link.map { $0.hasPrefix("/") ? session.server + $0 : $0 }
         coverChanged = current?.document != data.book_document || currentCover != data.cover_url || !hasCover
         data.book_document = current?.document
         data.cover_url = currentCover
@@ -171,34 +178,25 @@ struct Provider: TimelineProvider {
   private func refreshImages() async {
     guard let original = locked({ WidgetSnapshot.read(in: $0) }) ?? nil,
       var data = try? JSONDecoder().decode(ReadingData.self, from: original.json), data.session != nil else { return }
-    var newCover: Data?
-    if original.cover == nil, let link = data.cover_url, let url = URL(string: link),
-      let (bytes, response) = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 10)),
-      (response as? HTTPURLResponse)?.statusCode == 200, let image = UIImage(data: bytes) {
-      newCover = coverPNG(image)
+    let goalActive = data.recent_finished_year == Calendar.current.component(.year, from: Date()) && data.activeGoal(at: Date()) != nil
+    // All at once, so a slow image does not add to the others.
+    async let coverRequest = original.cover == nil ? await picture(data.cover_url) : nil
+    let goalRequests = (goalActive ? data.goal_covers ?? [] : []).map { cover in
+      Task { cover.image.isEmpty ? await picture(cover.cover_url, size: CGSize(width: 112, height: 168)) : nil }
     }
+    let newCover = await coverRequest
     var changed = newCover != nil
-    if data.recent_finished_year == Calendar.current.component(.year, from: Date()), data.activeGoal(at: Date()) != nil {
-      var covers: [GoalCover] = []
-      for cover in data.goal_covers ?? [] {
-        guard cover.image.isEmpty, let url = URL(string: cover.cover_url),
-          let (bytes, response) = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 10)),
-          (response as? HTTPURLResponse)?.statusCode == 200, let image = UIImage(data: bytes) else {
-          covers.append(cover)
-          continue
-        }
-        covers.append(GoalCover(document: cover.document, cover_url: cover.cover_url,
-          image: coverPNG(image, size: CGSize(width: 56, height: 84)).base64EncodedString()))
-        changed = true
-      }
-      data.goal_covers = covers
+    for (index, request) in goalRequests.enumerated() {
+      guard let image = await request.value, let cover = data.goal_covers?[index] else { continue }
+      data.goal_covers?[index] = GoalCover(document: cover.document, cover_url: cover.cover_url, image: image.base64EncodedString())
+      changed = true
     }
     guard changed else { return }
-    let saved = locked { dir -> Bool in
+    locked { dir in
       guard let latest = WidgetSnapshot.read(in: dir),
         var current = try? JSONDecoder().decode(ReadingData.self, from: latest.json),
         let originalSession = data.session, let currentSession = current.session,
-        originalSession.server == currentSession.server && originalSession.username == currentSession.username else { return false }
+        originalSession.server == currentSession.server && originalSession.username == currentSession.username else { return }
       var merged = false
       if let newCover, latest.cover == nil, current.book_document == data.book_document, current.cover_url == data.cover_url {
         do { try newCover.write(to: dir.appendingPathComponent("cover.png"), options: .atomic); merged = true }
@@ -213,11 +211,14 @@ struct Provider: TimelineProvider {
           return image
         }
       }
-      guard merged, let bytes = try? JSONEncoder().encode(current) else { return false }
-      do { try bytes.write(to: dir.appendingPathComponent("widget.json"), options: .atomic); return true }
-      catch { return false }
-    } ?? false
-    if saved { WidgetCenter.shared.reloadAllTimelines() }
+      if merged, let bytes = try? JSONEncoder().encode(current) { try? bytes.write(to: dir.appendingPathComponent("widget.json"), options: .atomic) }
+    }
+  }
+  private func picture(_ link: String?, size: CGSize = CGSize(width: 168, height: 252)) async -> Data? {
+    guard let link, let url = URL(string: link),
+      let (bytes, response) = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 5)),
+      (response as? HTTPURLResponse)?.statusCode == 200, let image = UIImage(data: bytes) else { return nil }
+    return coverPNG(image, size: size)
   }
   private func allBooks(_ session: Session) async throws -> WidgetBooksPage? {
     var items: [WidgetBook] = []
@@ -233,7 +234,7 @@ struct Provider: TimelineProvider {
       path = "/api/v1/progress?" + (query.percentEncodedQuery ?? "")
     }
   }
-  private func coverPNG(_ image: UIImage, size: CGSize = CGSize(width: 168, height: 252)) -> Data {
+  private func coverPNG(_ image: UIImage, size: CGSize) -> Data {
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1
     return UIGraphicsImageRenderer(size: size, format: format).pngData { _ in
@@ -356,12 +357,19 @@ struct ReadingWidgetView: View {
       }
     }.widgetURL(destination).widgetBackground(paper)
   }
+  // The progress bar ends level with the cover.
+  private func coverAndBook(_ data: ReadingData, width: CGFloat, spacing: CGFloat, wide: Bool) -> some View {
+    HStack(alignment: .top, spacing: spacing) {
+      CoverView(image: entry.cover, width: width)
+      book(data, wide: wide).padding(.bottom, family == .systemMedium ? -5 : 0).frame(height: width * 1.5) // the bar is centered on the taller percentage
+    }
+  }
   private func book(_ data: ReadingData, wide: Bool) -> some View {
-    VStack(alignment: .leading, spacing: wide ? 7 : 4) {
+    VStack(alignment: .leading, spacing: family == .systemMedium ? 2 : 4) {
       Eyebrow(text: data.label)
       Text(data.title).font(wide ? .system(.title2, design: .serif).weight(.semibold) : .system(size: small ? 18 : 16, weight: .semibold, design: .serif)).foregroundStyle(ink).lineLimit(wide ? 4 : small ? 3 : 2).minimumScaleFactor(0.8)
       if !small && !data.author.isEmpty { Text(data.author).font(.system(size: 12)).foregroundStyle(soft).lineLimit(wide ? 2 : 1) }
-      Spacer(minLength: 3)
+      Spacer(minLength: 0)
       if data.percent >= 0 {
         if family == .systemMedium {
           HStack(spacing: 10) {
@@ -379,7 +387,7 @@ struct ReadingWidgetView: View {
     if small { book(data, wide: false) }
     else if family == .systemExtraLarge {
       HStack(alignment: .top, spacing: 28) {
-        HStack(alignment: .top, spacing: 18) { CoverView(image: entry.cover, width: 110); book(data, wide: true) }.frame(maxWidth: .infinity)
+        coverAndBook(data, width: 110, spacing: 18, wide: true).frame(maxWidth: .infinity)
         VStack(alignment: .leading, spacing: 18) {
           readingTotals(data)
           if data.history_known == true { HistoryGrid(data: data, now: entry.date, count: 56) }
@@ -389,7 +397,7 @@ struct ReadingWidgetView: View {
       }
     } else {
       VStack(alignment: .leading, spacing: 16) {
-        HStack(alignment: .top, spacing: expanded ? 20 : 14) { CoverView(image: entry.cover, width: expanded ? 90 : 56); book(data, wide: expanded) }
+        coverAndBook(data, width: expanded ? 104 : 56, spacing: expanded ? 20 : 14, wide: expanded)
         if expanded {
           readingTotals(data)
           if data.history_known == true { HistoryGrid(data: data, now: entry.date, count: 21) }

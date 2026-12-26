@@ -110,7 +110,7 @@ export async function updateWidget({ session, books, summary, activity, goals })
   if (currentVersion !== version) return
   const [cover, goalImages] = await Promise.all([
     data.cover_url ? coverBase64(data.cover_url) : '',
-    Promise.all(goalBooks.map(async b => ({ document: b.document, cover_url: b.cover_url, image: await coverBase64(b.cover_url, 56, 84) }))),
+    Promise.all(goalBooks.map(async b => ({ document: b.document, cover_url: b.cover_url, image: await coverBase64(b.cover_url, 112, 168) }))),
   ])
   if (currentVersion === version) {
     const published = (cover || goalImages.some(b => b.image))
