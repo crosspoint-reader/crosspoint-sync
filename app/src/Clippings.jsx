@@ -110,7 +110,11 @@ function FilterSheet({ fields, count, filtered, onChange, onClear, onCancel, onC
   const native = useNativeSheet(useId(), {
     title: 'Filter clippings',
     rows: [
-      ...fields.map(({ options, ...f }) => ({ ...f, kind: options ? 'select' : 'datetime', options })),
+      ...fields.flatMap(({ options, ...f }, i) => [
+        // The dates get a box of their own.
+        f.id === 'date' && i > 0 && { id: 'dates', kind: 'section' },
+        { ...f, kind: options ? 'select' : 'datetime', options },
+      ]),
       { id: 'show', kind: 'submit', check: true, label: show },
       filtered && { id: 'clear', label: 'Clear filters', link: true },
     ].filter(Boolean),
