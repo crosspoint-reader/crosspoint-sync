@@ -1,5 +1,5 @@
 import { useId, useMemo, useRef, useState } from 'react'
-import { ChevronsUpDown, Copy, FileDown, ListFilter, MessageSquareQuote, MoreHorizontal, Search, X } from 'lucide-react'
+import { ChevronsUpDown, Copy, FileDown, ListFilter, MessageSquareQuote, MoreHorizontal, Search } from 'lucide-react'
 import { api, cached, sortClippings } from './api.js'
 import { savedMessage, saveFile } from './shareCard.js'
 import { crossPaperCredit } from './crossPaperAttribution.js'
@@ -7,7 +7,7 @@ import { ClipMenu, ClipShare, dateInput, DeleteClip, field, hold, textWidth } fr
 import ClippingNoteEditor, { AddNote, SavedNote } from './ClippingNoteEditor.jsx'
 import { useNativeSheet } from './nativeSheet.js'
 import { useNativeButton } from './tabbar.js'
-import { ActionSheet, Cover, EmptyState, ErrorNote, MenuList, OfflineNote, SearchField, SearchToggle, ShareIcon, Sheet, Spinner, useLoad } from './ui.jsx'
+import { ActionSheet, Chip, Cover, EmptyState, ErrorNote, MenuList, OfflineNote, SearchField, SearchToggle, ShareIcon, Sheet, Spinner, useLoad } from './ui.jsx'
 
 const date = (unix) => unix && new Date(unix * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 
@@ -112,7 +112,8 @@ function FilterSheet({ fields, count, filtered, onChange, onClear, onClose }) {
     title: 'Filter clippings',
     rows: [
       ...fields.map(({ options, ...f }) => ({ ...f, kind: options ? 'select' : 'datetime', options })),
-      { id: 'show', kind: 'submit', label: show },
+      { id: 'count', kind: 'text', label: count === 1 ? '1 clipping' : `${count} clippings` },
+      { id: 'show', kind: 'submit', check: true, label: show },
       filtered && { id: 'clear', label: 'Clear filters', link: true },
     ].filter(Boolean),
   }, { onField: onChange, onRow: onClear, onSubmit: onClose, onDismiss: onClose })
@@ -137,19 +138,6 @@ function FilterSheet({ fields, count, filtered, onChange, onClear, onClose }) {
         {filtered && <button type="button" onClick={onClear} className="col-span-2 h-11 text-base font-medium text-brand-600">Clear filters</button>}
       </form>
     </Sheet>
-  )
-}
-
-// A filter that is on. With children (a picker laid over the name) the name can be changed, too.
-function Chip({ name, onRemove, children }) {
-  return (
-    <span className="relative flex h-9 min-w-0 items-center rounded-full bg-brand-50 pl-3.5 text-brand-700 focus-within:ring-2 focus-within:ring-brand-500/60">
-      <span className="truncate">{name}</span>
-      {children}
-      <button type="button" aria-label={`Remove filter: ${name}`} onClick={onRemove} className="relative grid h-full w-9 shrink-0 place-items-center rounded-full outline-none before:absolute before:-inset-y-1 before:inset-x-0 active:bg-brand-100">
-        <X aria-hidden="true" className="size-4" />
-      </button>
-    </span>
   )
 }
 
@@ -386,15 +374,15 @@ export default function Clippings({ session, books }) {
 
           {(counts.size > 1 || filtered) && (
             <div className="mt-4 flex min-h-11 flex-wrap items-center gap-2 text-sm font-medium">
-              {only ? <Chip name={bookName(byDoc.get(only))} onRemove={() => setOnly(null)}>{counts.size > 1 && bookPicker}</Chip> : counts.size > 1 && (
+              {only ? <Chip on name={bookName(byDoc.get(only))} onRemove={() => setOnly(null)}>{counts.size > 1 && bookPicker}</Chip> : counts.size > 1 && (
                 <div className="relative mr-2 flex h-11 items-center gap-1.5 rounded-lg text-stone-700 focus-within:ring-2 focus-within:ring-brand-500/60">
                   All {counts.size} books
                   <ChevronsUpDown aria-hidden="true" className="size-4 text-stone-500" />
                   {bookPicker}
                 </div>
               )}
-              {chapter && <Chip name={chapter.name} onRemove={() => setChapter(null)} />}
-              {when && <Chip name={when === 'range' ? rangeName(range) : DATES[when]} onRemove={() => setWhen(null)} />}
+              {chapter && <Chip on name={chapter.name} onRemove={() => setChapter(null)} />}
+              {when && <Chip on name={when === 'range' ? rangeName(range) : DATES[when]} onRemove={() => setWhen(null)} />}
               {filtered && <p role="status" className="sr-only">{matches.length} of {all.length} clippings</p>}
             </div>
           )}
