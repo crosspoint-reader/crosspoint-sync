@@ -13,10 +13,12 @@ export function ClippingMenu({ box, entries, onClose }) {
   }, { onRow: id => entries.find(e => e.id === id).run(), onDismiss: onClose })
   if (native && onClose) return null
   // Under the passage, clear of the selection handles on a touch screen; above it when there is no room.
-  // A browser on iPhone or iPad also shows its own menu at a selection, about 60 px tall with its margin.
-  const gap = !onClose && isIos() ? 84 : matchMedia('(pointer: coarse)').matches ? 28 : 8
-  const below = box.y + box.height + gap
-  const top = below + 48 < innerHeight - 24 ? below : Math.max(64, box.y - gap - 48)
+  // At a selection the system shows its own menu too, up to 84 px away: above it on Android, on either side on iPhone and iPad.
+  const touch = matchMedia('(pointer: coarse)').matches
+  const gap = touch ? 28 : 8, clear = touch && !onClose ? 84 : gap
+  const bars = parseFloat(document.documentElement.style.getPropertyValue('--android-bottom')) || 0
+  const below = box.y + box.height + (isIos() ? clear : gap)
+  const top = below + 48 < innerHeight - bars - 24 ? below : Math.max(64, box.y - clear - 48)
   return <>
     {onClose && <button type="button" aria-label="Close menu" className="fixed inset-0 z-30" onClick={onClose} />}
     <div role="toolbar" aria-label="Clipping" className="reader-glass fixed z-40 flex -translate-x-1/2 rounded-full p-1 whitespace-nowrap select-none"

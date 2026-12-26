@@ -299,7 +299,12 @@ function Pages({ book, close }) {
       else put(...edge, endContainer, endOffset)
     }
     // Android scrolls along with the selection, between two pages, so the page's own place is kept.
-    const scrolled = () => { if (window.getSelection().isCollapsed) place = view.current.scrollLeft }
+    const scrolled = () => {
+      const { paged, offset, size } = metrics(view.current)
+      const between = Math.abs(offset - Math.round(offset / size) * size)
+      if (window.getSelection().isCollapsed || (droid && paged && between < 1)) place = view.current.scrollLeft
+      else if (droid && paged && between > 2) view.current.scrollLeft = place
+    }
     const turnOn = () => {
       stop()
       const at = ios && reached()
@@ -355,9 +360,8 @@ function Pages({ book, close }) {
       const at = (timer || turned) && reached()
       stop()
       turned = false
-      if (!at?.past) return
-      keep(at.end)
-      view.current.scrollLeft = place
+      if (at?.past) keep(at.end)
+      if (at?.past || droid) view.current.scrollLeft = place
     }
     const press = e => { if (e.pointerType === 'mouse') { held = e.type === 'pointerdown' && 'mouse'; stop() } else held = touch }
     const lifts = ['pointercancel', 'contextmenu', 'reader-menu']
