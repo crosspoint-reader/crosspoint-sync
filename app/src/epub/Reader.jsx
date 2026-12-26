@@ -198,6 +198,14 @@ function Pages({ book, close }) {
     return () => { observer.disconnect(); cancelAnimationFrame(frame); cancelAnimationFrame(fadeFrame); box.style.opacity = '1' }
   }, [loading, target, duo])
 
+  // Android makes the screen shorter for the keyboard. The page keeps its height, or it would be laid out again and move.
+  useLayoutEffect(() => {
+    if (!noting) return
+    const { style, offsetHeight } = view.current
+    style.minHeight = offsetHeight + 'px'
+    return () => { setTimeout(() => { style.minHeight = '' }, 500) } // the keyboard is still closing
+  }, [!noting])
+
   useEffect(() => { if (fontsLoaded && !loading && current.current?.readable) replace(view.current) }, [fontsLoaded])
 
   useEffect(() => {

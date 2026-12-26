@@ -763,6 +763,32 @@ test('sends a clipping once the connection is back, and its note after the e-rea
   await expect.poll(sent).toEqual([['Words to read', 'Mine']])
 })
 
+test('stays on the page when the keyboard makes the screen shorter for a note', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const book = await openReader(page)
+  await openChapter(page)
+  await expect(book).toContainText('Words to read')
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight')
+  const place = async () => (await guestPlace(page))?.progress
+  await expect.poll(place).toMatch(/\/p\[\d\d\]/)
+  const before = await place()
+  await book.evaluate(el => {
+    const p = [...el.querySelectorAll('p')].find(p => p.getBoundingClientRect().left >= 0 && p.getBoundingClientRect().top > 200)
+    window.getSelection().setBaseAndExtent(p.firstChild, 0, p.firstChild, 5)
+  })
+  await page.getByRole('button', { name: 'Add note' }).click()
+  const height = await book.evaluate(el => el.clientHeight)
+  await page.setViewportSize({ width: 390, height: 500 })
+  await page.getByRole('textbox', { name: 'Your note' }).fill('Hi')
+  expect(await book.evaluate(el => el.clientHeight)).toBe(height)
+  await page.getByRole('button', { name: 'Save note' }).click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect.poll(() => book.evaluate(el => el.style.minHeight)).toBe('')
+  await page.waitForTimeout(300)
+  expect(await place()).toBe(before)
+  expect(await book.evaluate(el => el.clientHeight)).toBe(height)
+})
+
 test('offers to remove a clipping when all or part of it is selected', async ({ page }) => {
   const book = await openReader(page)
   await openChapter(page)
