@@ -79,5 +79,6 @@ it.each([['the other device', true, remote], ['this device', false, first]])('as
   syncPlace.mockResolvedValue({})
   await act(async () => result.current.resolve(choice))
   expect(result.current.conflict).toBeFalsy()
+  expect(result.current.status).toBe('Synced')
   expect(savedPlace('place')).toMatchObject({ progress: chosen.progress })
 })

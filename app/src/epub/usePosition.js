@@ -63,7 +63,10 @@ export function usePosition(book, setTarget, warn) {
 
   function resolve(remote) {
     if (!remote) save(place.current, conflict)
-    else if (store(conflict)) resume(conflict)
+    else if (store(conflict)) {
+      resume(conflict)
+      setStatus('Synced')
+    }
   }
 
   useEffect(() => {
