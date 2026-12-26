@@ -1,5 +1,6 @@
 import SparkMD5 from 'spark-md5'
 import { api, readerKey, loadSession, cacheSavedPosition } from '../api.js'
+import { uuid } from '../ids.js'
 
 const normalize = value => value?.trim().normalize().toLowerCase() || ''
 // The document a file gets in your account once you read it.
@@ -62,7 +63,7 @@ export function syncPlace(state, override) {
     const local = JSON.parse(before) ?? state.fallback
     let device_id = localStorage.getItem('crosspoint-reader-id')
     if (!device_id) {
-      device_id = crypto.randomUUID()
+      device_id = uuid()
       localStorage.setItem('crosspoint-reader-id', device_id)
     }
     const { devices } = await api.readerPositions(session, document)

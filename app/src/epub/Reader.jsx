@@ -493,12 +493,12 @@ function Pages({ book, close }) {
     } catch { warn('Could not save. Check available storage.') }
   }
 
-  async function bookmark() {
+  function bookmark() {
     if (marked) return edit({ id: marked.id, deleted: 1 })
     const xpath = page.progress
     if (!xpath || xpath.length > 512) return warn('This passage cannot be bookmarked.')
     const summary = bookmarkSummary(current.current, page)
-    edit({ id: await itemId(xpath), xpath, percentage: page.percentage, si: index, ...summary })
+    edit({ id: itemId(xpath), xpath, percentage: page.percentage, si: index, ...summary })
   }
 
   async function syncClips() {
@@ -528,10 +528,10 @@ function Pages({ book, close }) {
     { id: 'remove', title: 'Remove clipping', Icon: CircleMinus, sfSymbol: 'minus.circle', destructive: true, run: () => { deselect(); try { saveClip({ id: saved.id, deleted: 1 }, 'Clipping removed.') } catch (e) { warn(e.message) } } },
   ]
 
-  async function clip({ text, start_offset, end_offset }, withNote) {
+  function clip({ text, start_offset, end_offset }, withNote) {
     if (new TextEncoder().encode(text).length > 4096) return warn('This passage is too long to save. Select less text.')
     const created_at = Math.floor(Date.now() / 1000)
-    const item = { id: await itemId(created_at + text), spine: index, pages: 1, chapter: title.slice(0, 64), text, start_offset, end_offset, created_at }
+    const item = { id: itemId(created_at + text), spine: index, pages: 1, chapter: title.slice(0, 64), text, start_offset, end_offset, created_at }
     deselect()
     warn('')
     // With a note, both are sent together once the note is closed.

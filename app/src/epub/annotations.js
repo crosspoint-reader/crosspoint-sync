@@ -1,4 +1,5 @@
 import { api } from '../api.js'
+import { sha256 } from '../ids.js'
 import { activeSession } from './position.js'
 import { locate } from './read.js'
 
@@ -12,10 +13,7 @@ export function editMark(key, item) {
   localStorage.setItem(key, JSON.stringify(next))
 }
 
-export async function itemId(source) {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source))
-  return [...new Uint8Array(digest, 0, 8)].map(b => b.toString(16).padStart(2, '0')).join('')
-}
+export const itemId = source => sha256(source).slice(0, 16)
 
 export function bookmarkSummary(chapter, place) {
   const point = locate(chapter, place.progress)
