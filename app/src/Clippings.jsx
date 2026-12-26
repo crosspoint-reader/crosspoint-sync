@@ -250,7 +250,7 @@ export default function Clippings({ session, books }) {
       const day = dateInput(c.created_at)
       if (day < days[0] || day > days[1]) return false
     }
-    // Search the clipped text only; the picker filters by book.
+    // Search the clipped text only; the filter sheet has the books.
     return !q || [c.text, c.note].some((s) => s?.toLowerCase().includes(q))
   })
   const matching = new Set(matches)
@@ -300,13 +300,6 @@ export default function Clippings({ session, books }) {
       setWhen(value || null)
     }
   }
-
-  const bookPicker = (
-    // The native picker, invisible on top of the text.
-    <select aria-label="Filter clippings by book" value={only ?? ''} onChange={(e) => setOnly(e.target.value || null)} className="absolute inset-0 w-full cursor-pointer text-base opacity-0">
-      {fields[0].options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-    </select>
-  )
 
   async function exportMd(save) {
     const md = `# Clippings\n\n${markdown(groups)}\n`
@@ -378,18 +371,12 @@ export default function Clippings({ session, books }) {
             </section>
           )}
 
-          {(counts.size > 1 || filtered) && (
+          {filtered && (
             <div className="mt-4 flex min-h-11 flex-wrap items-center gap-2 text-sm font-medium">
-              {only ? <Chip name={bookName(byDoc.get(only))} onRemove={() => setOnly(null)}>{counts.size > 1 && bookPicker}</Chip> : counts.size > 1 && (
-                <div className="relative mr-2 flex h-11 items-center gap-1.5 rounded-lg text-stone-700 focus-within:ring-2 focus-within:ring-brand-500/60">
-                  All {counts.size} books
-                  <ChevronsUpDown aria-hidden="true" className="size-4 text-stone-500" />
-                  {bookPicker}
-                </div>
-              )}
+              {only && <Chip name={bookName(byDoc.get(only))} onRemove={() => setOnly(null)} />}
               {chapter && <Chip name={chapter.name} onRemove={() => setChapter(null)} />}
               {when && <Chip name={when === 'range' ? rangeName(range) : DATES[when]} onRemove={() => setWhen(null)} />}
-              {filtered && <p role="status" className="sr-only">{matches.length} of {all.length} clippings</p>}
+              <p role="status" className="sr-only">{matches.length} of {all.length} clippings</p>
             </div>
           )}
           {groups.length === 0 && (
@@ -398,7 +385,7 @@ export default function Clippings({ session, books }) {
             </EmptyState>
           )}
           {groups.map(({ book, clips }, i) => (
-            <section key={book.document} className={i ? 'mt-12' : counts.size > 1 || filtered ? 'mt-4' : 'mt-8'}>
+            <section key={book.document} className={i ? 'mt-12' : filtered ? 'mt-4' : 'mt-8'}>
               <a href={`#/book/${book.document}`} className="flex items-center gap-4">
                 <Cover session={session} book={book} small className="w-12" />
                 <div className="min-w-0">

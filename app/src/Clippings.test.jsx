@@ -431,7 +431,7 @@ it('keeps the refreshed book-list results if the earlier clipping request finish
   expect(screen.getAllByText('New book passage').length).toBeGreaterThan(0)
 })
 
-it('filters clippings by book with the picker and restores all books', async () => {
+it('filters clippings by book and restores all books', async () => {
   api.allClippings.mockResolvedValue([
     { id: 'one', document: 'book', text: 'A passage', created_at: 1 },
     { id: 'two', document: 'other', text: 'Another passage', created_at: 2 },
@@ -440,7 +440,7 @@ it('filters clippings by book with the picker and restores all books', async () 
   await openFilter()
   expect([...screen.getByLabelText('Book').options].map((option) => option.textContent)).toEqual(['All books', 'Test book (1)', 'Other.epub (1)'])
   fireEvent.click(screen.getByRole('button', { name: 'Close' }))
-  fireEvent.change(screen.getByRole('combobox', { name: 'Filter clippings by book' }), { target: { value: 'other' } })
+  await pick('Book', 'other')
   expect(screen.queryByText('A passage')).toBeNull()
   expect(screen.getByText('Another passage')).toBeTruthy()
   fireEvent.click(await screen.findByRole('button', { name: 'Search' }))
