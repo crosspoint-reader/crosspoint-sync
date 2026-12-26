@@ -100,6 +100,7 @@ function Pages({ book, close }) {
   const [passage, setPassage] = useState(null) // the selected text, for the bar at it
   const [openClip, setOpenClip] = useState(null) // a tapped clipping: { id, box }
   const [noting, setNoting] = useState(null) // the clipping whose note is being written
+  const [saving, setSaving] = useState(false) // its note is on the way to the server
   const [clipped, setClipped] = useState('') // for screen readers
   const [syncMessage, setSyncMessage] = useState('')
   const { place, fraction, status, conflict, resolve, sync, save } = usePosition(book, setTarget, warn)
@@ -198,12 +199,14 @@ function Pages({ book, close }) {
     return () => { observer.disconnect(); cancelAnimationFrame(frame); cancelAnimationFrame(fadeFrame); box.style.opacity = '1' }
   }, [loading, target, duo])
 
+  const unlock = useRef()
   // Android makes the screen shorter for the keyboard. The page keeps its height, or it would be laid out again and move.
   useLayoutEffect(() => {
     if (!noting) return
+    clearTimeout(unlock.current)
     const { style, offsetHeight } = view.current
     style.minHeight = offsetHeight + 'px'
-    return () => { setTimeout(() => { style.minHeight = '' }, 500) } // the keyboard is still closing
+    return () => { unlock.current = setTimeout(() => { style.minHeight = '' }, 500) } // the keyboard is still closing
   }, [!noting])
 
   useEffect(() => { if (fontsLoaded && !loading && current.current?.readable) replace(view.current) }, [fontsLoaded])
@@ -429,6 +432,7 @@ function Pages({ book, close }) {
   }
 
   function back() {
+    if (saving) return
     if (noting) closeNote()
     else if (tapped) setOpenClip(null)
     else if (menu) setMenu(false)
@@ -458,7 +462,10 @@ function Pages({ book, close }) {
     if (link) { e.preventDefault(); return go(current.current.links[link.dataset.link]) }
     if (!window.getSelection().isCollapsed || touch.current?.swiped || dismissing.current) return
     const hit = painted.current.find(([, range]) => covers(range, e.clientX, e.clientY))
-    if (hit) return setOpenClip({ id: hit[0].id, box: passageBox(hit[1], view.current) })
+    if (hit) {
+      setClipped('')
+      return setOpenClip({ id: hit[0].id, box: passageBox(hit[1], view.current) })
+    }
     const rect = pageBox(view.current)
     const x = (e.clientX - rect.left) / rect.width
     if (x > 1/3 && x < 2/3) return setControls(!controls)
@@ -511,10 +518,10 @@ function Pages({ book, close }) {
 
   async function syncClips() {
     if (!state.session) return
-    const changed = marks(clippingKey).some(c => c.pending)
+    const before = localStorage.getItem(clippingKey)
     await syncMarks(state, 'clippings')
     setClips(activeItems(clippingKey))
-    if (changed) window.dispatchEvent(new Event('crosspoint-clippings-saved'))
+    if (localStorage.getItem(clippingKey) !== before) window.dispatchEvent(new Event('crosspoint-clippings-saved'))
   }
 
   // Saved here first; without a connection it waits for the next sync.
@@ -559,28 +566,31 @@ function Pages({ book, close }) {
     syncClips().catch(() => {})
   }
 
-  async function saveNote(note) {
+  async function saveNote(note, again) {
     const saved = marks(clippingKey).find(c => c.id === noting.id)
-    if (!saved && noting.revision) throw Error('This clipping was deleted on another device.')
-    if (!saved || saved.pending) return saveClip({ ...noting, ...saved, note }, '', false) // closeNote sends it
+    if (!saved) throw Error('This clipping was deleted on another device.')
+    if (saved.pending) return saveClip({ ...noting, ...saved, note }, '', false) // closeNote sends it
+    if ((saved.note || null) !== (noting.note || null)) {
+      setNoting(saved)
+      throw Error(`Another device changed this note${saved.note ? `: “${saved.note}”` : ''}. Save again to replace it.`)
+    }
     // A note on a clipping the server has: it checks that nobody changed the note meanwhile.
     try {
-      const result = await api.saveClippingNote(state.session, state.document, saved.id, note, saved.revision)
+      const result = await api.saveClippingNote(state.session, state.document, saved.id, note, saved.revision ?? 0)
       localStorage.setItem(clippingKey, JSON.stringify(marks(clippingKey).map(c => c.id === saved.id ? { ...c, ...result } : c)))
       setClips(activeItems(clippingKey))
       window.dispatchEvent(new Event('crosspoint-clippings-saved'))
     } catch (e) {
-      if (e.status !== 409) throw e
+      if (e.status !== 409 || again) throw e
       await syncClips()
-      const latest = marks(clippingKey).find(c => c.id === noting.id)
       // An e-reader that sends the clipping again changes its revision, not its note.
-      if (latest && latest.revision !== saved.revision && (latest.note || null) === (noting.note || null)) return saveNote(note)
-      throw Error(`Another device changed this note${latest?.note ? `: “${latest.note}”` : ''}. Save again to replace it.`)
+      return saveNote(note, true)
     }
   }
 
   async function confirmNote(note) {
-    await saveNote(note)
+    setSaving(true)
+    try { await saveNote(note) } finally { setSaving(false) }
     // Only spoken when the passage already has the focus: NativeSheet.swift sends the event then.
     const say = () => setTimeout(() => setClipped('Note saved.'), 500)
     if (nativeSheets()) window.addEventListener('crosspoint-sheet-closed', say, { once: true })
@@ -675,7 +685,7 @@ function Pages({ book, close }) {
       { id: 'note', title: 'Add note', Icon: Pencil, run: () => clip(wholePassage(), true) },
     ]} />}
     {tapped && <ClippingMenu box={openClip.box} onClose={() => setOpenClip(null)} entries={clipActions(tapped)} />}
-    {noting && <NoteSheet clip={noting} onSave={confirmNote} onClose={closeNote} />}
+    {noting && <NoteSheet clip={noting} saving={saving} onSave={confirmNote} onClose={closeNote} />}
     {panel && <Panels key={panel} panel={panel} close={() => setPanel('')} entry={entry} links={current.current?.links ?? []}
       book={book} go={go} prefs={prefs} fonts={fonts} change={change} bookmarks={bookmarks} edit={edit} duo={duo}
       />}

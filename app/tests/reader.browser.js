@@ -724,6 +724,7 @@ test('sends a clipping once the connection is back, and its note after the e-rea
         return answer({ accepted: body.items.length })
       }
       if (options.method === 'PATCH') {
+        await window.hold
         const saved = server.get(new URL(url).pathname.split('/').pop())
         if (saved.revision !== body.revision) return answer({ message: 'Changed' }, 409)
         Object.assign(saved, { note: body.note, revision: saved.revision + 1 })
@@ -761,6 +762,80 @@ test('sends a clipping once the connection is back, and its note after the e-rea
   await expect(page.getByText('Another device changed this note: “From the reader”. Save again to replace it.')).toBeVisible()
   await page.getByRole('button', { name: 'Save note' }).click()
   await expect.poll(sent).toEqual([['Words to read', 'Mine']])
+  await expect(page.getByRole('textbox', { name: 'Your note' })).toHaveCount(0)
+
+  // Also when a sync brought it while the note was open. The book page hears of it.
+  await page.mouse.click(...await middle(book, 'clipping-notes'))
+  await page.getByRole('button', { name: 'Edit note' }).click()
+  const field = page.getByRole('textbox', { name: 'Your note' })
+  await field.fill('Mine again')
+  await page.evaluate(() => {
+    window.addEventListener('crosspoint-clippings-saved', () => { window.heard = true }, { once: true })
+    window.clips.forEach(c => { c.revision++; c.note = 'Newer' })
+    window.dispatchEvent(new Event('online'))
+  })
+  await expect.poll(() => page.evaluate(() => window.heard)).toBe(true)
+  await page.getByRole('button', { name: 'Save note' }).click()
+  await expect(page.getByText('Another device changed this note: “Newer”. Save again to replace it.')).toBeVisible()
+  expect(await sent()).toEqual([['Words to read', 'Newer']])
+
+  // While it is being saved, the sheet stays and its text cannot change.
+  await page.evaluate(() => { window.hold = new Promise(done => { window.answer = done }) })
+  await page.getByRole('button', { name: 'Save note' }).click()
+  await expect(field).toHaveJSProperty('readOnly', true)
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(100)
+  await expect(field).toHaveValue('Mine again')
+  await page.evaluate(() => window.answer())
+  await expect.poll(sent).toEqual([['Words to read', 'Mine again']])
+  await expect(field).toHaveCount(0)
+})
+
+test('keeps the text of a note when its new clipping was deleted elsewhere', async ({ page }) => {
+  const book = await openReader(page)
+  await openChapter(page)
+  await expect(book).toContainText('Words to read')
+  await selectWords(book, 'Words to read')
+  await page.getByRole('button', { name: 'Add note' }).click()
+  await page.getByRole('textbox', { name: 'Your note' }).fill('Hi')
+  await page.evaluate(key => localStorage.setItem(key + ':clippings', '[]'), await guestKey(page))
+  await page.getByRole('button', { name: 'Save note' }).click()
+  await expect(page.getByText('This clipping was deleted on another device.')).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Your note' })).toHaveValue('Hi')
+  expect(await clippings(page)).toEqual([])
+})
+
+test('says it again when a second clipping is removed', async ({ page }) => {
+  const book = await openReader(page)
+  await openChapter(page)
+  for (const words of ['Hello', 'Words to read']) {
+    await expect(book).toContainText(words)
+    await selectWords(book, words)
+    await page.getByRole('button', { name: 'Add clipping' }).click()
+  }
+  const message = page.getByRole('status').filter({ hasText: 'Clipping removed.' })
+  for (const left of [1, 0]) {
+    await page.mouse.click(...await middle(book, 'clippings'))
+    await expect(message).toHaveCount(0)
+    await page.getByRole('button', { name: 'Remove clipping' }).click()
+    await expect(message).toHaveCount(1)
+    await expect.poll(async () => (await drawnClippings(page, 'clippings')).length).toBe(left)
+  }
+})
+
+test('leaves hidden text out of the place of a clipping, as the e-reader does', async ({ page }) => {
+  const places = []
+  for (const query of ['', '?hidden']) {
+    const book = await openReader(page, { query })
+    await openChapter(page)
+    await expect(book).toContainText('Hello')
+    await selectWords(book, 'Hello')
+    await page.getByRole('button', { name: 'Add clipping' }).click()
+    await expect.poll(async () => (await clippings(page)).length).toBe(1)
+    places.push((await clippings(page))[0].start_offset)
+    await page.evaluate(() => localStorage.clear())
+  }
+  expect(places[1]).toBe(places[0])
 })
 
 test('stays on the page when the keyboard makes the screen shorter for a note', async ({ page }) => {
@@ -768,14 +843,17 @@ test('stays on the page when the keyboard makes the screen shorter for a note', 
   const book = await openReader(page)
   await openChapter(page)
   await expect(book).toContainText('Words to read')
-  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight')
   const place = async () => (await guestPlace(page))?.progress
-  await expect.poll(place).toMatch(/\/p\[\d\d\]/)
+  await expect(async () => {
+    await page.keyboard.press('ArrowRight')
+    expect(await place()).toMatch(/\/p\[\d\d\]/)
+  }).toPass()
   const before = await place()
-  await book.evaluate(el => {
+  const select = () => book.evaluate(el => {
     const p = [...el.querySelectorAll('p')].find(p => p.getBoundingClientRect().left >= 0 && p.getBoundingClientRect().top > 200)
     window.getSelection().setBaseAndExtent(p.firstChild, 0, p.firstChild, 5)
   })
+  await select()
   await page.getByRole('button', { name: 'Add note' }).click()
   const height = await book.evaluate(el => el.clientHeight)
   await page.setViewportSize({ width: 390, height: 500 })
@@ -787,6 +865,15 @@ test('stays on the page when the keyboard makes the screen shorter for a note', 
   await page.waitForTimeout(300)
   expect(await place()).toBe(before)
   expect(await book.evaluate(el => el.clientHeight)).toBe(height)
+
+  // Also for a second note right after the first.
+  await select()
+  await page.getByRole('button', { name: 'Edit note' }).click()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await select()
+  await page.getByRole('button', { name: 'Edit note' }).click()
+  await page.waitForTimeout(600)
+  expect(await book.evaluate(el => el.style.minHeight)).toBe(height + 'px')
 })
 
 test('offers to remove a clipping when all or part of it is selected', async ({ page }) => {

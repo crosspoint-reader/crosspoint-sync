@@ -125,6 +125,36 @@ it('keeps edits to a bookmark made while an acknowledgement is pending', async (
   expect(marks(k)).toEqual([{ id, name: 'Second', pending: true }])
 })
 
+it('sends a newer edit only after the one on its way', async () => {
+  const k = key + ':clippings'
+  let finish
+  api.readerChanges.mockResolvedValue({ sync_version: 2, items: [] })
+  api.saveReaderItems.mockImplementationOnce(() => new Promise(done => { finish = () => done({ accepted: 1 }) })).mockResolvedValue({ accepted: 1 })
+  editMark(k, { id: 'c1', note: 'A' })
+  const first = syncMarks(state, 'clippings')
+  await vi.waitFor(() => expect(finish).toBeTruthy())
+  editMark(k, { id: 'c1', note: 'B' })
+  const second = syncMarks(state, 'clippings')
+  await new Promise(done => setTimeout(done))
+  expect(api.saveReaderItems).toHaveBeenCalledTimes(1)
+  finish()
+  await Promise.all([first, second])
+  expect(api.saveReaderItems.mock.calls.map(call => call[3][0].note)).toEqual(['A', 'B'])
+})
+
+it('does not send an accepted clipping again when loading the list fails', async () => {
+  const k = key + ':clippings'
+  editMark(k, { id: 'c1', note: 'Old' })
+  api.readerChanges.mockResolvedValueOnce({ sync_version: 2, items: [] }).mockRejectedValueOnce(Error('offline'))
+  api.saveReaderItems.mockResolvedValue({ accepted: 1 })
+  await expect(syncMarks(state, 'clippings')).rejects.toThrow('offline')
+  expect(marks(k)).toEqual([{ id: 'c1', note: 'Old' }])
+  api.readerChanges.mockResolvedValue({ sync_version: 2, items: [{ id: 'c1', note: 'New', revision: 2 }] })
+  await syncMarks(state, 'clippings')
+  expect(api.saveReaderItems).toHaveBeenCalledTimes(1)
+  expect(marks(k)).toEqual([{ id: 'c1', note: 'New', revision: 2 }])
+})
+
 it('uploads a clipping with its note and drops one deleted elsewhere', async () => {
   editMark(key + ':clippings', { id: 'c1', text: 'Mine', note: 'My note' })
   const saved = { id: 'c1', text: 'Mine', note: 'My note', revision: 4 }

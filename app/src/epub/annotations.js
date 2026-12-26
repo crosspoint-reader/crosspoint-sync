@@ -21,11 +21,15 @@ export function bookmarkSummary(chapter, place) {
   return point ? { summary: point.node.data.slice(point.offset, point.offset + 140), vo: entry && entry.visible + Array.from(point.node.data.slice(0, point.offset)).length } : {}
 }
 
-export async function syncMarks(state, kind) {
+// One at a time, so an older edit never reaches the server after a newer one.
+const last = {}
+export const syncMarks = (state, kind) => last[kind] = Promise.resolve(last[kind]).catch(() => {}).then(() => sync(state, kind))
+
+async function sync(state, kind) {
   const { session, document } = state
   const key = state.key + ':' + kind
-  const before = localStorage.getItem(key)
-  const local = marks(key)
+  let before = localStorage.getItem(key)
+  let local = marks(key)
   const pending = local.filter(m => m.pending)
   let page = await api.readerChanges(session, kind, document, 0)
   if (page.sync_version !== 2) throw Error('Update the server to sync ' + kind + '.')
@@ -34,6 +38,10 @@ export async function syncMarks(state, kind) {
     const batch = pending.slice(i, i + 10)
     const response = await api.saveReaderItems(session, kind, document, batch)
     if (response.accepted !== batch.length) throw Error('Could not sync all ' + kind + '.')
+    // Not sent again if the next request fails: another device may have changed it by then.
+    if (!activeSession(session) || localStorage.getItem(key) !== before) return
+    local = local.map(m => batch.includes(m) ? { ...m, pending: undefined } : m)
+    localStorage.setItem(key, before = JSON.stringify(local))
   }
   if (pending.length) page = await api.readerChanges(session, kind, document, 0)
   // The server lists all clippings, so one it no longer has was removed with its book.
