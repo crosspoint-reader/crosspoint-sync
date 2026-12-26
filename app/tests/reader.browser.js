@@ -659,3 +659,372 @@ test('keeps a full-page illustration with publisher margins in one column after 
   await page.setViewportSize({ width: 390, height: 844 })
   await expect.poll(async () => (await view.locator('img').boundingBox()).height).toBeGreaterThan(400)
 })
+
+// Select words in the visible text, as a finger or mouse would.
+const selectWords = (book, words) => book.evaluate((el, words) => {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  while (walker.nextNode()) {
+    const at = walker.currentNode.data.indexOf(words)
+    if (at < 0) continue
+    window.getSelection().setBaseAndExtent(walker.currentNode, at, walker.currentNode, at + words.length)
+    return
+  }
+}, words)
+const clippings = async page => JSON.parse(await page.evaluate(key => localStorage.getItem(key + ':clippings'), await guestKey(page)) || '[]')
+const drawnClippings = (page, name) => page.evaluate(name => [...(CSS.highlights?.get(name) ?? [])].map(String), name)
+const middle = (book, name) => book.evaluate((_, name) => {
+  const { x, y, width, height } = [...CSS.highlights.get(name)][0].getBoundingClientRect()
+  return [x + width / 2, y + height / 2]
+}, name)
+
+test('saves a clipping, shows it again after reopening, adds a note and removes it', async ({ page }) => {
+  const book = await openReader(page)
+  await openChapter(page)
+  await expect(book).toContainText('Words to read')
+  await selectWords(book, 'Words to read')
+  await page.getByRole('button', { name: 'Add clipping' }).click()
+  await expect(page.getByRole('toolbar', { name: 'Clipping' })).toHaveCount(0)
+  await expect.poll(() => drawnClippings(page, 'clippings')).toEqual(['Words to read'])
+  expect(await clippings(page)).toMatchObject([{ text: 'Words to read', spine: 1, pages: 1, chapter: 'Chapter one', pending: true }])
+
+  await page.reload()
+  await page.getByRole('button', { name: 'Read Book.epub' }).click()
+  await expect.poll(() => drawnClippings(page, 'clippings')).toEqual(['Words to read'])
+  await page.mouse.click(...await middle(book, 'clippings'))
+  await page.getByRole('button', { name: 'Add note' }).click()
+  await page.getByRole('textbox', { name: 'Your note' }).fill('Remember this')
+  await page.getByRole('button', { name: 'Save note' }).click()
+  await expect.poll(() => drawnClippings(page, 'clipping-notes')).toEqual(['Words to read'])
+  expect(await clippings(page)).toMatchObject([{ note: 'Remember this' }])
+  const message = page.getByRole('status').filter({ hasText: 'Note saved.' })
+  await expect(message).toHaveCount(1)
+  await expect(book.locator('p:focus')).toContainText('Words to read')
+  await selectWords(book, 'Here') // so that the next message is spoken, even if it is the same
+  await expect(message).toHaveCount(0)
+  await page.evaluate(() => window.getSelection().removeAllRanges())
+
+  await page.mouse.click(...await middle(book, 'clipping-notes'))
+  await page.getByRole('button', { name: 'Remove clipping' }).click()
+  await expect.poll(() => drawnClippings(page, 'clipping-notes')).toEqual([])
+  expect(await clippings(page)).toMatchObject([{ deleted: 1 }])
+})
+
+test('sends a clipping once the connection is back, and its note after the e-reader sent it again', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('crosspoint-sync-session', JSON.stringify({ server: 'http://127.0.0.1:9', username: 'reader', key: 'k' }))
+    const fetch = window.fetch, server = window.clips = new Map()
+    window.offline = true
+    window.fetch = async (url, options = {}) => {
+      if (!String(url).includes('/api/v1/clippings/')) return fetch(url, options)
+      if (window.offline) throw TypeError('Failed to fetch')
+      const answer = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+      const body = options.body && JSON.parse(options.body)
+      if (options.method === 'PUT') {
+        for (const item of body.items) server.set(item.id, { ...item, pending: undefined, revision: (server.get(item.id)?.revision ?? 0) + 1 })
+        return answer({ accepted: body.items.length })
+      }
+      if (options.method === 'PATCH') {
+        await window.hold
+        const saved = server.get(new URL(url).pathname.split('/').pop())
+        if (saved.revision !== body.revision) return answer({ message: 'Changed' }, 409)
+        Object.assign(saved, { note: body.note, revision: saved.revision + 1 })
+        return answer({ note: saved.note, revision: saved.revision })
+      }
+      return answer({ sync_version: 2, cursor: 1, more: false, items: [...server.values()] })
+    }
+  })
+  const book = await openReader(page, { query: '?session' })
+  await openChapter(page)
+  await expect(book).toContainText('Words to read')
+  await selectWords(book, 'Words to read')
+  await page.getByRole('button', { name: 'Add clipping' }).click()
+  await expect.poll(() => drawnClippings(page, 'clippings')).toEqual(['Words to read'])
+  await page.evaluate(() => { window.offline = false; window.dispatchEvent(new Event('online')) })
+  const sent = () => page.evaluate(() => [...window.clips.values()].map(({ text, note }) => [text, note]))
+  await expect.poll(sent).toEqual([['Words to read', undefined]])
+  const pending = () => page.evaluate(() => Object.keys(localStorage).filter(k => k.endsWith(':clippings')).flatMap(k => JSON.parse(localStorage.getItem(k))).filter(c => c.pending).length)
+  await expect.poll(pending).toBe(0)
+
+  await page.evaluate(() => window.clips.forEach(c => { c.revision++ }))
+  await page.mouse.click(...await middle(book, 'clippings'))
+  await page.getByRole('button', { name: 'Add note' }).click()
+  await page.getByRole('textbox', { name: 'Your note' }).fill('Remember this')
+  await page.getByRole('button', { name: 'Save note' }).click()
+  await expect.poll(sent).toEqual([['Words to read', 'Remember this']])
+  await expect(page.getByRole('textbox', { name: 'Your note' })).toHaveCount(0)
+
+  // A note written elsewhere is shown before it can be replaced.
+  await page.evaluate(() => window.clips.forEach(c => { c.revision++; c.note = 'From the reader' }))
+  await page.mouse.click(...await middle(book, 'clipping-notes'))
+  await page.getByRole('button', { name: 'Edit note' }).click()
+  await page.getByRole('textbox', { name: 'Your note' }).fill('Mine')
+  await page.getByRole('button', { name: 'Save note' }).click()
+  await expect(page.getByText('Another device changed this note: “From the reader”. Save again to replace it.')).toBeVisible()
+  await page.getByRole('button', { name: 'Save note' }).click()
+  await expect.poll(sent).toEqual([['Words to read', 'Mine']])
+  await expect(page.getByRole('textbox', { name: 'Your note' })).toHaveCount(0)
+
+  // Also when a sync brought it while the note was open. The book page hears of it.
+  await page.mouse.click(...await middle(book, 'clipping-notes'))
+  await page.getByRole('button', { name: 'Edit note' }).click()
+  const field = page.getByRole('textbox', { name: 'Your note' })
+  await field.fill('Mine again')
+  await page.evaluate(() => {
+    window.addEventListener('crosspoint-clippings-saved', () => { window.heard = true }, { once: true })
+    window.clips.forEach(c => { c.revision++; c.note = 'Newer' })
+    window.dispatchEvent(new Event('online'))
+  })
+  await expect.poll(() => page.evaluate(() => window.heard)).toBe(true)
+  await page.getByRole('button', { name: 'Save note' }).click()
+  await expect(page.getByText('Another device changed this note: “Newer”. Save again to replace it.')).toBeVisible()
+  expect(await sent()).toEqual([['Words to read', 'Newer']])
+
+  // While it is being saved, the sheet stays and its text cannot change.
+  await page.evaluate(() => { window.hold = new Promise(done => { window.answer = done }) })
+  await page.getByRole('button', { name: 'Save note' }).click()
+  await expect(field).toHaveJSProperty('readOnly', true)
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(100)
+  await expect(field).toHaveValue('Mine again')
+  await page.evaluate(() => window.answer())
+  await expect.poll(sent).toEqual([['Words to read', 'Mine again']])
+  await expect(field).toHaveCount(0)
+})
+
+test('keeps the text of a note when its new clipping was deleted elsewhere', async ({ page }) => {
+  const book = await openReader(page)
+  await openChapter(page)
+  await expect(book).toContainText('Words to read')
+  await selectWords(book, 'Words to read')
+  await page.getByRole('button', { name: 'Add note' }).click()
+  await page.getByRole('textbox', { name: 'Your note' }).fill('Hi')
+  await page.evaluate(key => localStorage.setItem(key + ':clippings', '[]'), await guestKey(page))
+  await page.getByRole('button', { name: 'Save note' }).click()
+  await expect(page.getByText('This clipping was deleted on another device.')).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Your note' })).toHaveValue('Hi')
+  expect(await clippings(page)).toEqual([])
+})
+
+test('says it again when a second clipping is removed', async ({ page }) => {
+  const book = await openReader(page)
+  await openChapter(page)
+  for (const words of ['Hello', 'Words to read']) {
+    await expect(book).toContainText(words)
+    await selectWords(book, words)
+    await page.getByRole('button', { name: 'Add clipping' }).click()
+  }
+  const message = page.getByRole('status').filter({ hasText: 'Clipping removed.' })
+  for (const left of [1, 0]) {
+    await page.mouse.click(...await middle(book, 'clippings'))
+    await expect(message).toHaveCount(0)
+    await page.getByRole('button', { name: 'Remove clipping' }).click()
+    await expect(message).toHaveCount(1)
+    await expect.poll(async () => (await drawnClippings(page, 'clippings')).length).toBe(left)
+  }
+})
+
+test('leaves hidden text out of the place of a clipping, as the e-reader does', async ({ page }) => {
+  const places = []
+  for (const query of ['', '?hidden']) {
+    const book = await openReader(page, { query })
+    await openChapter(page)
+    await expect(book).toContainText('Hello')
+    await selectWords(book, 'Hello')
+    await page.getByRole('button', { name: 'Add clipping' }).click()
+    await expect.poll(async () => (await clippings(page)).length).toBe(1)
+    places.push((await clippings(page))[0].start_offset)
+    await page.evaluate(() => localStorage.clear())
+  }
+  expect(places[1]).toBe(places[0])
+})
+
+test('stays on the page when the keyboard makes the screen shorter for a note', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const book = await openReader(page)
+  await openChapter(page)
+  await expect(book).toContainText('Words to read')
+  const place = async () => (await guestPlace(page))?.progress
+  await expect(async () => {
+    await page.keyboard.press('ArrowRight')
+    expect(await place()).toMatch(/\/p\[\d\d\]/)
+  }).toPass()
+  const before = await place()
+  const select = () => book.evaluate(el => {
+    const p = [...el.querySelectorAll('p')].find(p => p.getBoundingClientRect().left >= 0 && p.getBoundingClientRect().top > 200)
+    window.getSelection().setBaseAndExtent(p.firstChild, 0, p.firstChild, 5)
+  })
+  await select()
+  await page.getByRole('button', { name: 'Add note' }).click()
+  const height = await book.evaluate(el => el.clientHeight)
+  await page.setViewportSize({ width: 390, height: 500 })
+  await page.getByRole('textbox', { name: 'Your note' }).fill('Hi')
+  expect(await book.evaluate(el => el.clientHeight)).toBe(height)
+  await page.getByRole('button', { name: 'Save note' }).click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect.poll(() => book.evaluate(el => el.style.minHeight)).toBe('')
+  await page.waitForTimeout(300)
+  expect(await place()).toBe(before)
+  expect(await book.evaluate(el => el.clientHeight)).toBe(height)
+
+  // Also for a second note right after the first.
+  await select()
+  await page.getByRole('button', { name: 'Edit note' }).click()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await select()
+  await page.getByRole('button', { name: 'Edit note' }).click()
+  await page.waitForTimeout(600)
+  expect(await book.evaluate(el => el.style.minHeight)).toBe(height + 'px')
+})
+
+test('offers to remove a clipping when all or part of it is selected', async ({ page }) => {
+  const book = await openReader(page)
+  await openChapter(page)
+  await expect(book).toContainText('Words to read')
+  const remove = page.getByRole('button', { name: 'Remove clipping' }), save = page.getByRole('button', { name: 'Add clipping' })
+  await selectWords(book, 'Words to read')
+  await save.click()
+  await expect.poll(() => drawnClippings(page, 'clippings')).toEqual(['Words to read'])
+  await selectWords(book, 'Words to read. Here')
+  await expect(save).toBeVisible()
+  await selectWords(book, 'Words to read.')
+  await expect(remove).toBeVisible()
+  await expect(save).toHaveCount(0)
+  await selectWords(book, 'to')
+  await remove.click()
+  await expect(page.getByRole('toolbar', { name: 'Clipping' })).toHaveCount(0)
+  await expect.poll(() => drawnClippings(page, 'clippings')).toEqual([])
+  expect(await clippings(page)).toMatchObject([{ deleted: 1 }])
+})
+
+test('opens the clipping inside a longer one', async ({ page }) => {
+  const book = await openReader(page)
+  await openChapter(page)
+  await expect(book).toContainText('Words to read')
+  const save = page.getByRole('button', { name: 'Add clipping' })
+  await selectWords(book, 'to')
+  await save.click()
+  await expect.poll(() => drawnClippings(page, 'clippings')).toEqual(['to'])
+  const inside = await middle(book, 'clippings')
+  await selectWords(book, 'Words to read')
+  await save.click()
+  await expect.poll(async () => (await clippings(page)).length).toBe(2)
+  // The longer one first, as when it is the older one.
+  await page.evaluate(([key, clips]) => localStorage.setItem(key, JSON.stringify(clips)),
+    [await guestKey(page) + ':clippings', (await clippings(page)).sort((a, b) => b.text.length - a.text.length)])
+  await page.reload()
+  await page.getByRole('button', { name: 'Read Book.epub' }).click()
+  await expect.poll(async () => (await drawnClippings(page, 'clippings')).sort()).toEqual(['Words to read', 'to'])
+  await page.mouse.click(...inside)
+  await page.getByRole('button', { name: 'Remove clipping' }).click()
+  await expect.poll(() => drawnClippings(page, 'clippings')).toEqual(['Words to read'])
+  await selectWords(book, 'to')
+  await page.getByRole('button', { name: 'Remove clipping' }).click()
+  await expect.poll(() => drawnClippings(page, 'clippings')).toEqual([])
+})
+
+for (const query of ['', '?hidden-marks']) test('turns the page while a selection is held at its end, and clips across both' + query, async ({ page }) => {
+  const book = await openReader(page, { query })
+  await openChapter(page)
+  await expect(book).toContainText('Words to read')
+  await page.evaluate(() => document.fonts.ready)
+  const { x, y, width, height } = await book.boundingBox()
+  await page.mouse.move(x + 60, y + height - 100)
+  await page.mouse.down()
+  await page.mouse.move(x + width - 5, y + height - 10, { steps: 5 })
+  await expect.poll(() => book.evaluate(el => el.scrollLeft)).toBe(width)
+  await page.mouse.move(x + width / 2, y + 40, { steps: 5 })
+  await page.mouse.up()
+  await page.getByRole('button', { name: 'Add clipping' }).click()
+  const [{ text }] = await clippings(page)
+  const drawn = () => book.evaluate(el => {
+    const { left, right } = el.getBoundingClientRect()
+    const rects = [...[...CSS.highlights.get('clippings')][0].getClientRects()].filter(r => r.width)
+    return [rects.some(r => r.right <= left), rects.some(r => r.left >= left && r.right <= right + 1)]
+  })
+  await expect.poll(drawn).toEqual([true, true])
+  expect(text.length).toBeGreaterThan(60)
+  // Another font size draws the same words elsewhere.
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  for (const size of ['12', '40']) {
+    await page.getByRole('combobox', { name: 'Font size' }).selectOption(size)
+    await expect.poll(() => book.evaluate(el => getComputedStyle(el).fontSize)).toBe(size + 'px')
+    await expect.poll(async () => (await drawnClippings(page, 'clippings')).map(t => t.replace(/\s|Page 7/g, ''))).toEqual([text.replace(/\s/g, '')])
+  }
+})
+
+test('turns back while a selection is held at the start of the page, and clips across both', async ({ page }) => {
+  const book = await openReader(page)
+  await openChapter(page)
+  await expect(book).toContainText('Words to read')
+  await page.evaluate(() => document.fonts.ready)
+  const { x, y, width, height } = await book.boundingBox()
+  await tap(book)
+  await expect.poll(() => book.evaluate(el => el.scrollLeft)).toBe(width)
+  await page.mouse.move(x + width / 2, y + 100)
+  await page.mouse.down()
+  await page.mouse.move(x + 1, y + 5, { steps: 5 })
+  await expect.poll(() => book.evaluate(el => el.scrollLeft)).toBe(0)
+  await page.mouse.move(x + width / 2, y + height - 150, { steps: 5 })
+  await page.mouse.up()
+  await page.getByRole('button', { name: 'Add clipping' }).click()
+  await expect.poll(() => clippings(page)).toHaveLength(1)
+  await expect.poll(() => book.evaluate(el => {
+    const { left, right } = el.getBoundingClientRect()
+    const rects = [...[...CSS.highlights.get('clippings')][0].getClientRects()].filter(r => r.width)
+    return [rects.some(r => r.left >= left && r.right <= right + 1), rects.some(r => r.left >= right - 1)]
+  })).toEqual([true, true])
+})
+
+test('keeps a dragged selection on the page in an iPhone browser, and turns the page while it moves on', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X)', hasTouch: true })
+  const page = await context.newPage()
+  const book = await openReader(page)
+  await openChapter(page)
+  await expect(book).toContainText('Words to read')
+  await page.evaluate(() => document.fonts.ready)
+  await book.dispatchEvent('pointerdown', { pointerType: 'touch' })
+  await selectWords(book, 'Words')
+  // As Safari does below the text: up to the end of the chapter.
+  const drag = back => book.evaluate((el, back) => {
+    const { anchorNode, anchorOffset } = window.getSelection(), last = [...el.querySelectorAll('p')].at(-1).firstChild
+    window.getSelection().setBaseAndExtent(anchorNode, anchorOffset, last, last.length - back)
+  }, back)
+  const left = () => book.evaluate(el => el.scrollLeft)
+  await page.waitForTimeout(100)
+  await drag(0)
+  await expect.poll(() => page.evaluate(() => window.getSelection().toString().length)).toBeLessThan(await book.evaluate(el => el.textContent.length / 2))
+  await page.waitForTimeout(900)
+  await drag(1)
+  await page.waitForTimeout(100)
+  expect(await left()).toBe(0)
+  for (let i = 0; i < 12 && !await left(); i++) {
+    await drag(i % 2)
+    await page.waitForTimeout(100)
+  }
+  expect(await left()).toBe((await book.boundingBox()).width)
+  await page.getByRole('button', { name: 'Add clipping' }).click()
+  const [{ text }] = await clippings(page)
+  expect(text).toMatch(/^Words to read/)
+  await context.close()
+})
+
+test('saves a clipping before its note is written', async ({ page }) => {
+  const book = await openReader(page, { prefs: { focus: true } })
+  await openChapter(page)
+  await expect(book).toContainText('Words to read')
+  await book.evaluate(el => {
+    const p = [...el.querySelectorAll('p')].find(p => p.textContent.startsWith('Words'))
+    window.getSelection().selectAllChildren(p)
+  })
+  await page.getByRole('button', { name: 'Add note' }).click()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  expect(await clippings(page)).toMatchObject([{ text: expect.stringContaining('Words to read'), pending: true }])
+  // A click that only clears a selection does not turn the page.
+  const before = await book.evaluate(el => el.scrollLeft)
+  await selectWords(book, 'tence')
+  await expect(page.getByRole('toolbar', { name: 'Clipping' })).toBeVisible()
+  const { x, y, width, height } = await book.boundingBox()
+  await page.mouse.click(x + width - 10, y + height - 60)
+  await expect(page.getByRole('toolbar', { name: 'Clipping' })).toHaveCount(0)
+  expect(await book.evaluate(el => el.scrollLeft)).toBe(before)
+})

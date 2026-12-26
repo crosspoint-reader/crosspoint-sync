@@ -337,6 +337,13 @@ export async function openEpub(data) {
       const root = '/body/DocFragment[' + (index + 1) + ']/body'
       copy(body, wrapper, root, 0)
       const generated = await styles(zip, body.ownerDocument, source, prefs, fonts, copies)
+      // The e-reader does not count hidden text.
+      const texts = document.createTreeWalker(wrapper, NodeFilter.SHOW_TEXT)
+      for (let hidden = 0, i = 0; texts.nextNode();) {
+        const node = texts.currentNode
+        if (nodes[i]?.node === node) nodes[i++].visible -= hidden
+        if (node.parentElement.closest('[style*="display: none"]')) hidden += Array.from(node.data).length
+      }
       // A chapter already starts on a new page: its opening elements, however deeply nested, need no break
       // (WebKit would insert an empty column) and no space above them.
       for (let el = wrapper.firstElementChild; el && !el.previousSibling?.textContent.trim(); el = el.firstElementChild) {

@@ -20,6 +20,17 @@
   -webkit-text-size-adjust: 100%;
 }
 .reader-text.paged { column-width: 100vw; column-gap: 0; column-fill: auto; overflow: hidden; }
+/* The passage a screen reader goes back to. */
+.reader-text [tabindex="-1"] { outline: none; }
+/* iOS shows no selection in a paragraph that began outside the scroll box, so the box reaches five pages
+   further left, where they are cut off. The gap keeps the tip of a page's last letter off the next page. */
+@supports (-webkit-touch-callout: none) {
+  .reader-text.paged { box-sizing: content-box; padding-left: 500%; margin-left: -500%; clip-path: inset(0 0 0 calc(500% / 6)); column-gap: 2px; }
+  .reader-dialog { overflow: visible; }
+  /* Just above a paragraph, WebKit takes a finger to be at that paragraph's end, so the selection jumped there.
+     Only while selecting: VoiceOver finds no paragraph under the finger with this. */
+  .reader-text[data-selecting] :not(a) { pointer-events: none; }
+}
 @media (prefers-reduced-motion: no-preference) { .reader-duo-spread .reader-text { transition: opacity .2s ease; } }
 .reader-page-frame { max-width: 42rem; }
 @media (min-width: 900px) and (orientation: landscape) {
@@ -42,6 +53,11 @@
 .reader-text table { width: 100%; table-layout: fixed; font-size: .85em; }
 .reader-text :is(th,td) { padding: .2em; border: 1px solid var(--color-stone-300); }
 .reader-text img { margin: auto; max-height: var(--page-height, 65dvh); object-fit: contain; break-inside: avoid; }
+/* Left out of selected text, as on the e-reader. */
+.reader-text rt { -webkit-user-select: none; user-select: none; }
+/* Clippings. A note adds a wavy line, so it does not show by color alone. */
+::highlight(clippings), ::highlight(clipping-notes) { background-color: var(--color-highlight); }
+::highlight(clipping-notes) { text-decoration: underline wavy 1.5px var(--color-highlight-note); }
 .reader-text a { text-decoration: underline; color: var(--color-brand-700); }
 
 /* HTML controls use the app surface; native iOS draws its own controls. */

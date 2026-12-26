@@ -496,12 +496,14 @@ it('keeps the phone reader place and marks for the next sync after removing a bo
   const place = { progress: '/chapter/p[3]', percentage: .4, timestamp: 12 }
   localStorage.setItem(reader, JSON.stringify(place))
   localStorage.setItem(reader + ':bookmarks', JSON.stringify([{ id: 'mark' }]))
+  localStorage.setItem(reader + ':clippings', JSON.stringify([{ id: 'clip' }]))
   localStorage.setItem(reader + ':time', JSON.stringify([{ session_id: 'time', document: 'book' }]))
   localStorage.setItem(other, JSON.stringify(place))
   fetchMock.mockResolvedValueOnce(response({ deleted: true }))
   await api.removeBook(s, 'book')
   expect(JSON.parse(localStorage.getItem(reader))).toEqual({ ...place, pending: true, removed: true })
   expect(JSON.parse(localStorage.getItem(reader + ':bookmarks'))).toEqual([{ id: 'mark', pending: true }])
+  expect(localStorage.getItem(reader + ':clippings')).toBeNull() // deleted on the server
   expect(JSON.parse(localStorage.getItem(reader + ':time'))).toEqual([{ session_id: 'time', document: 'book' }])
   expect(JSON.parse(localStorage.getItem(other))).toEqual(place)
 })
@@ -529,6 +531,13 @@ it('keeps an unsynced bookmark edit from the merged book over the same bookmark 
   fetchMock.mockResolvedValueOnce(response({ document: 'target' }))
   await api.merge(s, 'source', 'target')
   expect(JSON.parse(localStorage.getItem(target))).toEqual([{ id: 'same', name: 'Kept' }, { id: 'mark', name: 'Renamed', pending: true }])
+})
+
+it('asks for clippings with their notes, which the reader format leaves out', async () => {
+  fetchMock.mockImplementation(async () => response({ items: [] }))
+  await api.readerChanges(session('reader'), 'clippings', 'book', 0)
+  await api.readerChanges(session('reader'), 'bookmarks', 'book', 0)
+  expect(fetchMock.mock.calls.slice(-2).map(([url]) => String(url).includes('format=reader'))).toEqual([false, true])
 })
 
 it('does not transfer queued reading time when merging without stats', async () => {

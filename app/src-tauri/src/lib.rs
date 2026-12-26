@@ -65,6 +65,7 @@ pub fn run() {
       launch_ready,
       supports_native_chrome,
       reader_display,
+      reader_selection,
       reader_is_duo,
       set_page_scroll,
       present_sheet,
@@ -225,6 +226,17 @@ fn reader_display(open: bool, orientation: i32) {
   }
   #[cfg(not(target_os = "ios"))]
   { let _ = (open, orientation); }
+}
+
+#[tauri::command]
+fn reader_selection(clipping: i32) -> bool {
+  #[cfg(target_os = "ios")]
+  {
+    extern "C" { fn crosspoint_reader_selection(clipping: i32) -> bool; }
+    unsafe { crosspoint_reader_selection(clipping) }
+  }
+  #[cfg(not(target_os = "ios"))]
+  { let _ = clipping; false }
 }
 
 #[tauri::command]

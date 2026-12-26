@@ -334,6 +334,23 @@ private final class SheetHost: UIHostingController<SheetView>, UIAdaptivePresent
     }
   }
 
+  /// VoiceOver goes to a button on the screen soon. If the page marked a text with data-focus, it belongs there,
+  /// but iOS ignores some tries to move it.
+  override func viewDidDisappear(_ animated: Bool) {
+    super.viewDidDisappear(animated)
+    let page = page
+    Task { @MainActor in
+      var tried = false
+      for _ in 1...10 where UIAccessibility.isVoiceOverRunning {
+        if (UIAccessibility.focusedElement(using: .notificationVoiceOver) as? UIView)?.window != nil {
+          tried = (try? await page.evaluateJavaScript("(e => !!e && (e.blur(), setTimeout(() => e.focus({ preventScroll: true }), 100), true))(document.querySelector('[data-focus]'))")) as? Bool == true
+        } else if tried { break }
+        try? await Task.sleep(for: .milliseconds(500))
+      }
+      _ = try? await page.evaluateJavaScript("document.querySelector('[data-focus]')?.removeAttribute('data-focus'); dispatchEvent(new Event('crosspoint-sheet-closed'))")
+    }
+  }
+
   func presentationControllerDidDismiss(_ presentationController: UIPresentationController) { closed() }
 
   private func closed() {
@@ -348,11 +365,12 @@ private struct SheetView: View {
   let model: SheetModel
   @State private var height: CGFloat = 0
   @State private var scrolled: CGFloat = 0
+  // A closed iPhone Duo keeps the side with its camera and clock free. A sheet that starts below them needs no such space,
+  // until the keyboard moves it up.
+  @State private var below = true
 
   var body: some View {
-    let sheet = model.sheet
-    // A closed iPhone Duo keeps the side with its camera and clock free. A sheet that starts below them needs no such space.
-    let below = model.screen.height > model.screen.width && height < model.screen.height * 0.7
+    let sheet = model.sheet, screen = model.screen
     ScrollViewReader { reader in
       ScrollView {
         // Where the sheet cannot be as tall as `fit`, such as in landscape, everything scrolls.
@@ -365,6 +383,7 @@ private struct SheetView: View {
       .scrollDismissesKeyboard(.interactively)
       .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { scrolled = $1 }
       .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+      .onGeometryChange(for: Bool.self) { screen.height > screen.width && $0.frame(in: .global).minY > screen.height * 0.3 } action: { below = $0 }
       // A new error can be below the visible rows, away from a check button in the header.
       .onChange(of: sheet.rows.first { $0.destructive == true && $0.kind == .text }?.id) { _, error in
         if let error { withAnimation { reader.scrollTo(error) } }
@@ -662,6 +681,7 @@ private struct LiveRow: View {
   let look: Look
   @Binding var value: String
   @Environment(SheetModel.self) private var model
+  @FocusState private var writing: Bool
 
   var body: some View {
     switch row.kind {
@@ -674,6 +694,7 @@ private struct LiveRow: View {
           TextEditor(text: $value).font(SheetFont.of(16)).scrollContentBackground(.hidden).scrollDisabled(true)
             .padding(.horizontal, 11).padding(.vertical, 4).frame(minHeight: 140).fixedSize(horizontal: false, vertical: true)
             .boxed(look).accessibilityLabel(row.name)
+            .focused($writing).onAppear { if row.focus == true { writing = true } }
         } else if row.kind == .chips {
           Chips(row: row, look: look, value: $value)
         } else {

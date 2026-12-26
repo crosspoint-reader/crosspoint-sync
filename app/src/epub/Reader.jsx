@@ -1,14 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { ArrowLeft, Bookmark, BookmarkCheck, Link, List, MoreHorizontal, RefreshCw, Type, X } from 'lucide-react'
-import { cached } from '../api.js'
+import { ArrowLeft, Bookmark, BookmarkCheck, CircleMinus, Link, List, MoreHorizontal, Pencil, Quote, RefreshCw, Type, X } from 'lucide-react'
+import { api, cached, isApp } from '../api.js'
+import { isIos, isIosApp } from '../shareCard.js'
 import { readImport } from '../importQueue.js'
+import { nativeSheets } from '../nativeSheet.js'
 import { useNativeButton, useSheet } from '../tabbar.js'
 import { openEpub, spine } from './read.js'
 import { readerState, savedPlace } from './position.js'
 import { usePosition } from './usePosition.js'
-import { boldWordStarts, metrics, restore, visiblePlace } from './layout.js'
-import { bookmarkId, bookmarkSummary, editMark, marks, syncMarks, syncTime } from './annotations.js'
+import { boldWordStarts, metrics, pageBox, restore, visiblePlace } from './layout.js'
+import { covers, onPage, pageEdge, paint, passageBox, passageRange, selectedClip, selectedPassage, wholeSelection } from './clippings.js'
+import { ClippingMenu, NoteSheet } from './ClippingMenu.jsx'
+import { itemId, bookmarkSummary, editMark, marks, syncMarks, syncTime } from './annotations.js'
 import { preferences, savePreferences, twoPageSupported, typography, useFonts } from './preferences.jsx'
 import { android, useDisplay, useReadingTime } from './platform.js'
 import Panels from './Panels.jsx'
@@ -64,6 +68,7 @@ function Pages({ book, close }) {
   const lastDuoPages = useRef(false)
   const history = useRef([])
   const touch = useRef(null)
+  const dismissing = useRef(false) // this tap only clears the selection
   const active = useRef(false)
   const [prefs, setPrefs] = useState(() => preferences(state.key))
   const spread = prefs.spread && twoPageSupported(duo) && !prefs.continuous
@@ -85,6 +90,18 @@ function Pages({ book, close }) {
   const [target, setTarget] = useState(() => ({ index: spine(initial, ends), position: initial }))
   const bookmarkKey = state.key + ':bookmarks'
   const [bookmarks, setBookmarks] = useState(() => activeItems(bookmarkKey))
+  const clippingKey = state.key + ':clippings'
+  const [clips, setClips] = useState(() => activeItems(clippingKey))
+  // Each clipping in this chapter with its place on the page: [clip, range].
+  const painted = useRef([])
+  // A selection that goes on from another page, where iOS only gets the part on this one:
+  // { rest: its end over there, word: the word at the edge here, back: the other page is the next one }.
+  const carried = useRef(null)
+  const [passage, setPassage] = useState(null) // the selected text, for the bar at it
+  const [openClip, setOpenClip] = useState(null) // a tapped clipping: { id, box }
+  const [noting, setNoting] = useState(null) // the clipping whose note is being written
+  const [saving, setSaving] = useState(false) // its note is on the way to the server
+  const [clipped, setClipped] = useState('') // for screen readers
   const [syncMessage, setSyncMessage] = useState('')
   const { place, fraction, status, conflict, resolve, sync, save } = usePosition(book, setTarget, warn)
   // An imported font can arrive after the page was placed; place it again once the text has reflowed.
@@ -182,7 +199,212 @@ function Pages({ book, close }) {
     return () => { observer.disconnect(); cancelAnimationFrame(frame); cancelAnimationFrame(fadeFrame); box.style.opacity = '1' }
   }, [loading, target, duo])
 
+  const unlock = useRef()
+  // Android makes the screen shorter for the keyboard. The page keeps its height, or it would be laid out again and move.
+  useLayoutEffect(() => {
+    if (!noting) return
+    clearTimeout(unlock.current)
+    const { style, offsetHeight } = view.current
+    style.minHeight = offsetHeight + 'px'
+    return () => { unlock.current = setTimeout(() => { style.minHeight = '' }, 500) } // the keyboard is still closing
+  }, [!noting])
+
   useEffect(() => { if (fontsLoaded && !loading && current.current?.readable) replace(view.current) }, [fontsLoaded])
+
+  useEffect(() => {
+    if (loading || !current.current?.readable) return
+    // The shortest first, so a clipping inside a longer one can be opened.
+    painted.current = clips.filter(c => c.spine === index).map(c => [c, passageRange(current.current, c)]).filter(([, range]) => range)
+      .sort(([a], [b]) => a.text.length - b.text.length)
+    paint(painted.current)
+    return () => { painted.current = []; paint([]) }
+  }, [clips, loading, target])
+
+  // WebKit leaves the highlights out of text it lays out again while a panel covers the page.
+  useEffect(() => { if (!panel) paint(painted.current) }, [panel])
+
+  useEffect(() => {
+    const send = () => syncClips().catch(() => {})
+    send()
+    window.addEventListener('online', send)
+    return () => window.removeEventListener('online', send)
+  }, [])
+
+  // The bar follows the selection once it settles. The iOS app has its buttons in the system's own menu,
+  // which only needs to know if the text is clipped already: 0 no, 1 yes, 2 with a note.
+  // VoiceOver cannot reach that menu, so iOS answers if it is on, and then the bar shows there too.
+  useEffect(() => {
+    let timer, pressed = false
+    const settle = () => {
+      const saved = selectedClip(painted.current, carried.current)
+      const bar = !(isApp && isIosApp()) || invoke('reader_selection', { clipping: saved ? saved.note ? 2 : 1 : 0 }).catch(() => false)
+      clearTimeout(timer)
+      timer = setTimeout(async () => {
+        if (pressed || !await bar) return
+        const found = selectedPassage(current.current)
+        const box = found && passageBox(window.getSelection().getRangeAt(0), view.current)
+        setPassage(box ? { ...found, box, saved: selectedClip(painted.current, carried.current) } : null)
+        if (box) setClipped('') // the same message again is spoken only after a change
+      }, 200)
+    }
+    const press = e => { pressed = e.type === 'pointerdown' && e.pointerType === 'mouse'; if (!pressed) settle() }
+    const hide = () => { setPassage(null); settle() }
+    settle() // text selected while the chapter was loading
+    document.addEventListener('selectionchange', settle)
+    document.addEventListener('scroll', hide, true)
+    document.addEventListener('pointerdown', press)
+    document.addEventListener('pointerup', press)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('selectionchange', settle)
+      document.removeEventListener('scroll', hide, true)
+      document.removeEventListener('pointerdown', press)
+      document.removeEventListener('pointerup', press)
+    }
+  }, [loading])
+
+  // The selection as it really is, for what is clipped or copied.
+  function restoreSelection() {
+    if (!carried.current || window.getSelection().isCollapsed) return
+    const { startContainer, startOffset, endContainer, endOffset } = wholeSelection(carried.current)
+    carried.current = null
+    window.getSelection().setBaseAndExtent(startContainer, startOffset, endContainer, endOffset)
+  }
+
+  function wholePassage() {
+    if (!carried.current) return passage
+    restoreSelection()
+    return selectedPassage(current.current) ?? passage
+  }
+
+  function copied() {
+    const from = carried.current
+    if (!from || window.getSelection().isCollapsed) return
+    const { startContainer, startOffset, endContainer, endOffset } = window.getSelection().getRangeAt(0)
+    restoreSelection()
+    // iOS would show the part on the page before in the margin.
+    setTimeout(() => {
+      carried.current = from
+      window.getSelection().setBaseAndExtent(startContainer, startOffset, endContainer, endOffset)
+    })
+  }
+
+  // Holding a selection at the end of the page turns it, to select on, and at the start turns it back. A finger on
+  // the handles sends no pointer events. The menu opens when it lifts: Android sends contextmenu then, and Reader.swift reader-menu.
+  // Safari on iPhone and iPad sends nothing, so there the page turns only while the finger still moves the selection.
+  useEffect(() => {
+    const droid = /android/i.test(navigator.userAgent) // in the browser too
+    const ios = isIos(), touch = ios || droid
+    let timer, since, moved = 0, last, turned, back, held = touch, place = view.current.scrollLeft
+    const reached = lines => held && pageEdge(current.current, view.current, place, back, lines)
+    const stop = () => { clearTimeout(timer); timer = null; moved = 0 }
+    const put = (...ends) => {
+      window.getSelection().setBaseAndExtent(...ends)
+      last = window.getSelection().getRangeAt(0).cloneRange()
+    }
+    const keep = edge => {
+      const { startContainer, startOffset, endContainer, endOffset } = window.getSelection().getRangeAt(0)
+      if (!back) put(startContainer, startOffset, ...edge)
+      // A mouse goes on from the end that stays.
+      else if (held === 'mouse') put(endContainer, endOffset, ...edge)
+      else put(...edge, endContainer, endOffset)
+    }
+    // Android scrolls along with the selection, between two pages, so the page's own place is kept.
+    const scrolled = () => {
+      const { paged, offset, size } = metrics(view.current)
+      const between = Math.abs(offset - Math.round(offset / size) * size)
+      if (window.getSelection().isCollapsed || (droid && paged && between < 1)) place = view.current.scrollLeft
+      else if (droid && paged && between > 2) view.current.scrollLeft = place
+    }
+    const turnOn = () => {
+      stop()
+      const at = ios && reached()
+      turned = at?.word ?? true // once, until the selection leaves the end of the page
+      const { size } = metrics(view.current)
+      place = view.current.scrollLeft = (Math.round(place / size) + (back ? -1 : 1)) * size
+      if (!at) return
+      // iOS measures a drag from the height of the selection's other end, so it goes on from the edge of this page.
+      const { startContainer, startOffset, endContainer, endOffset } = wholeSelection(carried.current)
+      carried.current = { rest: back ? [endContainer, endOffset] : [startContainer, startOffset], word: at.word, back }
+      put(...at.word)
+    }
+    const select = () => {
+      const before = last, selection = window.getSelection()
+      last = selection.rangeCount ? selection.getRangeAt(0).cloneRange() : null
+      view.current.toggleAttribute('data-selecting', !selection.isCollapsed)
+      if (selection.isCollapsed) { carried.current = null; scrolled() }
+      // iOS: the finger is still at the edge, which would select all of the new page. Only the word there is, until the finger moves away.
+      if (turned?.length) {
+        const [node, offset] = back ? turned : turned.slice(2)
+        if (last && (back ? last.startContainer === node && last.startOffset === offset : last.endContainer === node && last.endOffset === offset)) return
+        if (reached(true)) return put(...turned)
+      }
+      const kept = carried.current && last && !last.collapsed && onPage(carried.current)
+      if (kept) return put(...kept)
+      const still = edge => before?.compareBoundaryPoints(edge, last) === 0
+      if (last && held === touch) {
+        const start = still(Range.START_TO_START), end = still(Range.END_TO_END)
+        if (start && end) return
+        // With a finger, a new word or Select all moves both ends; dragging a handle leaves the other.
+        if (!start && !end) { turned = false; return stop() }
+        if (back !== end) { turned = false; stop() }
+        back = end
+      } else if (last) {
+        const drag = document.createRange()
+        drag.setStart(selection.anchorNode, selection.anchorOffset)
+        drag.setEnd(selection.focusNode, selection.focusOffset)
+        back = drag.collapsed
+      }
+      const at = reached()
+      if (!at) { turned = false; return stop() }
+      if (droid && held === touch && !at.past) return
+      if (ios && !isApp) {
+        const now = Date.now()
+        if (now - moved > 500) since = now
+        moved = now
+        if (!turned && now - since > 700) return turnOn()
+      } else if (!turned) timer ??= setTimeout(turnOn, 700)
+      // Dragged past the edge, browsers select up to the end of the chapter or the next page.
+      // Android would let go of the handle if that changed under the finger.
+      if (at.past && !droid) keep(at.end)
+    }
+    const lift = () => {
+      const at = (timer || turned) && reached()
+      stop()
+      turned = false
+      if (at?.past) keep(at.end)
+      if (at?.past || droid) view.current.scrollLeft = place
+    }
+    const press = e => { if (e.pointerType === 'mouse') { held = e.type === 'pointerdown' && 'mouse'; stop() } else held = touch }
+    const lifts = ['pointercancel', 'contextmenu', 'reader-menu']
+    document.addEventListener('selectionchange', select)
+    document.addEventListener('pointerdown', press)
+    document.addEventListener('pointerup', press)
+    document.addEventListener('scroll', scrolled, true)
+    document.addEventListener('copy', copied)
+    lifts.forEach(name => window.addEventListener(name, lift))
+    return () => {
+      stop()
+      document.removeEventListener('selectionchange', select)
+      document.removeEventListener('pointerdown', press)
+      document.removeEventListener('pointerup', press)
+      document.removeEventListener('scroll', scrolled, true)
+      document.removeEventListener('copy', copied)
+      lifts.forEach(name => window.removeEventListener(name, lift))
+    }
+  }, [])
+
+  // Reader.swift sends which button of the iOS menu was tapped.
+  useEffect(() => {
+    const chosen = e => {
+      restoreSelection()
+      const saved = selectedClip(painted.current), found = selectedPassage(current.current)
+      if (saved && e.detail !== 'clip') clipActions(saved).find(a => a.id === e.detail).run()
+      else if (found && e.detail !== 'remove') clip(found, e.detail === 'note')
+    }
+    window.addEventListener('reader-clip', chosen)
+    return () => window.removeEventListener('reader-clip', chosen)
+  })
 
   function go(item, remember = true) {
     if (conflict) { setPanel(''); return }
@@ -197,7 +419,7 @@ function Pages({ book, close }) {
   }
 
   function turn(direction, keyboard = false) {
-    if (panel || menu || loading || document.hidden || conflict || window.getSelection()?.isCollapsed === false) return
+    if (panel || menu || tapped || noting || loading || document.hidden || conflict || window.getSelection()?.isCollapsed === false) return
     if (!keyboard) setControls(false)
     const box = view.current
     const { paged, offset, size } = metrics(box)
@@ -210,7 +432,10 @@ function Pages({ book, close }) {
   }
 
   function back() {
-    if (menu) setMenu(false)
+    if (saving) return
+    if (noting) closeNote()
+    else if (tapped) setOpenClip(null)
+    else if (menu) setMenu(false)
     else if (panel) setPanel('')
     else if (history.current.length) go(history.current.pop(), false)
     else close()
@@ -219,7 +444,7 @@ function Pages({ book, close }) {
   useEffect(() => {
     const key = e => {
       if (e.detail === 'back' || e.key === 'Escape') { e.preventDefault(); return back() }
-      if (panel || e.target.closest?.('input,select,textarea')) return
+      if (panel || noting || e.target.closest?.('input,select,textarea')) return
       const side = prefs.keys.split(' / ')[e.detail === 'up' ? 0 : 1]
       if (e.type === 'reader-key') turn(side === 'Next' ? 1 : -1)
       else if (steps[e.key]) {
@@ -235,8 +460,13 @@ function Pages({ book, close }) {
   function tap(e) {
     const link = e.target.closest('a')
     if (link) { e.preventDefault(); return go(current.current.links[link.dataset.link]) }
-    if (!window.getSelection().isCollapsed || touch.current?.swiped) return
-    const rect = view.current.getBoundingClientRect()
+    if (!window.getSelection().isCollapsed || touch.current?.swiped || dismissing.current) return
+    const hit = painted.current.find(([, range]) => covers(range, e.clientX, e.clientY))
+    if (hit) {
+      setClipped('')
+      return setOpenClip({ id: hit[0].id, box: passageBox(hit[1], view.current) })
+    }
+    const rect = pageBox(view.current)
     const x = (e.clientX - rect.left) / rect.width
     if (x > 1/3 && x < 2/3) return setControls(!controls)
     if (touchTurns) turn(x > 0.5 ? 1 : -1)
@@ -266,6 +496,7 @@ function Pages({ book, close }) {
     try {
       await syncMarks(state, 'bookmarks')
       setBookmarks(activeItems(bookmarkKey))
+      await syncClips()
       await syncTime(state)
     } catch (e) { setSyncMessage('Extra data could not sync. ' + e.message) }
   }
@@ -277,13 +508,96 @@ function Pages({ book, close }) {
     } catch { warn('Could not save. Check available storage.') }
   }
 
-  async function bookmark() {
+  function bookmark() {
     if (marked) return edit({ id: marked.id, deleted: 1 })
     const xpath = page.progress
     if (!xpath || xpath.length > 512) return warn('This passage cannot be bookmarked.')
     const summary = bookmarkSummary(current.current, page)
-    edit({ id: await bookmarkId(xpath), xpath, percentage: page.percentage, si: index, ...summary })
+    edit({ id: itemId(xpath), xpath, percentage: page.percentage, si: index, ...summary })
   }
+
+  async function syncClips() {
+    if (!state.session) return
+    const before = localStorage.getItem(clippingKey)
+    await syncMarks(state, 'clippings')
+    setClips(activeItems(clippingKey))
+    if (localStorage.getItem(clippingKey) !== before) window.dispatchEvent(new Event('crosspoint-clippings-saved'))
+  }
+
+  // Saved here first; without a connection it waits for the next sync.
+  function saveClip(item, message, send = true) {
+    try { editMark(clippingKey, item) } catch { throw Error('Could not save. Check available storage.') }
+    setClips(activeItems(clippingKey))
+    setClipped(message)
+    if (send) syncClips().catch(() => {})
+  }
+
+  function deselect() {
+    window.getSelection().removeAllRanges()
+    setPassage(null)
+  }
+
+  // For a saved clipping, tapped or selected.
+  const clipActions = saved => [
+    { id: 'note', title: saved.note ? 'Edit note' : 'Add note', Icon: Pencil, sfSymbol: 'pencil', run: () => { deselect(); setNoting(saved) } },
+    { id: 'remove', title: 'Remove clipping', Icon: CircleMinus, sfSymbol: 'minus.circle', destructive: true, run: () => { deselect(); try { saveClip({ id: saved.id, deleted: 1 }, 'Clipping removed.') } catch (e) { warn(e.message) } } },
+  ]
+
+  function clip({ text, start_offset, end_offset }, withNote) {
+    if (new TextEncoder().encode(text).length > 4096) return warn('This passage is too long to save. Select less text.')
+    const created_at = Math.floor(Date.now() / 1000)
+    const item = { id: itemId(created_at + text), spine: index, pages: 1, chapter: title.slice(0, 64), text, start_offset, end_offset, created_at }
+    deselect()
+    warn('')
+    // With a note, both are sent together once the note is closed.
+    try { saveClip(item, 'Clipping saved.', !withNote) } catch (e) { return warn(e.message) }
+    if (withNote) setNoting(item)
+  }
+
+  function closeNote() {
+    // A screen reader goes on at the passage.
+    const at = passageRange(current.current, noting)?.startContainer.parentElement.closest('p, li, blockquote, h1, h2, h3, h4, h5, h6')
+    if (at) {
+      at.tabIndex = -1
+      at.dataset.focus = '' // for NativeSheet.swift
+      setTimeout(() => at.focus({ preventScroll: true }))
+    }
+    setNoting(null)
+    syncClips().catch(() => {})
+  }
+
+  async function saveNote(note, again) {
+    const saved = marks(clippingKey).find(c => c.id === noting.id)
+    if (!saved) throw Error('This clipping was deleted on another device.')
+    if (saved.pending) return saveClip({ ...noting, ...saved, note }, '', false) // closeNote sends it
+    if ((saved.note || null) !== (noting.note || null)) {
+      setNoting(saved)
+      throw Error(`Another device changed this note${saved.note ? `: “${saved.note}”` : ''}. Save again to replace it.`)
+    }
+    // A note on a clipping the server has: it checks that nobody changed the note meanwhile.
+    try {
+      const result = await api.saveClippingNote(state.session, state.document, saved.id, note, saved.revision ?? 0)
+      localStorage.setItem(clippingKey, JSON.stringify(marks(clippingKey).map(c => c.id === saved.id ? { ...c, ...result } : c)))
+      setClips(activeItems(clippingKey))
+      window.dispatchEvent(new Event('crosspoint-clippings-saved'))
+    } catch (e) {
+      if (e.status !== 409 || again) throw e
+      await syncClips()
+      // An e-reader that sends the clipping again changes its revision, not its note.
+      return saveNote(note, true)
+    }
+  }
+
+  async function confirmNote(note) {
+    setSaving(true)
+    try { await saveNote(note) } finally { setSaving(false) }
+    // Only spoken when the passage already has the focus: NativeSheet.swift sends the event then.
+    const say = () => setTimeout(() => setClipped('Note saved.'), 500)
+    if (nativeSheets()) window.addEventListener('crosspoint-sheet-closed', say, { once: true })
+    else say()
+  }
+
+  const tapped = openClip && clips.find(c => c.id === openClip.id)
 
   // On iOS the top buttons and their menus are the system ones, as on the book page;
   // the HTML ones below are hidden there.
@@ -352,6 +666,7 @@ function Pages({ book, close }) {
             const run = () => { scrolling.current = null; scrolled() }
             scrolling.current = { run, timer: setTimeout(run, 200) }
           }}
+          onPointerDown={() => { dismissing.current = !window.getSelection().isCollapsed }}
           onClick={tap}
           onTouchStart={e => {
             const { offset, extent, size } = metrics(view.current)
@@ -360,10 +675,17 @@ function Pages({ book, close }) {
           className={`reader-text min-w-0 flex-1 ${prefs.continuous ? 'overflow-y-auto' : 'paged'}`} />
       </div>
     </div>
-    {controls && <div className={`reader-status reader-page-frame pointer-events-none absolute inset-x-0 bottom-0 mx-auto flex items-start gap-3 text-xs text-stone-500 tabular-nums ${spread ? 'reader-spread' : ''}`} style={{ paddingInline: prefs.margin + 12 }}>
+    {controls && <div className={`reader-status reader-page-frame pointer-events-none select-none absolute inset-x-0 bottom-0 mx-auto flex items-start gap-3 text-xs text-stone-500 tabular-nums ${spread ? 'reader-spread' : ''}`} style={{ paddingInline: prefs.margin + 12 }}>
       <span className="min-w-0 flex-1 truncate">{title}</span>
       <span className="shrink-0">{conflict ? 'Sync paused · ' : ''}{page.page} / {page.pages} · {Math.round(fraction * 100)}%</span>
     </div>}
+    <p role="status" aria-live="assertive" className="sr-only">{clipped}</p>
+    {passage && !noting && <ClippingMenu box={passage.box} entries={passage.saved ? clipActions(passage.saved) : [
+      { id: 'clip', title: 'Add clipping', Icon: Quote, run: () => clip(wholePassage()) },
+      { id: 'note', title: 'Add note', Icon: Pencil, run: () => clip(wholePassage(), true) },
+    ]} />}
+    {tapped && <ClippingMenu box={openClip.box} onClose={() => setOpenClip(null)} entries={clipActions(tapped)} />}
+    {noting && <NoteSheet clip={noting} saving={saving} onSave={confirmNote} onClose={closeNote} />}
     {panel && <Panels key={panel} panel={panel} close={() => setPanel('')} entry={entry} links={current.current?.links ?? []}
       book={book} go={go} prefs={prefs} fonts={fonts} change={change} bookmarks={bookmarks} edit={edit} duo={duo}
       />}
