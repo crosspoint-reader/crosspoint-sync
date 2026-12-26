@@ -669,6 +669,12 @@ it('filters clippings by local day and leaves out ones without a correct date', 
     expect(shown()).toEqual(['seven days ago', 'last month'])
     await pick('From', '2026-03-03')
     expect(shown()).toEqual(['seven days ago'])
+    await pick('From', '')
+    await pick('To', '')
+    expect(shown()).toContain('no clock')
+    expect(screen.queryByRole('button', { name: 'Filter, on' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull()
+    await pick('To', '2026-03-03')
     await pick('From', '1960-01-01')
     expect(shown()).toEqual(['seven days ago', 'last month'])
     await pick('From', '2026-03-03')
@@ -681,6 +687,18 @@ it('filters clippings by local day and leaves out ones without a correct date', 
   } finally {
     vi.useRealTimers()
   }
+})
+
+it('keeps the page when a date has a year with five digits', async () => {
+  api.allClippings.mockResolvedValue([{ id: 'a', document: 'book', text: 'a', created_at: 1 }])
+  render(<Clippings session={session} books={books} />)
+  await pick('Date', 'range')
+  await openFilter()
+  // jsdom's date field refuses this year, a browser's does not.
+  const from = screen.getByLabelText('From')
+  from.type = 'text'
+  fireEvent.change(from, { target: { value: '10000-03-10' } })
+  expect(screen.getByRole('button', { name: 'Remove Custom range' })).toBeTruthy()
 })
 
 it('filters one book by chapter and keeps chapters with the same name apart', async () => {

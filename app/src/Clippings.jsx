@@ -41,6 +41,8 @@ const DATES = { today: 'Today', week: 'Past 7 days', month: 'This month', range:
 
 const day = (iso) => new Date(`${iso}T12:00`)
 function rangeName({ from, to }) {
+  // A browser's date field takes years past 9999, which Date cannot read.
+  if ([from, to].some((iso) => iso && isNaN(day(iso)))) return DATES.range
   const format = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
   if (from && to && from <= to) return format.formatRange(day(from), day(to))
   if (from && to) return DATES.range
@@ -245,7 +247,7 @@ export default function Clippings({ session, books }) {
   const chapters = shownBook ? chaptersOf(ordered.get(shownBook)) : []
   const chapter = chapters.find((c) => c.id === pickedChapter)
   const days = dayRange(when, range)
-  const filtered = !!(only || when || chapter)
+  const filtered = !!(only || days || chapter)
   const q = query.trim().toLowerCase()
   const matches = all.filter((c) => {
     if (only && c.document !== only) return false
@@ -379,7 +381,7 @@ export default function Clippings({ session, books }) {
             <div className="mt-4 flex min-h-11 flex-wrap items-center gap-2 text-sm font-medium">
               {only && <Chip name={bookName(byDoc.get(only))} onRemove={() => setOnly(null)} />}
               {chapter && <Chip name={chapter.name} onRemove={() => setChapter(null)} />}
-              {when && <Chip name={when === 'range' ? rangeName(range) : DATES[when]} onRemove={() => setWhen(null)} />}
+              {days && <Chip name={when === 'range' ? rangeName(range) : DATES[when]} onRemove={() => setWhen(null)} />}
               <p role="status" className="sr-only">{matches.length} of {all.length} clippings</p>
             </div>
           )}
