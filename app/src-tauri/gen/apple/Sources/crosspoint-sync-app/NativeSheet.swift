@@ -998,8 +998,9 @@ private extension View {
     background(fill ?? AnyShapeStyle(look.box)).clipShape(.rect(cornerRadius: 24))
       .overlay { if border { RoundedRectangle(cornerRadius: 24).strokeBorder(look.border) } }
   }
+  /// As tall as a row in iOS Settings.
   func cardRow(padding vertical: CGFloat = 11) -> some View {
-    padding(.horizontal, 16).padding(.vertical, vertical).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+    padding(.horizontal, 16).padding(.vertical, vertical).frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
   }
 }
 

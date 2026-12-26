@@ -875,6 +875,18 @@ export function Tabs({ route, tabs, tab, className = 'mt-5' }) {
   )
 }
 
+// A name with an X to take it away.
+export function Chip({ name, onRemove }) {
+  return (
+    <span className="relative flex h-9 min-w-0 items-center rounded-full bg-stone-200/70 pl-3.5 text-sm text-stone-800 focus-within:ring-2 focus-within:ring-brand-500/60">
+      <span className="truncate">{name}</span>
+      <button type="button" aria-label={`Remove ${name}`} onClick={onRemove} className="relative grid h-full w-9 shrink-0 place-items-center rounded-full text-stone-600 outline-none before:absolute before:-inset-y-1 before:inset-x-0 active:bg-stone-300">
+        <X aria-hidden="true" className="size-4" />
+      </button>
+    </span>
+  )
+}
+
 // A page's search: an icon at the top right (a system button on iOS) that opens a field under the title.
 export function SearchToggle({ open, onToggle, className = 'right-3' }) {
   const label = open ? 'Close search' : 'Search'
