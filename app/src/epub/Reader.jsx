@@ -9,7 +9,7 @@ import { readerState, savedPlace } from './position.js'
 import { usePosition } from './usePosition.js'
 import { boldWordStarts, metrics, restore, visiblePlace } from './layout.js'
 import { bookmarkId, bookmarkSummary, editMark, marks, syncMarks, syncTime } from './annotations.js'
-import { preferenceKey, preferences, twoPageSupported, typography, useFonts } from './preferences.jsx'
+import { preferences, savePreferences, twoPageSupported, typography, useFonts } from './preferences.jsx'
 import { android, useDisplay, useReadingTime } from './platform.js'
 import Panels from './Panels.jsx'
 import './reader.css'
@@ -65,7 +65,7 @@ function Pages({ book, close }) {
   const history = useRef([])
   const touch = useRef(null)
   const active = useRef(false)
-  const [prefs, setPrefs] = useState(preferences)
+  const [prefs, setPrefs] = useState(() => preferences(state.key))
   const spread = prefs.spread && twoPageSupported(duo) && !prefs.continuous
   const touchTurns = !android || prefs.touch
   const [panel, setPanel] = useState('')
@@ -255,8 +255,7 @@ function Pages({ book, close }) {
   }
 
   function change(next) {
-    localStorage.setItem(preferenceKey, JSON.stringify(next))
-    setPrefs(next)
+    setPrefs(savePreferences(prefs, next, state.key))
     setTarget({ index, position: place.current || target.position })
   }
 

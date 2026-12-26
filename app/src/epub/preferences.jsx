@@ -29,11 +29,23 @@ const settings = [
 ]
 
 export const preferenceKey = 'crosspoint-reading-preferences'
-export function preferences() {
-  const result = Object.fromEntries(settings.map(([key, value]) => [key, value]))
-  try { Object.assign(result, JSON.parse(localStorage.getItem(preferenceKey))) } catch { /* Use defaults. */ }
+// Changing one of these in a book also replaces the publisher's own spacing there. Other books keep theirs.
+const spacing = ['letter', 'gap', 'indent']
+const stored = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback } catch { return fallback } }
+// book: its storage key. own: the spacing that replaces the publisher's in it.
+export function preferences(book) {
+  const result = { ...Object.fromEntries(settings), ...stored(preferenceKey, {}), own: stored(book + ':spacing', []) }
   if (macApp() || (iPhone() && result.orientation === 'Inverted portrait')) result.orientation = 'Device'
   return result
+}
+
+export function savePreferences(before, next, book) {
+  const { own, ...shared } = next
+  localStorage.setItem(preferenceKey, JSON.stringify(shared))
+  const changed = spacing.filter(key => next[key] !== before[key] && !own.includes(key))
+  if (!changed.length) return next
+  localStorage.setItem(book + ':spacing', JSON.stringify([...own, ...changed]))
+  return { ...next, own: [...own, ...changed] }
 }
 
 // loaded: called once an imported family's faces are in use, so the page can be placed again.
@@ -69,7 +81,7 @@ const hyphenates = p => p.hyphens && !p.focus
 
 export function typography(p) {
   return {
-    fontFamily: '"' + p.family + '", serif', fontSize: p.size, lineHeight: 1.15 + p.line / 100,
+    fontFamily: '"' + p.family + '", serif', fontSize: p.size, '--size': p.size + 'px', lineHeight: 1.15 + p.line / 100,
     wordSpacing: ((p.word - 100) / 400) + 'em', letterSpacing: p.letter,
     textAlign: p.align.toLowerCase(),
     hyphens: hyphenates(p) ? 'auto' : 'manual', WebkitHyphens: hyphenates(p) ? 'auto' : 'manual',
@@ -81,7 +93,7 @@ export function typography(p) {
 const svg = children => <svg aria-hidden="true" className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">{children}</svg>
 const LinesIcon = ({ gap }) => svg([-1, 0, 1].map(i => <path key={i} d={`M6 ${12 + i * gap}h12`} />))
 // How a menu shows each value.
-const formats = { margin: v => v + ' px', word: v => v + '%', letter: v => (v > 0 ? '+' : '') + v }
+const formats = { publisher: v => v === 'Ignore body font' ? 'Headings only' : v, margin: v => v + ' px', word: v => v + '%', letter: v => (v > 0 ? '+' : '') + v }
 const lineGaps = [[10, 'Tight', 3], [20, 'Normal', 5], [45, 'Relaxed', 6.5]]
 // The same icon as a 3x bitmap, for the native sheet.
 function linesImage(gap) {
@@ -160,7 +172,7 @@ export function Preferences({ prefs, fonts, change, duo = false, more = false, s
       {group('Text', <>
         {toggle('Hyphenation', hyphenates(prefs), v => set('hyphens', v), prefs.focus)}
         {toggle('Focus Reading', prefs.focus, v => set('focus', v))}
-        {menu('Publisher fonts', 'publisher')}
+        {menu('Publisher fonts', 'publisher', formats.publisher)}
       </>)}
       {group('Page', <>
         {!macApp() && menu('Orientation', 'orientation', String, iPhone() ? ['Inverted portrait'] : [])}
@@ -244,7 +256,7 @@ export function preferenceRows(prefs, fonts, duo, labels = {}) {
     section('Text'),
     { ...toggle('hyphens', 'Hyphenation'), on: hyphenates(prefs), disabled: prefs.focus },
     toggle('focus', 'Focus Reading'),
-    select('publisher', 'Publisher fonts'),
+    select('publisher', 'Publisher fonts', formats.publisher),
     section('Page'),
     !macApp() && select('orientation', 'Orientation', String, iPhone() ? ['Inverted portrait'] : []),
     toggle('continuous', 'Continuous scroll'),
