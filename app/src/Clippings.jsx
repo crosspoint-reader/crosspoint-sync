@@ -48,30 +48,30 @@ function rangeName({ from, to }) {
 }
 
 // First and last day to show, or null for any time. A reader without a set clock
-// dates clippings to 1970, so an open start still leaves those out.
+// dates clippings to 1970, so a range never starts before 2000.
 function dayRange(when, { from, to }) {
   const now = new Date()
   const today = dateInput(now / 1000)
   if (when === 'today') return [today, today]
   if (when === 'week') return [dateInput(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6) / 1000), today]
   if (when === 'month') return [`${today.slice(0, 8)}01`, today]
-  return when === 'range' && (from || to) ? [from || '2000-01-01', to || '9999-12-31'] : null
+  return when === 'range' && (from || to) ? [from > '2000-01-01' ? from : '2000-01-01', to || '9999-12-31'] : null
 }
 
 // A book's chapters in reading order. A name that comes back after another
-// chapter is a new chapter ("Notes" in part one and in part two).
+// chapter is a new chapter ("Notes" in part one and in part two), numbered to tell them apart.
 function chaptersOf(clips) {
   const chapters = []
   const seen = {}
   for (const clip of clips) {
     if (!clip.chapter) continue
-    if (chapters.at(-1)?.name !== clip.chapter) {
+    if (chapters.at(-1)?.chapter !== clip.chapter) {
       seen[clip.chapter] = (seen[clip.chapter] ?? 0) + 1
-      chapters.push({ id: `${clip.document} ${seen[clip.chapter]} ${clip.chapter}`, name: clip.chapter, clips: new Set() })
+      chapters.push({ id: `${clip.document} ${seen[clip.chapter]} ${clip.chapter}`, chapter: clip.chapter, nth: seen[clip.chapter], clips: new Set() })
     }
     chapters.at(-1).clips.add(clip)
   }
-  return chapters
+  return chapters.map((c) => ({ ...c, name: seen[c.chapter] > 1 ? `${c.chapter}, ${c.nth} of ${seen[c.chapter]}` : c.chapter }))
 }
 
 const topButton = 'native-hide grid size-11 place-items-center rounded-full active:bg-stone-200/70 md:hover:bg-stone-100'
