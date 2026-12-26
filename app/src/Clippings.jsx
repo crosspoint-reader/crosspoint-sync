@@ -1,11 +1,13 @@
-import { useMemo, useRef, useState } from 'react'
-import { ChevronsUpDown, Copy, FileDown, MessageSquareQuote, Search } from 'lucide-react'
+import { useId, useMemo, useRef, useState } from 'react'
+import { ChevronsUpDown, Copy, FileDown, ListFilter, MessageSquareQuote, MoreHorizontal, Search } from 'lucide-react'
 import { api, cached, isApp, sortClippings } from './api.js'
 import { saveFile } from './shareCard.js'
 import { crossPaperCredit } from './crossPaperAttribution.js'
 import { ClipMenu, ClipShare, dateInput, DeleteClip, field, hold, textWidth } from './Book.jsx'
 import ClippingNoteEditor, { AddNote, SavedNote } from './ClippingNoteEditor.jsx'
-import { ActionSheet, Cover, EmptyState, ErrorNote, OfflineNote, SearchField, SearchToggle, ShareIcon, Spinner, useLoad } from './ui.jsx'
+import { useNativeSheet } from './nativeSheet.js'
+import { useNativeButton } from './tabbar.js'
+import { ActionSheet, Cover, EmptyState, ErrorNote, MenuList, OfflineNote, SearchField, SearchToggle, ShareIcon, Sheet, Spinner, useLoad } from './ui.jsx'
 
 const date = (unix) => unix && new Date(unix * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 
@@ -64,16 +66,69 @@ function chaptersOf(clips) {
   return chapters
 }
 
-// The native picker, invisible on top of the text.
-function Picker({ label, text, value, onChange, children }) {
+const topButton = 'native-hide grid size-11 place-items-center rounded-full active:bg-stone-200/70 md:hover:bg-stone-100'
+
+// The buttons next to the search, right to left: iOS places its own in this order.
+function MoreButton({ entries }) {
+  const [open, setOpen] = useState(false)
+  useNativeButton('clippings-more', { sfSymbol: 'ellipsis', anchor: 'topTrailing', label: 'More', menu: entries.map(({ id, title, sfSymbol }) => ({ id, title, sfSymbol })) },
+    () => setOpen(!open), (id) => entries.find((e) => e.id === id)?.run())
   return (
-    <div className={`relative flex h-11 min-w-0 items-center gap-1.5 rounded-lg focus-within:ring-2 focus-within:ring-brand-500/60 ${value ? 'text-brand-600' : 'text-stone-700'}`}>
-      <span className="truncate">{text}</span>
-      <ChevronsUpDown aria-hidden="true" className="size-4 shrink-0 text-stone-500" />
-      <select aria-label={label} value={value ?? ''} onChange={(e) => onChange(e.target.value || null)} className="absolute inset-0 w-full cursor-pointer text-base opacity-0">
-        {children}
-      </select>
+    <div className="relative">
+      <button type="button" aria-label="More" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} className={`${topButton} text-stone-600`}>
+        <MoreHorizontal className="size-6" strokeWidth={1.75} />
+      </button>
+      {open && <MenuList entries={entries} onClose={() => setOpen(false)} width="w-52" />}
     </div>
+  )
+}
+
+function FilterButton({ on, searching, onClick }) {
+  const label = on ? 'Filter, on' : 'Filter'
+  // A new id when the search icon changes: iOS adds that one again, and this one has to follow it.
+  useNativeButton(`filter-${searching}`, { sfSymbol: on ? 'line.3.horizontal.decrease.circle.fill' : 'line.3.horizontal.decrease', anchor: 'topTrailing', label }, onClick)
+  return (
+    <button type="button" aria-label={label} aria-haspopup="dialog" onClick={onClick} className={`${topButton} ${on ? 'text-brand-600' : 'text-stone-600'}`}>
+      <span className="relative">
+        <ListFilter className="size-6" strokeWidth={1.75} />
+        {on && <span className="absolute -top-0.5 -right-1 size-2.5 rounded-full bg-brand-500 ring-2 ring-stone-50" />}
+      </span>
+    </button>
+  )
+}
+
+// fields: { id, label, value, options } for a list, without options a date.
+function FilterSheet({ fields, count, filtered, onChange, onClear, onClose }) {
+  const show = count === 1 ? 'Show 1 clipping' : `Show ${count} clippings`
+  const native = useNativeSheet(useId(), {
+    title: 'Filter clippings',
+    rows: [
+      ...fields.map(({ options, ...f }) => ({ ...f, kind: options ? 'select' : 'datetime', options })),
+      { id: 'show', kind: 'submit', label: show },
+      filtered && { id: 'clear', label: 'Clear filters', link: true },
+    ].filter(Boolean),
+  }, { onField: onChange, onRow: onClear, onSubmit: onClose, onDismiss: onClose })
+  if (native) return null
+  return (
+    <Sheet title="Filter clippings" onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); onClose() }} className="mt-4 grid grid-cols-2 gap-3">
+        {fields.map(({ id, label, value, options }) => (
+          <label key={id} className={`relative min-w-0 text-sm font-medium text-stone-600 ${options ? 'col-span-2' : ''}`}>
+            {label}
+            {options ? (
+              <>
+                <select value={value} onChange={(e) => onChange(id, e.target.value)} className={`${field} mt-1 appearance-none truncate pr-10`}>
+                  {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+                <ChevronsUpDown aria-hidden="true" className="pointer-events-none absolute right-3 bottom-3.5 size-4 text-stone-500" />
+              </>
+            ) : <input type="date" value={value} onChange={(e) => onChange(id, e.target.value)} className={`${field} mt-1`} />}
+          </label>
+        ))}
+        <button className="col-span-2 mt-2 h-12 rounded-xl bg-brand-500 text-base font-semibold text-white active:bg-brand-600">{show}</button>
+        {filtered && <button type="button" onClick={onClear} className="col-span-2 h-11 text-base font-medium text-brand-600">Clear filters</button>}
+      </form>
+    </Sheet>
   )
 }
 
@@ -135,6 +190,7 @@ export default function Clippings({ session, books }) {
   const [when, setWhen] = useState(null) // a key of DATES
   const [range, setRange] = useState({ from: '', to: '' })
   const [pickedChapter, setChapter] = useState(null)
+  const [filtering, setFiltering] = useState(false)
   const setOnly = (document) => {
     setPicked(document)
     setChapter(null)
@@ -210,9 +266,28 @@ export default function Clippings({ session, books }) {
     }
   }
 
-  async function exportMd(save, e) {
-    // A <details> menu stays open until toggled; close it so the note shows.
-    e.currentTarget.closest('details').open = false
+  const option = (value, label) => ({ value, label })
+  const fields = [
+    counts.size > 1 && { id: 'book', label: 'Book', value: only ?? '', options: [option('', 'All books'), ...[...counts].map(([doc, n]) => option(doc, `${bookName(byDoc.get(doc))} (${n})`))] },
+    chapters.length > 1 && { id: 'chapter', label: 'Chapter', value: chapter?.id ?? '', options: [option('', 'All chapters'), ...chapters.map((c) => option(c.id, `${c.name} (${c.clips.size})`))] },
+    { id: 'date', label: 'Date', value: when ?? '', options: [option('', 'Any time'), ...Object.entries(DATES).map(([id, name]) => option(id, name))] },
+    ...(when === 'range' ? [{ id: 'from', label: 'From', value: range.from }, { id: 'to', label: 'To', value: range.to }] : []),
+  ].filter(Boolean)
+  function setFilter(id, value) {
+    if (id === 'book') setOnly(value || null)
+    else if (id === 'chapter') setChapter(value || null)
+    else if (id !== 'date') setRange((r) => ({ ...r, [id]: value }))
+    else {
+      // A custom range starts as the days shown before, because iOS draws an empty date like a chosen one.
+      if (value === 'range') {
+        const [from, to] = days ?? dayRange('month', {})
+        setRange({ from, to })
+      }
+      setWhen(value || null)
+    }
+  }
+
+  async function exportMd(save) {
     const md = `# Clippings\n\n${markdown(groups)}\n`
     if (save) {
       await saveFile(new Blob([md], { type: 'text/markdown' }), 'CrossPoint clippings.md')
@@ -233,8 +308,24 @@ export default function Clippings({ session, books }) {
     <div className="px-4 pt-4 pb-4 md:px-8 md:pt-6 lg:px-12">
       <h1 className="font-display text-[2.125rem]/11 font-semibold text-title md:flex md:h-11 md:items-center md:text-4xl">Clippings</h1>
       <OfflineNote error={!items && error} />
-      {all.length > 0 && <SearchToggle open={searching} onToggle={toggleSearch} />}
+      {all.length > 0 && (
+        <div className="absolute top-4 right-3 z-20 flex flex-row-reverse md:top-6 md:right-8 lg:right-12">
+          <MoreButton entries={[
+            { id: 'copy', title: 'Copy Markdown', Icon: Copy, sfSymbol: 'doc.on.doc', run: () => exportMd(false) },
+            isApp && { id: 'save', title: 'Save .md', Icon: FileDown, sfSymbol: 'arrow.down.doc', run: () => exportMd(true) },
+          ].filter(Boolean)} />
+          <SearchToggle open={searching} onToggle={toggleSearch} className="static!" />
+          <FilterButton on={filtered} searching={searching} onClick={() => setFiltering(true)} />
+        </div>
+      )}
+      {filtering && <FilterSheet fields={fields} count={matches.length} filtered={filtered} onChange={setFilter} onClear={clearFilters} onClose={() => setFiltering(false)} />}
       {all.length > 0 && searching && <SearchField value={query} onChange={setQuery} label="Search clippings" />}
+      {filtered && (
+        <div className="mt-2 flex items-center gap-4 text-sm">
+          <p role="status" className="min-w-0 flex-1 truncate text-stone-600">{[`${matches.length} of ${all.length} clippings`, chapter?.name, DATES[when]].filter(Boolean).join(' · ')}</p>
+          <button type="button" onClick={clearFilters} className="h-11 shrink-0 font-medium text-brand-600">Clear filters</button>
+        </div>
+      )}
       {sendError && <p role="alert" className="mt-3 text-sm text-red-600">{sendError}</p>}
       {postError && microblog && <p role="alert" className="mt-3 text-sm text-red-600">Could not load Micro.blog post status: {postError.message}</p>}
       {note && <p role="status" className="mt-2 text-sm text-stone-600">{note}</p>}
@@ -272,66 +363,13 @@ export default function Clippings({ session, books }) {
             </section>
           )}
 
-          <div className="mt-4 flex items-start gap-3 text-sm font-medium">
-            <div className="flex min-w-0 flex-1 flex-wrap gap-x-5">
-              {counts.size > 1 && (
-                <Picker label="Filter clippings by book" text={only ? `1 of ${counts.size} books` : `All ${counts.size} books`} value={only} onChange={setOnly}>
-                  <option value="">All books ({all.length})</option>
-                  {[...counts].map(([doc, n]) => (
-                    <option key={doc} value={doc}>{bookName(byDoc.get(doc))} ({n})</option>
-                  ))}
-                </Picker>
-              )}
-              <Picker label="Filter clippings by date" text={DATES[when] ?? 'Any time'} value={when} onChange={setWhen}>
-                <option value="">Any time</option>
-                {Object.entries(DATES).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-              </Picker>
-              {chapters.length > 1 && (
-                <Picker label="Filter clippings by chapter" text={chapter?.name ?? 'All chapters'} value={chapter?.id} onChange={setChapter}>
-                  <option value="">All chapters</option>
-                  {chapters.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.clips.size})</option>)}
-                </Picker>
-              )}
-            </div>
-            <details className="relative shrink-0">
-              <summary aria-label="Export clippings" title="Export clippings" className="grid size-11 cursor-pointer list-none place-items-center rounded-full text-stone-600 hover:bg-stone-100 active:bg-stone-200 [&::-webkit-details-marker]:hidden">
-                <FileDown aria-hidden="true" className="size-5" strokeWidth={1.75} />
-              </summary>
-              <div className="absolute right-0 z-20 mt-1 w-48 rounded-xl bg-surface p-2 shadow-lg ring-1 ring-stone-950/10">
-                <button onClick={(e) => exportMd(false, e)} className="flex h-11 w-full items-center gap-2 rounded-lg px-3 text-sm font-medium text-stone-700 hover:bg-stone-100">
-                  <Copy className="size-4" /> Copy Markdown
-                </button>
-                {isApp && (
-                  <button onClick={(e) => exportMd(true, e)} className="flex h-11 w-full items-center gap-2 rounded-lg px-3 text-sm font-medium text-stone-700 hover:bg-stone-100">
-                    <FileDown className="size-4" /> Save .md
-                  </button>
-                )}
-              </div>
-            </details>
-          </div>
-          {when === 'range' && (
-            <div className="mt-1 mb-2 grid grid-cols-2 gap-3 md:max-w-md">
-              {[['from', 'From'], ['to', 'To']].map(([key, label]) => (
-                <label key={key} className="min-w-0 text-xs font-medium text-stone-500">
-                  {label}
-                  <input type="date" value={range[key]} min={key === 'to' ? range.from : undefined} max={key === 'from' ? range.to : undefined} onChange={(e) => setRange({ ...range, [key]: e.target.value })} className={`${field} mt-1`} />
-                </label>
-              ))}
-            </div>
-          )}
-          {filtered && (
-            <div className="flex h-11 items-center gap-4 text-sm">
-              <p role="status" className="text-stone-600">{matches.length} of {all.length} clippings</p>
-              <button type="button" onClick={clearFilters} className="h-full font-medium text-brand-600">Clear filters</button>
-            </div>
-          )}
           {groups.length === 0 && (
             <EmptyState compact icon={Search} title="No clippings match">
               {filtered ? 'Try another word, or clear the filters.' : 'Try another word.'}
             </EmptyState>
           )}
           {groups.map(({ book, clips }, i) => (
-            <section key={book.document} className={i ? 'mt-12' : counts.size < 2 ? 'mt-8' : 'mt-4'}>
+            <section key={book.document} className={i ? 'mt-12' : filtered ? 'mt-4' : 'mt-8'}>
               <a href={`#/book/${book.document}`} className="flex items-center gap-4">
                 <Cover session={session} book={book} small className="w-12" />
                 <div className="min-w-0">
