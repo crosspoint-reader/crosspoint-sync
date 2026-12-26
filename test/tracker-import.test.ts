@@ -127,6 +127,15 @@ describe('tracker import API', () => {
     expect(books.items.find((b: any) => b.document === 'goodreads.101')).toMatchObject({ user_rating: 4, isbn: '9780306406157', progress: null, history_only: true });
   });
 
+  it('does not pair an open reread with an earlier finish date', async () => {
+    const s = await setup();
+    const csv = Buffer.from('Title,Authors,ISBN/UID,Read Status,Last Date Read,Dates Read\n' +
+      'Reread,Author,one,read,02/11/2023,"2024/01/02-, 2023/10/09-2023/11/02"\n');
+    const preview = await (await s.upload(csv)).json();
+    expect(preview.books[0]).toMatchObject({ start_date: '2023-10-09', finished_date: '2023-11-02' });
+    expect((await s.upload(csv, selections(preview))).status).toBe(200);
+  });
+
   it('previews and imports valid rereads when another period is reversed', async () => {
     const s = await setup();
     const csv = Buffer.from('Title,Authors,ISBN/UID,Read Status,Dates Read\n' +
