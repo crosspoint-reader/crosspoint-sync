@@ -106,20 +106,19 @@ function FilterButton({ on, searching, onClick }) {
 }
 
 // fields: { id, label, value, options } for a list, without options a date.
-function FilterSheet({ fields, count, filtered, onChange, onClear, onClose }) {
+function FilterSheet({ fields, count, filtered, onChange, onClear, onCancel, onClose }) {
   const show = count === 1 ? 'Show 1 clipping' : `Show ${count} clippings`
   const native = useNativeSheet(useId(), {
     title: 'Filter clippings',
     rows: [
       ...fields.map(({ options, ...f }) => ({ ...f, kind: options ? 'select' : 'datetime', options })),
-      { id: 'count', kind: 'text', label: count === 1 ? '1 clipping' : `${count} clippings` },
       { id: 'show', kind: 'submit', check: true, label: show },
       filtered && { id: 'clear', label: 'Clear filters', link: true },
     ].filter(Boolean),
-  }, { onField: onChange, onRow: onClear, onSubmit: onClose, onDismiss: onClose })
+  }, { onField: onChange, onRow: onClear, onSubmit: onClose, onDismiss: onCancel })
   if (native) return null
   return (
-    <Sheet title="Filter clippings" onClose={onClose}>
+    <Sheet title="Filter clippings" onClose={onCancel}>
       <form onSubmit={(e) => { e.preventDefault(); onClose() }} className="mt-4 grid grid-cols-2 gap-3">
         {fields.map(({ id, label, value, options }) => (
           <label key={id} className={`relative min-w-0 text-sm font-medium text-stone-600 ${options ? 'col-span-2' : ''}`}>
@@ -199,7 +198,7 @@ export default function Clippings({ session, books }) {
   const [when, setWhen] = useState(null) // a key of DATES
   const [range, setRange] = useState({ from: '', to: '' })
   const [pickedChapter, setChapter] = useState(null)
-  const [filtering, setFiltering] = useState(false)
+  const [filtering, setFiltering] = useState(null) // the filters from before the sheet, for its X
   const setOnly = (document) => {
     setPicked(document)
     setChapter(null)
@@ -208,6 +207,13 @@ export default function Clippings({ session, books }) {
     setOnly(null)
     setWhen(null)
     setRange({ from: '', to: '' })
+  }
+  const cancelFilters = () => {
+    setPicked(filtering.picked)
+    setChapter(filtering.pickedChapter)
+    setWhen(filtering.when)
+    setRange(filtering.range)
+    setFiltering(null)
   }
   const [sharing, setSharing] = useState(null)
   const [deleting, setDeleting] = useState(null)
@@ -330,10 +336,10 @@ export default function Clippings({ session, books }) {
             { id: 'save', title: 'Save .md', Icon: FileDown, sfSymbol: 'arrow.down.doc', run: () => exportMd(true) },
           ]} />
           <SearchToggle open={searching} onToggle={toggleSearch} className="static!" />
-          <FilterButton on={filtered} searching={searching} onClick={() => setFiltering(true)} />
+          <FilterButton on={filtered} searching={searching} onClick={() => setFiltering({ picked, when, range, pickedChapter })} />
         </div>
       )}
-      {filtering && <FilterSheet fields={fields} count={matches.length} filtered={filtered} onChange={setFilter} onClear={clearFilters} onClose={() => setFiltering(false)} />}
+      {filtering && <FilterSheet fields={fields} count={matches.length} filtered={filtered} onChange={setFilter} onClear={clearFilters} onCancel={cancelFilters} onClose={() => setFiltering(null)} />}
       {all.length > 0 && searching && <SearchField value={query} onChange={setQuery} label="Search clippings" />}
       {sendError && <p role="alert" className="mt-3 text-sm text-red-600">{sendError}</p>}
       {postError && microblog && <p role="alert" className="mt-3 text-sm text-red-600">Could not load Micro.blog post status: {postError.message}</p>}
