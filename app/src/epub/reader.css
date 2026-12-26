@@ -20,6 +20,8 @@
   -webkit-text-size-adjust: 100%;
 }
 .reader-text.paged { column-width: 100vw; column-gap: 0; column-fill: auto; overflow: hidden; }
+/* The passage a screen reader goes back to. */
+.reader-text [tabindex="-1"] { outline: none; }
 /* iOS shows no selection in a paragraph that began outside the scroll box, so the box reaches five pages
    further left, where they are cut off. The gap keeps the tip of a page's last letter off the next page. */
 @supports (-webkit-touch-callout: none) {

@@ -334,6 +334,23 @@ private final class SheetHost: UIHostingController<SheetView>, UIAdaptivePresent
     }
   }
 
+  /// VoiceOver goes to a button on the screen soon. If the page marked a text with data-focus, it belongs there,
+  /// but iOS ignores some tries to move it.
+  override func viewDidDisappear(_ animated: Bool) {
+    super.viewDidDisappear(animated)
+    let page = page
+    Task { @MainActor in
+      var tried = false
+      for _ in 1...10 where UIAccessibility.isVoiceOverRunning {
+        if (UIAccessibility.focusedElement(using: .notificationVoiceOver) as? UIView)?.window != nil {
+          tried = (try? await page.evaluateJavaScript("(e => !!e && (e.blur(), setTimeout(() => e.focus({ preventScroll: true }), 100), true))(document.querySelector('[data-focus]'))")) as? Bool == true
+        } else if tried { break }
+        try? await Task.sleep(for: .milliseconds(500))
+      }
+      _ = try? await page.evaluateJavaScript("document.querySelector('[data-focus]')?.removeAttribute('data-focus'); dispatchEvent(new Event('crosspoint-sheet-closed'))")
+    }
+  }
+
   func presentationControllerDidDismiss(_ presentationController: UIPresentationController) { closed() }
 
   private func closed() {

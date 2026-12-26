@@ -698,6 +698,7 @@ test('saves a clipping, shows it again after reopening, adds a note and removes 
   expect(await clippings(page)).toMatchObject([{ note: 'Remember this' }])
   const message = page.getByRole('status').filter({ hasText: 'Note saved.' })
   await expect(message).toHaveCount(1)
+  await expect(book.locator('p:focus')).toContainText('Words to read')
   await selectWords(book, 'Here') // so that the next message is spoken, even if it is the same
   await expect(message).toHaveCount(0)
   await page.evaluate(() => window.getSelection().removeAllRanges())

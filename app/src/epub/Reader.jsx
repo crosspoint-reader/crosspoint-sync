@@ -4,6 +4,7 @@ import { ArrowLeft, Bookmark, BookmarkCheck, CircleMinus, Link, List, MoreHorizo
 import { api, cached, isApp } from '../api.js'
 import { isIos, isIosApp } from '../shareCard.js'
 import { readImport } from '../importQueue.js'
+import { nativeSheets } from '../nativeSheet.js'
 import { useNativeButton, useSheet } from '../tabbar.js'
 import { openEpub, spine } from './read.js'
 import { readerState, savedPlace } from './position.js'
@@ -539,6 +540,13 @@ function Pages({ book, close }) {
   }
 
   function closeNote() {
+    // A screen reader goes on at the passage.
+    const at = passageRange(current.current, noting)?.startContainer.parentElement.closest('p, li, blockquote, h1, h2, h3, h4, h5, h6')
+    if (at) {
+      at.tabIndex = -1
+      at.dataset.focus = '' // for NativeSheet.swift
+      setTimeout(() => at.focus({ preventScroll: true }))
+    }
     setNoting(null)
     syncClips().catch(() => {})
   }
@@ -546,13 +554,12 @@ function Pages({ book, close }) {
   async function saveNote(note) {
     const saved = marks(clippingKey).find(c => c.id === noting.id)
     if (!saved && noting.revision) throw Error('This clipping was deleted on another device.')
-    if (!saved || saved.pending) return saveClip({ ...noting, ...saved, note }, 'Note saved.', false) // closeNote sends it
+    if (!saved || saved.pending) return saveClip({ ...noting, ...saved, note }, '', false) // closeNote sends it
     // A note on a clipping the server has: it checks that nobody changed the note meanwhile.
     try {
       const result = await api.saveClippingNote(state.session, state.document, saved.id, note, saved.revision)
       localStorage.setItem(clippingKey, JSON.stringify(marks(clippingKey).map(c => c.id === saved.id ? { ...c, ...result } : c)))
       setClips(activeItems(clippingKey))
-      setClipped('Note saved.')
       window.dispatchEvent(new Event('crosspoint-clippings-saved'))
     } catch (e) {
       if (e.status !== 409) throw e
@@ -562,6 +569,14 @@ function Pages({ book, close }) {
       if (latest && latest.revision !== saved.revision && (latest.note || null) === (noting.note || null)) return saveNote(note)
       throw Error(`Another device changed this note${latest?.note ? `: “${latest.note}”` : ''}. Save again to replace it.`)
     }
+  }
+
+  async function confirmNote(note) {
+    await saveNote(note)
+    // Only spoken when the passage already has the focus: NativeSheet.swift sends the event then.
+    const say = () => setTimeout(() => setClipped('Note saved.'), 500)
+    if (nativeSheets()) window.addEventListener('crosspoint-sheet-closed', say, { once: true })
+    else say()
   }
 
   const tapped = openClip && clips.find(c => c.id === openClip.id)
@@ -646,13 +661,13 @@ function Pages({ book, close }) {
       <span className="min-w-0 flex-1 truncate">{title}</span>
       <span className="shrink-0">{conflict ? 'Sync paused · ' : ''}{page.page} / {page.pages} · {Math.round(fraction * 100)}%</span>
     </div>}
-    <p role="status" className="sr-only">{clipped}</p>
+    <p role="status" aria-live="assertive" className="sr-only">{clipped}</p>
     {passage && !noting && <ClippingMenu box={passage.box} entries={passage.saved ? clipActions(passage.saved) : [
       { id: 'clip', title: 'Add clipping', Icon: Quote, run: () => clip(wholePassage()) },
       { id: 'note', title: 'Add note', Icon: Pencil, run: () => clip(wholePassage(), true) },
     ]} />}
     {tapped && <ClippingMenu box={openClip.box} onClose={() => setOpenClip(null)} entries={clipActions(tapped)} />}
-    {noting && <NoteSheet clip={noting} onSave={saveNote} onClose={closeNote} />}
+    {noting && <NoteSheet clip={noting} onSave={confirmNote} onClose={closeNote} />}
     {panel && <Panels key={panel} panel={panel} close={() => setPanel('')} entry={entry} links={current.current?.links ?? []}
       book={book} go={go} prefs={prefs} fonts={fonts} change={change} bookmarks={bookmarks} edit={edit} duo={duo}
       />}
