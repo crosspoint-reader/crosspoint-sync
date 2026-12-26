@@ -114,8 +114,9 @@ private let addClippingMenu: Void = {
 }()
 
 @_cdecl("crosspoint_reader_selection")
-public func readerSelection(_ clipping: Int32) {
+public func readerSelection(_ clipping: Int32) -> Bool {
   DispatchQueue.main.async { selectedClipping = clipping }
+  return UIAccessibility.isVoiceOverRunning
 }
 
 @_cdecl("crosspoint_reader")

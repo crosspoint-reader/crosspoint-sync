@@ -229,14 +229,14 @@ fn reader_display(open: bool, orientation: i32) {
 }
 
 #[tauri::command]
-fn reader_selection(clipping: i32) {
+fn reader_selection(clipping: i32) -> bool {
   #[cfg(target_os = "ios")]
   {
-    extern "C" { fn crosspoint_reader_selection(clipping: i32); }
+    extern "C" { fn crosspoint_reader_selection(clipping: i32) -> bool; }
     unsafe { crosspoint_reader_selection(clipping) }
   }
   #[cfg(not(target_os = "ios"))]
-  { let _ = clipping; }
+  { let _ = clipping; false }
 }
 
 #[tauri::command]

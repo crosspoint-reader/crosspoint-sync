@@ -220,25 +220,19 @@ function Pages({ book, close }) {
 
   // The bar follows the selection once it settles. The iOS app has its buttons in the system's own menu,
   // which only needs to know if the text is clipped already: 0 no, 1 yes, 2 with a note.
+  // VoiceOver cannot reach that menu, so iOS answers if it is on, and then the bar shows there too.
   useEffect(() => {
-    if (isApp && isIosApp()) {
-      let told
-      const tell = () => {
-        const saved = selectedClip(painted.current, carried.current)
-        const clipping = saved ? saved.note ? 2 : 1 : 0
-        if (clipping !== told) invoke('reader_selection', { clipping: told = clipping }).catch(() => {})
-      }
-      document.addEventListener('selectionchange', tell)
-      return () => document.removeEventListener('selectionchange', tell)
-    }
     let timer, pressed = false
     const settle = () => {
+      const saved = selectedClip(painted.current, carried.current)
+      const bar = !(isApp && isIosApp()) || invoke('reader_selection', { clipping: saved ? saved.note ? 2 : 1 : 0 }).catch(() => false)
       clearTimeout(timer)
-      timer = setTimeout(() => {
-        if (pressed) return
+      timer = setTimeout(async () => {
+        if (pressed || !await bar) return
         const found = selectedPassage(current.current)
         const box = found && passageBox(window.getSelection().getRangeAt(0), view.current)
         setPassage(box ? { ...found, box, saved: selectedClip(painted.current, carried.current) } : null)
+        if (box) setClipped('') // the same message again is spoken only after a change
       }, 200)
     }
     const press = e => { pressed = e.type === 'pointerdown' && e.pointerType === 'mouse'; if (!pressed) settle() }
@@ -553,12 +547,13 @@ function Pages({ book, close }) {
   async function saveNote(note) {
     const saved = marks(clippingKey).find(c => c.id === noting.id)
     if (!saved && noting.revision) throw Error('This clipping was deleted on another device.')
-    if (!saved || saved.pending) return saveClip({ ...noting, ...saved, note }, 'Clipping saved.', false) // closeNote sends it
+    if (!saved || saved.pending) return saveClip({ ...noting, ...saved, note }, 'Note saved.', false) // closeNote sends it
     // A note on a clipping the server has: it checks that nobody changed the note meanwhile.
     try {
       const result = await api.saveClippingNote(state.session, state.document, saved.id, note, saved.revision)
       localStorage.setItem(clippingKey, JSON.stringify(marks(clippingKey).map(c => c.id === saved.id ? { ...c, ...result } : c)))
       setClips(activeItems(clippingKey))
+      setClipped('Note saved.')
       window.dispatchEvent(new Event('crosspoint-clippings-saved'))
     } catch (e) {
       if (e.status !== 409) throw e

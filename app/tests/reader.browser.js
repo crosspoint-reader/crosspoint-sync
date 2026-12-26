@@ -696,6 +696,11 @@ test('saves a clipping, shows it again after reopening, adds a note and removes 
   await page.getByRole('button', { name: 'Save note' }).click()
   await expect.poll(() => drawnClippings(page, 'clipping-notes')).toEqual(['Words to read'])
   expect(await clippings(page)).toMatchObject([{ note: 'Remember this' }])
+  const message = page.getByRole('status').filter({ hasText: 'Note saved.' })
+  await expect(message).toHaveCount(1)
+  await selectWords(book, 'Here') // so that the next message is spoken, even if it is the same
+  await expect(message).toHaveCount(0)
+  await page.evaluate(() => window.getSelection().removeAllRanges())
 
   await page.mouse.click(...await middle(book, 'clipping-notes'))
   await page.getByRole('button', { name: 'Remove clipping' }).click()
