@@ -3,7 +3,7 @@ import { ChevronsUpDown, Copy, FileDown, MessageSquareQuote, Search } from 'luci
 import { api, cached, isApp, sortClippings } from './api.js'
 import { saveFile } from './shareCard.js'
 import { crossPaperCredit } from './crossPaperAttribution.js'
-import { ClipMenu, ClipShare, DeleteClip, hold, textWidth } from './Book.jsx'
+import { ClipMenu, ClipShare, dateInput, DeleteClip, field, hold, textWidth } from './Book.jsx'
 import ClippingNoteEditor, { AddNote, SavedNote } from './ClippingNoteEditor.jsx'
 import { ActionSheet, Cover, EmptyState, ErrorNote, OfflineNote, SearchField, SearchToggle, ShareIcon, Spinner, useLoad } from './ui.jsx'
 
@@ -33,6 +33,48 @@ const bookName = (book) => book.title || book.filename || 'Untitled book'
 function headingSize(title) {
   const width = textWidth(title)
   return `${width > 60 ? 'text-base/tight' : width > 32 ? 'text-lg/tight' : 'text-xl/tight'} md:text-xl/tight`
+}
+
+const DATES = { today: 'Today', week: 'Past 7 days', month: 'This month', range: 'Custom range' }
+
+// First and last day to show, or null for any time. A reader without a set clock
+// dates clippings to 1970, so an open start still leaves those out.
+function dayRange(when, { from, to }) {
+  const now = new Date()
+  const today = dateInput(now / 1000)
+  if (when === 'today') return [today, today]
+  if (when === 'week') return [dateInput(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6) / 1000), today]
+  if (when === 'month') return [`${today.slice(0, 8)}01`, today]
+  return when === 'range' && (from || to) ? [from || '2000-01-01', to || '9999-12-31'] : null
+}
+
+// A book's chapters in reading order. A name that comes back after another
+// chapter is a new chapter ("Notes" in part one and in part two).
+function chaptersOf(clips) {
+  const chapters = []
+  const seen = {}
+  for (const clip of clips) {
+    if (!clip.chapter) continue
+    if (chapters.at(-1)?.name !== clip.chapter) {
+      seen[clip.chapter] = (seen[clip.chapter] ?? 0) + 1
+      chapters.push({ id: `${clip.document} ${seen[clip.chapter]} ${clip.chapter}`, name: clip.chapter, clips: new Set() })
+    }
+    chapters.at(-1).clips.add(clip)
+  }
+  return chapters
+}
+
+// The native picker, invisible on top of the text.
+function Picker({ label, text, value, onChange, children }) {
+  return (
+    <div className={`relative flex h-11 min-w-0 items-center gap-1.5 rounded-lg focus-within:ring-2 focus-within:ring-brand-500/60 ${value ? 'text-brand-600' : 'text-stone-700'}`}>
+      <span className="truncate">{text}</span>
+      <ChevronsUpDown aria-hidden="true" className="size-4 shrink-0 text-stone-500" />
+      <select aria-label={label} value={value ?? ''} onChange={(e) => onChange(e.target.value || null)} className="absolute inset-0 w-full cursor-pointer text-base opacity-0">
+        {children}
+      </select>
+    </div>
+  )
 }
 
 function Clip({ session, clip, book, onShare, onDelete, onSaved, showBook, onMicroblog, sending }) {
@@ -89,7 +131,19 @@ export default function Clippings({ session, books }) {
     setQuery('')
     setSearching(!searching)
   }
-  const [picked, setOnly] = useState(null) // document
+  const [picked, setPicked] = useState(null) // document
+  const [when, setWhen] = useState(null) // a key of DATES
+  const [range, setRange] = useState({ from: '', to: '' })
+  const [pickedChapter, setChapter] = useState(null)
+  const setOnly = (document) => {
+    setPicked(document)
+    setChapter(null)
+  }
+  const clearFilters = () => {
+    setOnly(null)
+    setWhen(null)
+    setRange({ from: '', to: '' })
+  }
   const [sharing, setSharing] = useState(null)
   const [deleting, setDeleting] = useState(null)
   const [note, setNote] = useState(null)
@@ -113,9 +167,19 @@ export default function Clippings({ session, books }) {
   const counts = all.reduce((m, c) => m.set(c.document, (m.get(c.document) ?? 0) + 1), new Map())
   // The filter ends with the book's last clipping.
   const only = counts.has(picked) ? picked : null
+  const shownBook = only ?? (counts.size === 1 ? all[0].document : null)
+  const chapters = shownBook ? chaptersOf(ordered.get(shownBook)) : []
+  const chapter = chapters.find((c) => c.id === pickedChapter)
+  const days = dayRange(when, range)
+  const filtered = !!(only || when || chapter)
   const q = query.trim().toLowerCase()
   const matches = all.filter((c) => {
     if (only && c.document !== only) return false
+    if (chapter && !chapter.clips.has(c)) return false
+    if (days) {
+      const day = dateInput(c.created_at)
+      if (day < days[0] || day > days[1]) return false
+    }
     // Search the clipped text only; the picker filters by book.
     return !q || [c.text, c.note].some((s) => s?.toLowerCase().includes(q))
   })
@@ -199,7 +263,7 @@ export default function Clippings({ session, books }) {
         </div>
       ) : (
         <>
-          {daily && !q && !only && (
+          {daily && !q && !filtered && (
             <section className="mt-6 md:mt-10 md:text-center">
               <h2 className="font-display text-xl font-semibold text-stone-900">Clipping of the Day</h2>
               <div className="mt-2 md:mx-auto md:max-w-3xl">
@@ -208,22 +272,27 @@ export default function Clippings({ session, books }) {
             </section>
           )}
 
-          <div className="mt-4 flex h-11 items-center gap-3 text-sm font-medium">
-            {counts.size > 1 && (
-              <div className="relative flex h-full items-center gap-1.5 rounded-lg text-stone-700 focus-within:ring-2 focus-within:ring-brand-500/60">
-                {only ? `1 of ${counts.size} books` : `All ${counts.size} books`}
-                <ChevronsUpDown aria-hidden="true" className="size-4 text-stone-500" />
-                {/* The native picker, invisible on top of the text. */}
-                <select aria-label="Filter clippings by book" value={only ?? ''} onChange={(e) => setOnly(e.target.value || null)} className="absolute inset-0 w-full cursor-pointer text-base opacity-0">
+          <div className="mt-4 flex items-start gap-3 text-sm font-medium">
+            <div className="flex min-w-0 flex-1 flex-wrap gap-x-5">
+              {counts.size > 1 && (
+                <Picker label="Filter clippings by book" text={only ? `1 of ${counts.size} books` : `All ${counts.size} books`} value={only} onChange={setOnly}>
                   <option value="">All books ({all.length})</option>
                   {[...counts].map(([doc, n]) => (
                     <option key={doc} value={doc}>{bookName(byDoc.get(doc))} ({n})</option>
                   ))}
-                </select>
-              </div>
-            )}
-            {only && <button type="button" onClick={() => setOnly(null)} className="h-full text-brand-600">Show all books</button>}
-            <div className="flex-1" />
+                </Picker>
+              )}
+              <Picker label="Filter clippings by date" text={DATES[when] ?? 'Any time'} value={when} onChange={setWhen}>
+                <option value="">Any time</option>
+                {Object.entries(DATES).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              </Picker>
+              {chapters.length > 1 && (
+                <Picker label="Filter clippings by chapter" text={chapter?.name ?? 'All chapters'} value={chapter?.id} onChange={setChapter}>
+                  <option value="">All chapters</option>
+                  {chapters.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.clips.size})</option>)}
+                </Picker>
+              )}
+            </div>
             <details className="relative shrink-0">
               <summary aria-label="Export clippings" title="Export clippings" className="grid size-11 cursor-pointer list-none place-items-center rounded-full text-stone-600 hover:bg-stone-100 active:bg-stone-200 [&::-webkit-details-marker]:hidden">
                 <FileDown aria-hidden="true" className="size-5" strokeWidth={1.75} />
@@ -240,9 +309,25 @@ export default function Clippings({ session, books }) {
               </div>
             </details>
           </div>
+          {when === 'range' && (
+            <div className="mt-1 mb-2 grid grid-cols-2 gap-3 md:max-w-md">
+              {[['from', 'From'], ['to', 'To']].map(([key, label]) => (
+                <label key={key} className="min-w-0 text-xs font-medium text-stone-500">
+                  {label}
+                  <input type="date" value={range[key]} min={key === 'to' ? range.from : undefined} max={key === 'from' ? range.to : undefined} onChange={(e) => setRange({ ...range, [key]: e.target.value })} className={`${field} mt-1`} />
+                </label>
+              ))}
+            </div>
+          )}
+          {filtered && (
+            <div className="flex h-11 items-center gap-4 text-sm">
+              <p role="status" className="text-stone-600">{matches.length} of {all.length} clippings</p>
+              <button type="button" onClick={clearFilters} className="h-full font-medium text-brand-600">Clear filters</button>
+            </div>
+          )}
           {groups.length === 0 && (
             <EmptyState compact icon={Search} title="No clippings match">
-              Try another word, or clear the book filter.
+              {filtered ? 'Try another word, or clear the filters.' : 'Try another word.'}
             </EmptyState>
           )}
           {groups.map(({ book, clips }, i) => (
