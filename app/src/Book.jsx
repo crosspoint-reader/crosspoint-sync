@@ -532,7 +532,7 @@ export function firstDuplicate(books) {
   })
 }
 
-const field =
+export const field =
   'h-11 w-full rounded-xl bg-surface px-3 text-base text-stone-900 ring-1 ring-stone-950/10 outline-none placeholder:text-stone-400 focus:ring-2 focus:ring-brand-500/60'
 
 function CoverPicker({ session, book, onDone, onClose }) {
@@ -721,7 +721,7 @@ function MergePicker({ session, book, books, onDone, onClose }) {
 // The ⋯ menu: fix what the automatic lookups got wrong, fold duplicates together, or remove the book.
 // A local calendar date as an <input type="date"> value. Activity dates are
 // pinned to local noon, so the local date is the intended day.
-const dateInput = (unix) => {
+export const dateInput = (unix) => {
   if (!unix) return ''
   const d = new Date(unix * 1000)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
