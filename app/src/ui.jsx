@@ -875,14 +875,13 @@ export function Tabs({ route, tabs, tab, className = 'mt-5' }) {
   )
 }
 
-// A name with an X to take it away. on: green, for an active filter.
-// With children (a picker laid over the name) the name can be changed, too.
-export function Chip({ name, onRemove, on = false, children }) {
+// A name with an X to take it away. With children (a picker laid over the name) the name can be changed, too.
+export function Chip({ name, onRemove, children }) {
   return (
-    <span className={`relative flex h-9 min-w-0 items-center rounded-full pl-3.5 text-sm focus-within:ring-2 focus-within:ring-brand-500/60 ${on ? 'bg-brand-50 text-brand-700' : 'bg-stone-100 text-stone-800'}`}>
+    <span className="relative flex h-9 min-w-0 items-center rounded-full bg-stone-200/70 pl-3.5 text-sm text-stone-800 focus-within:ring-2 focus-within:ring-brand-500/60">
       <span className="truncate">{name}</span>
       {children}
-      <button type="button" aria-label={`Remove ${name}`} onClick={onRemove} className={`relative grid h-full w-9 shrink-0 place-items-center rounded-full outline-none before:absolute before:-inset-y-1 before:inset-x-0 ${on ? 'active:bg-brand-100' : 'text-stone-500 active:bg-stone-200'}`}>
+      <button type="button" aria-label={`Remove ${name}`} onClick={onRemove} className="relative grid h-full w-9 shrink-0 place-items-center rounded-full text-stone-600 outline-none before:absolute before:-inset-y-1 before:inset-x-0 active:bg-stone-300">
         <X aria-hidden="true" className="size-4" />
       </button>
     </span>

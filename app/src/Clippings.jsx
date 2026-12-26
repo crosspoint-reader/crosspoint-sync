@@ -374,15 +374,15 @@ export default function Clippings({ session, books }) {
 
           {(counts.size > 1 || filtered) && (
             <div className="mt-4 flex min-h-11 flex-wrap items-center gap-2 text-sm font-medium">
-              {only ? <Chip on name={bookName(byDoc.get(only))} onRemove={() => setOnly(null)}>{counts.size > 1 && bookPicker}</Chip> : counts.size > 1 && (
+              {only ? <Chip name={bookName(byDoc.get(only))} onRemove={() => setOnly(null)}>{counts.size > 1 && bookPicker}</Chip> : counts.size > 1 && (
                 <div className="relative mr-2 flex h-11 items-center gap-1.5 rounded-lg text-stone-700 focus-within:ring-2 focus-within:ring-brand-500/60">
                   All {counts.size} books
                   <ChevronsUpDown aria-hidden="true" className="size-4 text-stone-500" />
                   {bookPicker}
                 </div>
               )}
-              {chapter && <Chip on name={chapter.name} onRemove={() => setChapter(null)} />}
-              {when && <Chip on name={when === 'range' ? rangeName(range) : DATES[when]} onRemove={() => setWhen(null)} />}
+              {chapter && <Chip name={chapter.name} onRemove={() => setChapter(null)} />}
+              {when && <Chip name={when === 'range' ? rangeName(range) : DATES[when]} onRemove={() => setWhen(null)} />}
               {filtered && <p role="status" className="sr-only">{matches.length} of {all.length} clippings</p>}
             </div>
           )}
