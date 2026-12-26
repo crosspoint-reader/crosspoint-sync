@@ -93,7 +93,7 @@ function MoreButton({ entries }) {
 
 function FilterButton({ on, onClick }) {
   const label = on ? 'Filter, on' : 'Filter'
-  useNativeButton('filter', { sfSymbol: on ? 'line.3.horizontal.decrease.circle.fill' : 'line.3.horizontal.decrease', anchor: 'topTrailing', label }, onClick)
+  useNativeButton('filter', { sfSymbol: `line.3.horizontal.decrease.circle${on ? '.fill' : ''}`, anchor: 'topTrailing', label }, onClick)
   return (
     <button type="button" aria-label={label} aria-haspopup="dialog" onClick={onClick} className={`${topButton} ${on ? 'text-brand-600' : 'text-stone-600'}`}>
       <span className="relative">
