@@ -25,9 +25,9 @@
 @supports (-webkit-touch-callout: none) {
   .reader-text.paged { box-sizing: content-box; padding-left: 500%; margin-left: -500%; clip-path: inset(0 0 0 calc(500% / 6)); column-gap: 2px; }
   .reader-dialog { overflow: visible; }
-  /* Just above a paragraph, WebKit takes a finger to be at that paragraph's end, so the selection jumped there. */
-  .reader-text * { pointer-events: none; }
-  .reader-text a { pointer-events: auto; }
+  /* Just above a paragraph, WebKit takes a finger to be at that paragraph's end, so the selection jumped there.
+     Only while selecting: VoiceOver finds no paragraph under the finger with this. */
+  .reader-text[data-selecting] :not(a) { pointer-events: none; }
 }
 @media (prefers-reduced-motion: no-preference) { .reader-duo-spread .reader-text { transition: opacity .2s ease; } }
 .reader-page-frame { max-width: 42rem; }

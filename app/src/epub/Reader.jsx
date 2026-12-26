@@ -320,6 +320,7 @@ function Pages({ book, close }) {
     const select = () => {
       const before = last, selection = window.getSelection()
       last = selection.rangeCount ? selection.getRangeAt(0).cloneRange() : null
+      view.current.toggleAttribute('data-selecting', !selection.isCollapsed)
       if (selection.isCollapsed) { carried.current = null; scrolled() }
       // iOS: the finger is still at the edge, which would select all of the new page. Only the word there is, until the finger moves away.
       if (turned?.length) {
