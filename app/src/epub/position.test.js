@@ -148,11 +148,16 @@ it('does not send an accepted clipping again when loading the list fails', async
   api.readerChanges.mockResolvedValueOnce({ sync_version: 2, items: [] }).mockRejectedValueOnce(Error('offline'))
   api.saveReaderItems.mockResolvedValue({ accepted: 1 })
   await expect(syncMarks(state, 'clippings')).rejects.toThrow('offline')
-  expect(marks(k)).toEqual([{ id: 'c1', note: 'Old' }])
+  expect(marks(k)).toEqual([{ id: 'c1', note: 'Old', draft: 'Old' }])
   api.readerChanges.mockResolvedValue({ sync_version: 2, items: [{ id: 'c1', note: 'New', revision: 2 }] })
   await syncMarks(state, 'clippings')
   expect(api.saveReaderItems).toHaveBeenCalledTimes(1)
-  expect(marks(k)).toEqual([{ id: 'c1', note: 'New', revision: 2 }])
+  // Both notes are kept, also by later syncs, until one is chosen or the server has this one.
+  await syncMarks(state, 'clippings')
+  expect(marks(k)).toEqual([{ id: 'c1', note: 'New', revision: 2, draft: 'Old' }])
+  api.readerChanges.mockResolvedValue({ sync_version: 2, items: [{ id: 'c1', note: 'Old', revision: 3 }] })
+  await syncMarks(state, 'clippings')
+  expect(marks(k)).toEqual([{ id: 'c1', note: 'Old', revision: 3 }])
 })
 
 it('uploads a clipping with its note and drops one deleted elsewhere', async () => {

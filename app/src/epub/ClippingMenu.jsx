@@ -33,11 +33,15 @@ export function ClippingMenu({ box, entries, onClose }) {
   </>
 }
 
+export const changedNote = note => `Another device changed this note${note ? `: “${note}”` : ''}. Save again to replace it.`
+
 export function NoteSheet({ clip, saving, onSave, onClose }) {
-  const [note, setNote] = useState(clip.note ?? '')
+  const [note, setNote] = useState(clip.draft ?? clip.note ?? '')
+  const [changed] = useState(clip.draft && clip.draft !== clip.note && changedNote(clip.note))
   return <ActionSheet title={clip.note ? 'Edit note' : 'Add note'} check actionLabel="Save note" pendingLabel="Saving…"
-    rows={[{ id: 'note', kind: 'textarea', label: 'Your note', value: note, focus: true, disabled: saving }]} onField={(_, value) => setNote(value)}
+    rows={[...(changed ? [{ id: 'changed', kind: 'text', label: changed }] : []), { id: 'note', kind: 'textarea', label: 'Your note', value: note, focus: true, disabled: saving }]} onField={(_, value) => setNote(value)}
     isValid={() => fits(note)} onConfirm={() => onSave(note.trim() || null)} onClose={onClose}>
+    {changed && <span className="mb-3 block">{changed}</span>}
     <textarea autoFocus aria-label="Your note" rows={4} readOnly={saving} value={note} onChange={e => setNote(e.target.value)}
       className="block w-full rounded-xl bg-surface px-3 py-2 text-base text-stone-900 ring-1 ring-stone-950/10 outline-none focus:ring-2 focus:ring-brand-500/60" />
   </ActionSheet>

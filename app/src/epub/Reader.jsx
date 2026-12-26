@@ -11,7 +11,7 @@ import { readerState, savedPlace } from './position.js'
 import { usePosition } from './usePosition.js'
 import { boldWordStarts, metrics, pageBox, restore, visiblePlace } from './layout.js'
 import { covers, onPage, pageEdge, paint, passageBox, passageRange, selectedClip, selectedPassage, wholeSelection } from './clippings.js'
-import { ClippingMenu, NoteSheet } from './ClippingMenu.jsx'
+import { ClippingMenu, NoteSheet, changedNote } from './ClippingMenu.jsx'
 import { itemId, bookmarkSummary, editMark, marks, syncMarks, syncTime } from './annotations.js'
 import { preferences, savePreferences, twoPageSupported, typography, useFonts } from './preferences.jsx'
 import { android, useDisplay, useReadingTime } from './platform.js'
@@ -521,7 +521,9 @@ function Pages({ book, close }) {
     const before = localStorage.getItem(clippingKey)
     await syncMarks(state, 'clippings')
     setClips(activeItems(clippingKey))
-    if (localStorage.getItem(clippingKey) !== before) window.dispatchEvent(new Event('crosspoint-clippings-saved'))
+    if (localStorage.getItem(clippingKey) === before) return
+    window.dispatchEvent(new Event('crosspoint-clippings-saved'))
+    if (activeItems(clippingKey).some(c => c.draft && c.draft !== c.note)) warn('Another device changed a note too. Open the note to choose which one to keep.')
   }
 
   // Saved here first; without a connection it waits for the next sync.
@@ -562,6 +564,11 @@ function Pages({ book, close }) {
       at.dataset.focus = '' // for NativeSheet.swift
       setTimeout(() => at.focus({ preventScroll: true }))
     }
+    // Closed after both notes were shown: the other device's one stays.
+    if (noting.draft && noting.draft !== noting.note) {
+      localStorage.setItem(clippingKey, JSON.stringify(marks(clippingKey).map(c => c.id === noting.id ? { ...c, draft: undefined } : c)))
+      warn('')
+    }
     setNoting(null)
     syncClips().catch(() => {})
   }
@@ -572,12 +579,12 @@ function Pages({ book, close }) {
     if (saved.pending) return saveClip({ ...noting, ...saved, note }, '', false) // closeNote sends it
     if ((saved.note || null) !== (noting.note || null)) {
       setNoting(saved)
-      throw Error(`Another device changed this note${saved.note ? `: “${saved.note}”` : ''}. Save again to replace it.`)
+      throw Error(changedNote(saved.note))
     }
     // A note on a clipping the server has: it checks that nobody changed the note meanwhile.
     try {
       const result = await api.saveClippingNote(state.session, state.document, saved.id, note, saved.revision ?? 0)
-      localStorage.setItem(clippingKey, JSON.stringify(marks(clippingKey).map(c => c.id === saved.id ? { ...c, ...result } : c)))
+      localStorage.setItem(clippingKey, JSON.stringify(marks(clippingKey).map(c => c.id === saved.id ? { ...c, ...((c.revision ?? 0) <= result.revision && result), draft: undefined } : c)))
       setClips(activeItems(clippingKey))
       window.dispatchEvent(new Event('crosspoint-clippings-saved'))
     } catch (e) {

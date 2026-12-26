@@ -40,17 +40,19 @@ async function sync(state, kind) {
     if (response.accepted !== batch.length) throw Error('Could not sync all ' + kind + '.')
     // Not sent again if the next request fails: another device may have changed it by then.
     if (!activeSession(session) || localStorage.getItem(key) !== before) return
-    local = local.map(m => batch.includes(m) ? { ...m, pending: undefined } : m)
+    // The server may still keep another device's note, so this one stays as a draft until the list shows it.
+    local = local.map(m => batch.includes(m) ? { ...m, pending: undefined, draft: m.note || undefined } : m)
     localStorage.setItem(key, before = JSON.stringify(local))
   }
   if (pending.length) page = await api.readerChanges(session, kind, document, 0)
   // The server lists all clippings, so one it no longer has was removed with its book.
   const merged = new Map((kind === 'clippings' ? pending : local).map(item => [item.id, item]))
+  const drafts = new Map(local.map(m => [m.id, m.draft]))
   let cursor = 0
   for (;;) {
     for (const item of page.items) {
       if (item.deleted) merged.delete(item.id)
-      else merged.set(item.id, item)
+      else merged.set(item.id, drafts.get(item.id) && drafts.get(item.id) !== item.note ? { ...item, draft: drafts.get(item.id) } : item)
     }
     if (!page.more) break
     if (!(page.cursor > cursor)) throw Error('Could not load ' + kind + '.')

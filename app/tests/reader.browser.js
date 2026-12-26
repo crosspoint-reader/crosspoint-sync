@@ -791,6 +791,94 @@ test('sends a clipping once the connection is back, and its note after the e-rea
   await expect(field).toHaveCount(0)
 })
 
+test('keeps both notes when the answer to a save was lost and another device changed the note', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('crosspoint-sync-session', JSON.stringify({ server: 'http://127.0.0.1:9', username: 'reader', key: 'k' }))
+    const fetch = window.fetch, server = window.clips = new Map()
+    window.lost = true
+    window.fetch = async (url, options = {}) => {
+      if (!String(url).includes('/api/v1/clippings/')) return fetch(url, options)
+      const answer = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+      const body = options.body && JSON.parse(options.body)
+      if (options.method === 'PUT') {
+        // Like the server: a note written with PATCH stays.
+        for (const item of body.items) if (!server.has(item.id)) server.set(item.id, { ...item, pending: undefined, revision: 1 })
+        if (window.lost) throw TypeError('Failed to fetch')
+        return answer({ accepted: body.items.length })
+      }
+      if (options.method === 'PATCH') {
+        const saved = server.get(new URL(url).pathname.split('/').pop())
+        if (saved.revision !== body.revision) return answer({ message: 'Changed' }, 409)
+        Object.assign(saved, { note: body.note, revision: saved.revision + 1 })
+        const result = { note: saved.note, revision: saved.revision }
+        // A sync brings a newer note before this answer arrives.
+        if (window.newer) {
+          Object.assign(saved, { note: window.newer, revision: saved.revision + 1 })
+          window.dispatchEvent(new Event('online'))
+          await new Promise(done => window.addEventListener('crosspoint-clippings-saved', done, { once: true }))
+          window.offline = true
+        }
+        return answer(result)
+      }
+      if (window.offline) throw TypeError('Failed to fetch')
+      return answer({ sync_version: 2, cursor: 1, more: false, items: [...server.values()] })
+    }
+  })
+  const book = await openReader(page, { query: '?session' })
+  await openChapter(page)
+  await expect(book).toContainText('Words to read')
+  await selectWords(book, 'Words to read')
+  await page.getByRole('button', { name: 'Add note' }).click()
+  const field = page.getByRole('textbox', { name: 'Your note' })
+  await field.fill('Mine')
+  await page.getByRole('button', { name: 'Save note' }).click()
+  const notes = () => page.evaluate(() => [...window.clips.values()].map(c => c.note))
+  await expect.poll(notes).toEqual(['Mine'])
+
+  const local = () => page.evaluate(() => Object.keys(localStorage).filter(k => k.endsWith(':clippings')).flatMap(k => JSON.parse(localStorage.getItem(k))).map(c => [c.note, c.draft]))
+  await page.evaluate(() => {
+    window.clips.forEach(c => { c.revision++; c.note = 'Theirs' })
+    window.lost = false
+    window.dispatchEvent(new Event('online'))
+  })
+  await expect(page.getByText('Another device changed a note too.')).toBeVisible()
+  expect(await local()).toEqual([['Theirs', 'Mine']])
+  const edit = async () => {
+    await page.mouse.click(...await middle(book, 'clipping-notes'))
+    await page.getByRole('button', { name: 'Edit note' }).click()
+  }
+  await edit()
+  await expect(page.getByText('Another device changed this note: “Theirs”. Save again to replace it.')).toBeVisible()
+  await expect(field).toHaveValue('Mine')
+  await page.getByRole('button', { name: 'Save note' }).click()
+  await expect.poll(notes).toEqual(['Mine'])
+  await expect(field).toHaveCount(0)
+  await expect.poll(local).toEqual([['Mine', undefined]])
+  await expect(page.getByText('Another device changed a note too.')).toHaveCount(0)
+
+  // An answer that comes after a newer note does not replace it.
+  await page.evaluate(() => { window.newer = 'Newest' })
+  await edit()
+  await field.fill('Older')
+  await page.getByRole('button', { name: 'Save note' }).click()
+  await expect(field).toHaveCount(0)
+  expect(await local()).toEqual([['Newest', undefined]])
+
+  // Closed without saving, the other device's note stays.
+  await page.evaluate(() => {
+    window.offline = false
+    const key = Object.keys(localStorage).find(k => k.endsWith(':clippings'))
+    localStorage.setItem(key, JSON.stringify(JSON.parse(localStorage.getItem(key)).map(c => ({ ...c, draft: 'Mine' }))))
+    window.dispatchEvent(new Event('online'))
+  })
+  await expect(async () => {
+    await edit()
+    await expect(field).toHaveValue('Mine', { timeout: 500 })
+  }).toPass()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  expect(await local()).toEqual([['Newest', undefined]])
+})
+
 test('keeps the text of a note when its new clipping was deleted elsewhere', async ({ page }) => {
   const book = await openReader(page)
   await openChapter(page)
