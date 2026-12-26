@@ -137,6 +137,23 @@ export function visiblePlace(view, chapter, index, ends, right = false) {
   return { progress: anchor(entry, offset), percentage: percentageAt(ends, index, (entry.start + offset) / chapter.count) }
 }
 
+// A screen reader enters the text at the top of the chapter and scrolls the page there. Hide the blocks before this page from it.
+export function hideBefore(view) {
+  for (const el of view.querySelectorAll('[aria-hidden]')) el.removeAttribute('aria-hidden')
+  const { paged } = metrics(view)
+  const { left, top } = view.getBoundingClientRect()
+  let block = view
+  // A paragraph that began on an earlier page stays whole.
+  while (block && ![...block.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.data.trim())) {
+    block = [...block.children].find(el => {
+      const rect = el.getBoundingClientRect()
+      if (!rect.width && !rect.height) return false
+      if (paged ? rect.right > left + 1 : rect.bottom > top + 1) return true
+      if (el.tagName === 'IMG' || getComputedStyle(el).display !== 'inline') el.setAttribute('aria-hidden', 'true')
+    })
+  }
+}
+
 export function restore(view, chapter, index, ends, position, fragment, right = false) {
   evenColumns(view)
   const target = position?.progress && position.progress !== chapter.root && locate(chapter, position.progress)

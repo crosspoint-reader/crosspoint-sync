@@ -13,7 +13,7 @@ zip.file('OPS/text/page.xhtml', `<html xmlns="http://www.w3.org/1999/xhtml"><hea
 <body><h1>Chapter one</h1>${location.search === '?hidden' ? '<p style="display:none">Page 7</p>' : ''}<p>Hello 🌊 world.</p>
 <script>window.leaked = true</script><img src="https://invalid.example/secret" onerror="window.leaked = true"/>
 <a href="cover.xhtml#note">Note</a>${location.search === '?duo'
-    ? Array.from({ length: 65 }, (_, i) => `<p>Passage ${i + 1}. Words to read. Here is the next sentence in a chapter long enough to read.</p>`).join('')
+    ? Array.from({ length: 65 }, (_, i) => `<p>Passage ${i + 1}. ${i === 1 ? '<em>Words</em>' : 'Words'} to read. Here is the next sentence in a chapter long enough to read.</p>`).join('')
     : '<p>Words to read. Here is the next sentence in a chapter long enough to read.</p>'.repeat(65)}</body></html>`)
 zip.file('OPS/toc.ncx', '<ncx><navMap><navPoint><navLabel><text>Chapter one</text></navLabel><content src="text/page.xhtml"/></navPoint></navMap></ncx>')
 if (location.search === '?sections') {

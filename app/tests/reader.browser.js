@@ -670,3 +670,31 @@ test('keeps a full-page illustration with publisher margins in one column after 
   await page.setViewportSize({ width: 390, height: 844 })
   await expect.poll(async () => (await view.locator('img').boundingBox()).height).toBeGreaterThan(400)
 })
+
+test('keeps the page when TalkBack enters the text', async ({ page }) => {
+  await page.addInitScript(() => { window.CrossPointReader = { configure() {} } })
+  const book = await openReader(page, { query: '?duo' })
+  const offset = () => book.evaluate(el => el.scrollLeft)
+  const button = name => page.getByRole('button', { name }).evaluate(el => el.click())
+  await openChapter(page)
+  await expect(book.getByText('Passage 1.')).toBeVisible()
+  // The button does nothing while the chapter loads.
+  await expect(async () => {
+    await button('Next page')
+    expect(await offset()).toBeGreaterThan(0)
+  }).toPass()
+  await expect(book).toBeFocused()
+  const before = await offset()
+  // TalkBack goes to the first paragraph it is offered and scrolls it into view.
+  await book.getByRole('paragraph').first().evaluate(el => el.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
+  expect(await offset()).toBe(before)
+  await button('Previous page')
+  await expect.poll(offset).toBeLessThan(before)
+  await expect(book.getByRole('paragraph').first()).toBeInViewport()
+  // A paragraph that began on the page before is read whole.
+  await book.getByText('Passage 2.').evaluate(p => { p.style.fontSize = '3em' })
+  await button('Next page')
+  await expect.poll(offset).toBe(before)
+  await expect(book.getByRole('paragraph').first()).toContainText('Passage 2.')
+  await expect(book.locator('p [aria-hidden]')).toHaveCount(0)
+})
