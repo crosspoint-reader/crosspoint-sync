@@ -211,7 +211,12 @@ function Pages({ book, close }) {
   // WebKit leaves the highlights out of text it lays out again while a panel covers the page.
   useEffect(() => { if (!panel) paint(painted.current) }, [panel])
 
-  useEffect(() => { syncClips().catch(() => {}) }, [])
+  useEffect(() => {
+    const send = () => syncClips().catch(() => {})
+    send()
+    window.addEventListener('online', send)
+    return () => window.removeEventListener('online', send)
+  }, [])
 
   // The bar follows the selection once it settles. The iOS app has its buttons in the system's own menu,
   // which only needs to know if the text is clipped already: 0 no, 1 yes, 2 with a note.
@@ -548,7 +553,7 @@ function Pages({ book, close }) {
   async function saveNote(note) {
     const saved = marks(clippingKey).find(c => c.id === noting.id)
     if (!saved && noting.revision) throw Error('This clipping was deleted on another device.')
-    if (!saved || saved.pending) return saveClip({ ...noting, ...saved, note }, 'Clipping saved.')
+    if (!saved || saved.pending) return saveClip({ ...noting, ...saved, note }, 'Clipping saved.', false) // closeNote sends it
     // A note on a clipping the server has: it checks that nobody changed the note meanwhile.
     try {
       const result = await api.saveClippingNote(state.session, state.document, saved.id, note, saved.revision)
@@ -558,8 +563,10 @@ function Pages({ book, close }) {
     } catch (e) {
       if (e.status !== 409) throw e
       await syncClips()
-      const latest = marks(clippingKey).find(c => c.id === noting.id)?.note
-      throw Error(`Another device changed this note${latest ? `: “${latest}”` : ''}. Save again to replace it.`)
+      const latest = marks(clippingKey).find(c => c.id === noting.id)
+      // An e-reader that sends the clipping again changes its revision, not its note.
+      if (latest && latest.revision !== saved.revision && (latest.note || null) === (noting.note || null)) return saveNote(note)
+      throw Error(`Another device changed this note${latest?.note ? `: “${latest.note}”` : ''}. Save again to replace it.`)
     }
   }
 

@@ -136,6 +136,13 @@ it('uploads a clipping with its note and drops one deleted elsewhere', async () 
   expect(marks(key + ':clippings')).toEqual([saved])
 })
 
+it('drops clippings the server no longer has', async () => {
+  localStorage.setItem(key + ':clippings', JSON.stringify([{ id: 'c1', text: 'Removed with its book', revision: 4 }]))
+  api.readerChanges.mockResolvedValue({ sync_version: 2, items: [] })
+  await syncMarks(state, 'clippings')
+  expect(marks(key + ':clippings')).toEqual([])
+})
+
 it('only drops acknowledged reading sessions', async () => {
   localStorage.setItem('crosspoint-reader-id', 'phone')
   localStorage.setItem(key + ':time', JSON.stringify([{ session_id: '1' }, { session_id: '2' }]))

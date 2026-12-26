@@ -72,6 +72,9 @@ private let addClippingMenu: Void = {
   let build: @convention(block) (AnyObject, AnyObject) -> Void = { page, builder in
     original(page, selector, builder)
     guard readerOpen, let page = page as? WKWebView, let builder = builder as? UIMenuBuilder, builder.system == .context else { return }
+    // Not in a text field, such as the note before iOS 26.
+    let edits = [#selector(UIResponderStandardEditActions.cut(_:)), #selector(UIResponderStandardEditActions.paste(_:))]
+    guard !edits.contains(where: { page.canPerformAction($0, withSender: nil) }) else { return }
     page.evaluateJavaScript("dispatchEvent(new Event('reader-menu'))")
     // In the bar as one picture, in the list behind the arrow as a normal row.
     let note = (selectedClipping == 2 ? "Edit note" : "Add note", "pencil", "note")

@@ -703,6 +703,60 @@ test('saves a clipping, shows it again after reopening, adds a note and removes 
   expect(await clippings(page)).toMatchObject([{ deleted: 1 }])
 })
 
+test('sends a clipping once the connection is back, and its note after the e-reader sent it again', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('crosspoint-sync-session', JSON.stringify({ server: 'http://127.0.0.1:9', username: 'reader', key: 'k' }))
+    const fetch = window.fetch, server = window.clips = new Map()
+    window.offline = true
+    window.fetch = async (url, options = {}) => {
+      if (!String(url).includes('/api/v1/clippings/')) return fetch(url, options)
+      if (window.offline) throw TypeError('Failed to fetch')
+      const answer = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+      const body = options.body && JSON.parse(options.body)
+      if (options.method === 'PUT') {
+        for (const item of body.items) server.set(item.id, { ...item, pending: undefined, revision: (server.get(item.id)?.revision ?? 0) + 1 })
+        return answer({ accepted: body.items.length })
+      }
+      if (options.method === 'PATCH') {
+        const saved = server.get(new URL(url).pathname.split('/').pop())
+        if (saved.revision !== body.revision) return answer({ message: 'Changed' }, 409)
+        Object.assign(saved, { note: body.note, revision: saved.revision + 1 })
+        return answer({ note: saved.note, revision: saved.revision })
+      }
+      return answer({ sync_version: 2, cursor: 1, more: false, items: [...server.values()] })
+    }
+  })
+  const book = await openReader(page, { query: '?session' })
+  await openChapter(page)
+  await expect(book).toContainText('Words to read')
+  await selectWords(book, 'Words to read')
+  await page.getByRole('button', { name: 'Add clipping' }).click()
+  await expect.poll(() => drawnClippings(page, 'clippings')).toEqual(['Words to read'])
+  await page.evaluate(() => { window.offline = false; window.dispatchEvent(new Event('online')) })
+  const sent = () => page.evaluate(() => [...window.clips.values()].map(({ text, note }) => [text, note]))
+  await expect.poll(sent).toEqual([['Words to read', undefined]])
+  const pending = () => page.evaluate(() => Object.keys(localStorage).filter(k => k.endsWith(':clippings')).flatMap(k => JSON.parse(localStorage.getItem(k))).filter(c => c.pending).length)
+  await expect.poll(pending).toBe(0)
+
+  await page.evaluate(() => window.clips.forEach(c => { c.revision++ }))
+  await page.mouse.click(...await middle(book, 'clippings'))
+  await page.getByRole('button', { name: 'Add note' }).click()
+  await page.getByRole('textbox', { name: 'Your note' }).fill('Remember this')
+  await page.getByRole('button', { name: 'Save note' }).click()
+  await expect.poll(sent).toEqual([['Words to read', 'Remember this']])
+  await expect(page.getByRole('textbox', { name: 'Your note' })).toHaveCount(0)
+
+  // A note written elsewhere is shown before it can be replaced.
+  await page.evaluate(() => window.clips.forEach(c => { c.revision++; c.note = 'From the reader' }))
+  await page.mouse.click(...await middle(book, 'clipping-notes'))
+  await page.getByRole('button', { name: 'Edit note' }).click()
+  await page.getByRole('textbox', { name: 'Your note' }).fill('Mine')
+  await page.getByRole('button', { name: 'Save note' }).click()
+  await expect(page.getByText('Another device changed this note: “From the reader”. Save again to replace it.')).toBeVisible()
+  await page.getByRole('button', { name: 'Save note' }).click()
+  await expect.poll(sent).toEqual([['Words to read', 'Mine']])
+})
+
 test('offers to remove a clipping when all or part of it is selected', async ({ page }) => {
   const book = await openReader(page)
   await openChapter(page)

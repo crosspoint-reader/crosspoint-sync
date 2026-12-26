@@ -38,7 +38,8 @@ export async function syncMarks(state, kind) {
     if (response.accepted !== batch.length) throw Error('Could not sync all ' + kind + '.')
   }
   if (pending.length) page = await api.readerChanges(session, kind, document, 0)
-  const merged = new Map(local.map(item => [item.id, item]))
+  // The server lists all clippings, so one it no longer has was removed with its book.
+  const merged = new Map((kind === 'clippings' ? pending : local).map(item => [item.id, item]))
   let cursor = 0
   for (;;) {
     for (const item of page.items) {
