@@ -33,6 +33,7 @@ const pick = async (name, value) => {
 }
 const copyMarkdown = async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'More' }))
+  expect(screen.getAllByRole('menuitem').map((item) => item.textContent.trim())).toEqual(['Copy Markdown', 'Save .md'])
   fireEvent.click(screen.getByRole('menuitem', { name: 'Copy Markdown' }))
 }
 
@@ -439,13 +440,13 @@ it('filters clippings by book with the picker and restores all books', async () 
   await openFilter()
   expect([...screen.getByLabelText('Book').options].map((option) => option.textContent)).toEqual(['All books', 'Test book (1)', 'Other.epub (1)'])
   fireEvent.click(screen.getByRole('button', { name: 'Close' }))
-  await pick('Book', 'other')
+  fireEvent.change(screen.getByRole('combobox', { name: 'Filter clippings by book' }), { target: { value: 'other' } })
   expect(screen.queryByText('A passage')).toBeNull()
   expect(screen.getByText('Another passage')).toBeTruthy()
   fireEvent.click(await screen.findByRole('button', { name: 'Search' }))
   fireEvent.change(screen.getByRole('searchbox', { name: 'Search clippings' }), { target: { value: 'A passage' } })
   expect(screen.getByText('No clippings match')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Remove filter: Other.epub' }))
   expect(screen.getByText('A passage')).toBeTruthy()
   fireEvent.change(screen.getByRole('searchbox', { name: 'Search clippings' }), { target: { value: '' } })
   expect(screen.getAllByText('A passage').length).toBeGreaterThan(0)
@@ -668,8 +669,8 @@ it('filters clippings by local day and leaves out ones without a correct date', 
     expect(shown()).toEqual(['seven days ago', 'last month'])
     await pick('From', '2026-03-03')
     expect(shown()).toEqual(['seven days ago'])
-    expect(screen.getByRole('status').textContent).toBe('1 of 8 clippings · Custom range')
-    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(screen.getByRole('status').textContent).toBe('1 of 8 clippings')
+    fireEvent.click(screen.getByRole('button', { name: /^Remove filter: .*2026/ }))
     expect(screen.getByText('no date')).toBeTruthy()
     await pick('Date', 'range')
     await openFilter()
@@ -699,7 +700,7 @@ it('filters one book by chapter and keeps chapters with the same name apart', as
   await pick('Chapter', chapters[3].value)
   expect(shown()).toEqual(['f'])
   await pick('Book', '')
-  expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull()
+  expect(screen.queryByRole('button', { name: /^Remove filter/ })).toBeNull()
   expect(screen.getAllByText('g').length).toBeGreaterThan(0)
 })
 

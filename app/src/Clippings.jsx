@@ -1,7 +1,7 @@
 import { useId, useMemo, useRef, useState } from 'react'
-import { ChevronsUpDown, Copy, FileDown, ListFilter, MessageSquareQuote, MoreHorizontal, Search } from 'lucide-react'
-import { api, cached, isApp, sortClippings } from './api.js'
-import { saveFile } from './shareCard.js'
+import { ChevronsUpDown, Copy, FileDown, ListFilter, MessageSquareQuote, MoreHorizontal, Search, X } from 'lucide-react'
+import { api, cached, sortClippings } from './api.js'
+import { savedMessage, saveFile } from './shareCard.js'
 import { crossPaperCredit } from './crossPaperAttribution.js'
 import { ClipMenu, ClipShare, dateInput, DeleteClip, field, hold, textWidth } from './Book.jsx'
 import ClippingNoteEditor, { AddNote, SavedNote } from './ClippingNoteEditor.jsx'
@@ -38,6 +38,14 @@ function headingSize(title) {
 }
 
 const DATES = { today: 'Today', week: 'Past 7 days', month: 'This month', range: 'Custom range' }
+
+const day = (iso) => new Date(`${iso}T12:00`)
+function rangeName({ from, to }) {
+  const format = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+  if (from && to && from <= to) return format.formatRange(day(from), day(to))
+  if (from && to) return DATES.range
+  return from ? `From ${format.format(day(from))}` : to ? `Until ${format.format(day(to))}` : DATES.range
+}
 
 // First and last day to show, or null for any time. A reader without a set clock
 // dates clippings to 1970, so an open start still leaves those out.
@@ -129,6 +137,19 @@ function FilterSheet({ fields, count, filtered, onChange, onClear, onClose }) {
         {filtered && <button type="button" onClick={onClear} className="col-span-2 h-11 text-base font-medium text-brand-600">Clear filters</button>}
       </form>
     </Sheet>
+  )
+}
+
+// A filter that is on. With children (a picker laid over the name) the name can be changed, too.
+function Chip({ name, onRemove, children }) {
+  return (
+    <span className="relative flex h-9 min-w-0 items-center rounded-full bg-brand-50 pl-3.5 text-brand-700 focus-within:ring-2 focus-within:ring-brand-500/60">
+      <span className="truncate">{name}</span>
+      {children}
+      <button type="button" aria-label={`Remove filter: ${name}`} onClick={onRemove} className="relative grid h-full w-9 shrink-0 place-items-center rounded-full outline-none before:absolute before:-inset-y-1 before:inset-x-0 active:bg-brand-100">
+        <X aria-hidden="true" className="size-4" />
+      </button>
+    </span>
   )
 }
 
@@ -287,11 +308,17 @@ export default function Clippings({ session, books }) {
     }
   }
 
+  const bookPicker = (
+    // The native picker, invisible on top of the text.
+    <select aria-label="Filter clippings by book" value={only ?? ''} onChange={(e) => setOnly(e.target.value || null)} className="absolute inset-0 w-full cursor-pointer text-base opacity-0">
+      {fields[0].options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+    </select>
+  )
+
   async function exportMd(save) {
     const md = `# Clippings\n\n${markdown(groups)}\n`
     if (save) {
-      await saveFile(new Blob([md], { type: 'text/markdown' }), 'CrossPoint clippings.md')
-      setNote(/iphone|ipad/i.test(navigator.userAgent) ? 'Saved in the Files app: On My iPhone › CrossPoint.' : 'Saved to your Downloads folder.')
+      setNote(savedMessage(await saveFile(new Blob([md], { type: 'text/markdown' }), 'CrossPoint clippings.md')))
     } else {
       await navigator.clipboard.writeText(md)
       setNote(`Copied ${matches.length} clipping${matches.length === 1 ? '' : 's'} as Markdown.`)
@@ -312,20 +339,14 @@ export default function Clippings({ session, books }) {
         <div className="absolute top-4 right-3 z-20 flex flex-row-reverse md:top-6 md:right-8 lg:right-12">
           <MoreButton entries={[
             { id: 'copy', title: 'Copy Markdown', Icon: Copy, sfSymbol: 'doc.on.doc', run: () => exportMd(false) },
-            isApp && { id: 'save', title: 'Save .md', Icon: FileDown, sfSymbol: 'arrow.down.doc', run: () => exportMd(true) },
-          ].filter(Boolean)} />
+            { id: 'save', title: 'Save .md', Icon: FileDown, sfSymbol: 'arrow.down.doc', run: () => exportMd(true) },
+          ]} />
           <SearchToggle open={searching} onToggle={toggleSearch} className="static!" />
           <FilterButton on={filtered} searching={searching} onClick={() => setFiltering(true)} />
         </div>
       )}
       {filtering && <FilterSheet fields={fields} count={matches.length} filtered={filtered} onChange={setFilter} onClear={clearFilters} onClose={() => setFiltering(false)} />}
       {all.length > 0 && searching && <SearchField value={query} onChange={setQuery} label="Search clippings" />}
-      {filtered && (
-        <div className="mt-2 flex items-center gap-4 text-sm">
-          <p role="status" className="min-w-0 flex-1 truncate text-stone-600">{[`${matches.length} of ${all.length} clippings`, chapter?.name, DATES[when]].filter(Boolean).join(' · ')}</p>
-          <button type="button" onClick={clearFilters} className="h-11 shrink-0 font-medium text-brand-600">Clear filters</button>
-        </div>
-      )}
       {sendError && <p role="alert" className="mt-3 text-sm text-red-600">{sendError}</p>}
       {postError && microblog && <p role="alert" className="mt-3 text-sm text-red-600">Could not load Micro.blog post status: {postError.message}</p>}
       {note && <p role="status" className="mt-2 text-sm text-stone-600">{note}</p>}
@@ -363,13 +384,27 @@ export default function Clippings({ session, books }) {
             </section>
           )}
 
+          {(counts.size > 1 || filtered) && (
+            <div className="mt-4 flex min-h-11 flex-wrap items-center gap-2 text-sm font-medium">
+              {only ? <Chip name={bookName(byDoc.get(only))} onRemove={() => setOnly(null)}>{counts.size > 1 && bookPicker}</Chip> : counts.size > 1 && (
+                <div className="relative mr-2 flex h-11 items-center gap-1.5 rounded-lg text-stone-700 focus-within:ring-2 focus-within:ring-brand-500/60">
+                  All {counts.size} books
+                  <ChevronsUpDown aria-hidden="true" className="size-4 text-stone-500" />
+                  {bookPicker}
+                </div>
+              )}
+              {chapter && <Chip name={chapter.name} onRemove={() => setChapter(null)} />}
+              {when && <Chip name={when === 'range' ? rangeName(range) : DATES[when]} onRemove={() => setWhen(null)} />}
+              {filtered && <p role="status" className="sr-only">{matches.length} of {all.length} clippings</p>}
+            </div>
+          )}
           {groups.length === 0 && (
             <EmptyState compact icon={Search} title="No clippings match">
-              {filtered ? 'Try another word, or clear the filters.' : 'Try another word.'}
+              {filtered ? 'Try another word, or remove a filter.' : 'Try another word.'}
             </EmptyState>
           )}
           {groups.map(({ book, clips }, i) => (
-            <section key={book.document} className={i ? 'mt-12' : filtered ? 'mt-4' : 'mt-8'}>
+            <section key={book.document} className={i ? 'mt-12' : counts.size > 1 || filtered ? 'mt-4' : 'mt-8'}>
               <a href={`#/book/${book.document}`} className="flex items-center gap-4">
                 <Cover session={session} book={book} small className="w-12" />
                 <div className="min-w-0">
