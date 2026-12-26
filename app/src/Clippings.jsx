@@ -91,10 +91,9 @@ function MoreButton({ entries }) {
   )
 }
 
-function FilterButton({ on, searching, onClick }) {
+function FilterButton({ on, onClick }) {
   const label = on ? 'Filter, on' : 'Filter'
-  // A new id when the search icon changes: iOS adds that one again, and this one has to follow it.
-  useNativeButton(`filter-${searching}`, { sfSymbol: on ? 'line.3.horizontal.decrease.circle.fill' : 'line.3.horizontal.decrease', anchor: 'topTrailing', label }, onClick)
+  useNativeButton('filter', { sfSymbol: on ? 'line.3.horizontal.decrease.circle.fill' : 'line.3.horizontal.decrease', anchor: 'topTrailing', label }, onClick)
   return (
     <button type="button" aria-label={label} aria-haspopup="dialog" onClick={onClick} className={`${topButton} ${on ? 'text-brand-600' : 'text-stone-600'}`}>
       <span className="relative">
@@ -335,8 +334,9 @@ export default function Clippings({ session, books }) {
             { id: 'copy', title: 'Copy Markdown', Icon: Copy, sfSymbol: 'doc.on.doc', run: () => exportMd(false) },
             { id: 'save', title: 'Save .md', Icon: FileDown, sfSymbol: 'arrow.down.doc', run: () => exportMd(true) },
           ]} />
-          <SearchToggle open={searching} onToggle={toggleSearch} className="static!" />
-          <FilterButton on={filtered} searching={searching} onClick={() => setFiltering({ picked, when, range, pickedChapter })} />
+          <FilterButton on={filtered} onClick={() => setFiltering({ picked, when, range, pickedChapter })} />
+          {/* The key adds it again after the filter button, which iOS adds again when its icon changes. */}
+          <SearchToggle key={filtered} open={searching} onToggle={toggleSearch} className="static!" />
         </div>
       )}
       {filtering && <FilterSheet fields={fields} count={matches.length} filtered={filtered} onChange={setFilter} onClear={clearFilters} onCancel={cancelFilters} onClose={() => setFiltering(null)} />}
