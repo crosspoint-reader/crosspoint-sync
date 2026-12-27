@@ -60,7 +60,13 @@
 
 html { color-scheme: light; }
 /* Android's edge-to-edge web view leaves its gesture bar out of the safe area; MainActivity reports it. */
-:root { --safe-bottom: max(env(safe-area-inset-bottom), var(--android-bottom, 0px)); }
+:root {
+  /* --android-…: the system bars, which Android's web view leaves out of its safe area in landscape. */
+  --safe-top: max(env(safe-area-inset-top), var(--android-top, 0px));
+  --safe-bottom: max(env(safe-area-inset-bottom), var(--android-bottom, 0px));
+  --safe-left: max(env(safe-area-inset-left), var(--android-left, 0px));
+  --safe-right: max(env(safe-area-inset-right), var(--android-right, 0px));
+}
 
 :is(h1, h2, h3).font-display {
   font-weight: 400;
@@ -142,10 +148,10 @@ option { background-color: var(--color-surface); color: var(--color-stone-900); 
    Apply with a low opacity utility (e.g. opacity-[0.05]). */
 /* Screen height inside body's safe-area padding (plain dvh overflows by the insets on iOS). */
 @utility h-screen-safe {
-  height: calc(100dvh - env(safe-area-inset-top) - var(--safe-bottom));
+  height: calc(100dvh - var(--safe-top) - var(--safe-bottom));
 }
 @utility min-h-screen-safe {
-  min-height: calc(100dvh - env(safe-area-inset-top) - var(--safe-bottom));
+  min-height: calc(100dvh - var(--safe-top) - var(--safe-bottom));
 }
 
 @utility paper-grain {
@@ -167,7 +173,7 @@ option { background-color: var(--color-surface); color: var(--color-stone-900); 
 }
 
 body {
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) var(--safe-bottom) env(safe-area-inset-left);
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
   -webkit-tap-highlight-color: transparent;
   -webkit-user-select: none;
   user-select: none;
@@ -198,12 +204,12 @@ img { -webkit-user-drag: none; }
 
 /* Status bar backdrop: pinned in the page colour so content scrolls (and rubber-bands)
    under it, as in native apps, instead of the whole screen moving. Height is 0 where
-   there's no top inset (Android, desktop). Below sheets (z-40) so they still dim it. */
+   there's no top inset (desktop). Below sheets (z-40) so they still dim it. */
 body::before {
   content: "";
   position: fixed;
   inset: 0 0 auto;
-  height: env(safe-area-inset-top);
+  height: var(--safe-top);
   z-index: 35;
   background: color-mix(in srgb, var(--color-stone-50) 85%, transparent);
   -webkit-backdrop-filter: blur(12px);

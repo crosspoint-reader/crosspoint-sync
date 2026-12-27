@@ -156,6 +156,7 @@ class MainActivity : TauriActivity() {
 
   // Edge-to-edge WebViews can report a zero CSS safe area over the gesture bar,
   // and over the status bar in landscape, where the cutout is at the side.
+  // There, the 3-button bar is at the side too.
   private fun systemInsets(view: View) {
     val insets = ViewCompat.getRootWindowInsets(view) ?: return
     val bars = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
@@ -164,7 +165,11 @@ class MainActivity : TauriActivity() {
     view.getLocationInWindow(location)
     val overlap = (location[1] + view.height - view.rootView.height + bars.bottom).coerceIn(0, bars.bottom)
     val top = (status.top - location[1]).coerceIn(0, status.top)
+    val left = (bars.left - location[0]).coerceIn(0, bars.left)
+    val right = (location[0] + view.width - view.rootView.width + bars.right).coerceIn(0, bars.right)
     webView?.evaluateJavascript("document.documentElement.style.setProperty('--android-bottom', ($overlap / devicePixelRatio) + 'px');" +
+      "document.documentElement.style.setProperty('--android-left', ($left / devicePixelRatio) + 'px');" +
+      "document.documentElement.style.setProperty('--android-right', ($right / devicePixelRatio) + 'px');" +
       "document.documentElement.style.setProperty('--android-top', ($top / devicePixelRatio) + 'px')", null)
   }
 

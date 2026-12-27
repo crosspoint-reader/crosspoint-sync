@@ -144,7 +144,7 @@ export default function ShareSheet({ heading, meta, render, renderKey, onClose, 
   if (inNative) return null
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center md:items-center">
+    <div className="fixed inset-0 z-40 flex items-end justify-center pr-[var(--safe-right)] pl-[var(--safe-left)] md:items-center">
       <div className="absolute inset-0 bg-black/40" onClick={onClose} />
       <div className="relative max-h-[92dvh] w-full overflow-y-auto overscroll-contain rounded-t-[28px] bg-stone-50 p-5 pb-[max(1.25rem,var(--safe-bottom))] md:max-w-md md:rounded-[28px] md:p-6">
         <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-stone-300 md:hidden" />
