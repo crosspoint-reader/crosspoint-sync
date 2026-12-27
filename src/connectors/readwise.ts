@@ -96,10 +96,10 @@ export async function postHighlight(
   const highlight: Record<string, unknown> = {
     text: h.text,
     title: h.title ?? undefined,
-    author: h.author ?? undefined,
+    author: h.author?.trim() || undefined,
     source_type: 'crosspoint',
     category: 'books',
-    note: h.source ? noteWithCrossPaperCredit(h.note, h.source) : h.note ?? undefined,
+    note: h.source ? noteWithCrossPaperCredit(h.note, h.source) : h.note?.trim() || undefined, // Readwise refuses a blank one
     location: h.location ?? undefined,
     location_type: 'order',
     highlighted_at: h.highlightedAt ? new Date(h.highlightedAt * 1000).toISOString() : undefined,
