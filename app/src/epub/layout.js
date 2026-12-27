@@ -1,4 +1,4 @@
-import { anchor, locate, percentageAt } from './read.js'
+import { anchor, holdsBlocks, locate, percentageAt } from './read.js'
 
 // Columns follow the fractional width; whole-pixel clientWidth drifts a pixel every few pages.
 const width = (view, style = getComputedStyle(view)) => parseFloat(style.width) || view.clientWidth
@@ -137,21 +137,19 @@ export function visiblePlace(view, chapter, index, ends, right = false) {
   return { progress: anchor(entry, offset), percentage: percentageAt(ends, index, (entry.start + offset) / chapter.count) }
 }
 
-// Parts of a line. A paragraph that began on an earlier page keeps them, so it is read whole. Outside a paragraph they are hidden.
-const inline = 'a, b, big, cite, code, del, dfn, em, i, ins, rt, ruby, s, small, span, strike, strong, sub, sup, u'
-
 // A screen reader enters the text at the top of the chapter and scrolls the page there. Hide the blocks before this page from it.
 export function hideBefore(view) {
   for (const el of view.querySelectorAll('[aria-hidden]')) el.removeAttribute('aria-hidden')
   const { paged } = metrics(view)
   const { left, top } = view.getBoundingClientRect()
   let block = view
-  while (block) {
+  // A paragraph that began on an earlier page stays whole.
+  while (block && (block.parentNode === view || holdsBlocks(block))) {
     block = [...block.children].find(el => {
       const rect = el.getBoundingClientRect()
       if (!rect.width && !rect.height) return false
       if (paged ? rect.right > left + 1 : rect.bottom > top + 1) return true
-      if (block.parentNode === view || !el.matches(inline)) el.setAttribute('aria-hidden', 'true')
+      el.setAttribute('aria-hidden', 'true')
     })
   }
 }

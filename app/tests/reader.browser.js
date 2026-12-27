@@ -673,7 +673,7 @@ test('keeps a full-page illustration with publisher margins in one column after 
 
 test('keeps the page when TalkBack enters the text', async ({ page }) => {
   await page.addInitScript(() => { window.CrossPointReader = { configure() {} } })
-  const book = await openReader(page, { query: '?duo' })
+  const book = await openReader(page, { query: '?loose' })
   const offset = () => book.evaluate(el => el.scrollLeft)
   const button = name => page.getByRole('button', { name }).evaluate(el => el.click())
   await openChapter(page)
@@ -688,7 +688,7 @@ test('keeps the page when TalkBack enters the text', async ({ page }) => {
   // TalkBack goes to the first paragraph it is offered and scrolls it into view.
   await book.getByRole('paragraph').first().evaluate(el => el.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
   expect(await offset()).toBe(before)
-  await expect(book.getByText('Loose text')).toHaveAttribute('aria-hidden', 'true')
+  for (const text of ['Loose text', 'Section text', 'Span text']) await expect(book.getByText(text)).toHaveAttribute('aria-hidden', 'true')
   await button('Previous page')
   await expect.poll(offset).toBeLessThan(before)
   await expect(book.getByRole('paragraph').first()).toBeInViewport()

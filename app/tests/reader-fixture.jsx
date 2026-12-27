@@ -13,7 +13,7 @@ zip.file('OPS/text/page.xhtml', `<html xmlns="http://www.w3.org/1999/xhtml"><hea
 <body><h1>Chapter one</h1>${location.search === '?hidden' ? '<p style="display:none">Page 7</p>' : ''}<p>Hello 🌊 world.</p>
 <script>window.leaked = true</script><img src="https://invalid.example/secret" onerror="window.leaked = true"/>
 <a href="cover.xhtml#note">Note</a>${location.search === '?duo'
-    ? 'Loose text' + Array.from({ length: 65 }, (_, i) => `<p>Passage ${i + 1}. ${i === 1 ? '<em>Words</em>' : 'Words'} to read. Here is the next sentence in a chapter long enough to read.</p>`).join('')
+    ? Array.from({ length: 65 }, (_, i) => `<p>Passage ${i + 1}. Words to read. Here is the next sentence in a chapter long enough to read.</p>`).join('')
     : '<p>Words to read. Here is the next sentence in a chapter long enough to read.</p>'.repeat(65)}</body></html>`)
 zip.file('OPS/toc.ncx', '<ncx><navMap><navPoint><navLabel><text>Chapter one</text></navLabel><content src="text/page.xhtml"/></navPoint></navMap></ncx>')
 if (location.search === '?sections') {
@@ -21,6 +21,10 @@ if (location.search === '?sections') {
   zip.file('OPS/text/page.xhtml', text.replace(/(<p>Words to read[^<]*<\/p>){40}/, '$&<h2 id="two">Chapter two</h2>'))
   zip.file('OPS/toc.ncx', '<ncx><navMap><navPoint><navLabel><text>Chapter one</text></navLabel><content src="text/page.xhtml"/></navPoint>' +
     '<navPoint><navLabel><text>Chapter two</text></navLabel><content src="text/page.xhtml#two"/></navPoint></navMap></ncx>')
+}
+if (location.search === '?loose') {
+  zip.file('OPS/text/page.xhtml', `<html xmlns="http://www.w3.org/1999/xhtml"><body>Loose text<section>Section text <span style="display:block">Span text</span>${
+    Array.from({ length: 30 }, (_, i) => `<p>Passage ${i + 1}. <em>Words</em> to read. Here is the next sentence in a chapter long enough to read.</p>`).join('')}</section></body></html>`)
 }
 if (location.search === '?illustration') {
   zip.file('OPS/text/cover.xhtml', '<html xmlns="http://www.w3.org/1999/xhtml"><body><p style="margin:1em 0"><img src="../images/cover.png"/></p></body></html>')
