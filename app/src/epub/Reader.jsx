@@ -357,7 +357,13 @@ function Pages({ book, close }) {
             // Continuous scroll saves once the scrolling pauses, not on every frame.
             clearTimeout(scrolling.current?.timer)
             scrolling.current = null
-            if (metrics(view.current).paged) return scrolled()
+            const { paged, offset, size } = metrics(view.current)
+            if (paged) {
+              // TalkBack centers a short text, which can stop between two pages.
+              const page = Math.round(offset / size) * size
+              if (android && Math.abs(page - offset) > 1) view.current.scrollLeft = page
+              return scrolled()
+            }
             const run = () => { scrolling.current = null; scrolled() }
             scrolling.current = { run, timer: setTimeout(run, 200) }
           }}

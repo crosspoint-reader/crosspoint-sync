@@ -706,4 +706,7 @@ test('keeps the page when TalkBack enters the text', async ({ page }) => {
   await expect.poll(offset).toBe(before)
   await expect(book.getByRole('paragraph').first()).toContainText('Passage 2.')
   await expect(book.locator('p [aria-hidden]')).toHaveCount(0)
+  // TalkBack centers a short text, which would leave half of two pages on the screen.
+  await book.evaluate((el, page) => { el.scrollLeft = page * 1.66 }, before)
+  await expect.poll(offset).toBe(before * 2)
 })
