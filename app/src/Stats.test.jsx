@@ -3,14 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import Stats, { decodeHistory } from './Stats.jsx'
 import { setIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
-import { renderCalendarCard } from './shareCard.js'
+import { renderCalendarCard, renderStatsCard } from './shareCard.js'
 
 vi.mock('./shareCard.js', async (importOriginal) => ({
   ...await importOriginal(),
   renderCalendarCard: vi.fn(),
+  renderStatsCard: vi.fn(),
 }))
 vi.mock('./ShareSheet.jsx', () => ({
-  default: ({ render }) => <button onClick={render}>Render calendar share</button>,
+  default: ({ render, children }) => <>{children}<button onClick={render}>Render calendar share</button></>,
 }))
 
 const day = (s) => Date.parse(`${s}T00:00:00Z`)
@@ -539,4 +540,22 @@ it('shows the covers of the three books finished last this year on the goal card
   const { getByText } = render(<Stats session={{}} books={books} activity={data} goals={{ goals: [{ year: 2026, target: 12, completed: 4 }] }} />)
   const card = getByText('4 of 12 books').parentElement.parentElement
   expect([...card.querySelectorAll('img')].map((i) => i.src)).toEqual(['fourth', 'third', 'second'].map((d) => `https://covers.test/${d}.jpg`))
+})
+
+it('shares the same pages for a year as Year in books, and only synced pages for a month', () => {
+  const books = [{ document: 'a', title: 'By hand', page_count: 300 }, { document: 'b', title: 'Reading', page_count: 400 }]
+  const data = {
+    ...activity,
+    books: [{ document: 'a', finished_at: day('2026-09-10') / 1000 }, { document: 'b' }],
+    days: [{ day: '2026-09-28', syncs: 1, pages: 20, books: [{ document: 'b', pages: 20 }] }],
+  }
+  const { getByRole } = render(<Stats session={{}} books={books} summary={null} activity={data} />)
+  fireEvent.click(getByRole('button', { name: 'Share your stats' }))
+  const pages = () => {
+    fireEvent.click(getByRole('button', { name: 'Render calendar share' }))
+    return renderStatsCard.mock.lastCall[0].tiles.find(([label]) => label === 'pages read')[1]
+  }
+  expect(pages()).toBe('320')
+  fireEvent.click(getByRole('radio', { name: 'Month' }))
+  expect(pages()).toBe('20')
 })

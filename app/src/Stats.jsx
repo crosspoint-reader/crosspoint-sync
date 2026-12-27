@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { BookOpen, CalendarDays, ChevronLeft, ChevronRight, CircleCheck } from 'lucide-react'
-import YearInBooks, { countedFinishes } from './YearInBooks.jsx'
+import YearInBooks, { countedFinishes, pagesOf, yearInBooks } from './YearInBooks.jsx'
 import ShareSheet from './ShareSheet.jsx'
 import WeekGrid, { FALLBACK_PAGES, SHADES, ShadeLegend, UNKNOWN_SHADE, WEEKDAYS } from './WeekGrid.jsx'
 import { ReadingGoalCard } from './ReadingGoals.jsx'
@@ -607,14 +607,18 @@ function StatsShare({ summary, activity, books, onClose, includeCrossPaper }) {
     .filter((b) => b.finished_at && shown.has(b.document) && includeInFinishedBooks(shown.get(b.document), includeCrossPaper) && inPeriod(localDay(new Date(b.finished_at * 1000))))
     .sort((a, b) => b.finished_at - a.finished_at)
   const days = activity.days.filter((d) => inPeriod(d.day))
-  const pages = Math.round(days.reduce((n, d) => n + d.pages, 0))
+  // A year has the same total as Year in books. A shorter period has only the synced pages: a finished
+  // book does not say how much of it was read then.
+  const pages = period === 'year'
+    ? (pagesOf(yearInBooks({ year: Number(p.from.slice(0, 4)), books, activity, includeCrossPaper })) ?? '0')
+    : Math.round(days.reduce((n, d) => n + d.pages, 0)).toLocaleString()
   // Books read in the period, newest first, for covers and moods when nothing was finished.
   const read = [...new Set(days.slice().reverse().flatMap((d) => (d.books ?? []).map((b) => b.document)))].filter((d) => shown.has(d))
   const daily = summary?.daily ?? []
   const seconds = daily.filter((d) => inPeriod(d.date)).reduce((n, d) => n + d.seconds, 0)
   const tiles = [
     [period === 'week' ? `finished ${back ? (back === 1 ? 'last week' : 'that week') : 'this week'}` : `finished in ${p.name}`, finished.length],
-    ['pages read', pages.toLocaleString()],
+    ['pages read', pages],
     ...(daily.length
       ? [
           ['hours read', Math.round(seconds / 3600).toLocaleString()],
@@ -634,7 +638,7 @@ function StatsShare({ summary, activity, books, onClose, includeCrossPaper }) {
     title: heading,
     postTitle: mine,
     fileName: `${heading}.png`,
-    text: `${mine}: ${finished.length} finished, ${pages.toLocaleString()} pages read. Tracked with CrossPoint Sync.`,
+    text: `${mine}: ${finished.length} finished, ${pages} pages read. Tracked with CrossPoint Sync.`,
   }
   return (
     <ShareSheet

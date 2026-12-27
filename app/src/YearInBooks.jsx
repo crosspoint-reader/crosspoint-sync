@@ -301,7 +301,7 @@ const QuoteMark = ({ className }) => (
 const Em = ({ children, wrap }) => <span className={`${wrap ? '' : 'whitespace-nowrap '}text-brand-700 italic`}>{children}</span>
 
 // "+" when some finished books have no known length.
-const pagesOf = (y) => (y.pages > 0 ? `${y.pages.toLocaleString('en')}${y.allPaged ? '' : '+'}` : null)
+export const pagesOf = (y) => (y.pages > 0 ? `${y.pages.toLocaleString('en')}${y.allPaged ? '' : '+'}` : null)
 
 // Up to three [label, value] pairs, the same on the page and on the share image.
 const headline = (y) => [
