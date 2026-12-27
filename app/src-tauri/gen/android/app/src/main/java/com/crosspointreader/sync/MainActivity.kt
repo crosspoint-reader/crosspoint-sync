@@ -18,6 +18,7 @@ import android.view.ViewTreeObserver
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.core.content.FileProvider
+import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -137,6 +138,13 @@ class MainActivity : TauriActivity() {
       setOnRefreshListener { view.evaluateJavascript("dispatchEvent(new Event('crosspoint-refresh'))", null) }
     }
     refresher = swipe
+    // Older WebViews leave the page under the keyboard, so end it above. The WebView
+    // gets no keyboard height then: newer ones would make room for it a second time.
+    ViewCompat.setOnApplyWindowInsetsListener(swipe) { target, insets ->
+      val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
+      target.setPadding(0, 0, 0, keyboard.bottom)
+      WindowInsetsCompat.Builder(insets).setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE).build()
+    }
     super.setContentView(swipe)
   }
 
