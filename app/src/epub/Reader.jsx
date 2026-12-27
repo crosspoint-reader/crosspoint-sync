@@ -574,6 +574,7 @@ function Pages({ book, close }) {
     // Closed after both notes were shown: the other device's one stays.
     if (noting.draft && noting.draft !== noting.note) {
       localStorage.setItem(clippingKey, JSON.stringify(marks(clippingKey).map(c => c.id === noting.id ? { ...c, draft: undefined } : c)))
+      setClips(activeItems(clippingKey))
       warn('')
     }
     setNoting(null)

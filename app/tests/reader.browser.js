@@ -875,7 +875,7 @@ test('keeps both notes when the answer to a save was lost and another device cha
   await expect(field).toHaveCount(0)
   expect(await local()).toEqual([['Newest', undefined]])
 
-  // Closed without saving, the other device's note stays.
+  // Closed without saving, the other device's note stays, also without a connection.
   await page.evaluate(() => {
     window.offline = false
     const key = Object.keys(localStorage).find(k => k.endsWith(':clippings'))
@@ -886,8 +886,11 @@ test('keeps both notes when the answer to a save was lost and another device cha
     await edit()
     await expect(field).toHaveValue('Mine', { timeout: 500 })
   }).toPass()
+  await page.evaluate(() => { window.offline = true })
   await page.getByRole('button', { name: 'Cancel' }).click()
   expect(await local()).toEqual([['Newest', undefined]])
+  await edit()
+  await expect(field).toHaveValue('Newest')
 })
 
 test('keeps the text of a note when its new clipping was deleted elsewhere', async ({ page }) => {
