@@ -10,7 +10,7 @@ import { usePosition } from './usePosition.js'
 import { boldWordStarts, hideBefore, metrics, restore, visiblePlace } from './layout.js'
 import { bookmarkId, bookmarkSummary, editMark, marks, syncMarks, syncTime } from './annotations.js'
 import { preferences, savePreferences, twoPageSupported, typography, useFonts } from './preferences.jsx'
-import { android, useDisplay, useReadingTime } from './platform.js'
+import { android, useBack, useDisplay, useReadingTime } from './platform.js'
 import Panels from './Panels.jsx'
 import './reader.css'
 
@@ -20,6 +20,7 @@ export default function Reader({ session, file, onClose, onOpen }) {
   const dialog = useRef(null)
   const [book, setBook] = useState(null)
   const [error, setError] = useState('')
+  useBack(!book && onClose)
   useEffect(() => {
     let live = true
     const modal = dialog.current
