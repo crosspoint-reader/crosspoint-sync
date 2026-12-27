@@ -688,11 +688,20 @@ test('keeps the page when TalkBack enters the text', async ({ page }) => {
   // TalkBack goes to the first paragraph it is offered and scrolls it into view.
   await book.getByRole('paragraph').first().evaluate(el => el.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
   expect(await offset()).toBe(before)
+  await expect(book.getByText('Loose text')).toHaveAttribute('aria-hidden', 'true')
   await button('Previous page')
   await expect.poll(offset).toBeLessThan(before)
   await expect(book.getByRole('paragraph').first()).toBeInViewport()
-  // A paragraph that began on the page before is read whole.
-  await book.getByText('Passage 2.').evaluate(p => { p.style.fontSize = '3em' })
+  // A paragraph that began on the page before is read whole, also with each part in a block of its own.
+  await book.getByText('Passage 2.').evaluate(p => {
+    p.style.fontSize = '3em'
+    for (const part of [...p.childNodes]) {
+      const span = document.createElement('span')
+      span.style.display = 'block'
+      part.replaceWith(span)
+      span.append(part)
+    }
+  })
   await button('Next page')
   await expect.poll(offset).toBe(before)
   await expect(book.getByRole('paragraph').first()).toContainText('Passage 2.')

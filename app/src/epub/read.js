@@ -300,7 +300,9 @@ export async function openEpub(data) {
           const address = path + '/' + name + '[' + index + ']'
           if (el.nodeType !== 1) {
             const node = document.createTextNode(el.data)
-            target.append(node)
+            // Text outside any paragraph gets an element, so it can be hidden from a screen reader.
+            if (parent === body && el.data.trim()) target.appendChild(document.createElement('span')).append(node)
+            else target.append(node)
             if (el.data.trim()) nodes.push({ node, path: address, start: count, visible })
             visible += Array.from(el.data).length
             count += el.data.length
