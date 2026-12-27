@@ -47,7 +47,7 @@ export default function Reader({ session, file, onClose, onOpen }) {
 // The ⋯ menu: [sheet it opens, icon, iOS symbol]. Aa opens the Appearance sheet directly.
 const tools = [['Contents', List, 'list.bullet'], ['Bookmarks', BookmarkCheck, 'bookmark'], ['Links and footnotes', Link, 'link']]
 const item = 'flex min-h-12 w-full items-center gap-3.5 px-4 text-left active:bg-stone-950/5 disabled:opacity-60'
-const icon = 'grid size-11 shrink-0 place-items-center rounded-full active:bg-stone-950/10 disabled:opacity-50'
+const icon = 'grid size-11 place-items-center rounded-full active:bg-stone-950/10 disabled:opacity-50'
 const activeItems = key => marks(key).filter(item => !item.deleted)
 const steps = { ArrowLeft: -1, PageUp: -1, ArrowRight: 1, PageDown: 1 }
 
@@ -305,15 +305,16 @@ function Pages({ book, close }) {
     () => { if (!loading && current.current) bookmark() })
 
   return <>
-    <div inert={!!panel} className={`reader-page-frame relative mx-auto flex min-h-0 w-full flex-1 flex-col ${spread ? 'reader-spread' : ''} ${duo && spread ? 'reader-duo-spread' : ''} ${duo ? 'reader-duo' : ''}`}>
-      {/* The text keeps room for these controls, so showing them never moves the page. */}
+    <div inert={!!panel} className={`reader-page-frame relative mx-auto flex min-h-0 w-full flex-1 flex-col ${spread ? 'reader-spread' : ''} ${duo && spread ? 'reader-duo-spread' : ''} ${duo ? 'reader-duo' : ''}`}
+      style={{ paddingTop: `max(${prefs.margin}px, 3.5rem, calc(66px - var(--safe-top)))` }}>
+      {/* The page keeps room for these controls, so showing them never moves the text: 3.5rem below the safe area, and at least 66px from the top, where iOS puts its buttons in landscape. */}
       {controls && <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center gap-2 px-3 pt-1">
-        <div className="native-hide reader-glass pointer-events-auto flex rounded-full">
+        <div className="native-hide reader-glass pointer-events-auto flex min-w-0 rounded-full">
           <button className={icon} aria-label="Close reader" onClick={close}><X className="size-5" /></button>
           {!!history.current.length && <button className={icon} aria-label="Back to passage" onClick={back}><ArrowLeft className="size-5" /></button>}
         </div>
         <div className="flex-1" />
-        <div className="native-hide reader-glass pointer-events-auto flex rounded-full">
+        <div className="native-hide reader-glass pointer-events-auto flex min-w-0 rounded-full">
           <button className={icon} aria-label={marked ? 'Remove bookmark' : 'Add bookmark'} disabled={loading || !current.current} onClick={bookmark}><Bookmark className="size-5" fill={marked ? 'currentColor' : 'none'} /></button>
           <button className={icon} aria-label="Appearance" onClick={() => { setMenu(false); setPanel('Appearance') }}><Type className="size-5" /></button>
           <button ref={toolsButton} className={icon} aria-label="Reading tools" aria-expanded={menu} onClick={() => setMenu(!menu)}><MoreHorizontal className="size-5" /></button>
@@ -321,7 +322,7 @@ function Pages({ book, close }) {
       </div>}
       {controls && menu && <>
         <button type="button" aria-label="Close reading tools" className="absolute inset-0 z-20" onClick={() => setMenu(false)} />
-        <div role="group" aria-label="Reading tools" className="reader-glass absolute top-14 right-3 z-20 w-64 overflow-hidden rounded-[22px] py-1.5">
+        <div role="group" aria-label="Reading tools" className="reader-glass absolute top-14 right-3 z-20 w-64 max-w-[calc(100%-1.5rem)] overflow-hidden rounded-[22px] py-1.5">
           {tools.map(([name, Icon]) =>
             <button key={name} className={item} onClick={() => { setMenu(false); setPanel(name) }}><Icon className="size-5 shrink-0" />{name}</button>)}
           {state.session && <>
@@ -345,8 +346,7 @@ function Pages({ book, close }) {
       </div>}
       {error && <p role="alert" className="px-4 py-2 text-sm text-red-700">{error}</p>}
       {loading && <p role="status" className="absolute top-1/2 self-center">Loading chapter…</p>}
-      {/* Clear of the top buttons: 56px below the safe area, and at least 66px from the top, where iOS puts its buttons in landscape. */}
-      <div className="reader-page-holder flex min-h-0 flex-1" style={{ paddingInline: prefs.margin, paddingTop: `max(${prefs.margin}px, 56px, calc(66px - var(--safe-top)))`, paddingBottom: 4 }}>
+      <div className="reader-page-holder flex min-h-0 flex-1" style={{ paddingInline: prefs.margin, paddingBottom: 4 }}>
         {/* Only for TalkBack, where a swipe goes to the next paragraph instead of turning the page. */}
         {android && <button className="sr-only" onClick={() => turnTo(-1)}>Previous page</button>}
         <article ref={view} tabIndex={0} aria-label="Book text" lang={book.language || undefined} style={typography(prefs)}
