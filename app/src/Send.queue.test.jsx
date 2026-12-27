@@ -13,6 +13,7 @@ vi.mock('./importQueue.js', () => ({
   removeImport: async id => { store.entries = store.entries.filter(e => e.id !== id) },
   addImport: vi.fn(),
 }))
+vi.mock('./ReadBook.jsx', async original => ({ ...await original(), preloadReader() {}, ReaderSheet: ({ file }) => <p>Reading {file.name}</p> }))
 import Send from './Send.jsx'
 import { epubDetails, sendBook } from './catalogs.js'
 import * as queue from './importQueue.js'
@@ -127,4 +128,23 @@ it('names a waiting book by the title and author inside it', async () => {
   expect(await screen.findByRole('button', { name: 'More for Dubliners' })).toBeTruthy()
   expect(screen.getAllByText('James Joyce')).toHaveLength(2) // the title page and the row
   expect(screen.getByText('EPUB · 1 KB')).toBeTruthy()
+})
+
+it('keeps a waiting book open once it is sent', async () => {
+  let finish
+  sendBook.mockResolvedValueOnce({ name: 'Shared.epub' }).mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  store.entries[1].name = 'Emma.epub'
+  const { rerender } = render(<Send />)
+  fireEvent.click(await screen.findByRole('button', { name: 'More for Emma' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Read' }))
+  expect(await screen.findByText('Reading Emma.epub')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Send 2 books' }))
+  await waitFor(() => expect(finish).toBeTypeOf('function'))
+  finish({ name: 'Emma.epub' })
+  await waitFor(() => expect(screen.queryByText('Emma')).toBeNull())
+  expect(screen.getByText('Reading Emma.epub')).toBeTruthy()
+  // Leaving the page closes it for good.
+  rerender(<Send view="reader" />)
+  rerender(<Send />)
+  expect(screen.queryByText('Reading Emma.epub')).toBeNull()
 })
