@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { ArrowLeft, ChevronLeft, ChevronRight, Shuffle } from 'lucide-react'
 import { api, cached } from './api.js'
 import { includeInFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
-import { localDay, longestRun, shadeLevels } from './readingHistory.js'
+import { localDay, longestRun, readDates, shadeLevels } from './readingHistory.js'
 import { renderYearCard } from './shareCard.js'
 import ShareSheet from './ShareSheet.jsx'
 import { Card, Cover, FadeIn, OfflineNote, ShareIcon, arrowButton, useLoad } from './ui.jsx'
@@ -16,7 +16,7 @@ export const countedFinishes = (activity, info, includeCrossPaper) =>
   (activity?.books ?? []).filter((b) => b.finished_at && info.has(b.document) && includeInFinishedBooks(info.get(b.document), includeCrossPaper))
 
 /** One year of reading, from data the app already has. */
-export function yearInBooks({ year, books, activity, clippings = [], daily = [], includeCrossPaper }) {
+export function yearInBooks({ year, books, activity, clippings = [], summary, includeCrossPaper }) {
   const info = new Map(books.map((b) => [b.document, b]))
   const inYear = (day) => day?.startsWith(`${year}-`)
   const counted = countedFinishes(activity, info, includeCrossPaper)
@@ -25,7 +25,9 @@ export function yearInBooks({ year, books, activity, clippings = [], daily = [],
     .map((b) => ({ ...info.get(b.document), ...b, page_count: b.page_count ?? info.get(b.document).page_count }))
     .sort((a, b) => a.finished_at - b.finished_at)
 
-  const readingDays = (activity?.reading_days ?? []).filter(inYear)
+  const daily = (summary?.daily ?? []).filter((d) => inYear(d.date))
+  // The same days as the calendar on Stats.
+  const readingDays = [...new Set([...readDates(summary, activity).filter(inYear), ...daily.filter((d) => d.seconds > 0 && d.date <= localDay(new Date())).map((d) => d.date)])].sort()
   // Pages per day from the books the library shows: hidden metadata-less books don't count, as on Stats.
   // Day and book pages are rounded separately, so add up the shown books instead of subtracting the hidden ones.
   const shownPages = (d) => {
@@ -33,12 +35,23 @@ export function yearInBooks({ year, books, activity, clippings = [], daily = [],
     return !shown || shown.length === d.books.length ? d.pages : shown.reduce((n, b) => n + b.pages, 0)
   }
   const yearDays = (activity?.days ?? []).filter((d) => inYear(d.day)).map((d) => ({ day: d.day, pages: shownPages(d) }))
-  const pages = yearDays.reduce((n, d) => n + d.pages, 0)
-  const seconds = daily.filter((d) => inYear(d.date)).reduce((n, d) => n + d.seconds, 0)
+  const seconds = daily.reduce((n, d) => n + d.seconds, 0)
 
   const paged = finished.filter((b) => b.page_count)
-  // Without synced reading (books marked finished by hand or imported), the books' own lengths.
-  const bookPages = paged.reduce((n, b) => n + b.page_count, 0)
+  // Each page counts once over the years: a finished book adds its length in the year it was finished, less
+  // the pages synced in earlier years that have a page of their own. Any other book adds the pages synced this year.
+  const finishYear = new Map(counted.map((b) => [b.document, Number(dayOf(b.finished_at).slice(0, 4))]))
+  const shownYears = new Set(finishYear.values())
+  const earlier = new Map()
+  let pages = 0
+  for (const d of activity?.days ?? []) {
+    for (const b of d.books ?? []) {
+      if (!info.has(b.document)) continue
+      if (d.day < `${year}-` && shownYears.has(Number(d.day.slice(0, 4)))) earlier.set(b.document, (earlier.get(b.document) ?? 0) + b.pages)
+      else if (inYear(d.day) && !(finishYear.get(b.document) <= year)) pages += b.pages
+    }
+  }
+  for (const b of paged) pages += Math.max(0, b.page_count - (earlier.get(b.document) ?? 0))
   const byPages = [...paged].sort((a, b) => b.page_count - a.page_count)
   const fastest = finished.filter((b) => b.days_to_finish > 0).sort((a, b) => a.days_to_finish - b.days_to_finish)[0]
   const kept = clippings.filter((c) => c.created_at && inYear(dayOf(c.created_at)) && info.has(c.document))
@@ -76,7 +89,6 @@ export function yearInBooks({ year, books, activity, clippings = [], daily = [],
     averageDays: timed.length ? Math.round(timed.reduce((n, b) => n + b.days_to_finish, 0) / timed.length) : null,
     highlights: kept.length,
     pages,
-    bookPages,
     allPaged: paged.length === finished.length,
     seconds,
     readingDays,
@@ -288,9 +300,8 @@ const QuoteMark = ({ className }) => (
 )
 const Em = ({ children, wrap }) => <span className={`${wrap ? '' : 'whitespace-nowrap '}text-brand-700 italic`}>{children}</span>
 
-// Synced pages, or the books' own lengths; "+" when some books have no known length.
-const pagesOf = (y) =>
-  y.pages > 0 ? y.pages.toLocaleString('en') : y.bookPages > 0 ? `${y.bookPages.toLocaleString('en')}${y.allPaged ? '' : '+'}` : null
+// "+" when some finished books have no known length.
+const pagesOf = (y) => (y.pages > 0 ? `${y.pages.toLocaleString('en')}${y.allPaged ? '' : '+'}` : null)
 
 // Up to three [label, value] pairs, the same on the page and on the share image.
 const headline = (y) => [
@@ -371,7 +382,7 @@ export default function YearInBooks({ session, books, activity, summary, notice 
   const [resume] = useState(() => left)
   const [year, setYear] = useState(() => resume?.year ?? new Date().getFullYear())
   const y = useMemo(
-    () => yearInBooks({ year, books, activity, clippings: clippings ?? [], daily: summary?.daily ?? [], includeCrossPaper }),
+    () => yearInBooks({ year, books, activity, clippings: clippings ?? [], summary, includeCrossPaper }),
     [year, books, activity, clippings, summary, includeCrossPaper]
   )
   const at = years.indexOf(year)
