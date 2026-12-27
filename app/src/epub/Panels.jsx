@@ -41,7 +41,7 @@ function Preview({ link, book, go }) {
       <button aria-label="Preview" aria-expanded={!!text} className="grid size-11 shrink-0 place-items-center text-stone-500" onClick={async () => {
         if (text) return setText('')
         try { setText(await book.preview(link)) } catch (e) { setText(e.message) }
-      }}><ChevronDown className={`size-5 transition-transform ${text ? 'rotate-180' : ''}`} /></button>
+      }}><ChevronDown className={`size-5 motion-safe:transition-transform ${text ? 'rotate-180' : ''}`} /></button>
     </div>
     {text && <p className="mb-2 text-sm/6 whitespace-pre-wrap">{text}</p>}
   </div>

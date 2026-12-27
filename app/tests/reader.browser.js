@@ -251,6 +251,26 @@ test('keeps the page and the reader clear of the Android system bars in landscap
   expect(sheet.x + sheet.width).toBeLessThanOrEqual(640 - 32)
 })
 
+test('keeps the reader icons still with reduced motion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.addInitScript(() => {
+    const fetch = window.fetch
+    window.fetch = (url, options) => String(url).includes('127.0.0.1:9') ? new Promise(() => {}) : fetch(url, options) // the sync never ends
+  })
+  await openReader(page, { query: '?session' })
+  await openChapter(page)
+  const tools = page.getByRole('button', { name: 'Reading tools' })
+  await tools.click()
+  const sync = page.getByRole('button', { name: 'Sync now' })
+  await sync.click()
+  await expect(sync).toContainText('Syncing…')
+  await expect(sync.locator('svg')).toHaveCSS('animation-name', 'none')
+  await page.getByRole('button', { name: 'Close reading tools' }).click()
+  await tools.click()
+  await page.getByRole('button', { name: 'Links and footnotes' }).click()
+  await expect(page.getByRole('button', { name: /preview/i }).first().locator('svg')).toHaveCSS('transition-duration', '0s')
+})
+
 test('keeps whole pages when the text box has a fractional width', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 600 })
   const book = await openReader(page)
