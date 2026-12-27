@@ -14,6 +14,9 @@ afterEach(() => { cleanup(); localStorage.clear(); delete navigator.maxTouchPoin
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)'
 const IPAD = 'Mozilla/5.0 (iPad; CPU OS 26_0 like Mac OS X)'
 const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X)'
+const WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
+const LINUX = 'Mozilla/5.0 (X11; Linux x86_64)'
+const ANDROID = 'Mozilla/5.0 (Linux; Android 16; Pixel 8)'
 // tauri: the native app rather than a browser.
 function device(userAgent, tauri = false) {
   if (tauri) vi.stubGlobal('__TAURI_INTERNALS__', {})
@@ -36,12 +39,18 @@ it('keeps inverted portrait available on iPad', () => {
   expect(orientations()).toContain('Inverted portrait')
 })
 
-it('locks the native macOS reader to Device and hides Orientation', () => {
-  device(MAC, true)
+it.each([['macOS', MAC], ['Windows', WINDOWS], ['Linux', LINUX]])('locks the %s app to Device and hides Orientation', (_, userAgent) => {
+  device(userAgent, true)
   localStorage.setItem(preferenceKey, JSON.stringify({ orientation: 'Landscape' }))
   expect(preferences().orientation).toBe('Device')
   show()
   expect(screen.queryByLabelText('Orientation')).toBeNull()
+})
+
+it('keeps Orientation on Android', () => {
+  device(ANDROID, true)
+  show()
+  expect(screen.getByLabelText('Orientation')).toBeTruthy()
 })
 
 it('keeps Orientation on an iPad with a desktop-style user agent', () => {
