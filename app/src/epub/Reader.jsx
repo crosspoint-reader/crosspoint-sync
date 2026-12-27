@@ -327,7 +327,7 @@ function Pages({ book, close }) {
           {state.session && <>
             <div className="mx-4 my-1.5 border-t border-stone-950/10" />
             <button className={item} disabled={syncing} onClick={async () => { setSyncing(true); await manual(); setSyncing(false) }}>
-              <RefreshCw className={`size-5 shrink-0 ${syncing ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`size-5 shrink-0 ${syncing ? 'motion-safe:animate-spin' : ''}`} />
               <span className="min-w-0">Sync now<span role="status" className="block truncate text-xs text-stone-500">{syncing ? 'Syncing…' : syncMessage || status}</span></span>
             </button>
           </>}
