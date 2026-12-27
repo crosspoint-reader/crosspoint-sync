@@ -345,7 +345,7 @@ function Pages({ book, close }) {
       {error && <p role="alert" className="px-4 py-2 text-sm text-red-700">{error}</p>}
       {loading && <p role="status" className="absolute top-1/2 self-center">Loading chapter…</p>}
       {/* Clear of the top buttons: 56px below the safe area, and at least 66px from the top, where iOS puts its buttons in landscape. */}
-      <div className="reader-page-holder flex min-h-0 flex-1" style={{ paddingInline: prefs.margin, paddingTop: `max(${prefs.margin}px, 56px, calc(66px - env(safe-area-inset-top)))`, paddingBottom: 4 }}>
+      <div className="reader-page-holder flex min-h-0 flex-1" style={{ paddingInline: prefs.margin, paddingTop: `max(${prefs.margin}px, 56px, calc(66px - var(--safe-top)))`, paddingBottom: 4 }}>
         {/* Only for TalkBack, where a swipe goes to the next paragraph instead of turning the page. */}
         {android && <button className="sr-only" onClick={() => turnTo(-1)}>Previous page</button>}
         <article ref={view} tabIndex={0} aria-label="Book text" lang={book.language || undefined} style={typography(prefs)}

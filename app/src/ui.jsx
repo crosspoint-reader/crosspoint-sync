@@ -87,10 +87,10 @@ export function Sheet({ title, onClose, onBack, children }) {
     }
   }, [])
   return (
-    <div className="sheet-layer fixed inset-0 z-40 flex items-end justify-center md:items-center" style={visible ?? undefined}>
+    <div className="sheet-layer fixed inset-0 z-40 flex items-end justify-center pr-[var(--safe-right)] pl-[var(--safe-left)] md:items-center" style={visible ?? undefined}>
       <div className="absolute inset-0 bg-black/40" onClick={onClose} />
       <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} style={{
-          ...(visible && { maxHeight: 'calc(100% - env(safe-area-inset-top) - 0.75rem)' }),
+          ...(visible && { maxHeight: 'calc(100% - var(--safe-top) - 0.75rem)' }),
           // Over the keyboard the last row sits close to its bar; the home-indicator inset is hidden anyway.
           ...(keyboard && { paddingBottom: '0.25rem' }),
         }} className="relative max-h-[88dvh] w-full overflow-y-auto overscroll-contain rounded-t-[28px] bg-stone-50 [clip-path:inset(0_round_28px_28px_0_0)] p-5 pb-[max(1.25rem,var(--safe-bottom))] md:max-w-lg md:rounded-[28px] md:[clip-path:inset(0_round_28px)] md:p-6">
@@ -707,7 +707,7 @@ export function RefreshPill({ active }) {
   return (
     <div
       aria-hidden={!show}
-      className={`pointer-events-none sticky top-[calc(env(safe-area-inset-top)+0.75rem)] z-30 flex h-0 justify-center transition duration-300 ${
+      className={`pointer-events-none sticky top-[calc(var(--safe-top)+0.75rem)] z-30 flex h-0 justify-center transition duration-300 ${
         show ? 'translate-y-0 opacity-100' : '-translate-y-3 opacity-0'
       }`}
     >

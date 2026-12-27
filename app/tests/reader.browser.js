@@ -232,6 +232,25 @@ test('keeps reader panels clear of the Android gesture bar', async ({ page }) =>
   await expect(page.getByRole('dialog', { name: 'Appearance' })).toHaveCSS('padding-bottom', '40px')
 })
 
+test('keeps the page and the reader clear of the Android system bars in landscape', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 360 })
+  await openReader(page)
+  await page.evaluate(() => {
+    document.documentElement.style.setProperty('--android-top', '28px')
+    document.documentElement.style.setProperty('--android-left', '48px')
+    document.documentElement.style.setProperty('--android-right', '32px')
+  })
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  for (const box of [page.locator('body'), page.getByRole('dialog', { name: 'EPUB reader' })]) {
+    await expect(box).toHaveCSS('padding-top', '28px')
+    await expect(box).toHaveCSS('padding-left', '48px')
+    await expect(box).toHaveCSS('padding-right', '32px')
+  }
+  const sheet = await page.getByRole('dialog', { name: 'Appearance' }).boundingBox()
+  expect(sheet.x).toBeGreaterThanOrEqual(48)
+  expect(sheet.x + sheet.width).toBeLessThanOrEqual(640 - 32)
+})
+
 test('keeps whole pages when the text box has a fractional width', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 600 })
   const book = await openReader(page)
