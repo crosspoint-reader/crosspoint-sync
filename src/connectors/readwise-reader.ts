@@ -271,7 +271,7 @@ async function pushUnmatched(cred: Credential, doc: DocumentMeta, ev: OutboundEv
   if (!title) return { ok: false, retryable: false, error: 'no book title' };
   const token = tokenOf(cred);
   if (rateLimited(token)) return { ok: false, retryable: true, error: 'rate limited' };
-  const { status, result } = await postHighlight(token, { ...h, title, author: h.author ?? doc.author }, http);
+  const { status, result } = await postHighlight(token, { ...h, title, author: h.author || doc.author }, http);
   noteRateLimit(token, status);
   if (status === 403) return { ok: false, retryable: false, needsReauth: true, error: 'unauthorized' };
   return result.ok ? { ok: true, note: UNMATCHED_NOTE } : result;
