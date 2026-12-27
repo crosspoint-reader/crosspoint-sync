@@ -214,6 +214,17 @@ test('keeps reader panels clear of a side status rail', async ({ page }) => {
   expect(box.x + box.width).toBeLessThanOrEqual(420 - 84)
 })
 
+test('uses the full width of a closed Duo, and keeps the side free on its open screen', async ({ browser }) => {
+  const { context, page } = await openDuo(browser)
+  await page.evaluate(() => document.documentElement.style.setProperty('--native-inset-right', '84px'))
+  const dialog = page.getByRole('dialog', { name: 'EPUB reader' })
+  await page.setViewportSize({ width: 951, height: 669 })
+  await expect(dialog).toHaveCSS('padding-right', '84px')
+  await page.setViewportSize({ width: 466, height: 678 })
+  await expect(dialog).toHaveCSS('padding-right', '0px')
+  await context.close()
+})
+
 test('keeps reader panels clear of the Android gesture bar', async ({ page }) => {
   await openReader(page)
   await page.evaluate(() => document.documentElement.style.setProperty('--android-bottom', '40px'))

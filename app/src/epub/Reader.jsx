@@ -297,7 +297,7 @@ function Pages({ book, close }) {
     () => { if (!loading && current.current) bookmark() })
 
   return <>
-    <div inert={!!panel} className={`reader-page-frame relative mx-auto flex min-h-0 w-full flex-1 flex-col ${spread ? 'reader-spread' : ''} ${duo && spread ? 'reader-duo-spread' : ''}`}>
+    <div inert={!!panel} className={`reader-page-frame relative mx-auto flex min-h-0 w-full flex-1 flex-col ${spread ? 'reader-spread' : ''} ${duo && spread ? 'reader-duo-spread' : ''} ${duo ? 'reader-duo' : ''}`}>
       {/* The text keeps room for these controls, so showing them never moves the page. */}
       {controls && <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center gap-2 px-3 pt-1">
         <div className="native-hide reader-glass pointer-events-auto flex rounded-full">

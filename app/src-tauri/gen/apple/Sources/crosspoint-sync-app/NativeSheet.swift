@@ -352,6 +352,9 @@ private final class SheetHost: UIHostingController<SheetView>, UIAdaptivePresent
 
   func presentationControllerDidDismiss(_ presentationController: UIPresentationController) { closed() }
 
+  // A book on a closed iPhone Duo hides the clock (Reader.swift), also while a sheet is over it.
+  override var prefersStatusBarHidden: Bool { presentingViewController?.prefersStatusBarHidden ?? super.prefersStatusBarHidden }
+
   private func closed() {
     let id = model.sheet.id
     if Self.open[id] === self { Self.open[id] = nil }

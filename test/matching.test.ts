@@ -86,6 +86,21 @@ describe('matching helpers', () => {
     expect(dune.best?.externalId).toBe('dune');
   });
 
+  it('does not match another book of the same series when the right one is missing', () => {
+    for (const [want, other] of [
+      ['Monster Hunter Vendetta', 'Monster Hunter International'],
+      ['Harry Potter and the Chamber of Secrets', 'Harry Potter and the Goblet of Fire'],
+    ]) {
+      expect(decideMatch(want, 'A', [{ externalId: 'other', title: other, author: 'A' }]).accepted).toBe(false);
+    }
+    expect(decideMatch('Kaiju Preservation Society', 'A', [
+      { externalId: 'right', title: 'The Kaiju Preservation Society', author: 'A' },
+    ]).accepted).toBe(true);
+    expect(decideMatch('The Hitchhikers Guide to the Galaxy', 'A', [
+      { externalId: 'right', title: 'The Hitchhiker’s Guide to the Galaxy', author: 'A' },
+    ]).accepted).toBe(true);
+  });
+
   it('normalizes "Last, First" author form', () => {
     expect(normalizeAuthor('Bennett, Robert Jackson')).toBe('robert jackson bennett');
     expect(normalizeAuthor('Robert Jackson Bennett')).toBe('robert jackson bennett');
