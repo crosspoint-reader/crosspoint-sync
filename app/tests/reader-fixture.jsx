@@ -22,6 +22,10 @@ if (location.search === '?sections') {
   zip.file('OPS/toc.ncx', '<ncx><navMap><navPoint><navLabel><text>Chapter one</text></navLabel><content src="text/page.xhtml"/></navPoint>' +
     '<navPoint><navLabel><text>Chapter two</text></navLabel><content src="text/page.xhtml#two"/></navPoint></navMap></ncx>')
 }
+if (location.search === '?loose') {
+  zip.file('OPS/text/page.xhtml', `<html xmlns="http://www.w3.org/1999/xhtml"><body>Loose text<section>Section text <span style="display:block">Span text</span>${
+    Array.from({ length: 30 }, (_, i) => `<p>Passage ${i + 1}. <em>Words</em> to read. Here is the next sentence in a chapter long enough to read.</p>`).join('')}</section></body></html>`)
+}
 if (location.search === '?illustration') {
   zip.file('OPS/text/cover.xhtml', '<html xmlns="http://www.w3.org/1999/xhtml"><body><p style="margin:1em 0"><img src="../images/cover.png"/></p></body></html>')
 }

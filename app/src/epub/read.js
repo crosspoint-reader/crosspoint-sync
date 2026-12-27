@@ -248,6 +248,9 @@ function fitIllustration(wrapper, illustrations, hasText) {
   }
 }
 
+// False for a paragraph or a part of one: it holds only parts of a line.
+export const holdsBlocks = el => !!el.querySelector(':not(a, b, big, br, cite, code, del, dfn, em, i, img, ins, rt, ruby, s, small, span, strike, strong, sub, sup, u)')
+
 export async function openEpub(data) {
   const zip = await JSZip.loadAsync(data)
   const container = await xml(zip, 'META-INF/container.xml')
@@ -332,6 +335,14 @@ export async function openEpub(data) {
             target.append(child)
             copy(el, child, address, depth + 1)
           }
+        }
+        // Text beside paragraphs gets an element, so it can be hidden from a screen reader.
+        if (target !== wrapper && !holdsBlocks(target)) return
+        for (const node of [...target.childNodes]) {
+          if (node.nodeType !== Node.TEXT_NODE || !node.data.trim()) continue
+          const span = document.createElement('span')
+          node.replaceWith(span)
+          span.append(node)
         }
       }
       const root = '/body/DocFragment[' + (index + 1) + ']/body'
