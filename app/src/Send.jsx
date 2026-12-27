@@ -259,7 +259,7 @@ const withoutType = (name) => name.replace(TYPES, '')
 
 // One file in a card: title with a badge, author, then format and size (while it is sent, its state), Send when onSend is given, and a menu with Read, copy and remove.
 // remote: the file is on the reader, in folder, which is shown instead of the format. copy: the same book on this phone, known: in the library, if there.
-function FileRow({ session, file, remote, folder, copy, known, job = {}, badge, onSend, ready, onCopy, onRemove }) {
+function FileRow({ session, file, remote, folder, copy, known, job = {}, badge, onSend, ready, onRead, onCopy, onRemove }) {
   const [menu, setMenu] = useState(null) // the button's place on the screen while open
   const [reading, setReading] = useState(null) // the file on this phone that is open
   const [cover, setCover] = useState() // from inside the EPUB: undefined while looking, null when it has none
@@ -281,7 +281,7 @@ function FileRow({ session, file, remote, folder, copy, known, job = {}, badge, 
   const info = [!remote && TYPES.exec(file.name)?.[1].toUpperCase(), size(file.size)].filter(Boolean).join(' · ')
   const entries = [
     // Only a file on this phone can be opened.
-    isEpub(file) && { id: 'read', title: 'Read', Icon: BookOpen, sfSymbol: 'book', run: async () => setReading(local ?? await onCopy()) },
+    isEpub(file) && { id: 'read', title: 'Read', Icon: BookOpen, sfSymbol: 'book', run: async () => onRead ? onRead(file) : setReading(local ?? await onCopy()) },
     onCopy && { id: 'copy', title: 'Copy to phone', Icon: Smartphone, sfSymbol: 'iphone', run: onCopy },
     onRemove && { id: 'remove', title: 'Remove', Icon: Trash2, sfSymbol: 'trash', destructive: true, run: () => onRemove(title) },
   ].filter(Boolean)
@@ -666,6 +666,7 @@ export default function Send({ view = 'send', tab = '', session = null }) {
   const [syncState, setSyncState] = useState(null)
   const [onReader, setOnReader] = useState(null) // { base, files, downloads, onPhone } or { base, error } once searched
   const [queuedThere, setQueuedThere] = useState(null) // id of a waiting file -> the same book on the reader
+  const [reading, setReading] = useState(null) // the waiting file that is open; its row goes away once it is sent
   const [sends, setSends] = useState(0) // each change searches the reader again
   const bookSent = () => setSends((n) => n + 1)
   const removedFromReader = (path) => {
@@ -746,6 +747,7 @@ export default function Send({ view = 'send', tab = '', session = null }) {
 
   // Waits for the sync above, so the reader is asked by one at a time and its new books count too.
   const showsBooks = view === 'send' && !['fonts', 'wallpaper', 'plugins'].includes(tab)
+  useEffect(() => { if (!showsBooks) setReading(null) }, [showsBooks])
   useEffect(() => {
     if (!isApp || !showsBooks || device.state !== 'ok') return
     let live = true
@@ -1000,11 +1002,14 @@ export default function Send({ view = 'send', tab = '', session = null }) {
                           file={file}
                           job={job.state === 'queued' ? undefined : job}
                           badge={isThere({ file, ...job }) && 'On your reader'}
+                          onRead={setReading}
                           onRemove={!busy && job.state !== 'done' && (() => remove({ id }))}
                         />
                       ))}
                     </Card>
                   )}
+
+                  {reading && <ReaderSheet session={session} file={reading} onClose={() => setReading(null)} />}
 
                   {pending > 0 && (
                     <button

@@ -1127,3 +1127,43 @@ test('saves a clipping before its note is written', async ({ page }) => {
   await expect(page.getByRole('toolbar', { name: 'Clipping' })).toHaveCount(0)
   expect(await book.evaluate(el => el.scrollLeft)).toBe(before)
 })
+
+test('keeps the page when TalkBack enters the text', async ({ page }) => {
+  await page.addInitScript(() => { window.CrossPointReader = { configure() {} } })
+  const book = await openReader(page, { query: '?loose' })
+  const offset = () => book.evaluate(el => el.scrollLeft)
+  const button = name => page.getByRole('button', { name }).evaluate(el => el.click())
+  await openChapter(page)
+  await expect(book.getByText('Passage 1.')).toBeVisible()
+  // The button does nothing while the chapter loads.
+  await expect(async () => {
+    await button('Next page')
+    expect(await offset()).toBeGreaterThan(0)
+  }).toPass()
+  await expect(book).toBeFocused()
+  const before = await offset()
+  // TalkBack goes to the first paragraph it is offered and scrolls it into view.
+  await book.getByRole('paragraph').first().evaluate(el => el.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
+  expect(await offset()).toBe(before)
+  for (const text of ['Loose text', 'Section text', 'Span text']) await expect(book.getByText(text)).toHaveAttribute('aria-hidden', 'true')
+  await button('Previous page')
+  await expect.poll(offset).toBeLessThan(before)
+  await expect(book.getByRole('paragraph').first()).toBeInViewport()
+  // A paragraph that began on the page before is read whole, also with each part in a block of its own.
+  await book.getByText('Passage 2.').evaluate(p => {
+    p.style.fontSize = '3em'
+    for (const part of [...p.childNodes]) {
+      const span = document.createElement('span')
+      span.style.display = 'block'
+      part.replaceWith(span)
+      span.append(part)
+    }
+  })
+  await button('Next page')
+  await expect.poll(offset).toBe(before)
+  await expect(book.getByRole('paragraph').first()).toContainText('Passage 2.')
+  await expect(book.locator('p [aria-hidden]')).toHaveCount(0)
+  // TalkBack centers a short text, which would leave half of two pages on the screen.
+  await book.evaluate((el, page) => { el.scrollLeft = page * 1.66 }, before)
+  await expect.poll(offset).toBe(before * 2)
+})

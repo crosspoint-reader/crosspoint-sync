@@ -1,4 +1,4 @@
-import { anchor, locate, percentageAt } from './read.js'
+import { anchor, holdsBlocks, locate, percentageAt } from './read.js'
 
 // Columns follow the fractional width; whole-pixel clientWidth drifts a pixel every few pages.
 const width = (view, style = getComputedStyle(view)) => parseFloat(style.width) || view.clientWidth
@@ -147,6 +147,23 @@ export function visiblePlace(view, chapter, index, ends, right = false) {
   }
   if (offset && /[\uDC00-\uDFFF]/.test(entry.node.data[offset])) offset--
   return { progress: anchor(entry, offset), percentage: percentageAt(ends, index, (entry.start + offset) / chapter.count) }
+}
+
+// A screen reader enters the text at the top of the chapter and scrolls the page there. Hide the blocks before this page from it.
+export function hideBefore(view) {
+  for (const el of view.querySelectorAll('[aria-hidden]')) el.removeAttribute('aria-hidden')
+  const { paged } = metrics(view)
+  const { left, top } = view.getBoundingClientRect()
+  let block = view
+  // A paragraph that began on an earlier page stays whole.
+  while (block && (block.parentNode === view || holdsBlocks(block))) {
+    block = [...block.children].find(el => {
+      const rect = el.getBoundingClientRect()
+      if (!rect.width && !rect.height) return false
+      if (paged ? rect.right > left + 1 : rect.bottom > top + 1) return true
+      el.setAttribute('aria-hidden', 'true')
+    })
+  }
 }
 
 export function restore(view, chapter, index, ends, position, fragment, right = false) {
