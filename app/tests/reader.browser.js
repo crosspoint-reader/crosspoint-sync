@@ -268,7 +268,7 @@ test('keeps the reader icons still with reduced motion', async ({ page }) => {
   await page.getByRole('button', { name: 'Close reading tools' }).click()
   await tools.click()
   await page.getByRole('button', { name: 'Links and footnotes' }).click()
-  await expect(page.getByRole('button', { name: /preview/i }).first().locator('svg')).toHaveCSS('transition-property', 'all')
+  await expect(page.getByRole('button', { name: /preview/i }).first().locator('svg')).toHaveCSS('transition-duration', '0s')
 })
 
 test('keeps whole pages when the text box has a fractional width', async ({ page }) => {
