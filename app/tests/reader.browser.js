@@ -922,7 +922,7 @@ test('says it again when a second clipping is removed', async ({ page }) => {
   }
 })
 
-test('leaves hidden text out of the place of a clipping, as the e-reader does', async ({ page }) => {
+test('counts hidden text in the place of a clipping, as the e-reader does', async ({ page }) => {
   const places = []
   for (const query of ['', '?hidden']) {
     const book = await openReader(page, { query })
@@ -934,7 +934,7 @@ test('leaves hidden text out of the place of a clipping, as the e-reader does', 
     places.push((await clippings(page))[0].start_offset)
     await page.evaluate(() => localStorage.clear())
   }
-  expect(places[1]).toBe(places[0])
+  expect(places[1]).toBe(places[0] + 'Page 7'.length)
 })
 
 test('stays on the page when the keyboard makes the screen shorter for a note', async ({ page }) => {
