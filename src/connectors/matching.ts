@@ -124,7 +124,9 @@ function tokenOverlap(a: string, b: string): number {
  * Game" vs "The Long Game"), and the whole titles. Subtitles are never compared with each other,
  * and whole titles only when one has no separator, so two books that share only a subtitle
  * ("...: A Novel") don't look alike. A bare series position is never compared at all, so
- * "1 - Dune" and "1 - Foundation" don't look alike either.
+ * "1 - Dune" and "1 - Foundation" don't look alike either. When each title has a word the
+ * other lacks they are different books, usually of one series ("Monster Hunter Vendetta" and
+ * "Monster Hunter International"): a wrong match overwrites the other book's place.
  */
 function titleSimilarity(a: string, b: string): number {
   const pa = titleParts(a);
@@ -141,9 +143,12 @@ function titleSimilarity(a: string, b: string): number {
   if (!pa.after || !pb.after) pairs.push([pa.full, pb.full]);
   let best = 0;
   for (const [x, y] of pairs) {
-    const nx = normalizeText(x);
-    const ny = normalizeText(y);
-    if (nx && ny) best = Math.max(best, tokenOverlap(nx, ny));
+    const nx = normalizeText(x.replace(/['’]/g, ''));
+    const ny = normalizeText(y.replace(/['’]/g, ''));
+    const wx = nx.split(' ');
+    const wy = ny.split(' ');
+    const contained = wx.every((w) => wy.includes(w)) || wy.every((w) => wx.includes(w));
+    if (nx && ny && contained) best = Math.max(best, tokenOverlap(nx, ny));
   }
   return best;
 }

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { ArrowLeft, CalendarDays, ChevronRight, ChevronsUpDown, MoreHorizontal, PenLine, Split, Trash2, Image as ImageIcon, Laptop, Loader2, Merge, Quote, Search, Smartphone, Star, X } from 'lucide-react'
+import { ArrowLeft, CalendarDays, ChevronRight, ChevronsUpDown, MoreHorizontal, PenLine, Split, Trash2, Image as ImageIcon, Laptop, Loader2, Merge, Quote, Search, Smartphone, Star } from 'lucide-react'
 import { api, isApp, readerKey, untitled } from './api.js'
 import { isIosApp, renderCard, renderProgressCard } from './shareCard.js'
 import { android } from './navIcons.js'
@@ -14,7 +14,7 @@ import { savedPlace } from './epub/position.js'
 import SpotifyCard from './SpotifyCard.jsx'
 import AbsCard from './AbsCard.jsx'
 import { isOff, Picker, useMatchPicker } from './Settings.jsx'
-import { STATUS, ActionSheet, Card, Cover, EmptyState, ErrorNote, MenuList, OfflineNote, ProgressBar, ShareIcon, Sheet, Spinner, ViaHardcover, ago, duration, notify, pct, useLoad } from './ui.jsx'
+import { STATUS, ActionSheet, Card, Chip, Cover, EmptyState, ErrorNote, MenuList, OfflineNote, ProgressBar, ShareIcon, Sheet, Spinner, ViaHardcover, ago, duration, notify, pct, useLoad } from './ui.jsx'
 
 const date = (unix, opts) =>
   unix ? new Date(unix * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric', ...opts }) : null
@@ -537,7 +537,7 @@ export function firstDuplicate(books) {
   })
 }
 
-const field =
+export const field =
   'h-11 w-full rounded-xl bg-surface px-3 text-base text-stone-900 ring-1 ring-stone-950/10 outline-none placeholder:text-stone-400 focus:ring-2 focus:ring-brand-500/60'
 
 function CoverPicker({ session, book, onDone, onClose }) {
@@ -726,7 +726,7 @@ function MergePicker({ session, book, books, onDone, onClose }) {
 // The ⋯ menu: fix what the automatic lookups got wrong, fold duplicates together, or remove the book.
 // A local calendar date as an <input type="date"> value. Activity dates are
 // pinned to local noon, so the local date is the intended day.
-const dateInput = (unix) => {
+export const dateInput = (unix) => {
   if (!unix) return ''
   const d = new Date(unix * 1000)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -846,12 +846,7 @@ function ChipField({ label, items, onChange, max, placeholder }) {
       {items.length > 0 && (
         <ul className="mt-1.5 flex flex-wrap gap-2" aria-label={label}>
           {items.map((name) => (
-            <li key={name} className="flex items-center gap-1 rounded-full bg-stone-100 py-1 pr-1 pl-3 text-sm text-stone-800">
-              {name}
-              <button type="button" aria-label={`Remove ${name}`} onClick={() => onChange(items.filter((i) => i !== name))} className="grid size-7 place-items-center rounded-full text-stone-500 active:bg-stone-200">
-                <X className="size-3.5" />
-              </button>
-            </li>
+            <li key={name} className="min-w-0"><Chip name={name} onRemove={() => onChange(items.filter((i) => i !== name))} /></li>
           ))}
         </ul>
       )}

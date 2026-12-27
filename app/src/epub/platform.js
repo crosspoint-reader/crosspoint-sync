@@ -49,7 +49,8 @@ export function useReadingTime(state, active) {
       if (elapsed >= 10) {
         const item = { session_id: uuid(), document: state.document, seconds: elapsed,
           started_at: first, ended_at: now(), utc_offset_minutes: -new Date().getTimezoneOffset() }
-        localStorage.setItem(key, JSON.stringify([...marks(key), item]))
+        try { localStorage.setItem(key, JSON.stringify([...marks(key), item])) }
+        catch { return } // Storage is full: keep counting and try again at the next pause.
         syncTime(state).catch(() => {}) // Keep the local queue for the next attempt on failure.
       }
       first = elapsed = 0

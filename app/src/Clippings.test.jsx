@@ -25,6 +25,18 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
+const openFilter = async () => fireEvent.click(await screen.findByRole('button', { name: /^Filter/ }))
+const pick = async (name, value) => {
+  await openFilter()
+  fireEvent.change(screen.getByLabelText(name), { target: { value } })
+  fireEvent.click(screen.getByRole('button', { name: /^Show \d+ clipping/ }))
+}
+const copyMarkdown = async () => {
+  fireEvent.click(await screen.findByRole('button', { name: 'More' }))
+  expect(screen.getAllByRole('menuitem').map((item) => item.textContent.trim())).toEqual(['Copy Markdown', 'Save .md'])
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Copy Markdown' }))
+}
+
 it('recovers a clipping list with no saved copy after a note save invalidates its read', async () => {
   vi.useFakeTimers()
   try {
@@ -242,7 +254,7 @@ it('credits CrossPaper in Markdown while leaving book clipping export unchanged'
   const clipping = { id: 'one', document: 'book', text: 'A passage', created_at: 1 }
   api.allClippings.mockResolvedValue([clipping])
   const view = render(<Clippings session={session} books={books} />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Copy Markdown' }))
+  await copyMarkdown()
   await waitFor(() => expect(copy).toHaveBeenCalledOnce())
   const ordinary = copy.mock.calls[0][0]
   expect(ordinary).not.toContain('via CrossPaper')
@@ -254,7 +266,7 @@ it('credits CrossPaper in Markdown while leaving book clipping export unchanged'
   const note = screen.getAllByText('My note')[0]
   expect(credit[0].compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(credit[0].closest('article').textContent.match(/via CrossPaper/g)).toHaveLength(1)
-  fireEvent.click(await screen.findByRole('button', { name: 'Copy Markdown' }))
+  await copyMarkdown()
   await waitFor(() => expect(copy).toHaveBeenCalledOnce())
   expect(copy.mock.calls[0][0]).toContain('Harbour watch — Harbour Journal · via CrossPaper\nMy note')
 })
@@ -419,21 +431,22 @@ it('keeps the refreshed book-list results if the earlier clipping request finish
   expect(screen.getAllByText('New book passage').length).toBeGreaterThan(0)
 })
 
-it('filters clippings by book with the picker and restores all books', async () => {
+it('filters clippings by book and restores all books', async () => {
   api.allClippings.mockResolvedValue([
     { id: 'one', document: 'book', text: 'A passage', created_at: 1 },
     { id: 'two', document: 'other', text: 'Another passage', created_at: 2 },
   ])
   render(<Clippings session={session} books={[...books, { document: 'other', filename: 'Other.epub' }]} />)
-  const filter = await screen.findByRole('combobox', { name: 'Filter clippings by book' })
-  expect([...filter.options].map((option) => option.textContent)).toEqual(['All books (2)', 'Test book (1)', 'Other.epub (1)'])
-  fireEvent.change(filter, { target: { value: 'other' } })
+  await openFilter()
+  expect([...screen.getByLabelText('Book').options].map((option) => option.textContent)).toEqual(['All books', 'Test book (1)', 'Other.epub (1)'])
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+  await pick('Book', 'other')
   expect(screen.queryByText('A passage')).toBeNull()
   expect(screen.getByText('Another passage')).toBeTruthy()
   fireEvent.click(await screen.findByRole('button', { name: 'Search' }))
   fireEvent.change(screen.getByRole('searchbox', { name: 'Search clippings' }), { target: { value: 'A passage' } })
   expect(screen.getByText('No clippings match')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'Show all books' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Other.epub' }))
   expect(screen.getByText('A passage')).toBeTruthy()
   fireEvent.change(screen.getByRole('searchbox', { name: 'Search clippings' }), { target: { value: '' } })
   expect(screen.getAllByText('A passage').length).toBeGreaterThan(0)
@@ -477,7 +490,7 @@ it('keeps reading order in search results and filtered Markdown', async () => {
   fireEvent.change(screen.getByRole('searchbox', { name: 'Search clippings' }), { target: { value: 'Found' } })
   const section = screen.getByRole('heading', { name: 'Test book' }).closest('section')
   expect([...section.querySelectorAll('blockquote')].map((quote) => quote.textContent)).toEqual(['Found legacy', 'Found imported'])
-  fireEvent.click(screen.getByRole('button', { name: 'Copy Markdown' }))
+  await copyMarkdown()
   await waitFor(() => expect(copy).toHaveBeenCalled())
   const markdown = copy.mock.calls[0][0]
   expect(markdown.indexOf('Found legacy')).toBeLessThan(markdown.indexOf('Found imported'))
@@ -604,7 +617,7 @@ it('drops the book filter when that book has no clippings left', async () => {
   ])
   const other = { document: 'other', title: 'Other' }
   const view = render(<Clippings session={session} books={[...books, other]} />)
-  fireEvent.change(await screen.findByRole('combobox', { name: 'Filter clippings by book' }), { target: { value: 'other' } })
+  await pick('Book', 'other')
   expect(screen.queryByRole('heading', { name: 'Test book' })).toBeNull()
   view.rerender(<Clippings session={session} books={books} />)
   expect(await screen.findByRole('heading', { name: 'Test book' })).toBeTruthy()
@@ -629,4 +642,141 @@ it('deletes a saved note from the editor', async () => {
   fireEvent.click((await screen.findAllByRole('button', { name: 'Edit note' }))[0])
   fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
   await waitFor(() => expect(api.saveClippingNote).toHaveBeenCalledWith(session, 'book', 'one', null, 1))
+})
+
+const shown = () => [...document.querySelectorAll('blockquote')].map((quote) => quote.textContent)
+const at = (...local) => new Date(...local).getTime() / 1000
+
+it('filters clippings by local day and leaves out ones without a correct date', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 2, 10, 12) })
+  try {
+    api.allClippings.mockResolvedValue([
+      ['today', at(2026, 2, 10)], ['yesterday', at(2026, 2, 9, 23, 59)], ['six days ago', at(2026, 2, 4)],
+      ['seven days ago', at(2026, 2, 3, 23, 59)], ['last month', at(2026, 1, 28, 23, 59)], ['next year', at(2027, 0, 1)], ['no clock', 60], ['no date', null],
+    ].map(([text, created_at], i) => ({ id: text, document: 'book', text, created_at, spine: i })))
+    render(<Clippings session={session} books={books} />)
+    await screen.findByText('no clock')
+    await pick('Date', 'today')
+    expect(shown()).toEqual(['today'])
+    await pick('Date', 'week')
+    expect(shown()).toEqual(['today', 'yesterday', 'six days ago'])
+    await pick('Date', 'month')
+    expect(shown()).toEqual(['today', 'yesterday', 'six days ago', 'seven days ago'])
+    await pick('Date', 'range')
+    expect(shown()).toEqual(['today', 'yesterday', 'six days ago', 'seven days ago'])
+    await pick('From', '')
+    await pick('To', '2026-03-03')
+    expect(shown()).toEqual(['seven days ago', 'last month'])
+    await pick('From', '2026-03-03')
+    expect(shown()).toEqual(['seven days ago'])
+    await pick('From', '')
+    await pick('To', '')
+    expect(shown()).toContain('no clock')
+    expect(screen.queryByRole('button', { name: 'Filter, on' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull()
+    await pick('To', '2026-03-03')
+    await pick('From', '1960-01-01')
+    expect(shown()).toEqual(['seven days ago', 'last month'])
+    await pick('From', '2026-03-03')
+    expect(screen.getByRole('status').textContent).toBe('1 of 8 clippings')
+    fireEvent.click(screen.getByRole('button', { name: /^Remove .*2026/ }))
+    expect(screen.getByText('no date')).toBeTruthy()
+    await pick('Date', 'range')
+    await openFilter()
+    expect(screen.getByLabelText('From').value).toBe('2026-03-01')
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('keeps the page when a date has a year with five digits', async () => {
+  api.allClippings.mockResolvedValue([{ id: 'a', document: 'book', text: 'a', created_at: 1 }])
+  render(<Clippings session={session} books={books} />)
+  await pick('Date', 'range')
+  await openFilter()
+  // jsdom's date field refuses this year, a browser's does not.
+  const from = screen.getByLabelText('From')
+  from.type = 'text'
+  fireEvent.change(from, { target: { value: '10000-03-10' } })
+  expect(screen.getByRole('button', { name: 'Remove Custom range' })).toBeTruthy()
+})
+
+it('filters one book by chapter and keeps chapters with the same name apart', async () => {
+  api.allClippings.mockResolvedValue([
+    ...[['a', 'Notes'], ['b', 'Notes'], ['c', null], ['d', 'Notes'], ['e', 'The End'], ['f', 'Notes']]
+      .map(([text, chapter], i) => ({ id: text, document: 'book', text, chapter, created_at: 1, spine: i })),
+    { id: 'g', document: 'other', text: 'g', chapter: 'Notes', created_at: 1, spine: 0 },
+  ])
+  render(<Clippings session={session} books={[...books, { document: 'other', title: 'Other' }]} />)
+  await openFilter()
+  expect(screen.queryByLabelText('Chapter')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+  await pick('Book', 'book')
+  await openFilter()
+  const chapters = [...screen.getByLabelText('Chapter').options]
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+  expect(chapters.map((option) => option.textContent)).toEqual(['All chapters', 'Notes, 1 of 2 (3)', 'The End (1)', 'Notes, 2 of 2 (1)'])
+  await pick('Chapter', chapters[1].value)
+  expect(shown()).toEqual(['a', 'b', 'd'])
+  await pick('Chapter', chapters[3].value)
+  expect(shown()).toEqual(['f'])
+  expect(screen.getByRole('button', { name: 'Remove Notes, 2 of 2' })).toBeTruthy()
+  await pick('Book', '')
+  expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull()
+  expect(screen.getAllByText('g').length).toBeGreaterThan(0)
+})
+
+it('combines the filters with the search and exports what is left', async () => {
+  const writeText = vi.fn()
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+  try {
+    api.allClippings.mockResolvedValue([
+      ['red now', 'One', at(2026, 2, 10)], ['blue now', 'One', at(2026, 2, 10)], ['red then', 'One', at(2025, 2, 10)], ['red elsewhere', 'Two', at(2026, 2, 10)],
+    ].map(([text, chapter, created_at], i) => ({ id: text, document: 'book', text, chapter, created_at, spine: i })))
+    render(<Clippings session={session} books={books} />)
+    await screen.findAllByText('blue now')
+    await pick('Chapter', 'book 1 One')
+    await pick('Date', 'range')
+    await pick('From', '2026-01-01')
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search clippings' }), { target: { value: 'red' } })
+    expect(shown()).toEqual(['red now'])
+    await copyMarkdown()
+    expect(writeText).toHaveBeenCalledWith('# Clippings\n\n## Test book by An author\n\n> red now\n*One*\n')
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it('filters from the native sheet', async () => {
+  setNative(true)
+  try {
+    api.allClippings.mockResolvedValue([
+      { id: 'a', document: 'book', text: 'a', chapter: 'One', created_at: 1, spine: 0 },
+      { id: 'b', document: 'book', text: 'b', chapter: 'Two', created_at: 1, spine: 1 },
+    ])
+    render(<Clippings session={session} books={books} />)
+    await openFilter()
+    await waitFor(() => expect(row('chapter').kind).toBe('select'))
+    expect(row('clear')).toBeUndefined()
+    fire('onField', 'chapter', row('chapter').options[2].value)
+    expect(shown()).toEqual(['b'])
+    await waitFor(() => expect(row('show').label).toBe('Show 1 clipping'))
+    expect(row('show').check).toBe(true)
+    fire('onField', 'date', 'range')
+    await waitFor(() => expect(row('from').kind).toBe('datetime'))
+    fire('onRow', 'clear')
+    expect(shown()).toContain('a')
+    fire('onField', 'chapter', row('chapter').options[2].value)
+    fire('onSubmit', 'show')
+    expect(shown()).toEqual(['b'])
+    await openFilter()
+    await waitFor(() => expect(row('clear')).toBeTruthy())
+    fire('onField', 'date', 'today')
+    expect(shown()).toEqual([])
+    fire('onDismiss')
+    expect(shown()).toEqual(['b'])
+  } finally {
+    setNative(false)
+  }
 })

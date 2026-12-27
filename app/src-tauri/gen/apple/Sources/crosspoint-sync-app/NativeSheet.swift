@@ -209,13 +209,24 @@ private extension WKWebView {
 @available(iOS 26.0, *)
 private final class AnchoredMenu: UIButton {
   private static var current: AnchoredMenu?
+  /// The menu tapped while this one closes; iOS shows one at a time.
+  private var waiting: Sheet?
+  private var closing = false
+  private var id = ""
   private var closed: () -> Void = {}
 
   static func show(_ sheet: Sheet, over page: WKWebView) {
     sheet.fonts.map(SheetFont.load)
-    guard current == nil, let at = sheet.anchor else { return }
+    guard current?.id != sheet.id, let at = sheet.anchor else { return }
+    if let current, current.closing {
+      if let old = current.waiting, old.id != sheet.id { page.sheetEvents(old.id)("onDismiss", nil, nil) }
+      current.waiting = sheet
+      return
+    }
+    current?.end()
     let send = page.sheetEvents(sheet.id)
     let button = AnchoredMenu(frame: CGRect(x: at.x, y: at.y, width: at.width, height: at.height))
+    button.id = sheet.id
     button.overrideUserInterfaceStyle = sheet.look.dark ? .dark : .light
     let actions = { (destructive: Bool) in
       sheet.rows.filter { ($0.destructive == true) == destructive }.map { row in
@@ -234,12 +245,17 @@ private final class AnchoredMenu: UIButton {
 
   override func contextMenuInteraction(_ interaction: UIContextMenuInteraction, willEndFor configuration: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?) {
     super.contextMenuInteraction(interaction, willEndFor: configuration, animator: animator)
-    let end = { [self] in
-      removeFromSuperview()
-      Self.current = nil
-      closed()
-    }
+    closing = true
     animator.map { $0.addCompletion(end) } ?? end()
+  }
+
+  private func end() {
+    guard Self.current === self else { return }
+    let page = superview as? WKWebView
+    removeFromSuperview()
+    Self.current = nil
+    closed()
+    if let waiting, let page { Self.show(waiting, over: page) }
   }
 }
 
@@ -352,6 +368,9 @@ private final class SheetHost: UIHostingController<SheetView>, UIAdaptivePresent
   }
 
   func presentationControllerDidDismiss(_ presentationController: UIPresentationController) { closed() }
+
+  // A book on a closed iPhone Duo hides the clock (Reader.swift), also while a sheet is over it.
+  override var prefersStatusBarHidden: Bool { presentingViewController?.prefersStatusBarHidden ?? super.prefersStatusBarHidden }
 
   private func closed() {
     let id = model.sheet.id
@@ -1019,8 +1038,9 @@ private extension View {
     background(fill ?? AnyShapeStyle(look.box)).clipShape(.rect(cornerRadius: 24))
       .overlay { if border { RoundedRectangle(cornerRadius: 24).strokeBorder(look.border) } }
   }
+  /// As tall as a row in iOS Settings.
   func cardRow(padding vertical: CGFloat = 11) -> some View {
-    padding(.horizontal, 16).padding(.vertical, vertical).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+    padding(.horizontal, 16).padding(.vertical, vertical).frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
   }
 }
 
