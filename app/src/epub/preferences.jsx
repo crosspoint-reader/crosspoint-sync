@@ -50,8 +50,8 @@ export function savePreferences(before, next, book) {
   return { ...next, own: [...own, ...changed] }
 }
 
-// loaded: called once an imported family's faces are in use, so the page can be placed again.
-export function useFonts(family, warn, loaded = () => {}) {
+// loaded: called with a function that puts an imported family's faces in use, all at once, so the page can be placed again around it.
+export function useFonts(family, warn, loaded = show => show()) {
   const [files, setFiles] = useState([])
   const onLoaded = useRef(loaded)
   onLoaded.current = loaded
@@ -60,18 +60,19 @@ export function useFonts(family, warn, loaded = () => {}) {
     const font = files.find(f => f.family === family)
     if (!font) return
     let live = true
-    const faces = []
+    let faces = []
     readFont(font).then(async parts => {
-      for (const { name, data } of parts) {
+      const loads = await Promise.allSettled(parts.map(async ({ name, data }) => {
         const face = new FontFace(family, data, {
           weight: /bold/i.test(name) ? '700' : '400', style: /italic|oblique/i.test(name) ? 'italic' : 'normal',
         })
         await face.load()
-        if (!live) return
-        faces.push(face)
-        document.fonts.add(face)
-      }
-      if (live) onLoaded.current()
+        return face
+      }))
+      if (!live) return
+      faces = loads.flatMap(load => load.value ?? [])
+      if (faces.length) onLoaded.current(() => faces.forEach(face => document.fonts.add(face)))
+      if (faces.length < parts.length) throw Error('A font file could not be read.')
     }).catch(() => warn('Could not load this font.'))
     return () => { live = false; faces.forEach(f => document.fonts.delete(f)) }
   }, [family, files])

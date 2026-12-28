@@ -3,10 +3,11 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { Preferences, preferenceKey, preferenceRows, preferences, savePreferences, typography, useFonts } from './preferences.jsx'
+import { readFont } from '../fonts/saved.js'
 vi.mock('../fonts/saved.js', () => ({
   isPrebuilt: () => false,
   savedFonts: async () => [{ family: 'My Font' }],
-  readFont: async () => [{ name: 'MyFont-Regular.ttf', data: new ArrayBuffer(1) }],
+  readFont: vi.fn(async () => [{ name: 'MyFont-Regular.ttf', data: new ArrayBuffer(1) }]),
 }))
 
 afterEach(() => { cleanup(); localStorage.clear(); delete navigator.maxTouchPoints; vi.restoreAllMocks(); vi.unstubAllGlobals() })
@@ -119,14 +120,21 @@ it('turns hyphenation off while Focus Reading splits words, and keeps the choice
   expect(typography({ ...prefs, focus: false }).hyphens).toBe('auto')
 })
 
-it('reports when an imported font is in use, so the reader can place the page again', async () => {
-  const added = []
-  vi.stubGlobal('FontFace', class { constructor(family) { this.family = family } async load() {} })
+it('puts all loaded files of an imported font in use at once, when the reader is ready to place the page again', async () => {
+  const added = [], warn = vi.fn()
+  vi.mocked(readFont).mockResolvedValueOnce(['Regular', 'Broken', 'Bold'].map(style => ({ name: `MyFont-${style}.ttf`, data: style })))
+  vi.stubGlobal('FontFace', class {
+    constructor(family, data, { weight }) { Object.assign(this, { family, data, weight }) }
+    async load() { if (this.data === 'Broken') throw Error('Broken file') }
+  })
   Object.defineProperty(document, 'fonts', { configurable: true, value: { add: face => added.push(face), delete() {} } })
   const loaded = vi.fn()
-  renderHook(() => useFonts('My Font', () => {}, loaded))
+  renderHook(() => useFonts('My Font', warn, loaded))
   await waitFor(() => expect(loaded).toHaveBeenCalledTimes(1))
-  expect(added.map(face => face.family)).toEqual(['My Font'])
+  expect(added).toEqual([])
+  loaded.mock.calls[0][0]()
+  expect(added.map(face => [face.family, face.weight])).toEqual([['My Font', '400'], ['My Font', '700']])
+  await waitFor(() => expect(warn).toHaveBeenCalledWith('Could not load this font.'))
 })
 
 it("shares spacing changes with all books, but replaces the publisher's only in the book they were made in", () => {
