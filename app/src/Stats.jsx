@@ -609,16 +609,18 @@ function StatsShare({ summary, activity, books, onClose, includeCrossPaper }) {
   const days = activity.days.filter((d) => inPeriod(d.day))
   // A year has the same total as Year in books. A shorter period has only the synced pages: a finished
   // book does not say how much of it was read then.
-  const pages = period === 'year'
-    ? (pagesOf(yearInBooks({ year: Number(p.from.slice(0, 4)), books, activity, includeCrossPaper })) ?? '0')
+  const counted = period === 'year'
+    ? pagesOf(yearInBooks({ year: Number(p.from.slice(0, 4)), books, activity, includeCrossPaper }))
     : Math.round(days.reduce((n, d) => n + d.pages, 0)).toLocaleString()
+  // Finished books with no known pages: leave the number out, "0 pages read" would be wrong.
+  const pages = counted && counted !== '0' ? counted : finished.length ? null : '0'
   // Books read in the period, newest first, for covers and moods when nothing was finished.
   const read = [...new Set(days.slice().reverse().flatMap((d) => (d.books ?? []).map((b) => b.document)))].filter((d) => shown.has(d))
   const daily = summary?.daily ?? []
   const seconds = daily.filter((d) => inPeriod(d.date)).reduce((n, d) => n + d.seconds, 0)
   const tiles = [
     [period === 'week' ? `finished ${back ? (back === 1 ? 'last week' : 'that week') : 'this week'}` : `finished in ${p.name}`, finished.length],
-    ['pages read', pages],
+    ...(pages ? [['pages read', pages]] : []),
     ...(daily.length
       ? [
           ['hours read', Math.round(seconds / 3600).toLocaleString()],
@@ -638,7 +640,7 @@ function StatsShare({ summary, activity, books, onClose, includeCrossPaper }) {
     title: heading,
     postTitle: mine,
     fileName: `${heading}.png`,
-    text: `${mine}: ${finished.length} finished, ${pages} pages read. Tracked with CrossPoint Sync.`,
+    text: `${mine}: ${finished.length} finished${pages ? `, ${pages} pages read` : ''}. Tracked with CrossPoint Sync.`,
   }
   return (
     <ShareSheet

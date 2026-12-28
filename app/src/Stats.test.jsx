@@ -11,7 +11,7 @@ vi.mock('./shareCard.js', async (importOriginal) => ({
   renderStatsCard: vi.fn(),
 }))
 vi.mock('./ShareSheet.jsx', () => ({
-  default: ({ render, children }) => <>{children}<button onClick={render}>Render calendar share</button></>,
+  default: ({ render, children, meta }) => <>{children}<button onClick={render}>Render calendar share</button><p>{meta.text}</p></>,
 }))
 
 const day = (s) => Date.parse(`${s}T00:00:00Z`)
@@ -558,4 +558,23 @@ it('shares the same pages for a year as Year in books, and only synced pages for
   expect(pages()).toBe('320')
   fireEvent.click(getByRole('radio', { name: 'Month' }))
   expect(pages()).toBe('20')
+})
+
+it('leaves the pages out of a month with finished books but no synced pages', () => {
+  const books = [{ document: 'a', title: 'By hand', page_count: 300 }]
+  const share = (finished) => {
+    const { getByRole, getByText, unmount } = render(<Stats session={{}} books={books} summary={null} activity={{ ...activity, books: finished, days: [] }} />)
+    fireEvent.click(getByRole('button', { name: 'Share your stats' }))
+    fireEvent.click(getByRole('radio', { name: 'Month' }))
+    fireEvent.click(getByRole('button', { name: 'Render calendar share' }))
+    const text = getByText(/Tracked with CrossPoint Sync/).textContent
+    unmount()
+    return [renderStatsCard.mock.lastCall[0].tiles.map(([label, value]) => `${value} ${label}`), text]
+  }
+  const [tiles, text] = share([{ document: 'a', finished_at: day('2026-09-10') / 1000 }])
+  expect(tiles.join()).not.toContain('pages read')
+  expect(text).toContain('1 finished. Tracked')
+  const [none, noneText] = share([])
+  expect(none).toContain('0 pages read')
+  expect(noneText).toContain('0 finished, 0 pages read.')
 })
