@@ -311,6 +311,28 @@ test('keeps the page and the reader clear of the Android system bars in landscap
   expect(sheet.x + sheet.width).toBeLessThanOrEqual(640 - 32)
 })
 
+test('keeps the text and a save error clear of the top buttons at a large text size', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 })
+  const book = await openReader(page)
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%'
+    const set = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (key.endsWith(':bookmarks')) throw Error('full')
+      return set.call(this, key, value)
+    }
+  })
+  const button = page.getByRole('button', { name: 'Add bookmark' })
+  const bottom = async () => { const box = await button.boundingBox(); return box.y + box.height }
+  expect((await book.boundingBox()).y).toBeGreaterThanOrEqual(await bottom())
+  await button.click()
+  expect((await page.getByRole('alert').boundingBox()).y).toBeGreaterThanOrEqual(await bottom())
+  const menu = await page.getByRole('button', { name: 'Reading tools' }).boundingBox()
+  expect(menu.x + menu.width).toBeLessThanOrEqual(360)
+  await page.getByRole('button', { name: 'Reading tools' }).click()
+  expect((await page.getByRole('group', { name: 'Reading tools' }).boundingBox()).x).toBeGreaterThanOrEqual(0)
+})
+
 test('keeps the reader icons still with reduced motion', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.addInitScript(() => {
