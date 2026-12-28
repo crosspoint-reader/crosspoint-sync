@@ -339,10 +339,18 @@ test('keeps reader panels clear of a side status rail', async ({ page }) => {
 
 test('uses the full width of a closed Duo, and keeps the side free on its open screen', async ({ browser }) => {
   const { context, page } = await openDuo(browser)
-  await page.evaluate(() => document.documentElement.style.setProperty('--native-inset-right', '84px'))
+  await page.evaluate(() => {
+    document.documentElement.style.setProperty('--safe-right', '84px')
+    document.documentElement.style.setProperty('--native-inset-right', '84px')
+  })
   const dialog = page.getByRole('dialog', { name: 'EPUB reader' })
   await page.setViewportSize({ width: 951, height: 669 })
   await expect(dialog).toHaveCSS('padding-right', '84px')
+  // Turned to portrait: the web view's safe area is gone, the hidden tab bar still reports the old one.
+  await page.evaluate(() => document.documentElement.style.setProperty('--safe-right', '0px'))
+  await page.setViewportSize({ width: 669, height: 951 })
+  await expect(dialog).toHaveCSS('padding-right', '0px')
+  await page.evaluate(() => document.documentElement.style.setProperty('--safe-right', '84px'))
   await page.setViewportSize({ width: 466, height: 678 })
   await expect(dialog).toHaveCSS('padding-right', '0px')
   await context.close()
