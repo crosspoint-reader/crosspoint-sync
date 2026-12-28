@@ -794,14 +794,19 @@ for (const [name, before, after] of [
   const last = () => book.evaluate(el => el.scrollLeft + el.clientWidth >= el.scrollWidth - 2)
   for (let i = 0; i < 40 && !await last(); i++) await tap(book)
   expect(await last()).toBe(true)
-  const width = await book.evaluate(el => el.clientWidth), saved = await guestPlace(page)
+  const [width, offset] = await book.evaluate(el => [el.clientWidth, el.scrollLeft]), saved = await guestPlace(page)
   await page.setViewportSize(after)
+  // The old scroll position is past the new end, so the browser had to move it.
+  await expect.poll(() => book.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThan(offset - 1)
   await page.waitForTimeout(300)
   expect(await book.evaluate(el => el.clientWidth)).toBe(width)
   expect(await guestPlace(page)).toEqual(saved)
   const { x } = await placeBox(book, saved.progress)
   expect(x).toBeGreaterThanOrEqual(-1)
   expect(x).toBeLessThan(width)
+  // A page turned only by scrolling, as a screen reader does, is still saved at the new height.
+  await book.evaluate(el => { el.scrollLeft -= el.clientWidth })
+  await expect.poll(async () => (await guestPlace(page)).percentage).toBeLessThan(saved.percentage)
 })
 
 test('keeps a full-page illustration with publisher margins in one column after rotation', async ({ page }) => {
