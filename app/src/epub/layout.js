@@ -110,6 +110,28 @@ export function textRect(node, offset) {
   return range.getBoundingClientRect()
 }
 
+// A link can lead to an anchor with nothing to show, often in a paragraph of its own before a heading. That can be pages before the
+// heading, so the link goes to the text or picture after it, or to the end of the last one before it.
+export function aimAnchors(view, { fragments }) {
+  const walker = document.createTreeWalker(view, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
+  const shown = part => part.getClientRects()[0]?.height > 0
+  function find(anchor, step) {
+    walker.currentNode = anchor
+    for (let node; node = walker[step]();) {
+      if (node.localName === 'img' && shown(node)) return node
+      if (!node.data?.trim()) continue
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      if (step === 'previousNode') range.setStart(node, node.data.trimEnd().length - 1)
+      if (shown(range)) return range
+    }
+  }
+  for (const [id, anchor] of fragments) {
+    const target = !shown(anchor) && (find(anchor, 'nextNode') || find(anchor, 'previousNode'))
+    if (target) fragments.set(id, target)
+  }
+}
+
 // Find the first visible character without scanning every line of a long chapter.
 export function visiblePlace(view, chapter, index, ends, right = false) {
   const { paged, offset: scroll, extent, size } = metrics(view)

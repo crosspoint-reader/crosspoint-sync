@@ -22,6 +22,20 @@ if (location.search === '?sections') {
   zip.file('OPS/toc.ncx', '<ncx><navMap><navPoint><navLabel><text>Chapter one</text></navLabel><content src="text/page.xhtml"/></navPoint>' +
     '<navPoint><navLabel><text>Chapter two</text></navLabel><content src="text/page.xhtml#two"/></navPoint></navMap></ncx>')
 }
+if (location.search === '?anchors') {
+  // Links to anchors with nothing to show. Project Gutenberg's books have empty ones before their headings and after a file's text.
+  const anchor = id => `<p><a id="${id}"> <!-- anchor --> </a></p>`, text = '<p>Words to read. Here is the next sentence in a chapter long enough to read.</p>'.repeat(30)
+  zip.file('OPS/text/page.xhtml', `<html xmlns="http://www.w3.org/1999/xhtml"><head><style>h2, .plate, .plate + p { page-break-before: always }</style></head>
+    <body><h1>Chapter one</h1><p><a href="#two">To the heading</a> <a href="#block">To the empty paragraph</a> <a href="#picture">To the picture</a>
+    <a href="#hidden">To the hidden heading</a> <a href="#end">To the end</a></p>${text}
+    ${anchor('two')}<div style="height:4em"><br/></div><h2> <span>Chapter</span> two</h2>${text}
+    <p id="block"></p><h2>Section two</h2>${text}
+    ${anchor('picture')}<div class="plate"><img src="../images/cover.png" alt="Plate"/></div>${text}
+    <h3 id="hidden" style="display:none">Hidden</h3><blockquote>After the hidden heading.</blockquote>
+    <p>${'Words to read in a last paragraph longer than a page. '.repeat(60)}</p>${anchor('end')}</body></html>`)
+  const entry = (label, id = '') => `<navPoint><navLabel><text>${label}</text></navLabel><content src="text/page.xhtml${id}"/></navPoint>`
+  zip.file('OPS/toc.ncx', `<ncx><navMap>${entry('Chapter one')}${entry('Chapter two', '#two')}${entry('Chapter three', '#end')}</navMap></ncx>`)
+}
 if (location.search === '?hidden-marks') {
   const text = await zip.file('OPS/text/page.xhtml').async('string')
   zip.file('OPS/text/page.xhtml', text.replaceAll('Here is', '<span style="display:none">Page 7</span>Here is'))
