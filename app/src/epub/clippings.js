@@ -178,34 +178,39 @@ export function passageBox(range, view) {
 
 export const covers = (range, x, y) => [...range.getClientRects()].some(r => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)
 
-// Drawn by the browser over the text, so the page itself stays unchanged. Older ones show none.
-// iOS paints no highlight on the text of a drawing, so the drawing gets a mark over it.
+// iOS paints no highlight on the text of a drawing, so the drawing gets a mark over it, from SVG's own letter
+// positions: iOS gives wrong heights for a range in it.
 function markDrawings(clips) {
   document.querySelectorAll('.reader-mark').forEach(mark => mark.remove())
-  for (const svg of document.querySelectorAll('.reader-text svg')) {
-    const matrix = svg.getCTM()?.inverse(), corner = svg.getBoundingClientRect()
-    if (!matrix) continue
-    const place = (x, y) => new DOMPoint(x - corner.left, y - corner.top).matrixTransform(matrix)
-    const texts = document.createTreeWalker(svg, NodeFilter.SHOW_TEXT), marks = []
-    for (let node; (node = texts.nextNode());) {
-      if (!node.data.trim()) continue
-      for (const [clip, range] of clips.filter(([, range]) => range.intersectsNode(node))) {
-        const part = document.createRange()
-        part.selectNodeContents(node)
-        if (range.startContainer === node) part.setStart(node, range.startOffset)
-        if (range.endContainer === node) part.setEnd(node, range.endOffset)
-        for (const box of part.getClientRects()) {
-          const from = place(box.left, box.top), to = place(box.right, box.bottom)
-          const mark = document.createElementNS(svg.namespaceURI, 'rect')
-          mark.setAttribute('class', clip.note ? 'reader-mark reader-mark-note' : 'reader-mark')
-          for (const [side, value] of Object.entries({ x: from.x, y: from.y, width: to.x - from.x, height: to.y - from.y })) mark.setAttribute(side, value)
-          marks.push(mark)
+  for (const text of document.querySelectorAll('.reader-text svg text')) {
+    for (const [clip, range] of clips) {
+      if (!range.intersectsNode(text)) continue
+      // Letters are counted as drawn, with spaces collapsed.
+      const count = (node, offset) => {
+        const before = document.createRange()
+        before.setStart(text, 0)
+        before.setEnd(node, offset)
+        return before.toString().replace(/\s+/g, ' ').trimStart().length
+      }
+      const start = text.contains(range.startContainer) ? count(range.startContainer, range.startOffset) : 0
+      const end = Math.min(text.getNumberOfChars(), text.contains(range.endContainer) ? count(range.endContainer, range.endOffset) : Infinity)
+      let line
+      for (let i = start; i < end; i++) {
+        const { x, y, width, height } = text.getExtentOfChar(i)
+        if (!line || Math.abs(line.y.baseVal.value - y) > height / 2) {
+          line = document.createElementNS(text.namespaceURI, 'rect')
+          line.setAttribute('class', clip.note ? 'reader-mark reader-mark-note' : 'reader-mark')
+          if (text.hasAttribute('transform')) line.setAttribute('transform', text.getAttribute('transform'))
+          for (const [side, value] of Object.entries({ x, y, height })) line.setAttribute(side, value)
+          text.after(line)
         }
+        line.setAttribute('width', Math.max(0, x + width - line.x.baseVal.value))
       }
     }
-    svg.append(...marks)
   }
 }
+
+// Drawn by the browser over the text, so the page itself stays unchanged. Older ones show none.
 export function paint(clips) {
   markDrawings(clips)
   if (!window.CSS?.highlights) return
