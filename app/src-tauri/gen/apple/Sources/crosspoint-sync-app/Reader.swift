@@ -41,6 +41,15 @@ private func followReader(_ controller: UIViewController) {
     return readerOpen && max(size.width, size.height) <= 700 || originalBar(controller, hidden)
   }
   class_replaceMethod(cls, hidden, imp_implementationWithBlock(barAnswer), method_getTypeEncoding(bar))
+
+  // By default the Duo's buttons are in a bar at the side, over the text when it is closed. A book has them at the top.
+  guard #available(iOS 27.1, *) else { return }
+  let side = #selector(getter: UIViewController.preferredVerticalBarBehavior)
+  guard let sideBar = class_getInstanceMethod(cls, side) else { return }
+  let sideAnswer: @convention(block) (AnyObject) -> Int = { _ in
+    (readerOpen ? UIVerticalBarBehavior.disabled : .automatic).rawValue
+  }
+  class_replaceMethod(cls, side, imp_implementationWithBlock(sideAnswer), method_getTypeEncoding(sideBar))
 }
 
 private var selectedClipping: Int32 = 0 // 0 not clipped yet, 1 clipped, 2 clipped with a note
@@ -147,6 +156,7 @@ public func readerDisplay(_ open: Bool, _ orientation: Int32) {
     if let root = scene.keyWindow?.rootViewController {
       followReader(root)
       root.setNeedsStatusBarAppearanceUpdate()
+      if #available(iOS 27.1, *) { root.setNeedsUpdateOfVerticalBarConfiguration() }
       root.setNeedsUpdateOfSupportedInterfaceOrientations()
     }
     if let mask = readerOrientations { scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) }
