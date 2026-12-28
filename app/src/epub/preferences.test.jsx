@@ -3,11 +3,13 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { Preferences, preferenceKey, preferenceRows, preferences, savePreferences, typography, useFonts } from './preferences.jsx'
-import { readFont } from '../fonts/saved.js'
 vi.mock('../fonts/saved.js', () => ({
   isPrebuilt: () => false,
-  savedFonts: async () => [{ family: 'My Font' }],
-  readFont: vi.fn(async () => [{ name: 'MyFont-Regular.ttf', data: new ArrayBuffer(1) }]),
+  savedFonts: async () => [{ family: 'My Font', files: ['Regular', 'Missing', 'Broken', 'Bold'] }],
+  readFont: async ({ files }) => files.map(name => {
+    if (name === 'Missing') throw Error('Missing file')
+    return { name, data: name }
+  }),
 }))
 
 afterEach(() => { cleanup(); localStorage.clear(); delete navigator.maxTouchPoints; vi.restoreAllMocks(); vi.unstubAllGlobals() })
@@ -120,9 +122,8 @@ it('turns hyphenation off while Focus Reading splits words, and keeps the choice
   expect(typography({ ...prefs, focus: false }).hyphens).toBe('auto')
 })
 
-it('puts all loaded files of an imported font in use at once, when the reader is ready to place the page again', async () => {
+it('puts all files of an imported font that can be read in use at once, when the reader is ready to place the page again', async () => {
   const added = [], warn = vi.fn()
-  vi.mocked(readFont).mockResolvedValueOnce(['Regular', 'Broken', 'Bold'].map(style => ({ name: `MyFont-${style}.ttf`, data: style })))
   vi.stubGlobal('FontFace', class {
     constructor(family, data, { weight }) { Object.assign(this, { family, data, weight }) }
     async load() { if (this.data === 'Broken') throw Error('Broken file') }

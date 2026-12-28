@@ -865,9 +865,8 @@ test('saves the newest place when a scroll or page turn comes just before the sc
 })
 
 for (const move of ['turn', 'scroll']) {
-  test(`saves the newest place when the reader is closed right after a ${move} while the text still moves`, async ({ page }) => {
+  test(`saves the newest place when the reader is closed right after a ${move}, before its scroll event`, async ({ page }) => {
     const book = await openScrolled(page)
-    // Closed before the event of the last movement.
     const [before, after] = await book.evaluate(async (el, move) => {
       el.scrollTop = 900
       await frames(2)

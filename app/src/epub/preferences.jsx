@@ -61,19 +61,20 @@ export function useFonts(family, warn, loaded = show => show()) {
     if (!font) return
     let live = true
     let faces = []
-    readFont(font).then(async parts => {
-      const loads = await Promise.allSettled(parts.map(async ({ name, data }) => {
-        const face = new FontFace(family, data, {
-          weight: /bold/i.test(name) ? '700' : '400', style: /italic|oblique/i.test(name) ? 'italic' : 'normal',
-        })
-        await face.load()
-        return face
-      }))
+    // One by one, so a file that cannot be read leaves the others in use.
+    Promise.allSettled(font.files.map(async name => {
+      const [{ data }] = await readFont({ family, files: [name] })
+      const face = new FontFace(family, data, {
+        weight: /bold/i.test(name) ? '700' : '400', style: /italic|oblique/i.test(name) ? 'italic' : 'normal',
+      })
+      await face.load()
+      return face
+    })).then(loads => {
       if (!live) return
       faces = loads.flatMap(load => load.value ?? [])
       if (faces.length) onLoaded.current(() => faces.forEach(face => document.fonts.add(face)))
-      if (faces.length < parts.length) throw Error('A font file could not be read.')
-    }).catch(() => warn('Could not load this font.'))
+      if (faces.length < font.files.length) warn('Could not load this font.')
+    })
     return () => { live = false; faces.forEach(f => document.fonts.delete(f)) }
   }, [family, files])
   return files.map(f => f.family)
