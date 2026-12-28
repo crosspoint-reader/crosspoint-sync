@@ -640,7 +640,7 @@ for (const [name, finish] of [['pull', () => pull(80)], ['key', () => window.dis
   })
 }
 
-test('opens a chapter at its start when it is flicked while it loads', async ({ page }) => {
+for (const lift of ['flick', 'tap']) test(`opens a chapter at its start when a ${lift} begins while it loads`, async ({ page }) => {
   const { book, heading, cover } = await openPulled(page)
   await page.evaluate(() => pull(-80))
   await loaded(page, cover)
@@ -655,9 +655,16 @@ test('opens a chapter at its start when it is flicked while it loads', async ({ 
   }))
   expect(empty).toBe(true)
   await loaded(page, heading)
-  await page.evaluate(() => touch('touchend', 300))
+  await book.evaluate((el, lift) => {
+    touch('touchend', lift === 'flick' ? 300 : 400)
+    const { right, top } = el.getBoundingClientRect()
+    if (lift === 'tap') el.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: right - 10, clientY: top + 300 }))
+  }, lift)
   await page.waitForTimeout(300)
   await expect(heading).toBeInViewport()
+  // A mouse click after it turns the page.
+  await tap(book)
+  await expect.poll(() => book.evaluate(el => el.scrollTop)).toBeGreaterThan(400)
 })
 
 test('shows the chapter and page line at the bottom while reader controls are visible', async ({ page }) => {
