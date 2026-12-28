@@ -1,4 +1,4 @@
-import type { DB } from '../db/db.js';
+import { withTransaction, type DB } from '../db/db.js';
 import { secretsEnabled } from '../crypto/secrets.js';
 import { getConnector } from './registry.js';
 import { enqueue, highlightQueued, STATS_QUEUE_PREFIX } from './queue.js';
@@ -317,7 +317,14 @@ export function fanOutBookStats(
  * match live fan-out, so a later real sync collapses onto the backfilled event.
  * Returns the number of items queued.
  */
-export function backfillConnector(db: DB, userId: number, connectorId: string, document?: string, { skipProgress = false } = {}): number {
+export function backfillConnector(db: DB, userId: number, connectorId: string, document?: string, options: { skipProgress?: boolean } = {}): number {
+  let queued = 0;
+  // One commit for the whole library: a commit per item can hold up every request.
+  withTransaction(db, () => { queued = queueHistory(db, userId, connectorId, document, options); });
+  return queued;
+}
+
+function queueHistory(db: DB, userId: number, connectorId: string, document: string | undefined, { skipProgress = false }: { skipProgress?: boolean }): number {
   if (!secretsEnabled()) return 0;
   const conn = getConnector(connectorId);
   if (!conn || !conn.capabilities.write) return 0;

@@ -18,6 +18,9 @@ export function openDatabase(dbPath: string): DB {
   }
   const db = new DatabaseSync(dbPath);
   db.exec('PRAGMA journal_mode = WAL');
+  // Don't wait for the disk on every commit: on a slow volume that holds up every request.
+  // With WAL a power loss can drop the last commits, but not corrupt the database.
+  db.exec('PRAGMA synchronous = NORMAL');
   db.exec('PRAGMA foreign_keys = ON');
   db.exec('PRAGMA busy_timeout = 5000');
   return db;
