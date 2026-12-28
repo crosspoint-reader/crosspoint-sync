@@ -63,6 +63,7 @@ function Pages({ book, close }) {
   const visible = useRef(null)
   const lastOffset = useRef(0)
   const lastSize = useRef(0)
+  const lastHeight = useRef(0)
   // A continuous-scroll save waiting for the scrolling to pause; closing saves it at once, while the text is still there.
   const scrolling = useRef(null)
   useLayoutEffect(() => () => { clearTimeout(scrolling.current?.timer); scrolling.current?.run() }, [])
@@ -134,6 +135,7 @@ function Pages({ book, close }) {
     const info = metrics(box)
     lastOffset.current = info.offset
     lastSize.current = info.size
+    lastHeight.current = box.clientHeight
     const position = currentPlace(box, chapter)
     // A new layout keeps the place it was laid out for: the top of its page can be before it, and each fold would go further back.
     if (moved || !visible.current) visible.current = position
@@ -679,7 +681,8 @@ function Pages({ book, close }) {
           onScroll={() => {
             const scrolled = () => {
               const { offset, size, extent } = metrics(view.current)
-              if (!loading && !conflict && current.current?.readable && size === lastSize.current && offset >= 0 && offset + size <= extent + 1 && offset !== lastOffset.current) updatePage(true)
+              // A resize can scroll the page before it is placed again; that is not a page turn.
+              if (!loading && !conflict && current.current?.readable && size === lastSize.current && view.current.clientHeight === lastHeight.current && offset >= 0 && offset + size <= extent + 1 && offset !== lastOffset.current) updatePage(true)
             }
             // Continuous scroll saves once the scrolling pauses, not on every frame.
             clearTimeout(scrolling.current?.timer)
