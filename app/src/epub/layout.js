@@ -167,10 +167,10 @@ export function hideBefore(view) {
   }
 }
 
-export function restore(view, chapter, index, ends, position, fragment, right = false) {
+export function restore(view, chapter, index, ends, position, right = false) {
   evenColumns(view)
   const target = position?.progress && position.progress !== chapter.root && locate(chapter, position.progress)
-  const found = fragment ? chapter.fragments.get(fragment)?.getClientRects()[0]
+  const found = position?.fragment ? chapter.fragments.get(position.fragment)?.getClientRects()[0]
     : target ? textRect(target.node, target.offset) : chapter.illustrations.get(position?.progress)?.getClientRects()[0]
   // Hidden text has an empty box; its percentage places it instead.
   const rect = found?.width || found?.height ? found : null

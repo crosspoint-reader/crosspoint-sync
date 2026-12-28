@@ -92,7 +92,16 @@ const resize = async (page, size) => {
   await page.setViewportSize(size)
   await page.evaluate(async () => { for (let i = 0; i < 6; i++) await new Promise(requestAnimationFrame) })
 }
-const shows = async (book, progress) => { const { x, width } = await placeBox(book, progress); return x >= -1 && x < width }
+// With the Appearance sheet open: the chapter is laid out again at another text size.
+const resizeText = async (page, size) => {
+  const book = page.getByRole('article')
+  await page.getByRole('combobox', { name: 'Font size' }).selectOption(size)
+  await expect(book).toHaveCSS('font-size', size + 'px')
+  await expect(book.locator('p')).toHaveCount(66)
+  await expect(page.getByText('Loading chapter…')).toBeHidden()
+}
+const onPage = ({ x, width }) => x >= -1 && x < width - 1 // at the full width it is on the next page
+const shows = async (book, progress) => onPage(await placeBox(book, progress))
 
 for (const [name, query, closed, open] of [
   ['a phone is rotated', '', { width: 375, height: 812 }, { width: 812, height: 375 }],
@@ -127,7 +136,61 @@ for (const [name, query, closed, open] of [
     await reopen({ progress: 'audiobookshelf:1', percentage })
     const first = await firstVisible(book)
     for (const size of [open, closed]) { await resize(page, size); expect(await shows(book, first), `${percentage}`).toBe(true) }
+    await page.getByRole('button', { name: 'Appearance' }).click()
+    for (const size of ['30', '20']) { await resizeText(page, size); expect(await shows(book, first), `${percentage} at ${size}`).toBe(true) }
   }
+  await context.close()
+})
+
+for (const [name, query, closed, open] of [
+  ['a heading when a phone is rotated', '?sections', { width: 375, height: 812 }, { width: 812, height: 375 }],
+  ['a bookmark when a Duo is folded', '?duo', { width: 466, height: 678 }, { width: 951, height: 669 }],
+]) test(`after a jump, keeps ${name} or the text size changes`, async ({ browser }) => {
+  const { context, page, book } = await openDuo(browser, undefined, closed, query)
+  await openChapter(page)
+  const click = name => page.getByRole('button', { name, exact: true }).click()
+  let target = () => book.evaluate(el => {
+    const box = el.getBoundingClientRect(), { left, top } = el.querySelector('h2').getBoundingClientRect()
+    return { x: left - box.left, top: top - box.top, width: box.width }
+  })
+  if (name.startsWith('a heading')) {
+    await click('Reading tools')
+    await click('Contents')
+    await click('Chapter two')
+  } else {
+    // In large text a page can begin inside a paragraph. In smaller text those words are further down the page.
+    await click('Appearance')
+    await resizeText(page, '30')
+    await click('Close')
+    for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowRight')
+    const { progress } = await guestPlace(page)
+    expect(progress).toMatch(/\.[1-9]\d*$/)
+    target = () => placeBox(book, progress)
+    await click('Add bookmark')
+    await click('Appearance')
+    await resizeText(page, '20')
+    await click('Close')
+    await openChapter(page)
+    await click('Reading tools')
+    await click('Bookmarks')
+    await page.getByRole('dialog').getByRole('button', { name: /%$/ }).click()
+  }
+  await expect(book.locator('p')).toHaveCount(66)
+  await expect(page.getByText('Loading chapter…')).toBeHidden()
+  const visible = async () => onPage(await target())
+  expect(await visible()).toBe(true)
+  expect((await target()).top).toBeGreaterThan(100)
+  const saved = await guestPlace(page)
+  for (const size of [open, closed]) { await resize(page, size); expect(await visible()).toBe(true) }
+  await click('Appearance')
+  for (const size of ['30', '40', '20']) { await resizeText(page, size); expect(await visible(), size).toBe(true) }
+  await click('Close')
+  // Only turning the page saves another place and lets go of the target.
+  expect(await guestPlace(page)).toEqual(saved)
+  await page.keyboard.press('ArrowRight')
+  const { progress } = await guestPlace(page)
+  expect(progress).not.toBe(saved.progress)
+  for (const size of [open, closed]) { await resize(page, size); expect(await shows(book, progress)).toBe(true) }
   await context.close()
 })
 
