@@ -123,7 +123,7 @@ function Pages({ book, close }) {
   // Place the current chapter again at the place being read, e.g. after its layout changed.
   function replace(box) {
     // A percentage alone falls on other words in each layout, so then the first words on the page are kept.
-    if (!restore(box, current.current, index, ends, visible.current, undefined, duoPages(box))) visible.current = null
+    if (!restore(box, current.current, index, ends, visible.current, duoPages(box))) visible.current = null
     updatePage()
   }
 
@@ -155,7 +155,7 @@ function Pages({ book, close }) {
     const box = view.current
     setLoading(true)
     warn('')
-    const position = visible.current = target.position
+    const position = visible.current = target.fragment ? { fragment: target.fragment } : target.position
     book.chapter(index, prefs).then(async chapter => {
       if (!live) return chapter.dispose()
       current.current = chapter
@@ -167,12 +167,15 @@ function Pages({ book, close }) {
       await document.fonts.ready
       if (!live) return
       chapter.readable = readable
-      if (!restore(box, chapter, index, ends, position, target.fragment, duoPages(box))) visible.current = null
+      const found = restore(box, chapter, index, ends, position, duoPages(box))
       if (target.backward) {
         box.scrollTop = box.scrollHeight
         box.scrollLeft = box.scrollWidth
       }
+      visible.current = null
       updatePage(target.moved)
+      // A heading or bookmark can be further down the page than its first words. A new layout keeps what was jumped to.
+      if (found) visible.current = position
       setLoading(false)
     }).catch(e => { if (live) { warn(e.message); setLoading(false) } })
     return () => {
@@ -495,7 +498,7 @@ function Pages({ book, close }) {
 
   function change(next) {
     setPrefs(savePreferences(prefs, next, state.key))
-    setTarget({ index, position: place.current || target.position })
+    setTarget({ index, position: visible.current ?? place.current })
   }
 
   async function manual() {
