@@ -595,6 +595,21 @@ test('shows a drawing in the page without running or loading anything from it', 
   await page.mouse.click(mark[0] + mark[2] / 2, mark[1] + mark[3] / 2)
   await expect(page.getByRole('button', { name: 'Remove clipping' })).toBeVisible()
   await page.getByRole('button', { name: 'Close menu' }).click()
+  // A passage from a drawing into the page covers its first drawn letter, also where WebKit places that wrong.
+  expect(await book.evaluate(async el => {
+    const { covers } = await import('/src/epub/clippings.js')
+    const text = [...el.querySelectorAll('svg text')].at(-1), range = document.createRange()
+    range.setStart(text.firstChild, text.firstChild.data.indexOf('High'))
+    range.setEndAfter(el.querySelector('svg p'))
+    const { x, y, height } = text.getBoundingClientRect()
+    return covers(range, x + 3, y + height / 2)
+  })).toBe(true)
+  // Page text placed in a drawing can be clipped and opened again.
+  await selectWords(book, 'Anchorage')
+  await page.getByRole('button', { name: 'Add clipping' }).click()
+  await book.locator('svg p').click()
+  await expect(page.getByRole('button', { name: 'Remove clipping' })).toBeVisible()
+  await page.getByRole('button', { name: 'Close menu' }).click()
   // A link in a drawing opens its page.
   await book.locator('svg a').click()
   await expect(book.getByRole('heading', { name: 'Chapter one' })).toBeVisible()

@@ -81,6 +81,12 @@ it('keeps the words of a drawing as places in the book', async () => {
   expect(nodes.map((n) => [n.node.data, n.start, n.visible])).toEqual([['Before', 0, 0], ['High', 10, 10], ['After', 14, 14]])
 })
 
+it('keeps the direction of a label in a drawing', async () => {
+  const { content } = await (await book([svg('<text direction="rtl" style="writing-mode: vertical-rl">Label</text>')])).chapter(0)
+  const label = content.querySelector('text')
+  expect([label.getAttribute('direction'), label.style.writingMode]).toEqual(['rtl', 'vertical-rl'])
+})
+
 it('gives a drawing sized in points a viewBox, so it shrinks with the page', async () => {
   const drawing = '<svg xmlns="http://www.w3.org/2000/svg" width="600pt" height="300pt"><path d="M0 0h9"/></svg>'
   const { content } = await (await book([drawing])).chapter(0)

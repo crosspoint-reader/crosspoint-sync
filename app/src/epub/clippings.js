@@ -196,14 +196,29 @@ function drawnLines(text, range) {
 // The boxes of a passage on the screen.
 function boxes(range) {
   const at = range.commonAncestorContainer
-  const svg = (at.closest ? at : at.parentElement)?.closest('svg')
-  if (!svg) return [...range.getClientRects()]
-  const { left, top } = svg.getBoundingClientRect()
-  return [...svg.querySelectorAll('text')].flatMap(text => drawnLines(text, range).map(({ x, y, width, height }) => {
-    const corners = [[x, y], [x + width, y], [x + width, y + height], [x, y + height]]
-    const { x: across, y: down, width: w, height: h } = new DOMQuad(...corners.map(corner => new DOMPoint(...corner).matrixTransform(text.getCTM()))).getBounds()
-    return new DOMRect(left + across, top + down, w, h)
-  }))
+  const el = at.closest ? at : at.parentElement
+  const label = el.closest('svg text')
+  const texts = (label ? [label] : [...el.querySelectorAll('svg text')]).filter(text => range.intersectsNode(text))
+  const drawn = texts.flatMap(text => {
+    const { left, top } = text.closest('svg').getBoundingClientRect()
+    return drawnLines(text, range).map(({ x, y, width, height }) => {
+      const corners = [[x, y], [x + width, y], [x + width, y + height], [x, y + height]]
+      const { x: across, y: down, width: w, height: h } = new DOMQuad(...corners.map(corner => new DOMPoint(...corner).matrixTransform(text.getCTM()))).getBounds()
+      return new DOMRect(left + across, top + down, w, h)
+    })
+  })
+  // The passage around the drawn text, which has boxes of its own.
+  const rest = range.cloneRange()
+  for (const text of texts) {
+    if (!text.contains(range.startContainer)) {
+      const before = rest.cloneRange()
+      before.setEndBefore(text)
+      drawn.push(...before.getClientRects())
+    }
+    if (text.contains(range.endContainer)) return drawn
+    rest.setStartAfter(text)
+  }
+  return [...drawn, ...rest.getClientRects()]
 }
 
 // The part of a passage on this page, as a box on the screen.
