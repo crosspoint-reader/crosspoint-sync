@@ -683,7 +683,8 @@ export const readerKey = (s, doc) => s
 
 export const api = {
   health: readHealth,
-  readerChanges: (s, kind, doc, cursor) => call(s, `/api/v1/${kind}/${doc}?cursor=${cursor}&limit=50&format=reader`, { signal: AbortSignal.timeout(15000) }, false),
+  // The reader format leaves out a clipping's note.
+  readerChanges: (s, kind, doc, cursor) => call(s, `/api/v1/${kind}/${doc}?cursor=${cursor}&limit=50${kind === 'clippings' ? '' : '&format=reader'}`, { signal: AbortSignal.timeout(15000) }, false),
   saveReaderItems: (s, kind, doc, items) => call(s, `/api/v1/${kind}/${doc}`, { method: 'PUT', body: JSON.stringify({ items }), signal: AbortSignal.timeout(15000) }),
   saveReadingTime: (s, device_id, items) => call(s, '/api/v1/stats/sessions', { method: 'PUT', body: JSON.stringify({ device_id, items }), signal: AbortSignal.timeout(15000) }),
   readerPositions: (s, doc) => call(s, `/api/v1/progress/${doc}`, { signal: AbortSignal.timeout(10000) }, false),
@@ -898,6 +899,7 @@ export const api = {
       if (place?.timestamp) {
         try { localStorage.setItem(root, JSON.stringify({ ...place, pending: true, removed: true })) } catch { /* Keep the place even if storage is full. */ }
       }
+      localStorage.removeItem(root + ':clippings') // Deleted with the book, as on the server.
       const marks = read(root + ':bookmarks')
       if (Array.isArray(marks) && marks.length) {
         try { localStorage.setItem(root + ':bookmarks', JSON.stringify(marks.map(item => ({ ...item, pending: true })))) } catch { /* Keep the marks. */ }
@@ -926,7 +928,7 @@ export const api = {
     if (version === sessionVersion) {
       readingVersion++
       invalidateClippingCaches(s, [document, into])
-      for (const suffix of [':bookmarks', ':time']) {
+      for (const suffix of [':bookmarks', ':clippings', ':time']) {
         if (suffix === ':time' && !stats) continue
         const items = read(source + suffix)
         if (!items?.length) continue

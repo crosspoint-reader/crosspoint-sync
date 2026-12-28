@@ -156,6 +156,22 @@ describe('readwise-reader connector', () => {
     });
   });
 
+  it('leaves out a blank note or author', async () => {
+    const fake = fakeTransport();
+    fake.on('/highlights/', 200, []);
+    const doc = { document: 'hash', title: 'Obscure Book', author: '', filename: null };
+    // The KOReader plugin sends an empty note for a highlight without one, and Readwise refuses it.
+    await readwiseReaderConnector.pushUnmatched!(CRED, doc,
+      { kind: 'highlight', document: 'hash', timestamp: 1, highlight: { text: 'A line', note: '' } }, fake.transport);
+    const sent = JSON.parse(fake.calls[0].body!).highlights[0];
+    expect(sent).not.toHaveProperty('note');
+    expect(sent).not.toHaveProperty('author');
+    // A clipping queued before the book had an author gets the one it has now.
+    await readwiseReaderConnector.pushUnmatched!(CRED, { ...doc, author: 'Nobody' },
+      { kind: 'highlight', document: 'hash', timestamp: 1, highlight: { text: 'A line', author: '' } }, fake.transport);
+    expect(JSON.parse(fake.calls[1].body!).highlights[0].author).toBe('Nobody');
+  });
+
   it('names an unmatched book from its filename when it has no title', async () => {
     const fake = fakeTransport();
     fake.on('/highlights/', 200, []);

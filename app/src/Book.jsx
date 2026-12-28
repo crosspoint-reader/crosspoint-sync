@@ -426,6 +426,11 @@ export function DeleteClip({ session, clip, document, onDone, onClose }) {
 
 function Clippings({ session, book, revision = 0 }) {
   const [items, error, reload, , , , updateMemo] = useLoad(() => api.clippings(session, book.document), [session, book.document, revision], `clips:${book.document}`, undefined, { retries: 2 })
+  // The reader over this page saved or removed one.
+  useEffect(() => {
+    window.addEventListener('crosspoint-clippings-saved', reload)
+    return () => window.removeEventListener('crosspoint-clippings-saved', reload)
+  }, [reload])
   const activeDocument = useRef(book.document)
   activeDocument.current = book.document
   const [sharing, setSharing] = useState(null)

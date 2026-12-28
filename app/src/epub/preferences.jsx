@@ -6,6 +6,8 @@ import { android, orientations } from './platform.js'
 
 const iPhone = () => /iPhone/.test(navigator.userAgent)
 const macApp = () => '__TAURI_INTERNALS__' in window && /Macintosh/.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1)
+// Only phones and tablets can lock the orientation.
+const desktop = () => macApp() || /Windows|X11/.test(navigator.userAgent)
 export const twoPageSupported = (duo = false) => duo || macApp() || /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
 // [key, default, choices]. Three numbers as choices mean [min, max, step].
 const settings = [
@@ -35,7 +37,7 @@ const stored = (key, fallback) => { try { return JSON.parse(localStorage.getItem
 // book: its storage key. own: the spacing that replaces the publisher's in it.
 export function preferences(book) {
   const result = { ...Object.fromEntries(settings), ...stored(preferenceKey, {}), own: stored(book + ':spacing', []) }
-  if (macApp() || (iPhone() && result.orientation === 'Inverted portrait')) result.orientation = 'Device'
+  if (desktop() || (iPhone() && result.orientation === 'Inverted portrait')) result.orientation = 'Device'
   return result
 }
 
@@ -175,7 +177,7 @@ export function Preferences({ prefs, fonts, change, duo = false, more = false, s
         {menu('Publisher fonts', 'publisher', formats.publisher)}
       </>)}
       {group('Page', <>
-        {!macApp() && menu('Orientation', 'orientation', String, iPhone() ? ['Inverted portrait'] : [])}
+        {!desktop() && menu('Orientation', 'orientation', String, iPhone() ? ['Inverted portrait'] : [])}
         {toggle('Continuous scroll', prefs.continuous, v => set('continuous', v))}
         {twoPageSupported(duo) && toggle('Two pages in landscape', prefs.spread, v => set('spread', v))}
       </>)}
@@ -258,7 +260,7 @@ export function preferenceRows(prefs, fonts, duo, labels = {}) {
     toggle('focus', 'Focus Reading'),
     select('publisher', 'Publisher fonts', formats.publisher),
     section('Page'),
-    !macApp() && select('orientation', 'Orientation', String, iPhone() ? ['Inverted portrait'] : []),
+    !desktop() && select('orientation', 'Orientation', String, iPhone() ? ['Inverted portrait'] : []),
     toggle('continuous', 'Continuous scroll'),
     twoPageSupported(duo) && toggle('spread', 'Two pages in landscape'),
   ].filter(Boolean)

@@ -9,6 +9,7 @@ import { CrossPointOpds } from './Settings.jsx'
 import ConversionLog from './ConversionLog.jsx'
 import { useNativeButton } from './tabbar.js'
 import { transferProgress } from './epub/log.js'
+import { uuid } from './ids.js'
 import { BackBar, Card, ConnectionLine, EmptyAction, EmptyState, lostConnection, OfflineNote, plainError, SearchField, SearchToggle, Sheet, Spinner, notify, segment, segments } from './ui.jsx'
 import { useNativeSheet } from './nativeSheet.js'
 import { ReaderSheet, localEpubs, preloadReader } from './ReadBook.jsx'
@@ -742,7 +743,7 @@ function CatalogForm({ initial, onSave, onCancel }) {
     const url = /^https?:\/\//i.test(c.url.trim()) ? c.url.trim() : `https://${c.url.trim()}`
     try {
       const f = await fetchFeed({ ...c, url })
-      onSave({ ...c, url, id: c.id ?? crypto.randomUUID(), name: c.name.trim() || f.title || new URL(url).host })
+      onSave({ ...c, url, id: c.id ?? uuid(), name: c.name.trim() || f.title || new URL(url).host })
     } catch (err) {
       setError(plainError(String(err)))
     }

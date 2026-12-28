@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { onBackButtonPress } from '@tauri-apps/api/app'
+import { uuid } from '../ids.js'
 import { marks, syncTime } from './annotations.js'
 
 export const android = typeof window === 'undefined' ? undefined : window.CrossPointReader
@@ -52,7 +53,7 @@ export function useReadingTime(state, active) {
     function finish() {
       pause()
       if (elapsed >= 10) {
-        const item = { session_id: crypto.randomUUID(), document: state.document, seconds: elapsed,
+        const item = { session_id: uuid(), document: state.document, seconds: elapsed,
           started_at: first, ended_at: now(), utc_offset_minutes: -new Date().getTimezoneOffset() }
         try { localStorage.setItem(key, JSON.stringify([...marks(key), item])) }
         catch { return } // Storage is full: keep counting and try again at the next pause.
