@@ -166,7 +166,8 @@ export async function removeFiles(files) {
   }
 }
 
-// Lists the EPUBs on this phone once; the result finds a book's copy, or null when there is none or more than one.
+// Lists the EPUBs on this phone once; the result finds a book's copy: the newest one saved for this book (the list is
+// newest first), else the only one that looks like it. Null when there is none, or several that look like it.
 export async function localEpubs() {
   const epubs = await epubFiles()
   return (book, library) => {
@@ -176,7 +177,8 @@ export async function localEpubs() {
       const match = matchBook(library ?? [book], { name: f.name, ...f.meta })
       return match && (!library || match.document === book.document)
     })
-    return matches.length === 1 ? { ...matches[0], document: book.document } : null
+    const copy = matches.find(f => f.meta?.document) ?? (matches.length === 1 ? matches[0] : null)
+    return copy && { ...copy, document: book.document }
   }
 }
 
