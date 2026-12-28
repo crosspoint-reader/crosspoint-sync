@@ -589,6 +589,9 @@ test('shows a drawing in the page without running or loading anything from it', 
     return [x, y, width, height]
   }))
   words.forEach((side, i) => expect(Math.abs(side - mark[i])).toBeLessThan(2))
+  await page.mouse.click(mark[0] + mark[2] / 2, mark[1] + mark[3] / 2)
+  await expect(page.getByRole('button', { name: 'Remove clipping' })).toBeVisible()
+  await page.getByRole('button', { name: 'Close menu' }).click()
   // A link in a drawing opens its page.
   await book.locator('svg a').click()
   await expect(book.getByRole('heading', { name: 'Chapter one' })).toBeVisible()

@@ -167,21 +167,30 @@ export function selectedClip(painted, carried) {
     && !outside([saved.endContainer, saved.endOffset], [range.endContainer, range.endOffset]))?.[0]
 }
 
+// The boxes of a passage on the screen. Clipped words in a drawing have theirs from its marks.
+const marks = new WeakMap()
+const boxes = range => {
+  const drawn = marks.get(range)?.map(mark => mark.getBoundingClientRect()) ?? []
+  const inDrawing = range.commonAncestorContainer.parentElement?.closest('svg')
+  return drawn.length && inDrawing ? drawn : [...range.getClientRects(), ...drawn]
+}
+
 // The part of a passage on this page, as a box on the screen.
 export function passageBox(range, view) {
   const page = pageBox(view)
-  const rects = [...range.getClientRects()].filter(r => r.width && r.right > page.left && r.left < page.right && r.bottom > page.top && r.top < page.bottom)
+  const rects = boxes(range).filter(r => r.width && r.right > page.left && r.left < page.right && r.bottom > page.top && r.top < page.bottom)
   if (!rects.length) return null
   const x = Math.min(...rects.map(r => r.left)), y = Math.min(...rects.map(r => r.top))
   return { x, y, width: Math.max(...rects.map(r => r.right)) - x, height: Math.max(...rects.map(r => r.bottom)) - y }
 }
 
-export const covers = (range, x, y) => [...range.getClientRects()].some(r => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)
+export const covers = (range, x, y) => boxes(range).some(r => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)
 
 // iOS paints no highlight on the text of a drawing, so the drawing gets a mark over it, from SVG's own letter
 // positions: iOS gives wrong heights for a range in it.
 function markDrawings(clips) {
   document.querySelectorAll('.reader-mark').forEach(mark => mark.remove())
+  for (const [, range] of clips) marks.set(range, [])
   for (const text of document.querySelectorAll('.reader-text svg text')) {
     for (const [clip, range] of clips) {
       if (!range.intersectsNode(text)) continue
@@ -203,6 +212,7 @@ function markDrawings(clips) {
           if (text.hasAttribute('transform')) line.setAttribute('transform', text.getAttribute('transform'))
           for (const [side, value] of Object.entries({ x, y, height })) line.setAttribute(side, value)
           text.after(line)
+          marks.get(range).push(line)
         }
         line.setAttribute('width', Math.max(0, x + width - line.x.baseVal.value))
       }
