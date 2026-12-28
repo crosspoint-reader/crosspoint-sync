@@ -82,3 +82,14 @@ it.each([['the other device', true, remote], ['this device', false, first]])('as
   expect(result.current.status).toBe('Synced')
   expect(savedPlace('place')).toMatchObject({ progress: chosen.progress })
 })
+
+it('reading on after resuming at another device keeps where that came from', async () => {
+  const chosen = { ...remote, device_id: 'abs', timestamp: 9 }
+  syncPlace.mockResolvedValue({ conflict: chosen })
+  const { result } = await open()
+  act(() => result.current.resolve(true))
+  act(() => result.current.save(second))
+  expect(savedPlace('place')).toMatchObject({ progress: second.progress, pending: true, from: 'abs:9' })
+  act(() => result.current.save(first)) // and the page after that
+  expect(savedPlace('place')).toMatchObject({ progress: first.progress, from: 'abs:9' })
+})

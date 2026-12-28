@@ -40,6 +40,10 @@ if (location.search === '?hidden-marks') {
   const text = await zip.file('OPS/text/page.xhtml').async('string')
   zip.file('OPS/text/page.xhtml', text.replaceAll('Here is', '<span style="display:none">Page 7</span>Here is'))
 }
+if (location.search === '?uneven') { // short lines fill the first pages with few characters
+  const text = await zip.file('OPS/text/page.xhtml').async('string')
+  zip.file('OPS/text/page.xhtml', text.replace('<p>Words', '<p>Oh.</p>'.repeat(80) + '<p>Words'))
+}
 if (location.search === '?loose') {
   zip.file('OPS/text/page.xhtml', `<html xmlns="http://www.w3.org/1999/xhtml"><body>Loose text<section>Section text <span style="display:block">Span text</span>${
     Array.from({ length: 30 }, (_, i) => `<p>Passage ${i + 1}. <em>Words</em> to read. Here is the next sentence in a chapter long enough to read.</p>`).join('')}</section></body></html>`)

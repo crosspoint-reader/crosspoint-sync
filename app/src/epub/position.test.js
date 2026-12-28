@@ -2,7 +2,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { JSDOM } from 'jsdom'
 import { api, loadSession, readerKey } from '../api.js'
-import { matchBook, readerState, reconcile, retryPositions, savedPlace, syncPlace } from './position.js'
+import { matchBook, origin, readerState, reconcile, retryPositions, savedPlace, syncPlace } from './position.js'
 import { itemId, editMark, marks, syncMarks, syncTime } from './annotations.js'
 
 vi.mock('../api.js', async original => ({
@@ -47,6 +47,10 @@ it.each([
   [{ ...place(.6, 11), pending: true }, place(.7, 11), 'choose'],
   [{ ...place(.6, 11), pending: true }, place(.7, 12), 'choose'],
   [{ ...place(.6, 11), pending: true }, place(.7), 'choose'],
+  // Read on from the audiobook's place: only a new one from it is a conflict.
+  [{ ...place(.6, 11), pending: true, from: 'abs:10' }, { ...place(.7, 10), device_id: 'abs' }, 'push'],
+  [{ ...place(.6, 11), pending: true, from: 'abs:10' }, { ...place(.7, 12), device_id: 'abs' }, 'choose'],
+  [{ ...place(.6, 11), pending: true, from: 'abs:10' }, { ...place(.7, 10), device_id: 'x4' }, 'choose'],
 ])('orders reader %j against server %j', (local, remote, expected) => {
   expect(reconcile(local, remote, 'phone')).toBe(expected)
 })
@@ -58,6 +62,13 @@ it('a fresh reader only pulls and never registers a position at the cover', asyn
   await syncPlace(state)
   expect(savedPlace(key)).toEqual(place(.6, 14))
   expect(api.savePosition).not.toHaveBeenCalled()
+})
+
+it('remembers which place it pulled', async () => {
+  const remote = { ...place(.6, 14), device_id: 'abs' }
+  api.readerPositions.mockResolvedValue({ devices: [remote] })
+  await syncPlace(state)
+  expect(origin(savedPlace(key))).toBe(origin(remote))
 })
 
 it('keeps a page turn made during a pull and queues a later push behind a waiting one', async () => {

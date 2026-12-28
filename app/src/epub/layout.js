@@ -189,22 +189,32 @@ export function hideBefore(view) {
   }
 }
 
+// A percentage alone, such as an audiobook's, counts characters like visiblePlace does. By pages it can
+// open a page whose next one is still behind that percentage.
+function placeAt({ readable, count }, fraction) {
+  const at = Math.floor(fraction * count + 1e-6)
+  const entry = readable.findLast(n => n.start <= at)
+  return entry && textRect(entry.node, at - entry.start)
+}
+
 export function restore(view, chapter, index, ends, position, right = false) {
   evenColumns(view)
   const target = position?.progress && position.progress !== chapter.root && locate(chapter, position.progress)
   const found = position?.fragment ? chapter.fragments.get(position.fragment)?.getClientRects()[0]
     : target ? textRect(target.node, target.offset) : chapter.illustrations.get(position?.progress)?.getClientRects()[0]
   // Hidden text has an empty box; its percentage places it instead.
-  const rect = found?.width || found?.height ? found : null
+  const drawnBox = box => box?.width || box?.height ? box : null
+  const exact = drawnBox(found)
   const { paged, size, extent, offset } = metrics(view)
   const box = pageBox(view)
   const start = ends[index - 1] ?? 0
   const fraction = Math.max(0, Math.min(1, ((position?.percentage || 0) - start) / (ends[index] - start || 1)))
+  const rect = exact ?? (position?.progress && position.progress !== chapter.root ? drawnBox(placeAt(chapter, fraction)) : null)
   if (paged) {
     const x = rect ? offset + (rect.left - box.left) * width(view) / box.width : fraction * extent
     // Match visiblePlace's one-pixel tolerance at a column boundary.
     view.scrollLeft = right ? Math.max(0, (Math.floor((x + 1) / (size / 2)) - 1) * size / 2)
       : Math.floor((x + 1) / size) * size
   } else view.scrollTop = rect ? offset + rect.top - box.top : fraction * (extent - size)
-  return !!rect
+  return !!exact
 }

@@ -306,6 +306,20 @@ test('shows two Duo pages when a book is opened unfolded', async ({ browser }) =
   await context.close()
 })
 
+test('the page after a place that is only a percentage is past that percentage', async ({ page }) => {
+  await openReader(page, { query: '?uneven' })
+  await openChapter(page)
+  for (const percentage of [.4, .5, .6, .7, .8]) {
+    await reopenAt(page, { progress: 'audiobookshelf:1', percentage })
+    const book = page.getByRole('article', { name: 'Book text' })
+    await expect(book).toContainText('Words to read')
+    await expect(page.getByText('Loading chapter…')).toHaveCount(0)
+    await tap(book)
+    await expect.poll(async () => (await guestPlace(page)).progress).not.toBe('audiobookshelf:1')
+    expect((await guestPlace(page)).percentage).toBeGreaterThan(percentage)
+  }
+})
+
 test('opens a place saved inside hidden text at its percentage', async ({ page }) => {
   const book = await openReader(page, { query: '?hidden' })
   await openChapter(page)

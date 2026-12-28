@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { savedPlace, syncPlace } from './position.js'
+import { origin, savedPlace, syncPlace } from './position.js'
 import { spine } from './read.js'
 
 export function usePosition(book, setTarget, warn) {
@@ -49,7 +49,8 @@ export function usePosition(book, setTarget, warn) {
   function save(position, override) {
     setFraction(position.percentage)
     const record = { progress: position.progress, percentage: position.percentage, timestamp: Math.floor(Date.now() / 1000),
-      pending: !!state.session, metadata: state.metadata }
+      pending: !!state.session, metadata: state.metadata,
+      from: place.current?.pending ? place.current.from : origin(place.current) }
     place.current = record
     unsaved.current = true
     if (!store(record)) return

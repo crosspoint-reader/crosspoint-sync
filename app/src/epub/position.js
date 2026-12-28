@@ -31,12 +31,17 @@ export function savedPlace(key) {
   return JSON.parse(localStorage.getItem(key))
 }
 
+// Which save of which device a place came from.
+export const origin = place => place?.device_id && `${place.device_id}:${place.timestamp}`
+
 // An unresolved tie, an offline edit or a backwards jump needs a choice.
 export function reconcile(local, remote, deviceId) {
   if (!remote) return local?.pending && local.timestamp ? 'push' : 'keep'
   if (!local) return 'pull'
   if (local.pending && !local.timestamp) return 'choose'
   if (remote.progress === local.progress && remote.percentage === local.percentage) return 'pull'
+  // Reading on from the other device's place is no conflict with it, even if its percentage is counted differently.
+  if (local.pending && local.from && local.from === origin(remote)) return 'push'
   if (local.pending && remote.device_id !== deviceId && remote.percentage > local.percentage) return 'choose'
   if (remote.device_id === deviceId && local.pending && remote.timestamp <= local.timestamp) return 'push'
   if (remote.timestamp && local.timestamp && remote.timestamp < local.timestamp) {
@@ -75,7 +80,7 @@ export function syncPlace(state, override) {
       ? 'push' : reconcile(local, remote, device_id)
     if (action === 'choose') return { conflict: remote }
     if (action === 'pull') {
-      localStorage.setItem(key, JSON.stringify({ progress: remote.progress, percentage: remote.percentage, timestamp: remote.timestamp }))
+      localStorage.setItem(key, JSON.stringify({ progress: remote.progress, percentage: remote.percentage, timestamp: remote.timestamp, device_id: remote.device_id }))
       return { position: remote }
     }
     if (action === 'push') {
