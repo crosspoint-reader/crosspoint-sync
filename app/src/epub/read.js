@@ -169,7 +169,7 @@ async function styles(zip, doc, source, prefs, fonts, copies) {
         value = value.split(',').map(name => families.get(familyKey(name))).find(Boolean)
         if (!value) continue
       } else if (prop === 'line-height' || prop === 'height' || prop === 'width') {
-        if (!/^(::first-letter|span|img|image|b|strong|em|i)$/.test(tag)) continue
+        if (!/^(::first-letter|span|img|image|svg|b|strong|em|i)$/.test(tag)) continue
       } else if (!properties.test(prop)) continue
       if (/url|var\(|attr\(|image|\\/i.test(value)) continue
       if (prop === 'font-size') value = relativeSize(value)
@@ -248,6 +248,21 @@ function fitIllustration(wrapper, illustrations, hasText) {
   }
 }
 
+const skipped = /^(script|style|head|title|rp|iframe|object|template)$/i
+const shownText = el => [...el.childNodes].map(n => n.nodeType === 1 ? (skipped.test(n.localName) ? '' : shownText(n))
+  : n.nodeType === 8 ? '' : n.data).join('')
+
+// A drawing in the page becomes a picture: the browser runs no scripts in it and loads nothing for it.
+function drawing(svg) {
+  const img = document.createElement('img')
+  img.className = 'reader-drawing'
+  img.alt = (svg.getAttribute('aria-label') || elements(svg, 'title')[0]?.textContent || shownText(svg)).trim()
+  // Without a fixed width it fills the line, as it does in a web page.
+  const width = svg.getAttribute('width') || '100%'
+  if (width.endsWith('%')) img.style.width = width
+  return img
+}
+
 // False for a paragraph or a part of one: it holds only parts of a line.
 export const holdsBlocks = el => !!el.querySelector(':not(a, b, big, br, cite, code, del, dfn, em, i, img, ins, rt, ruby, s, small, span, strike, strong, sub, sup, u)')
 
@@ -316,7 +331,18 @@ export async function openEpub(data) {
             if (el.id) fragments.set(el.id, img)
             illustrations.set(address, img)
             if (src && /\.(png|jpe?g|gif|webp|svg)$/i.test(src)) images.push([img, src])
-          } else if (!/^(script|style|head|title|rp|iframe|object|template)$/i.test(name)) {
+          } else if (name === 'svg' && !elements(el, 'image').length) {
+            const img = drawing(el)
+            copies.set(el, img)
+            target.append(img)
+            if (el.id) fragments.set(el.id, img)
+            illustrations.set(address, img)
+            images.push([img, new Blob([new XMLSerializer().serializeToString(el)], { type: 'image/svg+xml' })])
+            // Its words still count, so saved places after it stay where they are.
+            const text = shownText(el)
+            visible += Array.from(text).length
+            count += text.length
+          } else if (!skipped.test(name)) {
             const safe = /^(p|div|section|article|h[1-6]|br|hr|em|i|b|strong|cite|dfn|u|s|strike|ins|del|sup|sub|blockquote|pre|code|ol|ul|li|dl|dt|dd|ruby|rt|big|small|figure|figcaption|table|caption|thead|tbody|tfoot|tr|th|td)$/
             const link = name === 'a' && linkTarget(chapters, source, el.getAttribute('href'))
             const child = document.createElement(link ? 'a' : safe.test(name) ? name : 'span')
@@ -357,9 +383,9 @@ export async function openEpub(data) {
       let remaining = 16 * 1024 * 1024
       for (const [img, src] of images) {
         try {
-          const blob = await bytes(zip, src, remaining)
+          const blob = src instanceof Blob ? src : await bytes(zip, src, remaining)
           remaining -= blob.size
-          img.src = URL.createObjectURL(src.toLowerCase().endsWith('.svg') ? new Blob([blob], { type: 'image/svg+xml' }) : blob)
+          img.src = URL.createObjectURL(/\.svg$/i.test(src) ? new Blob([blob], { type: 'image/svg+xml' }) : blob)
           await img.decode()
         } catch {
           if (img.src) URL.revokeObjectURL(img.src)

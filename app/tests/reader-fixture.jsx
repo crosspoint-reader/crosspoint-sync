@@ -37,6 +37,13 @@ if (location.search === '?assets') {
   zip.file('OPS/images/map.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="green"/></svg>')
   zip.file('OPS/text/cover.xhtml', '<html xmlns="http://www.w3.org/1999/xhtml"><body dir="rtl"><section dir="rtl"><p>Right to left</p><img id="map" src="../images/map.svg" alt="Map"/></section></body></html>')
 }
+if (location.search === '?drawing') {
+  zip.file('OPS/text/cover.xhtml', `<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Before</p>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100" onload="window.leaked = true"><title>Tide chart</title>
+<style>@import url(https://invalid.example/style.css); path { fill: rgb(0, 128, 0) }</style><script>window.leaked = true</script>
+<path d="M0 0H200V100H0z"/><use href="https://invalid.example/shape.svg#a"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><path d="M0 0H40V20H0z"/><text y="15">High</text></svg><p>After</p></body></html>`)
+}
 if (location.search === '?table') {
   zip.file('OPS/text/cover.xhtml', '<html xmlns="http://www.w3.org/1999/xhtml"><body><table><caption>Tides</caption><thead><tr><th>Day</th><th>High</th></tr></thead><tbody><tr><td>Monday</td><td>6:12</td></tr></tbody></table></body></html>')
 }

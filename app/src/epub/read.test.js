@@ -52,3 +52,19 @@ it("lets spacing changed in this book replace the publisher's", async () => {
   const { content } = await logical.chapter(0, { own: ['gap'], gap: false })
   expect(content.querySelectorAll('p')[1].style.cssText).toBe('')
 })
+
+it('replaces a drawing in the page with a picture, and keeps the places after it', async () => {
+  const text = 'Before<svg xmlns="http://www.w3.org/2000/svg"><title>Chart</title><path d="M0 0h9"/><text>High</text></svg>After'
+  const { content, nodes, illustrations } = await (await book([text])).chapter(0)
+  expect(content.textContent).toBe('BeforeAfter')
+  expect(content.querySelector('img').alt).toBe('Chart')
+  expect([...illustrations.keys()]).toEqual(['/body/DocFragment[1]/body/p[1]/svg[1]'])
+  expect(nodes.map((n) => [n.node.data, n.start, n.visible])).toEqual([['Before', 0, 0], ['After', 10, 10]])
+})
+
+it('still shows only the picture of an SVG that wraps one', async () => {
+  const text = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><image xlink:href="cover.jpg"/></svg>'
+  const { content, illustrations } = await (await book([text])).chapter(0)
+  expect(content.querySelectorAll('img:not(.reader-drawing)')).toHaveLength(1)
+  expect([...illustrations.keys()]).toEqual(['/body/DocFragment[1]/body/p[1]/svg[1]/image[1]'])
+})

@@ -558,6 +558,28 @@ test('renders EPUB SVG illustrations and right-to-left chapter direction', async
   await expect(book.getByRole('img', { name: 'Map' })).toHaveAttribute('src', /^blob:/)
 })
 
+test('shows a drawing in the page without running or loading anything from it', async ({ page }) => {
+  const outside = []
+  page.on('request', r => { if (r.url().includes('invalid.example/s')) outside.push(r.url()) })
+  const book = await openReader(page, { query: '?drawing' })
+  const chart = book.getByRole('img', { name: 'Tide chart' })
+  await expect(chart).toHaveAttribute('src', /^blob:/)
+  const { color, ...size } = await chart.evaluate(img => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 20, height: 10 }).getContext('2d')
+    canvas.drawImage(img, 0, 0, 20, 10)
+    const { width, height } = img.getBoundingClientRect()
+    return { color: [...canvas.getImageData(10, 5, 1, 1).data], shape: width / height, share: width / img.parentElement.getBoundingClientRect().width }
+  })
+  expect(color).toEqual([0, 128, 0, 255])
+  expect(size.shape).toBeCloseTo(2, 1)
+  expect(size.share).toBeCloseTo(1, 1)
+  await expect(book.getByRole('img', { name: 'High' })).toHaveCSS('width', '40px')
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark' })
+  await expect(chart).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+  expect(await page.evaluate(() => window.leaked)).toBeUndefined()
+  expect(outside).toEqual([])
+})
+
 test('keeps table rows, headers and captions as a table', async ({ page }) => {
   const book = await openReader(page, { query: '?table' })
   await expect(book.locator('table > caption')).toHaveText('Tides')
