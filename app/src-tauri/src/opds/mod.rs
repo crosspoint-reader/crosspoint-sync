@@ -43,6 +43,14 @@ pub fn apply(req: reqwest::RequestBuilder, auth: &Auth) -> reqwest::RequestBuild
   }
 }
 
+/// A catalog's login goes only to the catalog's own address, as in `authFor` (catalogs.js).
+fn auth_for<'a>(auth: &'a Auth, catalog: &str, url: &str) -> &'a Auth {
+  match (url::Url::parse(catalog), url::Url::parse(url)) {
+    (Ok(a), Ok(b)) if a.origin() == b.origin() => auth,
+    _ => &Auth::None,
+  }
+}
+
 fn client(timeout: u64) -> reqwest::Client {
   let mut headers = HeaderMap::new();
   headers.insert(ACCEPT, HeaderValue::from_static(OPDS_ACCEPT));
@@ -103,11 +111,11 @@ pub async fn search(auth: &Auth, root_url: &str, query: &str) -> Result<Feed> {
   let template = if expand_search_template(&advertised, "").is_some() {
     advertised
   } else {
-    let body = get(auth, &advertised).await?.text().await?;
+    let body = get(auth_for(auth, root_url, &advertised), &advertised).await?.text().await?;
     parse_osdd(&body, &advertised).ok_or_else(|| anyhow!("Couldn't read this catalog's search description"))?
   };
   let url = expand_search_template(&template, query).ok_or_else(|| anyhow!("Unsupported search template: {}", template))?;
-  fetch_feed(auth, &url).await
+  fetch_feed(auth_for(auth, root_url, &url), &url).await
 }
 
 /// Download a book, reporting (downloaded, total) as it streams.
@@ -310,6 +318,57 @@ mod search_template_tests {
         assert!(expand_search_template("https://x.org/all{?page}", "q").is_none());
         assert!(expand_search_template("https://x.org/all", "q").is_none());
     }
+}
+
+#[cfg(test)]
+mod login_tests {
+  use std::io::{Read, Write};
+  use std::sync::{Arc, Mutex};
+
+  /// A server that gives every request the same answer, and the requests it got.
+  fn serve(content_type: &'static str, body: String) -> (String, Arc<Mutex<Vec<String>>>) {
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", server.local_addr().unwrap());
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let requests = seen.clone();
+    std::thread::spawn(move || {
+      for mut socket in server.incoming().flatten() {
+        let mut head = [0; 4096];
+        let n = socket.read(&mut head).unwrap();
+        requests.lock().unwrap().push(String::from_utf8_lossy(&head[..n]).to_ascii_lowercase());
+        let _ = write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+      }
+    });
+    (url, seen)
+  }
+
+  #[tokio::test]
+  async fn search_keeps_the_login_at_the_address_of_the_catalog() {
+    let feed = |search: &str| format!(r#"<feed xmlns="http://www.w3.org/2005/Atom"><title>Home</title>{search}</feed>"#);
+    let auth = super::Auth::Basic { username: "u".into(), password: "p".into() };
+    let logins = |seen: &Mutex<Vec<String>>| seen.lock().unwrap().iter().map(|r| r.contains("authorization: basic")).collect::<Vec<_>>();
+
+    let (home, at_home) = serve("application/atom+xml", feed(r#"<link rel="search" type="application/atom+xml" href="/find?q={searchTerms}"/>"#));
+    super::search(&auth, &home, "dune").await.unwrap();
+    assert_eq!(logins(&at_home), [true, true]);
+
+    // Another address: once as the template itself, once as a search description that links on.
+    let (results, at_results) = serve("application/atom+xml", feed(""));
+    let (description, at_description) = serve(
+      "application/opensearchdescription+xml",
+      format!(r#"<OpenSearchDescription><Url type="application/atom+xml" template="{results}/find?q={{searchTerms}}"/></OpenSearchDescription>"#),
+    );
+    for (mime, href) in [
+      ("application/atom+xml", format!("{results}/find?q={{searchTerms}}")),
+      ("application/opensearchdescription+xml", format!("{description}/osdd.xml")),
+    ] {
+      let (home, at_home) = serve("application/atom+xml", feed(&format!(r#"<link rel="search" type="{mime}" href="{href}"/>"#)));
+      super::search(&auth, &home, "dune").await.unwrap();
+      assert_eq!(logins(&at_home), [true]);
+    }
+    assert_eq!(logins(&at_results), [false, false]);
+    assert_eq!(logins(&at_description), [false]);
+  }
 }
 
 #[cfg(test)]

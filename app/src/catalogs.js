@@ -103,14 +103,21 @@ function memo(key, load) {
   cache.set(key, { at: Date.now(), value })
   return value
 }
-const authKey = (cat) => JSON.stringify(cat.auth ?? null)
-export const feed = (cat, url = cat.url) => memo(`f ${authKey(cat)} ${url}`, () => invoke('opds_feed', { url, auth: cat.auth }))
-export const search = (cat, query) => memo(`s ${authKey(cat)} ${cat.url} ${query}`, () => invoke('opds_search', { url: cat.url, query, auth: cat.auth }))
+// A feed can link to any website, so a catalog's login goes only to the catalog's own address.
+const authFor = (cat, url) => {
+  try {
+    if (new URL(url).origin === new URL(cat.url).origin) return cat.auth
+  } catch { /* not an address */ }
+  return { kind: 'none' }
+}
+const authKey = (cat, url) => JSON.stringify(authFor(cat, url) ?? null)
+export const feed = (cat, url = cat.url) => memo(`f ${authKey(cat, url)} ${url}`, () => invoke('opds_feed', { url, auth: authFor(cat, url) }))
+export const search = (cat, query) => memo(`s ${authKey(cat, cat.url)} ${cat.url} ${query}`, () => invoke('opds_search', { url: cat.url, query, auth: cat.auth }))
 
 // An <img> sends no credentials, so covers from a catalog behind a login are fetched
 // by the app (with the catalog's auth) and handed back as data: URLs.
 export const needsAuthedImage = (cat, url) => !!url && (cat.auth?.kind ?? 'none') !== 'none' && /^https?:/i.test(url)
-export const image = (cat, url) => memo(`i ${authKey(cat)} ${url}`, () => invoke('opds_image', { url, auth: cat.auth }))
+export const image = (cat, url) => memo(`i ${authKey(cat, url)} ${url}`, () => invoke('opds_image', { url, auth: authFor(cat, url) }))
 
 // Rows worth showing from a feed's navigation: drop page chrome (start, self, html
 // alternates, and the first/last page links Calibre's content server adds).
@@ -196,7 +203,7 @@ export const download = async (cat, entry, acq, progress = () => {}) =>
   invoke('download_book', {
     url: acq.href,
     mime: acq.mime,
-    auth: cat.auth,
+    auth: authFor(cat, acq.href),
     meta: {
       title: entry.title,
       author: downloadAuthor(entry),

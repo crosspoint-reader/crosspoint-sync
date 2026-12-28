@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest'
-import { getDownloadGeneration, image, moveCatalog, needsAuthedImage, plannedDownloadName, readable, rememberReaderConnection, removeDownload, sendBook, sendDownload, sendFile, storedCover } from './catalogs.js'
+import { download, feed, getDownloadGeneration, image, moveCatalog, needsAuthedImage, plannedDownloadName, readable, rememberReaderConnection, removeDownload, sendBook, sendDownload, sendFile, storedCover } from './catalogs.js'
 import { invoke } from '@tauri-apps/api/core'
 import { connect, readBytes as residentBytes } from './device.js'
 import { forgetImport, fulfillAcsm, previousJob } from './protectedContent.js'
@@ -275,18 +275,39 @@ it('fetches covers through the app only for catalogs behind a login', () => {
 
 it('fetches a cover once with the catalog credentials', async () => {
   invoke.mockResolvedValue('data:image/jpeg;base64,AAAA')
-  const cat = { auth: { kind: 'basic', username: 'u', password: 'p' } }
+  const cat = { url: 'https://x.org/opds', auth: { kind: 'basic', username: 'u', password: 'p' } }
   expect(await image(cat, 'https://x.org/opds/cover/1')).toBe('data:image/jpeg;base64,AAAA')
   await image(cat, 'https://x.org/opds/cover/1')
   expect(invoke).toHaveBeenCalledTimes(1)
   expect(invoke).toHaveBeenCalledWith('opds_image', { url: 'https://x.org/opds/cover/1', auth: cat.auth })
 })
 
+it('sends a catalog login only to the address of the catalog', async () => {
+  const cat = { name: 'Home', url: 'https://x.org/opds', auth: { kind: 'basic', username: 'u', password: 'p' } }
+  const entry = { title: 'Dune', authors: [] }
+  const sent = () => invoke.mock.lastCall[1].auth
+  await feed(cat, 'https://x.org/new')
+  expect(sent()).toEqual(cat.auth)
+  await download(cat, entry, { href: 'https://x.org/dune.epub' })
+  expect(sent()).toEqual(cat.auth)
+  for (const other of ['https://evil.org', 'https://x.org.evil.org', 'https://books.x.org', 'https://x.org:8443', 'http://x.org']) {
+    await feed(cat, `${other}/new`)
+    expect(sent()).toEqual({ kind: 'none' })
+    await download(cat, entry, { href: `${other}/dune.epub` })
+    expect(sent()).toEqual({ kind: 'none' })
+    await image(cat, `${other}/c.jpg`)
+    expect(sent()).toEqual({ kind: 'none' })
+  }
+  // Opened without the login above, so this catalog asks again with its own.
+  await feed({ ...cat, url: 'https://books.x.org/opds' }, 'https://books.x.org/new')
+  expect(sent()).toEqual(cat.auth)
+})
+
 it('keeps a public cover URL as is with a download, and drops a login-only one it cannot fetch', async () => {
   expect(await storedCover({ auth: { kind: 'none' } }, 'https://x.org/c.jpg')).toBe('https://x.org/c.jpg')
   expect(await storedCover({ auth: { kind: 'none' } }, undefined)).toBe(null)
   invoke.mockRejectedValueOnce('401')
-  expect(await storedCover({ auth: { kind: 'bearer', token: 't' } }, 'https://x.org/opds/cover/2')).toBe(null)
+  expect(await storedCover({ url: 'https://x.org/opds', auth: { kind: 'bearer', token: 't' } }, 'https://x.org/opds/cover/2')).toBe(null)
 })
 
 it('repairs before optimizing when asked, and names a repaired book from its metadata', async () => {
