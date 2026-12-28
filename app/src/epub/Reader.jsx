@@ -167,7 +167,7 @@ function Pages({ book, close }) {
       await document.fonts.ready
       if (!live) return
       chapter.readable = readable
-      restore(box, chapter, index, ends, position, target.fragment, duoPages(box))
+      if (!restore(box, chapter, index, ends, position, target.fragment, duoPages(box))) visible.current = null
       if (target.backward) {
         box.scrollTop = box.scrollHeight
         box.scrollLeft = box.scrollWidth

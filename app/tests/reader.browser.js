@@ -63,6 +63,9 @@ async function openChapter(page) {
   await page.getByRole('button', { name: 'Reading tools' }).click()
   await page.getByRole('button', { name: 'Contents' }).click()
   await page.getByRole('button', { name: 'Chapter one' }).click()
+  // Page turns are ignored until the chapter has loaded.
+  await expect(page.getByRole('article').locator('p').nth(9)).toBeAttached()
+  await expect(page.getByText('Loading chapter…')).toBeHidden()
 }
 
 test('opens a book at its saved place on an unfolded Duo', async ({ browser }) => {
@@ -84,7 +87,11 @@ test('opens a book at its saved place on an unfolded Duo', async ({ browser }) =
   await context.close()
 })
 
-const resize = async (page, size) => { await page.setViewportSize(size); await page.waitForTimeout(150) }
+// The reader places the page again a few frames after a resize, however slow the machine is.
+const resize = async (page, size) => {
+  await page.setViewportSize(size)
+  await page.evaluate(async () => { for (let i = 0; i < 6; i++) await new Promise(requestAnimationFrame) })
+}
 const shows = async (book, progress) => { const { x, width } = await placeBox(book, progress); return x >= -1 && x < width }
 
 for (const [name, query, closed, open] of [
@@ -106,6 +113,7 @@ for (const [name, query, closed, open] of [
   const reopen = async change => {
     await reopenAt(page, change)
     await expect(book.locator('p')).toHaveCount(66)
+    await expect(page.getByText('Loading chapter…')).toBeHidden()
     await resize(page, closed)
   }
   // A place just opened that is far down its page: where the last paragraph on it begins.
@@ -126,7 +134,6 @@ for (const [name, query, closed, open] of [
 test('keeps the last page of a chapter, alone on the left of a Duo, when it is folded', async ({ browser }) => {
   const { context, page, book } = await openDuo(browser, undefined, { width: 951, height: 590 })
   await openChapter(page)
-  await expect(book.locator('p')).toHaveCount(66)
   for (let i = 0; i < 20 && !await book.evaluate(el => el.scrollLeft + el.clientWidth >= el.scrollWidth - 2); i++) await tap(book)
   await expect(book).toHaveClass(/reader-odd/)
   const words = await firstVisible(book)
