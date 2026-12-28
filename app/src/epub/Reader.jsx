@@ -137,6 +137,7 @@ function Pages({ book, close }) {
     drop()
     if (!place) return
     visible.current = place
+    lastOffset.current = null // unknown: a bounce can end where the page was before
     save(place)
   }
 

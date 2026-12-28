@@ -841,6 +841,30 @@ test('keeps the place scrolled to when the reader is folded while the text bounc
   expect((await guestPlace(page)).progress).toContain(before)
 })
 
+test('saves the start of the chapter when a long bounce ends where the scrolling began', async ({ page }) => {
+  const book = await openScrolled(page)
+  const [start, before, after, saved] = await book.evaluate(async el => {
+    el.scrollTop = 900
+    await pause(300)
+    el.scrollTop = 0
+    await pause(300)
+    const start = savedPlace()
+    el.scrollTop = 900
+    await frames(2)
+    const before = firstCharacter()
+    // Only iOS reports an offset before the start. The bounce lasts longer than the pause.
+    Object.defineProperty(el, 'scrollTop', { configurable: true, get: () => -30 })
+    el.dispatchEvent(new Event('scroll'))
+    await pause(300)
+    delete el.scrollTop
+    el.scrollTop = 0
+    await pause(400)
+    return [start, before, firstCharacter(), savedPlace()]
+  })
+  expect(before).not.toBe(after)
+  expect(saved).toBe(start)
+})
+
 test('saves the newest place when a scroll or page turn comes just before the scrolling pauses', async ({ page }) => {
   const book = await openScrolled(page)
   // The event of the last movement comes after the pause.
