@@ -41,8 +41,9 @@ if (location.search === '?drawing') {
   zip.file('OPS/text/cover.xhtml', `<html xmlns="http://www.w3.org/1999/xhtml"><head><style>.map .sea { fill: rgb(0, 0, 255) }</style></head><body><p>Before</p>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100" onload="window.leaked = true"><title>Tide chart</title>
 <style>@import url(https://invalid.example/style.css); path { fill: rgb(0, 128, 0) }</style><script>window.leaked = true</script>
-<path d="M0 0H200V100H0z"/><use href="https://invalid.example/shape.svg#a"/></svg>
-<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><path d="M0 0H40V20H0z"/><text y="15">High</text></svg>
+<path d="M0 0H200V100H0z"/><use href="https://invalid.example/shape.svg#a"/><image href="https://invalid.example/scan.png" width="9" height="9"/>
+<image href="../images/cover.png" width="20" height="20"/><a href="page.xhtml"><text x="60" y="60" font-size="30">Harbor</text></a></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="1000" aria-label="Wide"><path d="M0 0H4000V1000H0z"/></svg>
 <div class="map"><svg xmlns="http://www.w3.org/2000/svg" height="30" viewBox="0 0 20 10" aria-label="Sea"><path class="sea" d="M0 0H20V10H0z"/></svg></div><p>After</p></body></html>`)
 }
 if (location.search === '?table') {

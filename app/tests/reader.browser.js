@@ -562,27 +562,27 @@ test('shows a drawing in the page without running or loading anything from it', 
   const outside = []
   page.on('request', r => { if (r.url().includes('invalid.example/s')) outside.push(r.url()) })
   const book = await openReader(page, { query: '?drawing' })
-  const chart = book.getByRole('img', { name: 'Tide chart' })
-  await expect(chart).toHaveAttribute('src', /^blob:/)
-  const look = drawing => drawing.evaluate(img => {
-    const canvas = Object.assign(document.createElement('canvas'), { width: 20, height: 10 }).getContext('2d')
-    canvas.drawImage(img, 0, 0, 20, 10)
-    const { width, height } = img.getBoundingClientRect()
-    return { color: [...canvas.getImageData(10, 5, 1, 1).data], shape: width / height, share: width / img.parentElement.getBoundingClientRect().width }
+  const look = name => book.getByRole('img', { name }).evaluate(svg => {
+    const { width, height } = svg.getBoundingClientRect()
+    return { fill: getComputedStyle(svg.querySelector('path')).fill, width, shape: width / height, line: svg.parentElement.getBoundingClientRect().width }
   })
-  const { color, ...size } = await look(chart)
-  expect(color).toEqual([0, 128, 0, 255])
-  expect(size.shape).toBeCloseTo(2, 1)
-  expect(size.share).toBeCloseTo(1, 1)
-  await expect(book.getByRole('img', { name: 'High' })).toHaveCSS('width', '40px')
+  const chart = await look('Tide chart')
+  expect(chart.fill).toBe('rgb(0, 128, 0)')
+  expect(chart.shape).toBeCloseTo(2, 1)
+  expect(chart.width).toBeCloseTo(chart.line, 0)
+  await expect(book.locator('svg image').last()).toHaveAttribute('href', /^blob:/)
+  const wide = await look('Wide')
+  expect(wide.shape).toBeCloseTo(4, 1)
+  expect(wide.width).toBeCloseTo(wide.line, 0)
   // Colored by the book's stylesheet, and only its height is given.
-  const sea = book.getByRole('img', { name: 'Sea' })
-  expect((await look(sea)).color).toEqual([0, 0, 255, 255])
-  await expect(sea).toHaveCSS('width', '60px')
+  expect(await look('Sea')).toMatchObject({ fill: 'rgb(0, 0, 255)', width: 60 })
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark' })
-  await expect(chart).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+  await expect(book.locator('svg').first()).toHaveCSS('background-color', 'rgb(255, 255, 255)')
   expect(await page.evaluate(() => window.leaked)).toBeUndefined()
   expect(outside).toEqual([])
+  // A link in a drawing opens its page.
+  await book.locator('svg a').click()
+  await expect(book.getByRole('heading', { name: 'Chapter one' })).toBeVisible()
 })
 
 test('keeps table rows, headers and captions as a table', async ({ page }) => {

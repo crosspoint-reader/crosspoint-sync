@@ -53,21 +53,36 @@ it("lets spacing changed in this book replace the publisher's", async () => {
   expect(content.querySelectorAll('p')[1].style.cssText).toBe('')
 })
 
-it('replaces a drawing in the page with a picture, and keeps the places after it', async () => {
-  const text = 'Before<svg xmlns="http://www.w3.org/2000/svg"><title>Chart</title><path id="line" d="M0 0h9"/><text>High</text></svg>After'
-  const { content, nodes, illustrations, fragments } = await (await book([text])).chapter(0)
-  expect(content.textContent).toBe('BeforeAfter')
-  expect(content.querySelector('img').alt).toBe('Chart')
-  expect(fragments.get('line')).toBe(content.querySelector('img'))
-  expect([...illustrations.keys()]).toEqual(['/body/DocFragment[1]/body/p[1]/svg[1]'])
-  expect(nodes.map((n) => [n.node.data, n.start, n.visible])).toEqual([['Before', 0, 0], ['After', 10, 10]])
+const svg = (parts) => `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 9 9">${parts}</svg>`
+
+it('rebuilds a drawing without anything that runs or loads', async () => {
+  const text = svg(`<script>alert(1)</script><animate attributeName="href" to="javascript:alert(1)"/>
+    <path id="tab" class="fixed" onclick="alert(1)" d="M0 0h9" fill="url(https://a.example/f.svg#a)" stroke="url('#ink')" style="mask: url(https://a.example/m.svg)"/>
+    <linearGradient id="ink"/><use href="https://a.example/u.svg#a"/><use xlink:href="#tab"/><image href="https://a.example/i.png"/>
+    <a href="javascript:alert(1)"><text>Out</text></a><a xlink:href="1.xhtml"><text>In</text></a>`)
+  const { content, links } = await (await book([text, 'Next'])).chapter(0)
+  const drawing = content.querySelector('svg')
+  expect(drawing.outerHTML).not.toMatch(/a\.example|alert|<script|<animate|onclick|class=/)
+  const path = drawing.querySelector('path')
+  expect(path.id).toMatch(/^epub-\d+-tab$/)
+  expect(path.getAttribute('stroke')).toBe(`url(#${drawing.querySelector('linearGradient').id})`)
+  expect([...drawing.querySelectorAll('use')].map((el) => el.getAttribute('href'))).toEqual([null, `#${path.id}`])
+  expect([...drawing.querySelectorAll('a')].map((el) => el.textContent)).toEqual(['In'])
+  expect(links).toMatchObject([{ index: 1 }])
 })
 
-it('still shows only the picture of an SVG that wraps one', async () => {
-  const text = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><image xlink:href="cover.jpg"/></svg>'
-  const { content, illustrations } = await (await book([text])).chapter(0)
-  expect(content.querySelectorAll('img:not(.reader-drawing)')).toHaveLength(1)
+it('keeps the words of a drawing as places in the book', async () => {
+  const text = `Before${svg('<title>Chart</title><desc>Rain</desc><g id="part"><path d="M0 0h9"/><text>High</text></g>')}After`
+  const { content, nodes, illustrations, fragments } = await (await book([text])).chapter(0)
+  expect(content.querySelector('svg').getAttribute('aria-label')).toBe('Chart')
+  expect(fragments.get('part')).toBe(content.querySelector('g'))
+  expect([...illustrations.keys()]).toEqual(['/body/DocFragment[1]/body/p[1]/svg[1]'])
+  expect(nodes.map((n) => [n.node.data, n.start, n.visible])).toEqual([['Before', 0, 0], ['High', 10, 10], ['After', 14, 14]])
+})
+
+it('shows an SVG that only wraps a picture as that picture', async () => {
+  const { content, illustrations } = await (await book([svg('<image xlink:href="cover.jpg"/>')])).chapter(0)
+  expect(content.querySelector('svg')).toBeNull()
+  expect(content.querySelectorAll('img')).toHaveLength(1)
   expect([...illustrations.keys()]).toEqual(['/body/DocFragment[1]/body/p[1]/svg[1]/image[1]'])
-  const photo = await (await book(['<svg xmlns="http://www.w3.org/2000/svg"><foreignObject><img xmlns="http://www.w3.org/1999/xhtml" src="a.jpg"/></foreignObject></svg>'])).chapter(0)
-  expect(photo.content.querySelectorAll('img:not(.reader-drawing)')).toHaveLength(1)
 })
