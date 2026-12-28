@@ -95,10 +95,11 @@ const drawable = /^(svg|g|path|rect|circle|ellipse|line|polyline|polygon|text|ts
 const unseen = 'defs, symbol, clipPath, mask, pattern, marker'
 const paint = /^(fill|stroke|stop|marker|font|clip|mask)(-[\w-]+)?$|^(color|opacity|display|visibility|text-anchor|(dominant|alignment)-baseline|baseline-shift|letter-spacing|word-spacing|paint-order|vector-effect)$/
 const geometry = /^(d|[xy][12]?|[cdrf][xy]|r|rotate|width|height|points|viewBox|preserveAspectRatio|offset|orient|ref[XY]|pathLength|textLength|lengthAdjust|startOffset|spreadMethod|marker(Width|Height|Units)|(gradient|pattern)?[tT]ransform|\w+Units)$/
+const placed = /^([xyr]|[cr][xy]|width|height|transform(-origin|-box)?)$/ // geometry a stylesheet can set
 // Point to a part of a drawing in this chapter by its new ID; null for anything outside.
 const local = (value, ids) => {
   const own = value.replace(/url\(\s*["']?#([^"')]+)["']?\s*\)/gi, `url(#${ids}$1)`)
-  return /url\((?!#)|src\(|image|\\/i.test(own) ? null : own
+  return /url\(|src\(|image|\\/i.test(own.replace(/url\(#[^)\\]*\)/g, '')) ? null : own
 }
 
 function drawingPart(el, name, ids) {
@@ -204,7 +205,7 @@ async function styles(zip, doc, source, prefs, fonts, copies, ids) {
       let value = style.getPropertyValue(prop)
       const priority = style.getPropertyPriority(prop)
       if (drawing && (tag !== 'svg' || paint.test(prop))) {
-        value = paint.test(prop) && local(value, ids)
+        value = (paint.test(prop) || (tag !== 'svg' && placed.test(prop))) && local(value, ids)
         if (value && (priority || !target.getPropertyPriority(prop))) target.setProperty(prop, value, priority)
         continue
       }

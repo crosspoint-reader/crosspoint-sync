@@ -57,8 +57,8 @@ const svg = (parts) => `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="htt
 
 it('rebuilds a drawing without anything that runs or loads', async () => {
   const text = svg(`<script>alert(1)</script><animate attributeName="href" to="javascript:alert(1)"/>
-    <path id="tab" class="fixed" onclick="alert(1)" d="M0 0h9" fill="url(https://a.example/f.svg#a)" stroke="url('#ink')" style="mask: url(https://a.example/m.svg)"/>
-    <linearGradient id="ink"/><use href="https://a.example/u.svg#a"/><use xlink:href="#tab"/><image href="https://a.example/i.png"/>
+    <path id="tab" class="fixed" onclick="alert(1)" d="M0 0h9" fill="url(https://a.example/f.svg#a)" stroke="url('#imageInk')" style="mask: url(https://a.example/m.svg)"/>
+    <linearGradient id="imageInk"/><use href="https://a.example/u.svg#a"/><use xlink:href="#tab"/><image href="https://a.example/i.png"/>
     <a href="javascript:alert(1)"><text>Out</text></a><a xlink:href="1.xhtml"><text>In</text></a>`)
   const { content, links } = await (await book([text, 'Next'])).chapter(0)
   const drawing = content.querySelector('svg')

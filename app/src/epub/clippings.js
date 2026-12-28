@@ -167,12 +167,38 @@ export function selectedClip(painted, carried) {
     && !outside([saved.endContainer, saved.endOffset], [range.endContainer, range.endOffset]))?.[0]
 }
 
-// The boxes of a passage on the screen. Clipped words in a drawing have theirs from its marks.
-const marks = new WeakMap()
-const boxes = range => {
-  const drawn = marks.get(range)?.map(mark => mark.getBoundingClientRect()) ?? []
-  const inDrawing = range.commonAncestorContainer.parentElement?.closest('svg')
-  return drawn.length && inDrawing ? drawn : [...range.getClientRects(), ...drawn]
+// The lines a passage covers in the text of a drawing, from SVG's own letter positions: iOS gives wrong heights for a range in it.
+function drawnLines(text, range) {
+  if (!range.intersectsNode(text)) return []
+  // Letters are counted as drawn, with spaces collapsed.
+  const count = (node, offset) => {
+    const before = document.createRange()
+    before.setStart(text, 0)
+    before.setEnd(node, offset)
+    return before.toString().replace(/\s+/g, ' ').trimStart().length
+  }
+  const start = text.contains(range.startContainer) ? count(range.startContainer, range.startOffset) : 0
+  const end = Math.min(text.getNumberOfChars(), text.contains(range.endContainer) ? count(range.endContainer, range.endOffset) : Infinity)
+  const lines = []
+  for (let i = start; i < end; i++) {
+    const { x, y, width, height } = text.getExtentOfChar(i), line = lines.at(-1)
+    if (line && Math.abs(line.y - y) <= height / 2) line.width = Math.max(0, x + width - line.x)
+    else lines.push({ x, y, width, height })
+  }
+  return lines
+}
+
+// The boxes of a passage on the screen.
+function boxes(range) {
+  const at = range.commonAncestorContainer
+  const svg = (at.closest ? at : at.parentElement)?.closest('svg')
+  if (!svg) return [...range.getClientRects()]
+  const { left, top } = svg.getBoundingClientRect()
+  return [...svg.querySelectorAll('text')].flatMap(text => drawnLines(text, range).map(({ x, y, width, height }) => {
+    const corners = [[x, y], [x + width, y], [x + width, y + height], [x, y + height]]
+    const { x: across, y: down, width: w, height: h } = new DOMQuad(...corners.map(corner => new DOMPoint(...corner).matrixTransform(text.getCTM()))).getBounds()
+    return new DOMRect(left + across, top + down, w, h)
+  }))
 }
 
 // The part of a passage on this page, as a box on the screen.
@@ -186,35 +212,18 @@ export function passageBox(range, view) {
 
 export const covers = (range, x, y) => boxes(range).some(r => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)
 
-// iOS paints no highlight on the text of a drawing, so the drawing gets a mark over it, from SVG's own letter
-// positions: iOS gives wrong heights for a range in it.
+// iOS paints no highlight on the text of a drawing, so the drawing gets a mark over it.
 function markDrawings(clips) {
   document.querySelectorAll('.reader-mark').forEach(mark => mark.remove())
-  for (const [, range] of clips) marks.set(range, [])
   for (const text of document.querySelectorAll('.reader-text svg text')) {
     for (const [clip, range] of clips) {
-      if (!range.intersectsNode(text)) continue
-      // Letters are counted as drawn, with spaces collapsed.
-      const count = (node, offset) => {
-        const before = document.createRange()
-        before.setStart(text, 0)
-        before.setEnd(node, offset)
-        return before.toString().replace(/\s+/g, ' ').trimStart().length
-      }
-      const start = text.contains(range.startContainer) ? count(range.startContainer, range.startOffset) : 0
-      const end = Math.min(text.getNumberOfChars(), text.contains(range.endContainer) ? count(range.endContainer, range.endOffset) : Infinity)
-      let line
-      for (let i = start; i < end; i++) {
-        const { x, y, width, height } = text.getExtentOfChar(i)
-        if (!line || Math.abs(line.y.baseVal.value - y) > height / 2) {
-          line = document.createElementNS(text.namespaceURI, 'rect')
-          line.setAttribute('class', clip.note ? 'reader-mark reader-mark-note' : 'reader-mark')
-          if (text.hasAttribute('transform')) line.setAttribute('transform', text.getAttribute('transform'))
-          for (const [side, value] of Object.entries({ x, y, height })) line.setAttribute(side, value)
-          text.after(line)
-          marks.get(range).push(line)
-        }
-        line.setAttribute('width', Math.max(0, x + width - line.x.baseVal.value))
+      for (const line of drawnLines(text, range)) {
+        const mark = document.createElementNS(text.namespaceURI, 'rect')
+        mark.setAttribute('class', clip.note ? 'reader-mark reader-mark-note' : 'reader-mark')
+        const { a, b, c, d, e, f } = text.parentElement.getCTM().inverse().multiply(text.getCTM())
+        mark.setAttribute('transform', `matrix(${[a, b, c, d, e, f]})`)
+        for (const [side, value] of Object.entries(line)) mark.setAttribute(side, value)
+        text.after(mark)
       }
     }
   }
