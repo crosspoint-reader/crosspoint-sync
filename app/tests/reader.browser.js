@@ -782,6 +782,28 @@ test('keeps the same column when a percentage rounds just below a page boundary'
   })).toBe(700)
 })
 
+// The page can get taller without getting wider. The chapter then has fewer pages, and the browser moves the scroll position to the new end.
+for (const [name, before, after] of [
+  ['a foldable or tablet is turned upright', { width: 841, height: 701 }, { width: 701, height: 841 }],
+  ['a split screen is closed', { width: 390, height: 500 }, { width: 390, height: 844 }],
+]) test(`does not save another place when ${name}`, async ({ page }) => {
+  await page.setViewportSize(before)
+  const book = await openReader(page)
+  await openChapter(page)
+  await expect(book.locator('p')).toHaveCount(66)
+  const last = () => book.evaluate(el => el.scrollLeft + el.clientWidth >= el.scrollWidth - 2)
+  for (let i = 0; i < 40 && !await last(); i++) await tap(book)
+  expect(await last()).toBe(true)
+  const width = await book.evaluate(el => el.clientWidth), saved = await guestPlace(page)
+  await page.setViewportSize(after)
+  await page.waitForTimeout(300)
+  expect(await book.evaluate(el => el.clientWidth)).toBe(width)
+  expect(await guestPlace(page)).toEqual(saved)
+  const { x } = await placeBox(book, saved.progress)
+  expect(x).toBeGreaterThanOrEqual(-1)
+  expect(x).toBeLessThan(width)
+})
+
 test('keeps a full-page illustration with publisher margins in one column after rotation', async ({ page }) => {
   const view = await openReader(page, { query: '?illustration' })
   await expect(view.locator('img')).toBeVisible()
