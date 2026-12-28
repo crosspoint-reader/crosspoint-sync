@@ -580,6 +580,15 @@ test('shows a drawing in the page without running or loading anything from it', 
   await expect(book.locator('svg').first()).toHaveCSS('background-color', 'rgb(255, 255, 255)')
   expect(await page.evaluate(() => window.leaked)).toBeUndefined()
   expect(outside).toEqual([])
+  // Clipped words in a drawing are marked in it.
+  await selectWords(book, 'High tide')
+  await page.getByRole('button', { name: 'Add clipping' }).click()
+  await expect(book.locator('.reader-mark')).toHaveCount(1)
+  const [words, mark] = await book.evaluate(el => ['svg text', '.reader-mark'].map(part => {
+    const { x, y, width, height } = [...el.querySelectorAll(part)].at(-1).getBoundingClientRect()
+    return [x, y, width, height].map(Math.round)
+  }))
+  expect(mark).toEqual(words)
   // A link in a drawing opens its page.
   await book.locator('svg a').click()
   await expect(book.getByRole('heading', { name: 'Chapter one' })).toBeVisible()

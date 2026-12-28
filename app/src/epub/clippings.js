@@ -179,7 +179,35 @@ export function passageBox(range, view) {
 export const covers = (range, x, y) => [...range.getClientRects()].some(r => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)
 
 // Drawn by the browser over the text, so the page itself stays unchanged. Older ones show none.
+// iOS paints no highlight on the text of a drawing, so the drawing gets a mark over it.
+function markDrawings(clips) {
+  document.querySelectorAll('.reader-mark').forEach(mark => mark.remove())
+  for (const svg of document.querySelectorAll('.reader-text svg')) {
+    const matrix = svg.getCTM()?.inverse(), corner = svg.getBoundingClientRect()
+    if (!matrix) continue
+    const place = (x, y) => new DOMPoint(x - corner.left, y - corner.top).matrixTransform(matrix)
+    const texts = document.createTreeWalker(svg, NodeFilter.SHOW_TEXT), marks = []
+    for (let node; (node = texts.nextNode());) {
+      if (!node.data.trim()) continue
+      for (const [clip, range] of clips.filter(([, range]) => range.intersectsNode(node))) {
+        const part = document.createRange()
+        part.selectNodeContents(node)
+        if (range.startContainer === node) part.setStart(node, range.startOffset)
+        if (range.endContainer === node) part.setEnd(node, range.endOffset)
+        for (const box of part.getClientRects()) {
+          const from = place(box.left, box.top), to = place(box.right, box.bottom)
+          const mark = document.createElementNS(svg.namespaceURI, 'rect')
+          mark.setAttribute('class', clip.note ? 'reader-mark reader-mark-note' : 'reader-mark')
+          for (const [side, value] of Object.entries({ x: from.x, y: from.y, width: to.x - from.x, height: to.y - from.y })) mark.setAttribute(side, value)
+          marks.push(mark)
+        }
+      }
+    }
+    svg.append(...marks)
+  }
+}
 export function paint(clips) {
+  markDrawings(clips)
   if (!window.CSS?.highlights) return
   const ranges = noted => clips.filter(([clip]) => !!clip.note === noted).map(([, range]) => range)
   CSS.highlights.set('clippings', new Highlight(...ranges(false)))

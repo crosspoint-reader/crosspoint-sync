@@ -44,7 +44,7 @@ if (location.search === '?drawing') {
 <path d="M0 0H200V100H0z"/><use href="https://invalid.example/shape.svg#a"/><image href="https://invalid.example/scan.png" width="9" height="9"/>
 <image href="../images/cover.png" width="20" height="20"/><a href="page.xhtml"><text x="60" y="60" font-size="30">Harbor</text></a></svg>
 <svg xmlns="http://www.w3.org/2000/svg" width="4000" height="1000" aria-label="Wide"><path d="M0 0H4000V1000H0z"/></svg>
-<div class="map"><svg xmlns="http://www.w3.org/2000/svg" height="30" viewBox="0 0 20 10" aria-label="Sea"><path class="sea" d="M0 0H20V10H0z"/></svg></div><p>After</p></body></html>`)
+<div class="map"><svg xmlns="http://www.w3.org/2000/svg" height="30" viewBox="0 0 20 10" aria-label="Sea"><path class="sea" d="M0 0H20V10H0z"/></svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 30"><text x="20" y="20" font-size="12">High tide</text></svg></div><p>After</p></body></html>`)
 }
 if (location.search === '?table') {
   zip.file('OPS/text/cover.xhtml', '<html xmlns="http://www.w3.org/1999/xhtml"><body><table><caption>Tides</caption><thead><tr><th>Day</th><th>High</th></tr></thead><tbody><tr><td>Monday</td><td>6:12</td></tr></tbody></table></body></html>')
