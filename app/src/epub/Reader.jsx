@@ -434,10 +434,14 @@ function Pages({ book, close }) {
     const { paged, offset, size } = metrics(box)
     if (paged) box.scrollLeft = (Math.round(offset / size) + direction) * size
     else box.scrollTop += direction * Math.max(1, size - prefs.size * 2)
-    if (Math.abs(metrics(box).offset - offset) > 1) return updatePage(true)
+    // Pulled past the end of a chapter, iOS reports an offset out of range. The way back from there is no page turn.
+    if ((metrics(box).offset - offset) * direction > 1) return updatePage(true)
     const next = index + direction
     if (next >= 0 && next < total) go({ index: next, backward: direction < 0 }, false)
-    else if (next === total && current.current) save({ progress: page.progress, percentage: 1 })
+    else if (next === total && current.current?.readable) {
+      updatePage(true) // or the scroll to the end would be saved after this
+      save({ progress: place.current.progress, percentage: 1 })
+    }
   }
 
   // Back to the start of the book text, so the next swipe reads the new page.
@@ -702,7 +706,8 @@ function Pages({ book, close }) {
           onClick={tap}
           onTouchStart={e => {
             const { offset, extent, size } = metrics(view.current)
-            touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, top: offset <= 0, bottom: offset + size >= extent - 1 }
+            // An empty box is at its end, but the chapter that is loading is not.
+            touch.current = loading ? null : { x: e.touches[0].clientX, y: e.touches[0].clientY, top: offset <= 0, bottom: offset + size >= extent - 1 }
           }} onTouchEnd={swipe}
           className={`reader-text min-w-0 flex-1 ${prefs.continuous ? 'overflow-y-auto' : 'paged'}`} />
         {android && <button className="sr-only" onClick={() => turnTo(1)}>Next page</button>}
