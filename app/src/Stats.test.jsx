@@ -350,6 +350,19 @@ describe('reading grids', () => {
     expect(getByLabelText('Wed, Sep 30: 5 pages')).toBeTruthy()
   })
 
+  it.each([
+    ['2026-09-10', false, '25+'],
+    ['2026-09-28', true, '25'],
+    ['2024-09-10', false, '25'],
+  ])('marks shared pages as a minimum for a book finished on %s, synced: %s', (finished, hasSynced, expected) => {
+    const activity = { ...synced, books: [{ document: 'a', finished_at: day(finished) / 1000 }],
+      days: synced.days.map((d) => ({ ...d, books: hasSynced ? [{ document: 'a', pages: d.pages }] : [] })) }
+    const { getByRole } = render(<Stats session={{}} books={[{ document: 'a', title: 'A' }]} summary={summary} activity={activity} />)
+    fireEvent.click(getByRole('button', { name: 'Share your reading days' }))
+    fireEvent.click(getByRole('button', { name: 'Render calendar share' }))
+    expect(renderCalendarCard.mock.lastCall[0].tiles).toContainEqual(['pages read', expected])
+  })
+
   it('preserves page shading and range across the first CrossInk stats upload', () => {
     const props = { session: {}, books: [], activity: synced }
     const { getByRole, getByLabelText, rerender } = render(<Stats {...props} />)
@@ -557,7 +570,7 @@ it('shares the same pages for a year as Year in books, and only synced pages for
   }
   expect(pages()).toBe('320')
   fireEvent.click(getByRole('radio', { name: 'Month' }))
-  expect(pages()).toBe('20')
+  expect(pages()).toBe('20+') // the book finished by hand has no synced pages
 })
 
 it('leaves the pages out of a month with finished books but no synced pages', () => {
