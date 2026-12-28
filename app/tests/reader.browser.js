@@ -564,16 +564,21 @@ test('shows a drawing in the page without running or loading anything from it', 
   const book = await openReader(page, { query: '?drawing' })
   const chart = book.getByRole('img', { name: 'Tide chart' })
   await expect(chart).toHaveAttribute('src', /^blob:/)
-  const { color, ...size } = await chart.evaluate(img => {
+  const look = drawing => drawing.evaluate(img => {
     const canvas = Object.assign(document.createElement('canvas'), { width: 20, height: 10 }).getContext('2d')
     canvas.drawImage(img, 0, 0, 20, 10)
     const { width, height } = img.getBoundingClientRect()
     return { color: [...canvas.getImageData(10, 5, 1, 1).data], shape: width / height, share: width / img.parentElement.getBoundingClientRect().width }
   })
+  const { color, ...size } = await look(chart)
   expect(color).toEqual([0, 128, 0, 255])
   expect(size.shape).toBeCloseTo(2, 1)
   expect(size.share).toBeCloseTo(1, 1)
   await expect(book.getByRole('img', { name: 'High' })).toHaveCSS('width', '40px')
+  // Colored by the book's stylesheet, and only its height is given.
+  const sea = book.getByRole('img', { name: 'Sea' })
+  expect((await look(sea)).color).toEqual([0, 0, 255, 255])
+  await expect(sea).toHaveCSS('width', '60px')
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark' })
   await expect(chart).toHaveCSS('background-color', 'rgb(255, 255, 255)')
   expect(await page.evaluate(() => window.leaked)).toBeUndefined()

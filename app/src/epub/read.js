@@ -187,11 +187,19 @@ async function styles(zip, doc, source, prefs, fonts, copies) {
   // nodes, which would change selection offsets and synced reading positions.
   const generated = document.createElement('style')
   const openings = new Set()
+  const drawn = new Map()
   for (const { selector, pseudo, style } of rules.sort((a, b) => a.rank - b.rank)) {
     let matches
     try { matches = doc.querySelectorAll(selector) } catch { continue }
     let token
     for (const el of matches) {
+      // A drawing is shown on its own, so the book's styles go into it. Its place on the page is not part of it.
+      const svg = !pseudo && el.closest('svg')
+      if (svg) {
+        const css = el !== svg ? style.cssText : [...style].filter(prop => /^(color|fill|stroke)/.test(prop))
+          .map(prop => `${prop}:${style.getPropertyValue(prop)};`).join('')
+        drawn.set(el, (drawn.get(el) || '') + css)
+      }
       const child = copies.get(el)
       if (!child) continue
       if (!pseudo) apply(style, child.style, el.localName)
@@ -224,6 +232,7 @@ async function styles(zip, doc, source, prefs, fonts, copies) {
     }
   }
   for (const child of openings) child.style.textIndent = '0'
+  for (const [el, css] of drawn) el.setAttribute('style', css + (el.getAttribute('style') || ''))
   return generated
 }
 
@@ -250,17 +259,20 @@ function fitIllustration(wrapper, illustrations, hasText) {
 
 const skipped = /^(script|style|head|title|rp|iframe|object|template)$/i
 const shownText = el => [...el.childNodes].map(n => n.nodeType === 1 ? (skipped.test(n.localName) ? '' : shownText(n))
-  : n.nodeType === 8 ? '' : n.data).join('')
+  : [3, 4].includes(n.nodeType) ? n.data : '').join('')
 
 // A drawing in the page becomes a picture: the browser runs no scripts in it and loads nothing for it.
 function drawing(svg) {
   const img = document.createElement('img')
   img.className = 'reader-drawing'
   img.alt = (svg.getAttribute('aria-label') || elements(svg, 'title')[0]?.textContent || shownText(svg)).trim()
-  // Without a fixed width it fills the line, as it does in a web page.
-  const width = svg.getAttribute('width') || '100%'
-  if (width.endsWith('%')) img.style.width = width
   return img
+}
+function drawingFile(svg, img) {
+  // Without a fixed size it fills the line, as it does in a web page.
+  const width = svg.getAttribute('width') || (/^[\d.]+(?!.*%)/.test(svg.getAttribute('height')) ? '' : '100%')
+  if (width.endsWith('%') && !img.style.width && !img.style.height) img.style.width = width
+  return new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' })
 }
 
 // False for a paragraph or a part of one: it holds only parts of a line.
@@ -331,13 +343,13 @@ export async function openEpub(data) {
             if (el.id) fragments.set(el.id, img)
             illustrations.set(address, img)
             if (src && /\.(png|jpe?g|gif|webp|svg)$/i.test(src)) images.push([img, src])
-          } else if (name === 'svg' && !elements(el, 'image').length) {
+          } else if (name === 'svg' && !el.querySelector('image, img')) {
             const img = drawing(el)
             copies.set(el, img)
             target.append(img)
-            if (el.id) fragments.set(el.id, img)
+            for (const part of [el, ...el.querySelectorAll('[id]')]) if (part.id) fragments.set(part.id, img)
             illustrations.set(address, img)
-            images.push([img, new Blob([new XMLSerializer().serializeToString(el)], { type: 'image/svg+xml' })])
+            images.push([img, el])
             // Its words still count, so saved places after it stay where they are.
             const text = shownText(el)
             visible += Array.from(text).length
@@ -383,7 +395,7 @@ export async function openEpub(data) {
       let remaining = 16 * 1024 * 1024
       for (const [img, src] of images) {
         try {
-          const blob = src instanceof Blob ? src : await bytes(zip, src, remaining)
+          const blob = typeof src === 'string' ? await bytes(zip, src, remaining) : drawingFile(src, img)
           remaining -= blob.size
           img.src = URL.createObjectURL(/\.svg$/i.test(src) ? new Blob([blob], { type: 'image/svg+xml' }) : blob)
           await img.decode()
