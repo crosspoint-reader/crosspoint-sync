@@ -122,7 +122,8 @@ function Pages({ book, close }) {
 
   // Place the current chapter again at the place being read, e.g. after its layout changed.
   function replace(box) {
-    restore(box, current.current, index, ends, visible.current ?? place.current ?? target.position, undefined, duoPages(box))
+    // A percentage alone falls on other words in each layout, so then the first words on the page are kept.
+    if (!restore(box, current.current, index, ends, visible.current, undefined, duoPages(box))) visible.current = null
     updatePage()
   }
 
@@ -134,7 +135,8 @@ function Pages({ book, close }) {
     lastOffset.current = info.offset
     lastSize.current = info.size
     const position = currentPlace(box, chapter)
-    visible.current = position
+    // A new layout keeps the place it was laid out for: the top of its page can be before it, and each fold would go further back.
+    if (moved || !visible.current) visible.current = position
     if (android) hideBefore(box)
     // The last contents entry that starts on this page or before it.
     const { right, bottom } = box.getBoundingClientRect()
@@ -152,9 +154,8 @@ function Pages({ book, close }) {
     let live = true
     const box = view.current
     setLoading(true)
-    visible.current = null
     warn('')
-    const position = target.position
+    const position = visible.current = target.position
     book.chapter(index, prefs).then(async chapter => {
       if (!live) return chapter.dispose()
       current.current = chapter

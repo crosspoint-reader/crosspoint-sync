@@ -137,6 +137,7 @@ export function visiblePlace(view, chapter, index, ends, right = false) {
         return { progress, percentage: percentageAt(ends, index, scroll / extent) }
       }
     }
+    if (right) return visiblePlace(view, chapter, index, ends) // the last page can be alone on the left
     return { progress: chapter.root, percentage: percentageAt(ends, index, scroll / Math.max(1, paged ? extent : extent - size)) }
   }
   let offset = 0, limit = entry.node.length
@@ -183,4 +184,5 @@ export function restore(view, chapter, index, ends, position, fragment, right = 
     view.scrollLeft = right ? Math.max(0, (Math.floor((x + 1) / (size / 2)) - 1) * size / 2)
       : Math.floor((x + 1) / size) * size
   } else view.scrollTop = rect ? offset + rect.top - box.top : fraction * (extent - size)
+  return !!rect
 }
