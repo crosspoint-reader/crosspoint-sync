@@ -66,9 +66,9 @@ it('counts each page once over the years', () => {
   const pages = (year) => yearInBooks({ year, books, activity: { ...activity, days }, includeCrossPaper: true }).pages
   expect(pages(2025)).toBe(300 + 100)
   expect(pages(2026)).toBe(880 - 100 + 260 + 60)
-  // Without a finished book 2025 has no page of its own, so 2026 keeps those pages.
+  // Also when no book was finished in the earlier year: the Stats share card can show that year.
   const alone = { ...activity, books: activity.books.filter((b) => b.document !== 'c'), days: days.slice(0, 2) }
-  expect(yearInBooks({ year: 2026, books, activity: alone, includeCrossPaper: true }).pages).toBe(880 + 260)
+  expect([2025, 2026].map((year) => yearInBooks({ year, books, activity: alone, includeCrossPaper: true }).pages)).toEqual([100, 880 - 100 + 260])
 })
 
 it('counts the days the reader recorded itself, as Stats does', () => {

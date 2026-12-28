@@ -39,15 +39,14 @@ export function yearInBooks({ year, books, activity, clippings = [], summary, in
 
   const paged = finished.filter((b) => b.page_count)
   // Each page counts once over the years: a finished book adds its length in the year it was finished, less
-  // the pages synced in earlier years that have a page of their own. Any other book adds the pages synced this year.
+  // the pages synced in earlier years. Any other book adds the pages synced this year.
   const finishYear = new Map(counted.map((b) => [b.document, Number(dayOf(b.finished_at).slice(0, 4))]))
-  const shownYears = new Set(finishYear.values())
   const earlier = new Map()
   let pages = 0
   for (const d of activity?.days ?? []) {
     for (const b of d.books ?? []) {
       if (!info.has(b.document)) continue
-      if (d.day < `${year}-` && shownYears.has(Number(d.day.slice(0, 4)))) earlier.set(b.document, (earlier.get(b.document) ?? 0) + b.pages)
+      if (d.day < `${year}-`) earlier.set(b.document, (earlier.get(b.document) ?? 0) + b.pages)
       else if (inYear(d.day) && !(finishYear.get(b.document) <= year)) pages += b.pages
     }
   }
