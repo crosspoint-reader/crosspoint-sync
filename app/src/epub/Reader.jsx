@@ -9,7 +9,7 @@ import { useNativeButton, useSheet } from '../tabbar.js'
 import { openEpub, spine } from './read.js'
 import { readerState, savedPlace } from './position.js'
 import { usePosition } from './usePosition.js'
-import { boldWordStarts, hideBefore, metrics, pageBox, restore, visiblePlace } from './layout.js'
+import { aimAnchors, boldWordStarts, hideBefore, metrics, pageBox, restore, visiblePlace } from './layout.js'
 import { covers, onPage, pageEdge, paint, passageBox, passageRange, selectedClip, selectedPassage, wholeSelection } from './clippings.js'
 import { ClippingMenu, NoteSheet, changedNote } from './ClippingMenu.jsx'
 import { itemId, bookmarkSummary, editMark, marks, syncMarks, syncTime } from './annotations.js'
@@ -163,6 +163,7 @@ function Pages({ book, close }) {
       box.replaceChildren(chapter.content)
       const readable = chapter.nodes.filter(entry => !entry.node.parentElement.closest('[style*="display: none"]'))
       if (prefs.focus) boldWordStarts(readable)
+      aimAnchors(box, chapter)
       box.getBoundingClientRect()
       await document.fonts.ready
       if (!live) return

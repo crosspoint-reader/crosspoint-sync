@@ -513,6 +513,26 @@ test('names the contents entry of the page when a chapter file has several', asy
   }
 })
 
+for (const focus of [false, true]) test(`opens a link to an empty anchor at the text or picture after it${focus ? ' with Focus Reading' : ''}`, async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const book = await openReader(page, { query: '?anchors', prefs: { focus } })
+  for (const [link, target, place, title] of [
+    ['To the heading', 'h2 >> nth=0', /h2\[1\]\/span\[1\]\/text\(\)\[1\]\.0$/, 'Chapter two'],
+    ['To the empty paragraph', 'h2 >> nth=1', /h2\[2\]\/text\(\)\[1\]\.0$/, 'Chapter two'],
+    ['To the picture', 'img', /img\[1\]$/, 'Chapter two'],
+    ['To the hidden heading', 'blockquote', /p\[\d+\]\/text\(\)\[1\]\.\d+$/, 'Chapter two'],
+    ['To the end', 'p:has-text("last paragraph")', /p\[\d+\]\/text\(\)\[1\]\.\d{4}$/, 'Chapter three'],
+  ]) {
+    await openChapter(page)
+    await book.getByRole('link', { name: link }).click()
+    await expect.poll(async () => (await guestPlace(page)).progress, link).toMatch(place)
+    await expect(page.locator('.reader-status > span').first(), link).toHaveText(title)
+    const x = await book.locator(target).evaluate(el => [...el.getClientRects()].at(-1).left - el.closest('article').getBoundingClientRect().left)
+    expect(x, link).toBeGreaterThanOrEqual(-1)
+    expect(x, link).toBeLessThan((await book.boundingBox()).width - 1)
+  }
+})
+
 test('keeps the page size when a margin change is undone', async ({ page }) => {
   const book = await openReader(page)
   const size = () => book.evaluate(el => [el.clientWidth, el.clientHeight])
