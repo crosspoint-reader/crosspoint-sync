@@ -862,18 +862,27 @@ test('saves the newest place when a scroll or page turn comes just before the sc
     expect(paragraph(after)).toBeGreaterThan(paragraph(before))
     expect(saved).toBe(after)
   }
-  // Closed before that event.
-  const last = await book.evaluate(async el => {
-    el.scrollTop = 900
-    await frames(2)
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))
-    const last = firstCharacter()
-    document.querySelector('[aria-label="Close reader"]').click()
-    return last
-  })
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-  expect((await guestPlace(page)).progress).toContain(last)
 })
+
+for (const move of ['turn', 'scroll']) {
+  test(`saves the newest place when the reader is closed right after a ${move} while the text still moves`, async ({ page }) => {
+    const book = await openScrolled(page)
+    // Closed before the event of the last movement.
+    const [before, after] = await book.evaluate(async (el, move) => {
+      el.scrollTop = 900
+      await frames(2)
+      const before = firstCharacter()
+      if (move === 'turn') window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))
+      else el.scrollTop += 600
+      const after = firstCharacter()
+      document.querySelector('[aria-label="Close reader"]').click()
+      return [before, after]
+    }, move)
+    expect(paragraph(after)).toBeGreaterThan(paragraph(before))
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    expect((await guestPlace(page)).progress).toContain(after)
+  })
+}
 
 // One wider than the font shown first, and one narrower: then the chapter gets too short for the old offset.
 for (const [font, part] of [['geist-mono', .5], ['caveat', 1]]) {

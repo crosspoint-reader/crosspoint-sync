@@ -66,10 +66,10 @@ function Pages({ book, close }) {
   const visible = useRef(null)
   const lastOffset = useRef(0)
   const lastLayout = useRef('')
-  // A continuous-scroll place, saved by settle() once the scrolling pauses: { settle, timer, place }. Closing and a new layout save
+  // A continuous-scroll place, saved by finish() once the scrolling pauses: { finish, timer, place }. Closing and a new layout save
   // it at once: the text goes, or moves.
   const scrolling = useRef(null)
-  useLayoutEffect(() => () => scrolling.current?.settle(), [])
+  useLayoutEffect(() => () => scrolling.current?.finish(), [])
   const lastDuoPages = useRef(false)
   const history = useRef([])
   const touch = useRef(null)
@@ -720,13 +720,13 @@ function Pages({ book, close }) {
             }
             // Continuous scroll saves once the scrolling pauses, not on every frame.
             const place = moved() && currentPlace(box, current.current)
-            const timer = setTimeout(() => {
+            const finish = () => {
               if (!steady()) return settle()
               // The text can have moved on since the last event.
               drop()
               if (moved()) updatePage(true)
-            }, 200)
-            scrolling.current = { settle, timer, place }
+            }
+            scrolling.current = { finish, timer: setTimeout(finish, 200), place }
           }}
           onPointerDown={() => { dismissing.current = !window.getSelection().isCollapsed }}
           onClick={tap}
