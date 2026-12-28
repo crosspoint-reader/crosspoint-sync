@@ -577,6 +577,8 @@ test('shows a drawing in the page without running or loading anything from it', 
   // Colored by the book's stylesheet, and only its height is given.
   expect(await look('Sea')).toMatchObject({ fill: 'rgb(0, 0, 255)', width: 60 })
   expect(await book.locator('svg rect').evaluate(wave => wave.getBBox().width)).toBe(50)
+  // The book's own font.
+  for (const text of await book.locator('svg text').all()) await expect(text).toHaveCSS('font-family', /^"?epub-\d+"?$/)
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark' })
   await expect(book.locator('svg').first()).toHaveCSS('background-color', 'rgb(255, 255, 255)')
   expect(await page.evaluate(() => window.leaked)).toBeUndefined()

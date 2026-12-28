@@ -72,12 +72,19 @@ it('rebuilds a drawing without anything that runs or loads', async () => {
 })
 
 it('keeps the words of a drawing as places in the book', async () => {
-  const text = `Before${svg('<title>Chart</title><desc>Rain</desc><g id="part"><path d="M0 0h9"/><text>High</text></g>')}After`
+  const text = `Before${svg('<title>Chart</title><desc>Rain</desc><image id="scan" href="scan.png"/><g id="part"><path d="M0 0h9"/><text>High</text></g>')}After`
   const { content, nodes, illustrations, fragments } = await (await book([text])).chapter(0)
   expect(content.querySelector('svg').getAttribute('aria-label')).toBe('Chart')
   expect(fragments.get('part')).toBe(content.querySelector('g'))
+  expect(fragments.get('scan')).toBe(content.querySelector('image'))
   expect([...illustrations.keys()]).toEqual(['/body/DocFragment[1]/body/p[1]/svg[1]'])
   expect(nodes.map((n) => [n.node.data, n.start, n.visible])).toEqual([['Before', 0, 0], ['High', 10, 10], ['After', 14, 14]])
+})
+
+it('gives a drawing sized in points a viewBox, so it shrinks with the page', async () => {
+  const drawing = '<svg xmlns="http://www.w3.org/2000/svg" width="600pt" height="300pt"><path d="M0 0h9"/></svg>'
+  const { content } = await (await book([drawing])).chapter(0)
+  expect(content.querySelector('svg').getAttribute('viewBox')).toBe('0 0 800 400')
 })
 
 it('shows an SVG that only wraps a picture as that picture', async () => {

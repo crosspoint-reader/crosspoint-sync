@@ -122,7 +122,8 @@ function drawingPart(el, name, ids) {
     if (width && height && width[2] === height[2]) {
       child.style.aspectRatio = width[1] + ' / ' + height[1]
       child.style.height = 'auto'
-      if (!el.hasAttribute('viewBox') && /^(px)?$/.test(width[2])) child.setAttribute('viewBox', `0 0 ${width[1]} ${height[1]}`)
+      const unit = width[2] !== 'rem' && pixels[width[2].toLowerCase() || 'px']
+      if (!el.hasAttribute('viewBox') && unit) child.setAttribute('viewBox', `0 0 ${width[1] * unit} ${height[1] * unit}`)
     }
   }
   return child
@@ -164,6 +165,7 @@ async function styles(zip, doc, source, prefs, fonts, copies, ids) {
   const rules = []
   const families = new Map()
   const familyKey = name => name.trim().replace(/["']/g, '').toLowerCase()
+  const embedded = value => value.split(',').map(name => families.get(familyKey(name))).find(Boolean)
   let attempts = 0
   const initial = CSS.supports('initial-letter', '2') ? 'initial-letter' : '-webkit-initial-letter'
   const normalize = css => css.replace(/(^|[;{])(\s*)(?:-webkit-)?initial-letter\s*:/gi, '$1$2' + initial + ':')
@@ -206,12 +208,13 @@ async function styles(zip, doc, source, prefs, fonts, copies, ids) {
       const priority = style.getPropertyPriority(prop)
       if (drawing && (tag !== 'svg' || paint.test(prop))) {
         value = (paint.test(prop) || (tag !== 'svg' && placed.test(prop))) && local(value, ids)
+        if (value && prop === 'font-family') value = embedded(value) || value
         if (value && (priority || !target.getPropertyPriority(prop))) target.setProperty(prop, value, priority)
         continue
       }
       if (prop === 'font-family') {
         if (prefs.publisher !== 'All text' && /^(body|p|div|section)$/.test(tag)) continue
-        value = value.split(',').map(name => families.get(familyKey(name))).find(Boolean)
+        value = embedded(value)
         if (!value) continue
       } else if (prop === 'line-height' || prop === 'height' || prop === 'width') {
         if (!/^(::first-letter|span|img|image|svg|b|strong|em|i)$/.test(tag)) continue
@@ -255,6 +258,8 @@ async function styles(zip, doc, source, prefs, fonts, copies, ids) {
   }
   const inline = sheet.ownerDocument.createElement('span')
   for (const [el, child] of copies) {
+    const font = child.namespaceURI === SVG && embedded(el.getAttribute('font-family') || '')
+    if (font) child.setAttribute('font-family', font)
     if (el.hasAttribute('style')) {
       inline.style.cssText = normalize(el.getAttribute('style'))
       apply(inline.style, child.style, el.localName, child.namespaceURI === SVG)
@@ -358,6 +363,7 @@ export async function openEpub(data) {
             const image = drawingPart(el, name, ids)
             const href = el.getAttribute('href') || el.getAttribute('xlink:href')
             copies.set(el, image)
+            if (el.id) fragments.set(el.id, image)
             target.append(image)
             if (/^data:image\/(png|jpe?g|gif|webp);/i.test(href)) image.setAttribute('href', href)
             else if (/\.(png|jpe?g|gif|webp|svg)$/i.test(resolve(source, href))) images.push([image, resolve(source, href)])

@@ -170,20 +170,25 @@ export function selectedClip(painted, carried) {
 // The lines a passage covers in the text of a drawing, from SVG's own letter positions: iOS gives wrong heights for a range in it.
 function drawnLines(text, range) {
   if (!range.intersectsNode(text)) return []
-  // Letters are counted as drawn, with spaces collapsed.
+  // Letters are counted as drawn, without hidden parts and with spaces collapsed.
   const count = (node, offset) => {
     const before = document.createRange()
     before.setStart(text, 0)
     before.setEnd(node, offset)
-    return before.toString().replace(/\s+/g, ' ').trimStart().length
+    const drawn = before.cloneContents()
+    drawn.querySelectorAll('[style*="display: none"], [display="none"]').forEach(part => part.remove())
+    return drawn.textContent.replace(/\s+/g, ' ').trimStart().length
   }
   const start = text.contains(range.startContainer) ? count(range.startContainer, range.startOffset) : 0
   const end = Math.min(text.getNumberOfChars(), text.contains(range.endContainer) ? count(range.endContainer, range.endOffset) : Infinity)
   const lines = []
   for (let i = start; i < end; i++) {
     const { x, y, width, height } = text.getExtentOfChar(i), line = lines.at(-1)
-    if (line && Math.abs(line.y - y) <= height / 2) line.width = Math.max(0, x + width - line.x)
-    else lines.push({ x, y, width, height })
+    if (line && Math.abs(line.y - y) <= height / 2) {
+      const right = Math.max(line.x + line.width, x + width)
+      line.x = Math.min(line.x, x)
+      line.width = right - line.x
+    } else lines.push({ x, y, width, height })
   }
   return lines
 }
