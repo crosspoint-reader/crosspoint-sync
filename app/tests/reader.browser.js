@@ -320,6 +320,43 @@ test('the page after a place that is only a percentage is past that percentage',
   }
 })
 
+for (const [name, query] of [['text with a font size of 0', '?tiny-marks'], ['indented lines in the file', '?indented']]) for (const continuous of [false, true]) {
+  test(`saves the first words on the page with ${name}, ${continuous ? 'scrolling' : 'by pages'}`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    const book = await openReader(page, { query, prefs: { continuous } })
+    await openChapter(page)
+    // The page is placed once more right after its chapter has loaded.
+    await page.evaluate(async () => { for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame) })
+    let progress = (await guestPlace(page))?.progress
+    for (let i = 0; i < 6; i++) {
+      await page.keyboard.press('ArrowRight')
+      await expect.poll(async () => (await guestPlace(page))?.progress).not.toBe(progress)
+      progress = (await guestPlace(page)).progress
+      // The letter before the saved place is on an earlier page, the one after it is not on a later page.
+      expect(await book.evaluate((el, progress) => {
+        const [, p, text, offset] = progress.match(/\/p\[(\d+)\]\/text\(\)\[(\d+)\]\.(\d+)$/) ?? []
+        if (!p) return progress
+        const node = [...el.querySelectorAll('p')[p - 1].childNodes].filter(node => node.nodeType === Node.TEXT_NODE)[text - 1]
+        const paged = el.classList.contains('paged'), box = el.getBoundingClientRect(), range = document.createRange()
+        const rect = at => { range.setStart(node, at); range.setEnd(node, at + 1); return range.getBoundingClientRect() }
+        const last = node.data.slice(0, offset).trimEnd().length - 1, next = +offset + node.data.slice(offset).search(/\S/)
+        if (last >= 0 && node.data.slice(0, offset).trim() && (paged ? rect(last).left >= box.left - 1 : rect(last).bottom > box.top)) return 'too far on: ' + progress
+        return (paged ? rect(next).left >= box.right : rect(next).top >= box.bottom) ? 'on a later page: ' + progress : 'right'
+      }, progress)).toBe('right')
+    }
+  })
+}
+
+test('opens a place saved at a space the browser leaves out', async ({ page }) => {
+  const book = await openReader(page, { query: '?indented' })
+  await openChapter(page)
+  await tap(book)
+  const line = '/body/DocFragment[2]/body/p[10]/text()[1].'
+  await reopenAt(page, { progress: line + 40, percentage: .3 }) // in the indent of the second line
+  await expect(book.locator('p').nth(9)).toBeAttached()
+  await expect.poll(async () => { const { x, width } = await placeBox(book, line + 48); return x >= 0 && x < width }).toBe(true)
+})
+
 test('opens a place saved inside hidden text at its percentage', async ({ page }) => {
   const book = await openReader(page, { query: '?hidden' })
   await openChapter(page)
