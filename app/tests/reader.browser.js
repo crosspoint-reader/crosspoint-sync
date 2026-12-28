@@ -11,10 +11,10 @@ async function openReader(page, { query = '', prefs } = {}) {
 }
 
 // A Duo with two-page reading on and the test book open.
-async function openDuo(browser, userAgent = 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X)') {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent, hasTouch: true })
+async function openDuo(browser, userAgent = 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X)', viewport = { width: 390, height: 844 }, query = '?duo') {
+  const context = await browser.newContext({ viewport, userAgent, hasTouch: true })
   const page = await context.newPage()
-  return { context, page, book: await openReader(page, { query: '?duo', prefs: { spread: true } }) }
+  return { context, page, book: await openReader(page, { query, prefs: { spread: true } }) }
 }
 
 // Tap the right edge to turn a page, or the center to show or hide the controls.
@@ -45,10 +45,27 @@ const placeBox = (book, progress) => book.evaluate((el, progress) => {
   return { x: rect.left - box.left, top: rect.top - box.top, width: box.width }
 }, progress)
 
+// The first character on the page, as the end of a place. A space at a line end has no width and can sit on the page's edge.
+const firstVisible = book => book.evaluate(el => {
+  const box = el.getBoundingClientRect(), range = document.createRange()
+  for (const [index, p] of [...el.querySelectorAll('p')].entries()) {
+    const node = p.firstChild
+    for (let offset = 0; offset < node.length; offset++) {
+      range.setStart(node, offset)
+      range.setEnd(node, offset + 1)
+      const rect = range.getBoundingClientRect()
+      if (rect.width && rect.left >= box.left && rect.left < box.right && rect.top >= box.top && rect.bottom <= box.bottom) return `/p[${index + 1}]/text()[1].${offset}`
+    }
+  }
+})
+
 async function openChapter(page) {
   await page.getByRole('button', { name: 'Reading tools' }).click()
   await page.getByRole('button', { name: 'Contents' }).click()
   await page.getByRole('button', { name: 'Chapter one' }).click()
+  // Page turns are ignored until the chapter has loaded.
+  await expect(page.getByRole('article').locator('p').nth(9)).toBeAttached()
+  await expect(page.getByText('Loading chapter…')).toBeHidden()
 }
 
 test('opens a book at its saved place on an unfolded Duo', async ({ browser }) => {
@@ -67,6 +84,62 @@ test('opens a book at its saved place on an unfolded Duo', async ({ browser }) =
   const paragraph = (place) => Number(place.match(/\/p\[(\d+)\]/)?.[1] ?? 0)
   await expect.poll(async () => (await guestPlace(page)).progress).not.toBe(progress)
   expect(paragraph((await guestPlace(page)).progress)).toBeGreaterThanOrEqual(paragraph(progress))
+  await context.close()
+})
+
+// The reader places the page again a few frames after a resize, however slow the machine is.
+const resize = async (page, size) => {
+  await page.setViewportSize(size)
+  await page.evaluate(async () => { for (let i = 0; i < 6; i++) await new Promise(requestAnimationFrame) })
+}
+const shows = async (book, progress) => { const { x, width } = await placeBox(book, progress); return x >= -1 && x < width }
+
+for (const [name, query, closed, open] of [
+  ['a phone is rotated', '', { width: 375, height: 812 }, { width: 812, height: 375 }],
+  ['a Duo is folded', '?duo', { width: 466, height: 678 }, { width: 951, height: 669 }],
+]) test(`keeps the place when ${name}`, async ({ browser }) => {
+  const { context, page, book } = await openDuo(browser, undefined, closed, query)
+  await openChapter(page)
+  for (let i = 0; i < 3; i++) await tap(book)
+  const saved = await guestPlace(page), offset = await book.evaluate(el => el.scrollLeft)
+  for (let i = 0; i < 3; i++) {
+    await resize(page, open)
+    expect(await shows(book, saved.progress)).toBe(true)
+    await resize(page, closed)
+    expect(await book.evaluate(el => el.scrollLeft)).toBe(offset)
+  }
+  expect(await guestPlace(page)).toEqual(saved)
+
+  const reopen = async change => {
+    await reopenAt(page, change)
+    await expect(book.locator('p')).toHaveCount(66)
+    await expect(page.getByText('Loading chapter…')).toBeHidden()
+    await resize(page, closed)
+  }
+  // A place just opened that is far down its page: where the last paragraph on it begins.
+  const last = await book.evaluate(el => [...el.querySelectorAll('p')].findLastIndex(p => p.getBoundingClientRect().left < el.getBoundingClientRect().right) + 1)
+  const progress = saved.progress.replace(/\/p\[.*/, `/p[${last}]/text()[1].0`)
+  await reopen({ progress })
+  for (const size of [closed, open, closed]) { await resize(page, size); expect(await shows(book, progress)).toBe(true) }
+
+  // A place that is only a percentage keeps the words it was first shown with.
+  for (const percentage of [.2, .3, .4, .5, .6]) {
+    await reopen({ progress: 'audiobookshelf:1', percentage })
+    const first = await firstVisible(book)
+    for (const size of [open, closed]) { await resize(page, size); expect(await shows(book, first), `${percentage}`).toBe(true) }
+  }
+  await context.close()
+})
+
+test('keeps the last page of a chapter, alone on the left of a Duo, when it is folded', async ({ browser }) => {
+  const { context, page, book } = await openDuo(browser, undefined, { width: 951, height: 590 })
+  await openChapter(page)
+  for (let i = 0; i < 20 && !await book.evaluate(el => el.scrollLeft + el.clientWidth >= el.scrollWidth - 2); i++) await tap(book)
+  await expect(book).toHaveClass(/reader-odd/)
+  const words = await firstVisible(book)
+  expect((await guestPlace(page)).progress).toBe('/body/DocFragment[2]/body' + words)
+  await resize(page, { width: 466, height: 678 })
+  expect(await shows(book, words)).toBe(true)
   await context.close()
 })
 
@@ -107,20 +180,7 @@ test('keeps the first visible unsaved passage on the Duo right page', async ({ b
   await tap(book)
   await reopenAt(page, { progress: '/body/DocFragment[2]/body/p[999]/text()[1].20', percentage: .25 })
   await expect(book.locator('p')).toHaveCount(66)
-  const firstVisible = () => book.evaluate(el => {
-    const box = el.getBoundingClientRect()
-    for (const [index, p] of [...el.querySelectorAll('p')].entries()) {
-      const node = p.firstChild
-      for (let offset = 0; offset < node.length; offset++) {
-        const range = document.createRange()
-        range.setStart(node, offset)
-        range.setEnd(node, offset + 1)
-        const rect = range.getBoundingClientRect()
-        if (rect.left >= box.left && rect.left < box.right && rect.top >= box.top && rect.bottom <= box.bottom) return `/p[${index + 1}]/text()[1].${offset}`
-      }
-    }
-  })
-  const current = await firstVisible()
+  const current = await firstVisible(book)
   expect(current).toBeTruthy()
   await page.setViewportSize({ width: 1200, height: 800 })
   await expect(book).toHaveCSS('column-count', '2')
