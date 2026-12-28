@@ -104,3 +104,14 @@ it('queues a whole library for a service in one commit', () => {
     expect(queued()).toEqual({ n: 2 });
   } finally { db.close(); vi.unstubAllEnvs(); resetEncryptionKeyCache(); }
 });
+
+it('finds the articles of a removed feed without reading every article', () => {
+  const db = openDatabase(':memory:');
+  try {
+    migrate(db);
+    const plan = db.prepare('EXPLAIN QUERY PLAN DELETE FROM news_articles WHERE feed_id = ?').all(1);
+    expect(JSON.stringify(plan)).toContain('idx_news_articles_feed');
+  } finally {
+    db.close();
+  }
+});
