@@ -298,6 +298,12 @@ function fitIllustration(wrapper, illustrations, hasText) {
   }
 }
 
+// Hyphenation, the choice of letter shapes and screen readers depend on it.
+function copyLanguage(el, copy) {
+  const language = ['xml:lang', 'lang'].map(name => el.getAttribute(name)?.trim()).find(tag => tag && !/^und\b/i.test(tag)) // und: not known
+  if (language) copy.setAttribute('lang', language) // drawings have no lang property
+}
+
 // False for a paragraph or a part of one: it holds only parts of a line.
 export const holdsBlocks = el => !!el.querySelector(':not(a, b, big, br, cite, code, del, dfn, em, i, img, ins, rt, ruby, s, small, span, strike, strong, sub, sup, svg, svg *, u)')
 
@@ -337,6 +343,8 @@ export async function openEpub(data) {
       const ids = 'epub-' + ++styleId + '-'
       const wrapper = document.createElement('div')
       if (body.getAttribute('dir')) wrapper.dir = body.getAttribute('dir')
+      copyLanguage(body.ownerDocument.documentElement, wrapper)
+      copyLanguage(body, wrapper)
       const copies = new Map([[body, wrapper]])
       content.append(wrapper)
       let visible = 0
@@ -371,6 +379,7 @@ export async function openEpub(data) {
             const src = resolve(source, el.getAttribute('src') || el.getAttribute('href') || el.getAttribute('xlink:href'))
             const img = document.createElement('img')
             img.alt = el.getAttribute('alt') || ''
+            copyLanguage(el, img)
             copies.set(el, img)
             target.append(img)
             if (el.id) fragments.set(el.id, img)
@@ -388,6 +397,7 @@ export async function openEpub(data) {
             }
             if (el.id || el.getAttribute('name')) fragments.set(el.id || el.getAttribute('name'), child)
             if (el.getAttribute('dir')) child.dir = el.getAttribute('dir')
+            copyLanguage(el, child)
             if (name === 'td' || name === 'th') {
               child.colSpan = Math.min(100, Number(el.getAttribute('colspan')) || 1)
               child.rowSpan = Math.min(100, Number(el.getAttribute('rowspan')) || 1)

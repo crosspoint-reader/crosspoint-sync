@@ -3,12 +3,12 @@ import { expect, it } from 'vitest'
 import JSZip from 'jszip'
 import { openEpub, percentageAt, spine } from './read.js'
 
-const page = (text) => `<html xmlns="http://www.w3.org/1999/xhtml"><body><p>${text}</p></body></html>`
-async function book(texts) {
+const page = (text, html = '', body = '') => `<html xmlns="http://www.w3.org/1999/xhtml" ${html}><body ${body}><p>${text}</p></body></html>`
+async function book(texts, ...attributes) {
   const zip = new JSZip()
   zip.file('META-INF/container.xml', '<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>')
   zip.file('book.opf', `<package><manifest>${texts.map((_, i) => `<item id="c${i}" href="${i}.xhtml"/>`).join('')}</manifest><spine>${texts.map((_, i) => `<itemref idref="c${i}"/>`).join('')}</spine></package>`)
-  texts.forEach((text, i) => zip.file(`${i}.xhtml`, page(text)))
+  texts.forEach((text, i) => zip.file(`${i}.xhtml`, page(text, ...attributes)))
   return openEpub(await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }))
 }
 
@@ -29,6 +29,16 @@ it('gives a place the percentage CrossPoint does: by chapter size, not chapter c
   expect(spine({ percentage: 1 }, ends)).toBe(9)
   // The chapter named in the place wins over its percentage.
   expect(spine({ progress: '/body/DocFragment[6]/body/p[1]/text()[1].0', percentage: 0 }, ends)).toBe(5)
+})
+
+it('keeps the language of a chapter and of passages in it', async () => {
+  const text = 'One <i xml:lang="fr">deux</i> <span lang="de">drei</span> <em xml:lang="es" lang="en">cuatro</em> <b lang="">five</b></p><p lang="it">sei'
+    + '<img lang="pt" alt="sete" src="7.png"/><svg xmlns="http://www.w3.org/2000/svg"><text xml:lang="ja">hachi</text></svg>'
+    + '<u lang=" nl ">negen</u> <s xml:lang="und" lang=" ">ten</s>'
+  const languages = async (...attributes) => [...(await (await book([text], ...attributes)).chapter(0)).content.querySelectorAll('*')].map(el => el.getAttribute('lang'))
+  expect(await languages()).toEqual([null, null, 'fr', 'de', 'es', null, 'it', 'pt', null, 'ja', 'nl', null])
+  expect((await languages('lang="ja"'))[0]).toBe('ja')
+  expect((await languages('xml:lang="ja"', 'lang="zh-Hant"'))[0]).toBe('zh-Hant')
 })
 
 it("makes a book's fixed text sizes follow the font size setting", async () => {
