@@ -46,17 +46,26 @@ export function saveCatalogs(list) {
 // ponytail: last save wins and a change made offline is replaced on the next load; merge per catalog if people edit on two devices at once.
 const fromAccount = (s) => ({ id: String(s.id), name: s.name, url: s.url, auth: s.auth ?? { kind: 'none' } })
 let saves = 0
-let onAccount = false
+let account = null // the session, while the account keeps the list
+let pulling = null // the newest load of the account's list, and whose it is
+let owner = null
 
 // The account's list, or null when there is none to use (turned off, or out of reach): the
 // device's own copy stays. An empty account takes this device's list; one that has catalogs
 // gets this device's own added to it, the first time only.
-export async function pullCatalogs(session) {
-  const seen = `${KEY}-account ${session.username}@${session.server}`
+export function pullCatalogs(session) {
+  const name = session && `${session.username}@${session.server}`
+  if (name !== owner) account = null // signed out, or someone else signed in
+  owner = name
+  return (pulling = session ? pull(session, name) : null)
+}
+async function pull(session, name) {
+  const seen = `${KEY}-account ${name}`
   const started = saves
   try {
     let { enabled, sources } = await api.opdsSources(session, true)
-    onAccount = !!enabled
+    if (name !== owner) return null
+    account = enabled ? session : null
     if (!enabled) return null
     let first = false
     try { first = !localStorage.getItem(seen) } catch { /* treated as not first: nothing is added */ }
@@ -77,7 +86,7 @@ export async function pullCatalogs(session) {
 // Saves the list to the account. Resolves to it with the account's ids, or null when a
 // newer save is under way or the account couldn't take it (the device's copy still has it).
 export async function pushCatalogs(session, list) {
-  if (!onAccount) return null
+  if (!account) return null
   const mine = ++saves
   try {
     const { sources } = await api.saveOpdsSources(session, list)
@@ -103,20 +112,53 @@ function memo(key, load) {
   cache.set(key, { at: Date.now(), value })
   return value
 }
+// The account's catalog on the sync server, which reads it as it does for an e-reader. Every link in it leads back there.
+const onServer = cat => account && new URL(`${account.server}/opds/${cat.id}`).href
+const fromServer = (cat, url) => !!account && !!url && (url === onServer(cat) || url.startsWith(onServer(cat) + '?'))
+
 // A feed can link to any website, so a catalog's login goes only to the catalog's own address.
 const authFor = (cat, url) => {
+  if (fromServer(cat, url)) return { kind: 'basic', username: account.username, password: account.key }
   try {
     if (new URL(url).origin === new URL(cat.url).origin) return cat.auth
   } catch { /* not an address */ }
   return { kind: 'none' }
 }
 const authKey = (cat, url) => JSON.stringify(authFor(cat, url) ?? null)
-export const feed = (cat, url = cat.url) => memo(`f ${authKey(cat, url)} ${url}`, () => invoke('opds_feed', { url, auth: authFor(cat, url) }))
-export const search = (cat, query) => memo(`s ${authKey(cat, cat.url)} ${cat.url} ${query}`, () => invoke('opds_search', { url: cat.url, query, auth: cat.auth }))
+
+// A catalog can be out of the phone's reach but not the server's, such as one on the server's own network. When the phone
+// gets no feed, or none within 3 seconds, the server is asked too and the first answer counts.
+async function load(command, cat, url, args) {
+  const ask = url => invoke(command, { url, ...args, auth: authFor(cat, url) })
+  const direct = ask(url)
+  if (fromServer(cat, url)) return direct
+  const stuck = await Promise.race([direct.then(() => false, () => true), new Promise(resolve => setTimeout(resolve, 3000, true))])
+  if (!stuck || !cat.id) return direct
+  const server = async () => {
+    await pulling // the list may still be loading right after the app starts
+    return account ? ask(fromServer(cat, url) ? url : `${onServer(cat)}?u=${encodeURIComponent(url)}`) : direct
+  }
+  return Promise.any([direct, server()]).catch(() => direct)
+}
+export const feed = (cat, url = cat.url) => memo(`f ${cat.id} ${authKey(cat, url)} ${url}`, () => load('opds_feed', cat, url))
+export const search = (cat, query) => memo(`s ${cat.id} ${authKey(cat, cat.url)} ${cat.url} ${query}`, () => load('opds_search', cat, cat.url, { query }))
+
+// Whether a new or changed catalog answers: its title, and its id when it had to be the server that asked, which adds it.
+export async function checkCatalog(cat) {
+  try {
+    return { title: (await feed({ ...cat, id: undefined })).title }
+  } catch (error) {
+    await pulling
+    if (!account) throw error
+    // The login is also sent the way servers before `auth` take it.
+    const saved = await api.addOpdsSource(account, { url: cat.url, ...cat.auth, auth: cat.auth }).catch((e) => { throw e.unreachable ? error : e })
+    return { title: saved.name, id: String(saved.id) }
+  }
+}
 
 // An <img> sends no credentials, so covers from a catalog behind a login are fetched
 // by the app (with the catalog's auth) and handed back as data: URLs.
-export const needsAuthedImage = (cat, url) => !!url && (cat.auth?.kind ?? 'none') !== 'none' && /^https?:/i.test(url)
+export const needsAuthedImage = (cat, url) => !!url && (fromServer(cat, url) || (cat.auth?.kind ?? 'none') !== 'none') && /^https?:/i.test(url)
 export const image = (cat, url) => memo(`i ${authKey(cat, url)} ${url}`, () => invoke('opds_image', { url, auth: authFor(cat, url) }))
 
 // Rows worth showing from a feed's navigation: drop page chrome (start, self, html

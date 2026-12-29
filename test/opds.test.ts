@@ -119,6 +119,69 @@ describe('combined OPDS catalog', () => {
     expect((await app.request(`/reading/opds/1?u=${encodeURIComponent('https://books.test/missing')}`, { headers: basic(username) })).status).toBe(502);
   });
 
+  it('passes on a search described in its own document, and big books where private catalogs are allowed', async () => {
+    const osdd = '<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/"><Url type="application/atom+xml" template="/find?query={searchTerms}"/></OpenSearchDescription>';
+    const { http, seen } = web({
+      'https://books.test/opds': { body: feed('Home', '<link rel="search" type="application/opensearchdescription+xml" href="/osd"/>') },
+      'https://books.test/osd': { type: 'application/opensearchdescription+xml', body: osdd },
+      'https://books.test/find?query=Tom%20%26%20Jerry': { body: feed('Results', '') },
+      'https://books.test/big.epub': { type: 'application/epub+zip', body: 'BIG' },
+    });
+    const big: HttpTransport = async (url, init) => {
+      const res = await http(url, init);
+      if (url.endsWith('big.epub')) (res.headers as Headers).set('content-length', String(300 * 1024 * 1024));
+      return res;
+    };
+    for (const opdsAllowPrivate of [true, false]) {
+      const { app } = makeTestApp({ opdsAllowPrivate }, { connectorTransport: big });
+      const { username, headers } = await registerUser(app, PASSWORD);
+      await turn(app, headers, true);
+      await app.request('/api/v1/opds/sources', add(headers, { url: 'https://books.test/opds' }));
+      const get = (url: string) => app.request(url, { headers: basic(username) });
+
+      const xml = await (await get(`/opds/1?u=${encodeURIComponent('https://books.test/osd')}`)).text();
+      expect((await app.request('/api/v1/opds/sources', add(headers, { url: 'https://books.test/osd' }))).status).toBe(422);
+      const template = /template="([^"]*)"/.exec(xml)![1].replace(/&amp;/g, '&');
+      // As the app does: every placeholder it can see is filled in.
+      const found = await get(template.replaceAll('%7B', '{').replaceAll('%7D', '}').replaceAll('{searchTerms}', 'Tom+%26+Jerry'));
+      expect(await found.text()).toContain('Results');
+      expect(seen.at(-1)!.url).toBe('https://books.test/find?query=Tom%20%26%20Jerry');
+
+      expect((await get(`/opds/1?u=${encodeURIComponent('https://books.test/big.epub')}`)).status).toBe(opdsAllowPrivate ? 200 : 413);
+    }
+  });
+
+  it('points the links of an OPDS 2.0 catalog back at this server', async () => {
+    const link = (href: string, rel?: string) => (rel ? { href, rel } : { href });
+    const { http, seen } = web({
+      'https://books.test/v2': { type: 'application/opds+json', body: JSON.stringify({
+        links: [link('/v2/search{?query,page}', 'search'), link('v2?page=2', 'next'), link('mailto:me@books.test')],
+        publications: [{ metadata: { title: 'Dune' }, images: [link('https://cdn.test/dune.jpg')], links: [link('/get/1.epub')] }],
+      }) },
+      'https://books.test/v2/search?query=dune': { type: 'application/opds+json', body: '{"metadata":{"title":"Results"}}' },
+      'https://books.test/old': { type: 'application/opds+json', body: JSON.stringify({ links: [link('/find?q={searchTerms}', 'search')] }) },
+      'https://books.test/loan.acsm': { type: 'application/vnd.adobe.adept+xml', body: '<fulfillmentToken/>' },
+      'https://books.test/bad': { type: 'application/json', body: '{' },
+    });
+    const { app } = makeTestApp({}, { connectorTransport: http });
+    const { username, headers } = await registerUser(app, PASSWORD);
+    await turn(app, headers, true);
+    await app.request('/api/v1/opds/sources', { method: 'PUT', headers, body: JSON.stringify({ sources: [{ name: 'New', url: 'https://books.test/v2' }] }) });
+    const root = (await (await app.request('/api/v1/opds/sources', { headers })).json() as { sources: { id: number }[] }).sources[0].id;
+    const get = (url: string) => app.request(url, { headers: basic(username) });
+    const at = (url: string) => `/opds/${root}?u=${encodeURIComponent(url)}`;
+
+    const feed2 = await (await get(`/opds/${root}`)).json() as { links: { href: string }[]; publications: { images: object[]; links: object[] }[] };
+    expect(feed2.links.slice(1)).toEqual([link(at('https://books.test/v2?page=2'), 'next'), link('mailto:me@books.test')]);
+    expect(feed2.publications[0]).toMatchObject({ images: [link(at('https://cdn.test/dune.jpg'))], links: [link(at('https://books.test/get/1.epub'))] });
+    expect(await (await get(feed2.links[0].href.replace('{searchTerms}', 'dune'))).text()).toContain('Results');
+    expect(seen.at(-1)!.url).toBe('https://books.test/v2/search?query=dune');
+    expect((await get(at('https://books.test/bad'))).status).toBe(502);
+    expect(await (await get(at('https://books.test/old'))).text()).toContain('?q={searchTerms}&u=');
+    // An ACSM is XML too, but a book: passed on as it is.
+    expect(await (await get(at('https://books.test/loan.acsm'))).text()).toBe('<fulfillmentToken/>');
+  });
+
   it('keeps a login off the host a catalog redirects to, and one user out of another\'s catalogs', async () => {
     const { http, seen } = web(pages);
     const { app } = makeTestApp({}, { connectorTransport: http });

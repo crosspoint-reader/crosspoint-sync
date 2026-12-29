@@ -79,25 +79,40 @@ async function get(http: HttpTransport, source: Pick<Source, 'url' | 'cred_enc'>
   throw new Error('Too many redirects');
 }
 
-/** An Atom feed with every link pointed at `proxy`, and its title; null when `xml` is not a feed. */
-export function rewriteFeed(xml: string, base: string, proxy: string): { xml: string; title: string } | null {
+/** A catalog's link pointed at `proxy`; null for one that is not a web address. */
+function through(href: string, base: string, proxy: string): string | null {
+  if (!URL.canParse(href, base)) return null;
+  const target = new URL(href, base);
+  if (!/^https?:$/.test(target.protocol)) return null;
+  // A search link keeps a placeholder the reader fills in; the catalog's own is filled in here.
+  const search = href.search(SEARCH_TERMS) >= 0 ? 'q={searchTerms}&' : '';
+  // Escaped twice, so an app that fills in every placeholder leaves this one to the server.
+  return `${proxy}?${search}u=${encodeURIComponent(target.href.replace(SEARCH_TERMS, '%7BsearchTerms%7D'))}`;
+}
+
+/** An OPDS 2.0 feed with every link pointed at `proxy`. Its search link, a URI template such as `{?query}`, becomes an Atom one. */
+const rewriteJson = (json: string, base: string, proxy: string) => JSON.stringify(JSON.parse(json, (key, value) => {
+  if (key !== 'href' || typeof value !== 'string') return value;
+  const href = value.replace(/\{([?&]?)([^}]*)\}/g, (_, op, names) => (names === 'searchTerms' ? '{searchTerms}' : names.split(',').includes('query') ? `${op && `${op}query=`}{searchTerms}` : ''));
+  return through(href, base, proxy) ?? value;
+}));
+
+/** An Atom feed, or the description of a catalog's search, with every link pointed at `proxy`, and its title; null when `xml` is neither. */
+export function rewriteFeed(xml: string, base: string, proxy: string): { xml: string; title: string; root: string } | null {
   const doc = new DOMParser({ onError: () => {} }).parseFromString(xml, 'text/xml');
   const root = doc.documentElement;
-  if (!root || (root.localName ?? root.nodeName) !== 'feed') return null;
+  const name = root && (root.localName ?? root.nodeName);
+  if (name !== 'feed' && name !== 'OpenSearchDescription') return null;
   const all = Array.from(doc.getElementsByTagName('*'));
   for (const link of all) {
-    const href = (link.localName ?? link.nodeName) === 'link' && link.getAttribute('href');
+    const attribute = { link: 'href', Url: 'template' }[link.localName ?? link.nodeName];
+    const href = attribute && link.getAttribute(attribute);
     if (!href) continue;
-    let target: URL;
-    try { target = new URL(href, base); } catch { continue; }
-    if (target.protocol !== 'http:' && target.protocol !== 'https:') continue;
-    // A search link keeps a placeholder the reader fills in; the catalog's own is filled in here.
-    const search = SEARCH_TERMS.test(href) ? 'q={searchTerms}&' : '';
-    SEARCH_TERMS.lastIndex = 0;
-    link.setAttribute('href', `${proxy}?${search}u=${encodeURIComponent(target.href)}`);
+    const target = through(href, base, proxy);
+    if (target) link.setAttribute(attribute, target);
   }
   const title = all.find((el) => el.parentNode === root && (el.localName ?? el.nodeName) === 'title')?.textContent?.trim() ?? '';
-  return { xml: new XMLSerializer().serializeToString(doc), title };
+  return { xml: new XMLSerializer().serializeToString(doc), title, root: name };
 }
 
 export function opdsRoutes(db: DB, config: Config, http: HttpTransport): { api: Hono<AppEnv>; feeds: Hono<AppEnv> } {
@@ -172,7 +187,7 @@ export function opdsRoutes(db: DB, config: Config, http: HttpTransport): { api: 
   api.post('/opds/sources', async (c) => {
     const body = await c.req.json().catch(() => null) as Record<string, unknown> | null;
     const url = str(body?.url, 2000);
-    const auth = parseAuth({ kind: 'basic', username: body?.username, password: body?.password });
+    const auth = parseAuth(body?.auth ?? { kind: 'basic', username: body?.username, password: body?.password });
     const fail = (message: string, status: 400 | 422 = 422) => c.json({ message }, status);
     if (!validUrl(url)) return fail('Enter the catalog\'s address, starting with http:// or https://.');
     const userId = c.get('user').id;
@@ -196,11 +211,11 @@ export function opdsRoutes(db: DB, config: Config, http: HttpTransport): { api: 
         return fail(`That catalog answered ${res.status}.`);
       }
       const feed = rewriteFeed((await readCapped(res, MAX_FEED_BYTES))?.toString('utf8') ?? '', final, '');
-      if (!feed) return fail('That address did not answer with an OPDS catalog (OPDS 2.0 catalogs are not supported yet).');
+      if (feed?.root !== 'feed') return fail('That address did not answer with an OPDS catalog (OPDS 2.0 catalogs are not supported yet).');
       title = feed.title;
     } catch (error) {
       return fail((error as { code?: string }).code === 'EBLOCKED' || (error as Error).message === 'Address not allowed'
-        ? 'This server does not fetch catalogs on private network addresses.'
+        ? "Couldn't reach that catalog. This server can't open addresses on a private network."
         : "Couldn't reach that catalog.");
     }
     const name = str(body?.name, 100) || title.slice(0, 100) || new URL(url).host;
@@ -258,12 +273,16 @@ export function opdsRoutes(db: DB, config: Config, http: HttpTransport): { api: 
         return c.text(`${source.name} answered ${res.status}.`, 502);
       }
       const type = res.headers?.get('content-type') ?? '';
-      if (/xml/i.test(type)) {
+      if (/xml/i.test(type) && !/adept/i.test(type)) { // an ACSM is a book, not a feed
         const feed = rewriteFeed((await readCapped(res, MAX_FEED_BYTES))?.toString('utf8') ?? '', url, `${root}/${source.id}`);
         if (!feed) return c.text(`${source.name} sent a page that is not an OPDS feed.`, 502);
         return c.body(feed.xml, 200, { 'Content-Type': `${type.replace(/;\s*charset=[^;]*/i, '')};charset=utf-8`, 'Cache-Control': 'no-store' });
       }
-      if (Number(res.headers?.get('content-length')) > MAX_BOOK_BYTES) {
+      if (/json/i.test(type)) {
+        const feed = rewriteJson((await readCapped(res, MAX_FEED_BYTES))?.toString('utf8') ?? '', url, `${root}/${source.id}`);
+        return c.body(feed, 200, { 'Content-Type': type, 'Cache-Control': 'no-store' });
+      }
+      if (!config.opdsAllowPrivate && Number(res.headers?.get('content-length')) > MAX_BOOK_BYTES) {
         await res.body?.cancel().catch(() => {});
         return c.text('That file is too large to fetch through this server.', 413);
       }
