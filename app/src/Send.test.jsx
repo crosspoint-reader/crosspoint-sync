@@ -18,7 +18,7 @@ vi.mock('./device.js', async (original) => ({
 }))
 vi.mock('./ReadBook.jsx', async (original) => ({ ...await original(), preloadReader() {}, ReaderSheet: ({ file }) => <p>Reading {file.name}</p> }))
 vi.mock('./CrossPaper.jsx', async (original) => ({ ...await original(), sendEdition: vi.fn() }))
-import Send, { SendingOptions } from './Send.jsx'
+import Send, { SendingOptions, progressLabel } from './Send.jsx'
 import { connect, folders, listFiles, deleteFiles, renameFile, makeFolder, loadDevicePrefs, saveDevicePrefs } from './device.js'
 import { syncBooks } from './bookSync.js'
 import { sendEdition } from './CrossPaper.jsx'
@@ -38,6 +38,18 @@ beforeEach(() => {
   epubDetails.mockResolvedValue(null)
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
+
+it.each([
+  [-1, '1 KB'], [0, '1 KB'], [1536, '2 KB'],
+  [1048063, '1023 KB'], [1048064, '1.0 MB'],
+  [1048570, '1.0 MB'], [1048575, '1.0 MB'], [1048576, '1.0 MB'],
+  [1073689395, '1023.9 MB'], [1073689396, '1.0 GB'],
+  [1073741000, '1.0 GB'], [1073741823, '1.0 GB'],
+  [1073741824, '1.0 GB'], [2 * 1024 ** 3, '2.0 GB'],
+  [1024 ** 4, '1024.0 GB'],
+])('formats %s bytes of download progress as %s', (bytes, expected) => {
+  expect(progressLabel({ stage: 'downloading', done: bytes, total: 0 })).toBe(`Downloading ${expected}`)
+})
 
 // The sending options are in Settings; Send picks up what they saved when it opens.
 const keepPrefs = () => saveDevicePrefs.mockImplementation(p => { loadDevicePrefs.mockReturnValue(p) })

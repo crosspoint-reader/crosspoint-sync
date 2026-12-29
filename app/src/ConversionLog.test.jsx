@@ -2,9 +2,22 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
 import ConversionLog from './ConversionLog.jsx'
-import { createConversionLogger, transferProgress } from './epub/log.js'
+import { createConversionLogger, formatBytes, transferProgress } from './epub/log.js'
 
 afterEach(cleanup)
+
+it.each([
+  [0, '0 B'], [-1, '-1.0 B'], [100, '100.0 B'],
+  [1023, '1023.0 B'], [1023.96, '1.0 KB'], [1024, '1.0 KB'],
+  [1048524, '1023.9 KB'], [1048525, '1.0 MB'],
+  [1048570, '1.0 MB'], [1048575, '1.0 MB'], [1048576, '1.0 MB'],
+  [1073689395, '1023.9 MB'], [1073689396, '1.0 GB'],
+  [1073741000, '1.0 GB'], [1073741823, '1.0 GB'],
+  [-1048575, '-1.0 MB'], [2 * 1024 ** 3, '2.0 GB'],
+  [1024 ** 4, '1024.0 GB'],
+])('formats %s bytes in the conversion log as %s', (bytes, expected) => {
+  expect(formatBytes(bytes)).toBe(expected)
+})
 
 const logView = (entries) => <ConversionLog entries={entries}>{(details) => <p>Sent{details}</p>}</ConversionLog>
 
