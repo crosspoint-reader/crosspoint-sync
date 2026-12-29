@@ -167,19 +167,91 @@ export function selectedClip(painted, carried) {
     && !outside([saved.endContainer, saved.endOffset], [range.endContainer, range.endOffset]))?.[0]
 }
 
+// The lines a passage covers in the text of a drawing, from SVG's own letter positions: iOS gives wrong heights for a range in it.
+function drawnLines(text, range) {
+  if (!range.intersectsNode(text)) return []
+  // Letters are counted as drawn, without hidden parts and with spaces collapsed.
+  const count = (node, offset) => {
+    const before = document.createRange()
+    before.setStart(text, 0)
+    before.setEnd(node, offset)
+    const drawn = before.cloneContents()
+    drawn.querySelectorAll('[style*="display: none"], [display="none"]').forEach(part => part.remove())
+    return drawn.textContent.replace(/\s+/g, ' ').trimStart().length
+  }
+  const start = text.contains(range.startContainer) ? count(range.startContainer, range.startOffset) : 0
+  const end = Math.min(text.getNumberOfChars(), text.contains(range.endContainer) ? count(range.endContainer, range.endOffset) : Infinity)
+  const lines = []
+  for (let i = start; i < end; i++) {
+    const { x, y, width, height } = text.getExtentOfChar(i), line = lines.at(-1)
+    if (line && Math.abs(line.y - y) <= height / 2) {
+      const right = Math.max(line.x + line.width, x + width)
+      line.x = Math.min(line.x, x)
+      line.width = right - line.x
+    } else lines.push({ x, y, width, height })
+  }
+  return lines
+}
+
+// The boxes of a passage on the screen.
+function boxes(range) {
+  const at = range.commonAncestorContainer
+  const el = at.closest ? at : at.parentElement
+  const label = el.closest('svg text')
+  const texts = (label ? [label] : [...el.querySelectorAll('svg text')]).filter(text => range.intersectsNode(text))
+  const drawn = texts.flatMap(text => {
+    const { left, top } = text.closest('svg').getBoundingClientRect()
+    return drawnLines(text, range).map(({ x, y, width, height }) => {
+      const corners = [[x, y], [x + width, y], [x + width, y + height], [x, y + height]]
+      const { x: across, y: down, width: w, height: h } = new DOMQuad(...corners.map(corner => new DOMPoint(...corner).matrixTransform(text.getCTM()))).getBounds()
+      return new DOMRect(left + across, top + down, w, h)
+    })
+  })
+  // The passage around the drawn text, which has boxes of its own.
+  const rest = range.cloneRange()
+  for (const text of texts) {
+    if (!text.contains(range.startContainer)) {
+      const before = rest.cloneRange()
+      before.setEndBefore(text)
+      drawn.push(...before.getClientRects())
+    }
+    if (text.contains(range.endContainer)) return drawn
+    rest.setStartAfter(text)
+  }
+  return [...drawn, ...rest.getClientRects()]
+}
+
 // The part of a passage on this page, as a box on the screen.
 export function passageBox(range, view) {
   const page = pageBox(view)
-  const rects = [...range.getClientRects()].filter(r => r.width && r.right > page.left && r.left < page.right && r.bottom > page.top && r.top < page.bottom)
+  const rects = boxes(range).filter(r => r.width && r.right > page.left && r.left < page.right && r.bottom > page.top && r.top < page.bottom)
   if (!rects.length) return null
   const x = Math.min(...rects.map(r => r.left)), y = Math.min(...rects.map(r => r.top))
   return { x, y, width: Math.max(...rects.map(r => r.right)) - x, height: Math.max(...rects.map(r => r.bottom)) - y }
 }
 
-export const covers = (range, x, y) => [...range.getClientRects()].some(r => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)
+export const covers = (range, x, y) => boxes(range).some(r => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)
+
+// iOS paints no highlight on the text of a drawing, so the drawing gets a mark over it.
+function markDrawings(clips) {
+  document.querySelectorAll('.reader-mark').forEach(mark => mark.remove())
+  for (const text of document.querySelectorAll('.reader-text svg text')) {
+    for (const [clip, range] of clips) {
+      for (const line of drawnLines(text, range)) {
+        const mark = document.createElementNS(text.namespaceURI, 'rect')
+        mark.setAttribute('class', clip.note ? 'reader-mark reader-mark-note' : 'reader-mark')
+        const { a, b, c, d, e, f } = text.parentElement.getCTM().inverse().multiply(text.getCTM())
+        mark.setAttribute('transform', `matrix(${[a, b, c, d, e, f]})`)
+        for (const [side, value] of Object.entries(line)) mark.setAttribute(side, value)
+        text.after(mark)
+      }
+    }
+  }
+}
 
 // Drawn by the browser over the text, so the page itself stays unchanged. Older ones show none.
 export function paint(clips) {
+  markDrawings(clips)
   if (!window.CSS?.highlights) return
   const ranges = noted => clips.filter(([clip]) => !!clip.note === noted).map(([, range]) => range)
   CSS.highlights.set('clippings', new Highlight(...ranges(false)))

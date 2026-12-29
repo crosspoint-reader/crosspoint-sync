@@ -52,3 +52,50 @@ it("lets spacing changed in this book replace the publisher's", async () => {
   const { content } = await logical.chapter(0, { own: ['gap'], gap: false })
   expect(content.querySelectorAll('p')[1].style.cssText).toBe('')
 })
+
+const svg = (parts) => `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 9 9">${parts}</svg>`
+
+it('rebuilds a drawing without anything that runs or loads', async () => {
+  const text = svg(`<script>alert(1)</script><animate attributeName="href" to="javascript:alert(1)"/>
+    <path id="tab" class="fixed" onclick="alert(1)" d="M0 0h9" fill="url(https://a.example/f.svg#a)" stroke="url('#imageInk')" style="mask: url(https://a.example/m.svg)"/>
+    <linearGradient id="imageInk"/><use href="https://a.example/u.svg#a"/><use xlink:href="#tab"/><image href="https://a.example/i.png"/>
+    <a href="javascript:alert(1)"><text>Out</text></a><a xlink:href="1.xhtml"><text>In</text></a>`)
+  const { content, links } = await (await book([text, 'Next'])).chapter(0)
+  const drawing = content.querySelector('svg')
+  expect(drawing.outerHTML).not.toMatch(/a\.example|alert|<script|<animate|onclick|class=/)
+  const path = drawing.querySelector('path')
+  expect(path.id).toMatch(/^epub-\d+-tab$/)
+  expect(path.getAttribute('stroke')).toBe(`url(#${drawing.querySelector('linearGradient').id})`)
+  expect([...drawing.querySelectorAll('use')].map((el) => el.getAttribute('href'))).toEqual([null, `#${path.id}`])
+  expect([...drawing.querySelectorAll('a')].map((el) => el.textContent)).toEqual(['In'])
+  expect(links).toMatchObject([{ index: 1 }])
+})
+
+it('keeps the words of a drawing as places in the book', async () => {
+  const text = `Before${svg('<title>Chart</title><desc>Rain</desc><image id="scan" href="scan.png"/><g id="part"><path d="M0 0h9"/><text>High</text></g>')}After`
+  const { content, nodes, illustrations, fragments } = await (await book([text])).chapter(0)
+  expect(content.querySelector('svg').getAttribute('aria-label')).toBe('Chart')
+  expect(fragments.get('part')).toBe(content.querySelector('g'))
+  expect(fragments.get('scan')).toBe(content.querySelector('image'))
+  expect([...illustrations.keys()]).toEqual(['/body/DocFragment[1]/body/p[1]/svg[1]'])
+  expect(nodes.map((n) => [n.node.data, n.start, n.visible])).toEqual([['Before', 0, 0], ['High', 10, 10], ['After', 14, 14]])
+})
+
+it('keeps the direction of a label in a drawing', async () => {
+  const { content } = await (await book([svg('<text direction="rtl" style="writing-mode: vertical-rl">Label</text>')])).chapter(0)
+  const label = content.querySelector('text')
+  expect([label.getAttribute('direction'), label.style.writingMode]).toEqual(['rtl', 'vertical-rl'])
+})
+
+it('gives a drawing sized in points a viewBox, so it shrinks with the page', async () => {
+  const drawing = '<svg xmlns="http://www.w3.org/2000/svg" width="600pt" height="300pt"><path d="M0 0h9"/></svg>'
+  const { content } = await (await book([drawing])).chapter(0)
+  expect(content.querySelector('svg').getAttribute('viewBox')).toBe('0 0 800 400')
+})
+
+it('shows an SVG that only wraps a picture as that picture', async () => {
+  const { content, illustrations } = await (await book([svg('<image xlink:href="cover.jpg"/>')])).chapter(0)
+  expect(content.querySelector('svg')).toBeNull()
+  expect(content.querySelectorAll('img')).toHaveLength(1)
+  expect([...illustrations.keys()]).toEqual(['/body/DocFragment[1]/body/p[1]/svg[1]/image[1]'])
+})

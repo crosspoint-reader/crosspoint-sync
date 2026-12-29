@@ -227,7 +227,7 @@ function Pages({ book, close }) {
       .sort(([a], [b]) => a.text.length - b.text.length)
     paint(painted.current)
     return () => { painted.current = []; paint([]) }
-  }, [clips, loading, target])
+  }, [clips, loading, target, fontsLoaded])
 
   // WebKit leaves the highlights out of text it lays out again while a panel covers the page.
   useEffect(() => { if (!panel) paint(painted.current) }, [panel])

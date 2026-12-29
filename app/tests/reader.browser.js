@@ -655,6 +655,63 @@ test('renders EPUB SVG illustrations and right-to-left chapter direction', async
   await expect(book.getByRole('img', { name: 'Map' })).toHaveAttribute('src', /^blob:/)
 })
 
+test('shows a drawing in the page without running or loading anything from it', async ({ page }) => {
+  const outside = []
+  page.on('request', r => { if (r.url().includes('invalid.example/s')) outside.push(r.url()) })
+  const book = await openReader(page, { query: '?drawing' })
+  const look = name => book.getByRole('img', { name }).evaluate(svg => {
+    const { width, height } = svg.getBoundingClientRect()
+    return { fill: getComputedStyle(svg.querySelector('path')).fill, width, shape: width / height, line: svg.parentElement.getBoundingClientRect().width }
+  })
+  const chart = await look('Tide chart')
+  expect(chart.fill).toBe('rgb(0, 128, 0)')
+  expect(chart.shape).toBeCloseTo(2, 1)
+  expect(chart.width).toBeCloseTo(chart.line, 0)
+  await expect(book.locator('svg image').last()).toHaveAttribute('href', /^blob:/)
+  const wide = await look('Wide')
+  expect(wide.shape).toBeCloseTo(4, 1)
+  expect(wide.width).toBeCloseTo(wide.line, 0)
+  // Colored by the book's stylesheet, and only its height is given.
+  expect(await look('Sea')).toMatchObject({ fill: 'rgb(0, 0, 255)', width: 60 })
+  expect(await book.locator('svg rect').evaluate(wave => wave.getBBox().width)).toBe(50)
+  // The book's own font.
+  for (const text of await book.locator('svg text').all()) await expect(text).toHaveCSS('font-family', /^"?epub-\d+"?$/)
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark' })
+  await expect(book.locator('svg').first()).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+  expect(await page.evaluate(() => window.leaked)).toBeUndefined()
+  expect(outside).toEqual([])
+  // Clipped words in a drawing are marked in it.
+  await selectWords(book, 'tide')
+  await page.getByRole('button', { name: 'Add clipping' }).click()
+  await expect(book.locator('.reader-mark')).toHaveCount(1)
+  const [words, mark] = await book.evaluate(el => ['svg tspan', '.reader-mark'].map(part => {
+    const { x, y, width, height } = [...el.querySelectorAll(part)].at(-1).getBoundingClientRect()
+    return [x, y, width, height]
+  }))
+  words.forEach((side, i) => expect(Math.abs(side - mark[i])).toBeLessThan(2))
+  await page.mouse.click(mark[0] + mark[2] / 2, mark[1] + mark[3] / 2)
+  await expect(page.getByRole('button', { name: 'Remove clipping' })).toBeVisible()
+  await page.getByRole('button', { name: 'Close menu' }).click()
+  // A passage from a drawing into the page covers its first drawn letter, also where WebKit places that wrong.
+  expect(await book.evaluate(async el => {
+    const { covers } = await import('/src/epub/clippings.js')
+    const text = [...el.querySelectorAll('svg text')].at(-1), range = document.createRange()
+    range.setStart(text.firstChild, text.firstChild.data.indexOf('High'))
+    range.setEndAfter(el.querySelector('svg p'))
+    const { x, y, height } = text.getBoundingClientRect()
+    return covers(range, x + 3, y + height / 2)
+  })).toBe(true)
+  // Page text placed in a drawing can be clipped and opened again.
+  await selectWords(book, 'Anchorage')
+  await page.getByRole('button', { name: 'Add clipping' }).click()
+  await book.locator('svg p').click()
+  await expect(page.getByRole('button', { name: 'Remove clipping' })).toBeVisible()
+  await page.getByRole('button', { name: 'Close menu' }).click()
+  // A link in a drawing opens its page.
+  await book.locator('svg a').click()
+  await expect(book.getByRole('heading', { name: 'Chapter one' })).toBeVisible()
+})
+
 test('keeps table rows, headers and captions as a table', async ({ page }) => {
   const book = await openReader(page, { query: '?table' })
   await expect(book.locator('table > caption')).toHaveText('Tides')

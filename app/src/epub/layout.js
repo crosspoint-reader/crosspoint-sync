@@ -53,6 +53,7 @@ export function boldWordStarts(entries) {
   if (entries.reduce((sum, { node }) => sum + node.length, 0) > maxLength) return
   // Read every style before the first change, so the browser works them out once.
   const plain = entries.flatMap(({ node }) => {
+    if (node.parentElement.closest('svg')) return []
     const { fontWeight, whiteSpace } = getComputedStyle(node.parentElement)
     return parseInt(fontWeight) >= 600 ? [] : [{ node, collapses: !/pre|break/.test(whiteSpace) }]
   })

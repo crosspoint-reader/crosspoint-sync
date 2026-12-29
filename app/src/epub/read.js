@@ -88,6 +88,47 @@ const replaced = ({ own = [], gap }, prop, tag) => (prop === 'letter-spacing' &&
 
 let styleId = 0
 
+// Drawings in the page are rebuilt from these parts, so nothing in them can run or load anything.
+const SVG = 'http://www.w3.org/2000/svg'
+const shapes = 'path, rect, circle, ellipse, line, polyline, polygon, text, use'
+const drawable = /^(svg|g|path|rect|circle|ellipse|line|polyline|polygon|text|tspan|textPath|use|image|foreignObject|defs|symbol|linearGradient|radialGradient|stop|clipPath|mask|pattern|marker)$/
+const unseen = 'defs, symbol, clipPath, mask, pattern, marker'
+const paint = /^(fill|stroke|stop|marker|font|clip|mask)(-[\w-]+)?$|^(color|opacity|display|visibility|text-anchor|direction|writing-mode|unicode-bidi|(dominant|alignment)-baseline|baseline-shift|letter-spacing|word-spacing|paint-order|vector-effect)$/
+const geometry = /^(d|[xy][12]?|[cdrf][xy]|r|rotate|width|height|points|viewBox|preserveAspectRatio|offset|orient|ref[XY]|pathLength|textLength|lengthAdjust|startOffset|spreadMethod|marker(Width|Height|Units)|(gradient|pattern)?[tT]ransform|\w+Units)$/
+const placed = /^([xyr]|[cr][xy]|width|height|transform(-origin|-box)?)$/ // geometry a stylesheet can set
+// Point to a part of a drawing in this chapter by its new ID; null for anything outside.
+const local = (value, ids) => {
+  const own = value.replace(/url\(\s*["']?#([^"')]+)["']?\s*\)/gi, `url(#${ids}$1)`)
+  return /url\(|src\(|image|\\/i.test(own.replace(/url\(#[^)\\]*\)/g, '')) ? null : own
+}
+
+function drawingPart(el, name, ids) {
+  const child = document.createElementNS(SVG, name)
+  for (const { name, value } of el.attributes) {
+    const safe = (geometry.test(name) || paint.test(name)) && local(value, ids)
+    if (safe) child.setAttribute(name, safe)
+  }
+  if (el.id) child.id = ids + el.id
+  const href = el.getAttribute('href') || el.getAttribute('xlink:href')
+  if (name !== 'image' && href?.startsWith('#')) child.setAttribute('href', '#' + ids + href.slice(1))
+  if (name === 'svg') {
+    const label = el.getAttribute('aria-label') || Array.from(el.children).find(c => c.localName === 'title')?.textContent.trim()
+    if (label) {
+      child.setAttribute('role', 'img')
+      child.setAttribute('aria-label', label)
+    }
+    // Keeps its shape when it is made smaller to fit the page.
+    const [width, height] = ['width', 'height'].map(side => /^([\d.]+)([a-z]*)$/i.exec(el.getAttribute(side)?.trim()))
+    if (width && height && width[2] === height[2]) {
+      child.style.aspectRatio = width[1] + ' / ' + height[1]
+      child.style.height = 'auto'
+      const unit = width[2] !== 'rem' && pixels[width[2].toLowerCase() || 'px']
+      if (!el.hasAttribute('viewBox') && unit) child.setAttribute('viewBox', `0 0 ${width[1] * unit} ${height[1] * unit}`)
+    }
+  }
+  return child
+}
+
 // Split a CSSOM selector list without splitting attribute values or :is(...).
 function* selectors(text) {
   let depth = 0, start = 0
@@ -118,12 +159,13 @@ function* activeRules(rules) {
   }
 }
 
-async function styles(zip, doc, source, prefs, fonts, copies) {
+async function styles(zip, doc, source, prefs, fonts, copies, ids) {
   const sheet = document.implementation.createHTMLDocument('').createElement('style')
   sheet.ownerDocument.head.append(sheet)
   const rules = []
   const families = new Map()
   const familyKey = name => name.trim().replace(/["']/g, '').toLowerCase()
+  const embedded = value => value.split(',').map(name => families.get(familyKey(name))).find(Boolean)
   let attempts = 0
   const initial = CSS.supports('initial-letter', '2') ? 'initial-letter' : '-webkit-initial-letter'
   const normalize = css => css.replace(/(^|[;{])(\s*)(?:-webkit-)?initial-letter\s*:/gi, '$1$2' + initial + ':')
@@ -159,17 +201,23 @@ async function styles(zip, doc, source, prefs, fonts, copies) {
       } catch { /* A missing font should not discard the rest of the stylesheet. */ }
     }
   }
-  function apply(style, target, tag) {
+  function apply(style, target, tag, drawing) {
     for (let prop of style) {
       if (replaced(prefs, prop, tag)) continue
       let value = style.getPropertyValue(prop)
       const priority = style.getPropertyPriority(prop)
+      if (drawing && (tag !== 'svg' || paint.test(prop))) {
+        value = (paint.test(prop) || (tag !== 'svg' && placed.test(prop))) && local(value, ids)
+        if (value && prop === 'font-family') value = embedded(value) || value
+        if (value && (priority || !target.getPropertyPriority(prop))) target.setProperty(prop, value, priority)
+        continue
+      }
       if (prop === 'font-family') {
         if (prefs.publisher !== 'All text' && /^(body|p|div|section)$/.test(tag)) continue
-        value = value.split(',').map(name => families.get(familyKey(name))).find(Boolean)
+        value = embedded(value)
         if (!value) continue
       } else if (prop === 'line-height' || prop === 'height' || prop === 'width') {
-        if (!/^(::first-letter|span|img|image|b|strong|em|i)$/.test(tag)) continue
+        if (!/^(::first-letter|span|img|image|svg|b|strong|em|i)$/.test(tag)) continue
       } else if (!properties.test(prop)) continue
       if (/url|var\(|attr\(|image|\\/i.test(value)) continue
       if (prop === 'font-size') value = relativeSize(value)
@@ -194,7 +242,7 @@ async function styles(zip, doc, source, prefs, fonts, copies) {
     for (const el of matches) {
       const child = copies.get(el)
       if (!child) continue
-      if (!pseudo) apply(style, child.style, el.localName)
+      if (!pseudo) apply(style, child.style, el.localName, child.namespaceURI === SVG)
       else {
         if (!token) {
           token = 'epub-' + ++styleId
@@ -210,9 +258,11 @@ async function styles(zip, doc, source, prefs, fonts, copies) {
   }
   const inline = sheet.ownerDocument.createElement('span')
   for (const [el, child] of copies) {
+    const font = child.namespaceURI === SVG && embedded(el.getAttribute('font-family') || '')
+    if (font) child.setAttribute('font-family', font)
     if (el.hasAttribute('style')) {
       inline.style.cssText = normalize(el.getAttribute('style'))
-      apply(inline.style, child.style, el.localName)
+      apply(inline.style, child.style, el.localName, child.namespaceURI === SVG)
     }
     // Negative indents need space inside a column, even if a later margin reset removed it.
     const { textIndent, paddingLeft, marginLeft } = child.style
@@ -231,10 +281,10 @@ async function styles(zip, doc, source, prefs, fonts, copies) {
 // splits it across columns and Chromium can leave the first column empty.
 function fitIllustration(wrapper, illustrations, hasText) {
   const image = illustrations.values().next().value
-  if (!image?.hasAttribute('src')) return
+  if (!image?.hasAttribute('src') && image?.localName !== 'svg') return
   const first = wrapper.firstElementChild
   const page = !hasText && illustrations.size === 1 ? wrapper : first
-  if (page === first && (!first.contains(image) || first.textContent.trim() || first.nextElementSibling?.style.breakBefore !== 'column')) return
+  if (page === first && (!first.contains(image) || (first.textContent.trim() && !image.textContent) || first.nextElementSibling?.style.breakBefore !== 'column')) return
   const frame = document.createElement('div')
   page.replaceWith(frame)
   frame.append(page)
@@ -249,7 +299,7 @@ function fitIllustration(wrapper, illustrations, hasText) {
 }
 
 // False for a paragraph or a part of one: it holds only parts of a line.
-export const holdsBlocks = el => !!el.querySelector(':not(a, b, big, br, cite, code, del, dfn, em, i, img, ins, rt, ruby, s, small, span, strike, strong, sub, sup, u)')
+export const holdsBlocks = el => !!el.querySelector(':not(a, b, big, br, cite, code, del, dfn, em, i, img, ins, rt, ruby, s, small, span, strike, strong, sub, sup, svg, svg *, u)')
 
 export async function openEpub(data) {
   const zip = await JSZip.loadAsync(data)
@@ -284,6 +334,7 @@ export async function openEpub(data) {
       const links = []
       const fragments = new Map()
       const fonts = []
+      const ids = 'epub-' + ++styleId + '-'
       const wrapper = document.createElement('div')
       if (body.getAttribute('dir')) wrapper.dir = body.getAttribute('dir')
       const copies = new Map([[body, wrapper]])
@@ -301,12 +352,21 @@ export async function openEpub(data) {
           const index = (indexes.get(name) || 0) + 1
           indexes.set(name, index)
           const address = path + '/' + name + '[' + index + ']'
+          const drawing = el.namespaceURI === SVG && (target.namespaceURI === SVG || (name === 'svg' && el.querySelector(shapes)))
           if (el.nodeType !== 1) {
             const node = document.createTextNode(el.data)
             target.append(node)
-            if (el.data.trim()) nodes.push({ node, path: address, start: count, visible })
+            if (el.data.trim() && !target.closest(unseen)) nodes.push({ node, path: address, start: count, visible })
             visible += Array.from(el.data).length
             count += el.data.length
+          } else if (drawing && name === 'image') {
+            const image = drawingPart(el, name, ids)
+            const href = el.getAttribute('href') || el.getAttribute('xlink:href')
+            copies.set(el, image)
+            if (el.id) fragments.set(el.id, image)
+            target.append(image)
+            if (/^data:image\/(png|jpe?g|gif|webp);/i.test(href)) image.setAttribute('href', href)
+            else if (/\.(png|jpe?g|gif|webp|svg)$/i.test(resolve(source, href))) images.push([image, resolve(source, href)])
           } else if (name === 'img' || name === 'image') {
             const src = resolve(source, el.getAttribute('src') || el.getAttribute('href') || el.getAttribute('xlink:href'))
             const img = document.createElement('img')
@@ -318,10 +378,11 @@ export async function openEpub(data) {
             if (src && /\.(png|jpe?g|gif|webp|svg)$/i.test(src)) images.push([img, src])
           } else if (!/^(script|style|head|title|rp|iframe|object|template)$/i.test(name)) {
             const safe = /^(p|div|section|article|h[1-6]|br|hr|em|i|b|strong|cite|dfn|u|s|strike|ins|del|sup|sub|blockquote|pre|code|ol|ul|li|dl|dt|dd|ruby|rt|big|small|figure|figcaption|table|caption|thead|tbody|tfoot|tr|th|td)$/
-            const link = name === 'a' && linkTarget(chapters, source, el.getAttribute('href'))
-            const child = document.createElement(link ? 'a' : safe.test(name) ? name : 'span')
+            const link = name === 'a' && linkTarget(chapters, source, el.getAttribute('href') || el.getAttribute('xlink:href'))
+            const child = drawing ? drawingPart(el, link ? 'a' : name === 'a' ? 'g' : drawable.test(name) ? name : 'defs', ids)
+              : document.createElement(link ? 'a' : safe.test(name) ? name : 'span')
             if (link) {
-              child.href = '#'
+              child.setAttribute('href', '#')
               child.dataset.link = links.length
               links.push({ ...link, label: el.textContent.trim() || 'Link' })
             }
@@ -331,13 +392,14 @@ export async function openEpub(data) {
               child.colSpan = Math.min(100, Number(el.getAttribute('colspan')) || 1)
               child.rowSpan = Math.min(100, Number(el.getAttribute('rowspan')) || 1)
             }
+            if (drawing && target.namespaceURI !== SVG) illustrations.set(address, child)
             copies.set(el, child)
             target.append(child)
             copy(el, child, address, depth + 1)
           }
         }
         // Text beside paragraphs gets an element, so it can be hidden from a screen reader.
-        if (target !== wrapper && !holdsBlocks(target)) return
+        if (target.namespaceURI === SVG || (target !== wrapper && !holdsBlocks(target))) return
         for (const node of [...target.childNodes]) {
           if (node.nodeType !== Node.TEXT_NODE || !node.data.trim()) continue
           const span = document.createElement('span')
@@ -347,30 +409,35 @@ export async function openEpub(data) {
       }
       const root = '/body/DocFragment[' + (index + 1) + ']/body'
       copy(body, wrapper, root, 0)
-      const generated = await styles(zip, body.ownerDocument, source, prefs, fonts, copies)
+      const generated = await styles(zip, body.ownerDocument, source, prefs, fonts, copies, ids)
       // A chapter already starts on a new page: its opening elements, however deeply nested, need no break
       // (WebKit would insert an empty column) and no space above them.
       for (let el = wrapper.firstElementChild; el && !el.previousSibling?.textContent.trim(); el = el.firstElementChild) {
         el.style.removeProperty('break-before')
         el.style.marginTop = '0'
       }
+      const urls = []
       let remaining = 16 * 1024 * 1024
       for (const [img, src] of images) {
         try {
           const blob = await bytes(zip, src, remaining)
           remaining -= blob.size
-          img.src = URL.createObjectURL(src.toLowerCase().endsWith('.svg') ? new Blob([blob], { type: 'image/svg+xml' }) : blob)
-          await img.decode()
+          const url = URL.createObjectURL(src.toLowerCase().endsWith('.svg') ? new Blob([blob], { type: 'image/svg+xml' }) : blob)
+          urls.push(url)
+          if (img.localName === 'image') img.setAttribute('href', url)
+          else {
+            img.src = url
+            await img.decode()
+          }
         } catch {
-          if (img.src) URL.revokeObjectURL(img.src)
           img.removeAttribute('src')
         }
       }
-      if (!prefs.continuous) fitIllustration(wrapper, illustrations, nodes.length > 0)
+      if (!prefs.continuous) fitIllustration(wrapper, illustrations, nodes.some(({ node }) => !node.parentElement.closest('svg')))
       fonts.forEach(font => document.fonts.add(font))
       return { content, nodes, count, root, illustrations, fragments, links, dispose() {
         generated?.remove()
-        images.forEach(([img]) => URL.revokeObjectURL(img.src))
+        urls.forEach(url => URL.revokeObjectURL(url))
         fonts.forEach(font => document.fonts.delete(font))
       } }
     },
