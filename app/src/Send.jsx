@@ -31,10 +31,13 @@ import Plugins from './Plugins.jsx'
 import ReaderFonts from './ReaderFonts.jsx'
 import ReaderSettings from './ReaderSettings.jsx'
 import Wallpaper from './Wallpaper.jsx'
-import { transferProgress } from './epub/log.js'
+import { formatBytes, transferProgress } from './epub/log.js'
 import { forgetImport, reconcileImports } from './protectedContent.js'
 
-const size = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`)
+const size = (n) => {
+  const kb = Math.max(1, Math.round(n / 1024))
+  return kb < 1024 ? `${kb} KB` : formatBytes(Math.max(n, 1024 ** 2))
+}
 export function bookSentNotice(result, folder) {
   return result.skipped
     ? { title: `Saved ${result.name} to your reader`, detail: result.skipped }
