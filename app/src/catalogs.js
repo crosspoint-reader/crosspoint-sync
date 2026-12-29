@@ -56,7 +56,10 @@ let owner = null
 // gets this device's own added to it, the first time only.
 export function pullCatalogs(session) {
   const name = session && `${session.username}@${session.server}`
-  if (name !== owner) account = null // signed out, or someone else signed in
+  if (name !== owner) { // signed out, or someone else signed in
+    account = null
+    cache.clear()
+  }
   owner = name
   return (pulling = session ? pull(session, name) : null)
 }
@@ -75,7 +78,7 @@ async function pull(session, name) {
       : first && localStorage.getItem(KEY) ? loadCatalogs().filter((c) => !sources.some((s) => s.url === c.url)) : []
     if (mine.length) ({ sources } = await api.saveOpdsSources(session, [...sources, ...mine]))
     if (first) localStorage.setItem(seen, '1')
-    if (started !== saves) return null // saved meanwhile: that save's answer is the newer list
+    if (name !== owner || started !== saves) return null // someone else's turn, or saved meanwhile: that save's answer is the newer list
     const list = sources.map(fromAccount)
     saveCatalogs(list)
     return list
@@ -148,10 +151,11 @@ export const search = (cat, query) => memo(`s ${cat.id} ${authKey(cat, cat.url)}
 
 // Whether a new or changed catalog answers: its title, and its id when it had to be the server that asked, which adds it.
 export async function checkCatalog(cat) {
+  const asked = owner
   const direct = feed({ ...cat, id: undefined }).then(({ title }) => ({ title }))
   if (!await stuck(direct)) return direct
   await pulling
-  if (!account) return direct.catch((error) => {
+  if (!account || owner !== asked) return direct.catch((error) => {
     throw account === false && lostConnection(String(error)) ? new Error('Can’t connect. If only your sync server can reach this catalog, turn on CrossPoint OPDS at the bottom of this page.') : error
   })
   try {

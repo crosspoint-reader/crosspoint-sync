@@ -282,6 +282,22 @@ it('keeps what changed in the list while a new catalog was being checked', async
   expect(JSON.parse(localStorage.getItem('crosspoint-catalogs')).map((c) => [c.id, c.name])).toEqual([['b', 'Second catalog'], ['9', 'Calibre']])
 })
 
+it('saves an edit to the same catalog when the account gave it another id meanwhile', async () => {
+  const list = catalogs.map((c) => ({ ...c, auth: { kind: 'none' } }))
+  loadCatalogs.mockReturnValue(list)
+  api.opdsSources.mockResolvedValue({ enabled: true, sources: [] })
+  let load, answer
+  pullCatalogs.mockReturnValueOnce(new Promise((resolve) => { load = resolve }))
+  checkCatalog.mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+  render(<Browse session={{ server: 'https://sync.test', username: 'me' }} parts={['browse', 'manage']} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Edit First catalog' }))
+  fireEvent.change(screen.getByPlaceholderText('Name (optional)'), { target: { value: 'Renamed' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Check and save' }))
+  await act(async () => load(list.map((c, i) => ({ ...c, id: String(100 + i) }))))
+  await act(async () => answer({ title: 'First' }))
+  expect(JSON.parse(localStorage.getItem('crosspoint-catalogs')).map((c) => [c.id, c.name])).toEqual([['100', 'Renamed'], ['101', 'Second catalog']])
+})
+
 it('leaves CrossPoint OPDS out for a guest', () => {
   loadCatalogs.mockReturnValue(catalogs)
   render(<Browse parts={['browse', 'manage']} />)

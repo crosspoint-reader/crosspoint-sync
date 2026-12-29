@@ -214,6 +214,37 @@ it('has the server check a new catalog when the phone gets no answer, and still 
   }
 })
 
+it('keeps one account out of the next', async () => {
+  // Signed out while the first save was under way: the list is not left behind.
+  localStorage.setItem('crosspoint-catalogs', JSON.stringify([local]))
+  api.opdsSources.mockResolvedValue({ enabled: true, sources: [home] })
+  let saved
+  api.saveOpdsSources.mockReturnValueOnce(new Promise((resolve) => { saved = resolve }))
+  const first = pullCatalogs({ ...signedIn, username: 'first' })
+  await vi.waitFor(() => expect(saved).toBeTruthy())
+  pullCatalogs(null)
+  saved({ sources: [home] })
+  expect(await first).toBeNull()
+  expect(loadCatalogs()).toEqual([local])
+
+  // What the first account read is asked again for the second.
+  const [cat] = await pullCatalogs({ ...signedIn, username: 'first' })
+  reachable({ [cat.url]: 'for the first' })
+  expect(await feed(cat)).toBe('for the first')
+  await pullCatalogs({ ...signedIn, username: 'second' })
+  reachable({ [cat.url]: 'for the second' })
+  expect(await feed(cat)).toBe('for the second')
+
+  // A catalog typed by one is not added to the account of the other.
+  let fail
+  invoke.mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
+  const typed = checkCatalog({ name: '', url: 'http://calibre:3/opds', auth: { kind: 'none' } })
+  await pullCatalogs({ ...signedIn, username: 'third' })
+  fail('no route')
+  await expect(typed).rejects.toBe('no route')
+  expect(api.addOpdsSource).not.toHaveBeenCalled()
+})
+
 it('names the switch when the phone cannot reach a new catalog and CrossPoint OPDS is off', async () => {
   const typed = { name: '', url: 'http://calibre:2/opds', auth: { kind: 'none' } }
   const lost = 'error sending request for url (http://calibre:2/opds)'

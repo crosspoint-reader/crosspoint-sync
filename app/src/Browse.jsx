@@ -743,7 +743,7 @@ function CatalogForm({ initial, onSave, onCancel }) {
     const url = /^https?:\/\//i.test(c.url.trim()) ? c.url.trim() : `https://${c.url.trim()}`
     try {
       const f = await checkCatalog({ ...c, url })
-      onSave({ ...c, url, id: c.id ?? f.id ?? uuid(), name: c.name.trim() || f.title || new URL(url).host })
+      onSave({ ...c, url, id: c.id ?? f.id ?? uuid(), name: c.name.trim() || f.title || new URL(url).host }, initial)
     } catch (err) {
       setError(plainError(String(err?.message ?? err)))
     }
@@ -815,9 +815,11 @@ function Manage({ session, catalogs, setCatalogs, onAccountCatalogs }) {
   useNativeButton('add-catalog', { sfSymbol: 'plus', anchor: 'topTrailing', label: 'Add a catalog' }, add)
   const latest = useRef(catalogs) // the list can change while a catalog is being checked
   latest.current = catalogs
-  const save = (cat) => {
+  const save = (cat, old) => {
     const list = latest.current
-    setCatalogs(list.some((c) => c.id === cat.id) ? list.map((c) => (c.id === cat.id ? cat : c)) : [...list, cat])
+    // The account may have given the edited catalog its own id meanwhile.
+    const was = list.find((c) => c.id === cat.id) ?? list.find((c) => c.url === old?.url)
+    setCatalogs(was ? list.map((c) => (c === was ? { ...cat, id: was.id } : c)) : [...list, cat])
     setEditing(null)
   }
   // Drag a card by its grip to reorder (Browse lists catalogs in this order). Pointer
