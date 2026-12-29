@@ -6,6 +6,7 @@ import { JSDOM } from 'jsdom'
 // Node's experimental localStorage can shadow jsdom's storage in Vitest.
 vi.stubGlobal('localStorage', new JSDOM('', { url: 'https://app.test' }).window.localStorage)
 
+vi.mock('@tauri-apps/api/core', async (original) => ({ ...await original(), invoke: vi.fn(async () => {}) }))
 vi.mock('./api.js', () => ({
   DEFAULT_SERVER: 'https://sync.test', isApp: true, hostedServer: null,
   loadSession: vi.fn(() => null), lastServer: vi.fn(() => 'https://sync.test'),
@@ -30,6 +31,7 @@ vi.mock('./Library.jsx', () => ({ default: () => null }))
 vi.mock('./Book.jsx', () => ({ default: () => null }))
 vi.mock('./Stats.jsx', () => ({ default: () => null }))
 vi.mock('./Clippings.jsx', () => ({ default: () => null }))
+const { invoke } = await import('@tauri-apps/api/core')
 const { watchImports, readImport } = await import('./importQueue.js')
 const { default: App } = await import('./App.jsx')
 let incoming
@@ -91,8 +93,10 @@ it('stops pull to refresh on the sign-in screen and in Guest mode, where nothing
   window.CrossPointRefresh = { done }
   const pull = () => {
     done.mockClear()
+    invoke.mockClear()
     act(() => { dispatchEvent(new Event('crosspoint-refresh')) })
-    expect(done).toHaveBeenCalledOnce()
+    expect(done).toHaveBeenCalledOnce() // Android
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('end_refresh') // iOS
   }
   render(<App />)
   await act(async () => {})
