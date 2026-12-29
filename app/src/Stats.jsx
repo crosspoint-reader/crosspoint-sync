@@ -136,19 +136,19 @@ function GenreShelf({ rows }) {
   const max = Math.max(...rows.map(([, n]) => n), 1)
   return (
     <div>
-      <div className="flex h-48 items-end justify-center gap-1.5 px-2">
+      <div className="flex h-56 items-end justify-center gap-1.5 px-2">
         {rows.map(([genre, n], i) => (
           <div
             key={genre}
             title={`${genre}: ${n} book${n === 1 ? '' : 's'}`}
-            style={{ height: `${45 + (n / max) * 55}%` }}
+            style={{ height: `${65 + (n / max) * 35}%` }}
             className={`relative flex shrink-0 flex-col items-center justify-between rounded-t-md pt-2 pb-1.5 ${SPINES[i % SPINES.length]} ${SPINE_WIDTHS[i % SPINE_WIDTHS.length]}`}
           >
             {/* Two thin bands near the top, like a printed spine */}
             <span className="absolute inset-x-1.5 top-1.5 h-px bg-current opacity-30" />
             <span className="absolute inset-x-1.5 top-2.5 h-px bg-current opacity-30" />
             <span
-              className={`mt-2 min-h-0 flex-1 overflow-hidden font-semibold text-ellipsis whitespace-nowrap [writing-mode:vertical-rl] rotate-180 ${
+              className={`mt-2 min-h-0 max-w-[2lh] flex-1 overflow-hidden leading-tight font-semibold [writing-mode:vertical-rl] rotate-180 ${
                 genre.length > 14 ? 'text-xs' : 'text-sm'
               }`}
             >
