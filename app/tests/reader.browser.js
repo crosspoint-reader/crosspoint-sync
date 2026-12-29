@@ -293,6 +293,73 @@ test('puts the current Duo passage on the right after opening in landscape', asy
   await context.close()
 })
 
+// The page on the left of a two-page spread, counted from 0.
+const leftPage = book => book.evaluate(el => {
+  const { width, columnGap } = getComputedStyle(el)
+  return Math.round(el.scrollLeft / ((parseFloat(width) + parseFloat(columnGap)) / 2))
+})
+
+// The page being read opens on the right, so page 4 leaves the two pages between two whole spreads.
+for (const [height, last] of [[600, 10], [669, 9]]) for (const [start, first] of [[3, 2], [4, 3]]) {
+  test(`turns to the next two pages after a Duo is unfolded on page ${start} of ${last}`, async ({ browser }) => {
+    const { context, page, book } = await openDuo(browser)
+    await openChapter(page)
+    for (let i = 1; i < start; i++) await tap(book)
+    await resize(page, { width: 941, height })
+    await expect.poll(() => leftPage(book)).toBe(first)
+    await tap(book, true)
+    const pages = Math.ceil((last + 1 - first % 2) / 2) // the empty column before page 1 is only there from an even one
+    const turn = async (key, left) => {
+      await page.keyboard.press(key)
+      await expect.poll(() => leftPage(book)).toBe(left)
+      await expect(page.getByText(`${Math.floor(left / 2) + 1} / ${pages}`)).toBeVisible()
+    }
+    let left = first
+    while (left + 2 <= last) await turn('ArrowRight', left += 2)
+    await turn('ArrowRight', left)
+    await expect.poll(async () => (await guestPlace(page)).percentage).toBe(1)
+    while (left - 2 >= 0) await turn('ArrowLeft', left -= 2)
+    await page.keyboard.press('ArrowLeft')
+    await expect(book.getByRole('heading', { name: 'Chapter one' })).toHaveCount(0)
+    await context.close()
+  })
+}
+
+test('shows a bookmark on either page of an unfolded Duo', async ({ browser }) => {
+  const { context, page, book } = await openDuo(browser)
+  await openChapter(page)
+  await settled(page) // a key pressed right away is lost
+  for (let i = 1; i < 4; i++) await page.keyboard.press('ArrowRight')
+  await resize(page, { width: 941, height: 600 })
+  await expect.poll(() => leftPage(book)).toBe(3)
+  await page.getByRole('button', { name: 'Add bookmark' }).click() // on page 4, on the right
+  await openChapter(page)
+  await settled(page) // a key pressed right away is lost
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(() => leftPage(book)).toBe(2)
+  await expect(page.getByRole('button', { name: 'Add bookmark' })).toBeVisible()
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(() => leftPage(book)).toBe(4)
+  await page.getByRole('button', { name: 'Remove bookmark' }).click()
+  await expect(page.getByRole('button', { name: 'Add bookmark' })).toBeVisible()
+  await context.close()
+})
+
+test('turns two pages from an unfolded Duo while a selection is held at the end', async ({ browser }) => {
+  const { context, page, book } = await openDuo(browser, 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')
+  await openChapter(page)
+  for (let i = 1; i < 4; i++) await tap(book)
+  await resize(page, { width: 941, height: 600 })
+  await expect.poll(() => leftPage(book)).toBe(3)
+  const { x, y, width, height } = await book.boundingBox()
+  await page.mouse.move(x + width - 200, y + 100)
+  await page.mouse.down()
+  await page.mouse.move(x + width - 5, y + height - 10, { steps: 5 })
+  await expect.poll(() => leftPage(book)).toBe(5)
+  await page.mouse.up()
+  await context.close()
+})
+
 test('shows two Duo pages when a book is opened unfolded', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 1200, height: 800 }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X)', hasTouch: true })
   const book = await openReader(await context.newPage(), { query: '?duo', prefs: { spread: true } })

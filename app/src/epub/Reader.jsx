@@ -125,7 +125,8 @@ function Pages({ book, close }) {
   const title = entry?.label || 'Chapter ' + (index + 1)
   const duoPages = box => duo && getComputedStyle(box).columnCount === '2'
   const currentPlace = (box, chapter) => visiblePlace(box, chapter, index, ends, duoPages(box))
-  const marked = bookmarks.find(b => b.xpath === page.progress)
+  // Two pages can show a bookmark that was added when its page was on the other side, or alone.
+  const marked = bookmarks.find(b => b.xpath === page.progress) ?? bookmarks.find(b => b.xpath === page.left)
   active.current = !panel && !loading && !!current.current && !conflict
   useReadingTime(state, active)
   useEffect(() => { window.dispatchEvent(new Event('reader-active')) }, [panel, loading, conflict])
@@ -172,7 +173,8 @@ function Pages({ book, close }) {
       const rect = item.fragment && chapter.fragments.get(item.fragment)?.getClientRects()[0]
       return !rect || (info.paged ? rect.left < right : rect.top < bottom)
     })
-    setPage({ ...info, ...position, entry })
+    const left = duoPages(box) ? visiblePlace(box, chapter, index, ends).progress : position.progress
+    setPage({ ...info, ...position, left, entry })
     // A book new to the library is saved on opening, so it shows in the Library before a page turn.
     if (moved || (!place.current && state.session && state.metadata)) save(position)
   }
@@ -355,8 +357,7 @@ function Pages({ book, close }) {
       stop()
       const at = ios && reached()
       turned = at?.word ?? true // once, until the selection leaves the end of the page
-      const { size } = metrics(view.current)
-      place = view.current.scrollLeft = (Math.round(place / size) + (back ? -1 : 1)) * size
+      place = view.current.scrollLeft = turnedOffset(view.current, place, back ? -1 : 1)
       if (!at) return
       // iOS measures a drag from the height of the selection's other end, so it goes on from the edge of this page.
       const { startContainer, startOffset, endContainer, endOffset } = wholeSelection(carried.current)
@@ -453,12 +454,21 @@ function Pages({ book, close }) {
     setPanel('')
   }
 
+  // Where a page turn from the scroll position `from` leads. An unfolded Duo can show any two neighbouring pages, since the
+  // passage being read opens on the right, so there the turn counts from the page on the left. The column before page 1 is empty.
+  function turnedOffset(box, from, direction) {
+    const { size } = metrics(box)
+    const step = duoPages(box) ? size / 2 : size
+    const to = Math.round(from / step) * step + direction * size
+    return step < size && to < 0 ? from : to
+  }
+
   function turn(direction, keyboard = false) {
     if (panel || menu || tapped || noting || loading || document.hidden || conflict || window.getSelection()?.isCollapsed === false) return
     if (!keyboard) setControls(false)
     const box = view.current
     const { paged, offset, size } = metrics(box)
-    if (paged) box.scrollLeft = (Math.round(offset / size) + direction) * size
+    if (paged) box.scrollLeft = turnedOffset(box, offset, direction)
     else box.scrollTop += direction * Math.max(1, size - prefs.size * 2)
     // Pulled past the end of a chapter, iOS reports an offset out of range. The way back from there is no page turn.
     if ((metrics(box).offset - offset) * direction > 1) return updatePage(true)
