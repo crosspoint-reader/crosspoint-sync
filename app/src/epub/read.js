@@ -20,7 +20,7 @@ async function bytes(zip, path, limit) {
       size += chunk.length
       if (size > limit) {
         stream.pause()
-        reject(Error('EPUB section is too large.'))
+        reject(RangeError('EPUB section is too large.'))
       } else chunks.push(chunk)
     }).on('error', reject).on('end', () => accept(new Blob(chunks))).resume()
   })
@@ -418,6 +418,7 @@ export async function openEpub(data) {
         el.style.marginTop = '0'
       }
       const urls = new Map() // a file can be used many times
+      const large = new Set()
       let remaining = 128 * 1024 * 1024 // about the size of the pictures in the file, which is in memory already
       for (const [img, src, described] of images) {
         if (!wanted()) break
@@ -425,7 +426,7 @@ export async function openEpub(data) {
           urls.set(src, await bytes(zip, src, remaining).then(blob => {
             remaining -= blob.size
             return URL.createObjectURL(src.toLowerCase().endsWith('.svg') ? new Blob([blob], { type: 'image/svg+xml' }) : blob)
-          }).catch(() => null))
+          }).catch(error => { if (error instanceof RangeError) large.add(src); return null }))
         }
         const url = urls.get(src)
         if (img.localName === 'image') {
@@ -435,7 +436,7 @@ export async function openEpub(data) {
         // Its size is known once it loads. Decoding every picture first would keep a chapter with many photos closed for seconds.
         if (url && await new Promise(done => { img.onload = () => done(true); img.onerror = () => done(false); img.src = url })) continue
         img.removeAttribute('src')
-        if (!described) img.alt = 'Missing image' // an empty text means decorative
+        if (!described) img.alt = large.has(src) ? 'Image too large' : 'Missing image' // an empty text means decorative
         img.style.width = img.style.height = '' // WebKit only draws the text if it fits
       }
       if (!prefs.continuous) fitIllustration(wrapper, illustrations, nodes.some(({ node }) => !node.parentElement.closest('svg')))
