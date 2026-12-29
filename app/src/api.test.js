@@ -21,8 +21,9 @@ beforeEach(async () => {
 
 it('reads a large file at once on Android, where some picked files cannot be read from the middle', async () => {
   const file = { size: 200 * 1024 * 1024, arrayBuffer: async () => new ArrayBuffer(3), slice: () => { throw new Error('no seek') } }
+  const original = navigator
   vi.stubGlobal('navigator', { userAgent: 'Android' })
-  try { expect(await fileBytes(file)).toHaveLength(3) } finally { vi.stubGlobal('navigator', window.navigator) }
+  try { expect(await fileBytes(file)).toHaveLength(3) } finally { vi.stubGlobal('navigator', original) }
 })
 
 it('sorts a complete clipping snapshot when the book is opened offline', async () => {
