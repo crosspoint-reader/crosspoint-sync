@@ -192,6 +192,28 @@ it('checks a catalog as typed, and has the server add one only it can reach', as
   expect(api.addOpdsSource).not.toHaveBeenCalled()
 })
 
+it('has the server check a new catalog when the phone gets no answer, and still takes a late one', async () => {
+  api.opdsSources.mockResolvedValue({ enabled: true, sources: [home] })
+  await pullCatalogs(signedIn)
+  vi.useFakeTimers()
+  try {
+    let late
+    invoke.mockImplementation(() => new Promise((resolve) => { late = resolve }))
+    api.addOpdsSource.mockResolvedValueOnce({ id: 9, name: 'Calibre' })
+    const added = checkCatalog({ name: '', url: 'http://silent.test/opds', auth: { kind: 'none' } })
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(await added).toEqual({ title: 'Calibre', id: '9' })
+
+    api.addOpdsSource.mockRejectedValueOnce(new Error("Couldn't reach that catalog."))
+    const slow = checkCatalog({ name: '', url: 'http://slow.test/opds', auth: { kind: 'none' } })
+    await vi.advanceTimersByTimeAsync(3000)
+    late({ title: 'Slow' })
+    expect(await slow).toEqual({ title: 'Slow' })
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it('names the switch when the phone cannot reach a new catalog and CrossPoint OPDS is off', async () => {
   const typed = { name: '', url: 'http://calibre:2/opds', auth: { kind: 'none' } }
   const lost = 'error sending request for url (http://calibre:2/opds)'

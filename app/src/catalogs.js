@@ -127,14 +127,16 @@ const authFor = (cat, url) => {
 }
 const authKey = (cat, url) => JSON.stringify(authFor(cat, url) ?? null)
 
+// Whether the phone gets no answer, or none within 3 seconds.
+const stuck = direct => Promise.race([direct.then(() => false, () => true), new Promise(resolve => setTimeout(resolve, 3000, true))])
+
 // A catalog can be out of the phone's reach but not the server's, such as one on the server's own network. When the phone
 // gets no feed, or none within 3 seconds, the server is asked too and the first answer counts.
 async function load(command, cat, url, args) {
   const ask = url => invoke(command, { url, ...args, auth: authFor(cat, url) })
   const direct = ask(url)
   if (fromServer(cat, url)) return direct
-  const stuck = await Promise.race([direct.then(() => false, () => true), new Promise(resolve => setTimeout(resolve, 3000, true))])
-  if (!stuck || !cat.id) return direct
+  if (!await stuck(direct) || !cat.id) return direct
   const server = async () => {
     await pulling // the list may still be loading right after the app starts
     return account ? ask(fromServer(cat, url) ? url : `${onServer(cat)}?u=${encodeURIComponent(url)}`) : direct
@@ -146,15 +148,18 @@ export const search = (cat, query) => memo(`s ${cat.id} ${authKey(cat, cat.url)}
 
 // Whether a new or changed catalog answers: its title, and its id when it had to be the server that asked, which adds it.
 export async function checkCatalog(cat) {
+  const direct = feed({ ...cat, id: undefined }).then(({ title }) => ({ title }))
+  if (!await stuck(direct)) return direct
+  await pulling
+  if (!account) return direct.catch((error) => {
+    throw account === false && lostConnection(String(error)) ? new Error('Can’t connect. If only your sync server can reach this catalog, turn on CrossPoint OPDS at the bottom of this page.') : error
+  })
   try {
-    return { title: (await feed({ ...cat, id: undefined })).title }
-  } catch (error) {
-    await pulling
-    if (account === false && lostConnection(String(error))) throw new Error('Can’t connect. If only your sync server can reach this catalog, turn on CrossPoint OPDS at the bottom of this page.')
-    if (!account) throw error
     // The login is also sent the way servers before `auth` take it.
-    const saved = await api.addOpdsSource(account, { url: cat.url, ...cat.auth, auth: cat.auth }).catch((e) => { throw e.unreachable ? error : e })
+    const saved = await api.addOpdsSource(account, { url: cat.url, ...cat.auth, auth: cat.auth })
     return { title: saved.name, id: String(saved.id) }
+  } catch (e) {
+    return direct.catch((error) => { throw e.unreachable ? error : e }) // the phone may still get it
   }
 }
 
