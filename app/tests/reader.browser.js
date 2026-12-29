@@ -577,6 +577,114 @@ test('turns pages on macOS by tap and swipe despite an old disabled-touch prefer
   await expect.poll(() => book.evaluate(el => el.scrollLeft)).toBeGreaterThan(afterTap)
 })
 
+// Opens the last chapter in continuous scroll, with helpers in the page: touch(type, y), and pull(distance) past the end or start.
+async function openPulled(page) {
+  await page.addInitScript(() => {
+    const native = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')
+    window.touch = (type, clientY) => document.querySelector('article').dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { [type === 'touchstart' ? 'touches' : 'changedTouches']: [{ clientX: 200, clientY }] }))
+    // Like iOS, the offset is out of range until the page is scrolled or the bounce ends.
+    window.bounce = (distance, run) => {
+      const el = document.querySelector('article'), offset = el.scrollTop + distance
+      Object.defineProperty(el, 'scrollTop', { configurable: true, get: () => offset, set(value) { delete el.scrollTop; native.set.call(el, value) } })
+      run()
+      delete el.scrollTop
+    }
+    window.pull = distance => {
+      const el = document.querySelector('article')
+      el.scrollTop = distance > 0 ? el.scrollHeight : 0
+      touch('touchstart', 400)
+      bounce(distance, () => touch('touchend', 400 - distance))
+    }
+  })
+  const book = await openReader(page, { prefs: { continuous: true } })
+  await openChapter(page)
+  await settled(page)
+  return { book, heading: book.getByRole('heading', { name: 'Chapter one' }), cover: book.locator('img[src^="blob:"]').first() }
+}
+// The page is placed once more right after its chapter has loaded.
+const settled = page => page.evaluate(async () => { for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame) })
+const loaded = async (page, first) => {
+  await expect(first).toBeInViewport()
+  await expect(page.getByText('Loading chapter…')).toBeHidden()
+  await settled(page)
+}
+
+test('opens the chapter past the end or start of a continuous scroll when the text is pulled and bounces', async ({ page }) => {
+  const { book, heading, cover } = await openPulled(page)
+  await page.evaluate(() => pull(-80))
+  await loaded(page, cover)
+  // Nothing comes before the first chapter.
+  await page.evaluate(() => pull(-80))
+  await page.waitForTimeout(300)
+  await loaded(page, cover)
+  await page.evaluate(() => pull(80))
+  await loaded(page, heading)
+  // A page turn into the chapter during the bounce stays in it.
+  await page.evaluate(() => bounce(-80, () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))))
+  expect(await book.evaluate(el => el.scrollTop)).toBeGreaterThan(400)
+  await expect(heading).toBeAttached()
+})
+
+test('opens the next chapter where the browser scrolls further than its rounded heights', async ({ page }) => {
+  const { heading, cover, book } = await openPulled(page)
+  await page.evaluate(() => pull(-80))
+  await loaded(page, cover)
+  // Chromium does at some pixel ratios, such as a zoom of 110%.
+  await book.evaluate(el => {
+    const height = el.scrollHeight
+    Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => height - 2 })
+    el.scrollTop = height
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))
+    delete el.scrollHeight
+  })
+  await loaded(page, heading)
+})
+
+for (const [name, finish] of [['pull', () => pull(80)], ['key', () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))]]) {
+  test(`keeps a book finished with a ${name} right after scrolling to its end`, async ({ page }) => {
+    const { book } = await openPulled(page)
+    await book.evaluate(async el => {
+      el.scrollTop = el.scrollHeight
+      for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame)
+    })
+    await page.evaluate(finish)
+    await page.waitForTimeout(400) // the scroll is saved after 200 ms
+    const { progress, percentage } = await guestPlace(page)
+    expect(percentage).toBe(1)
+    expect(Number(progress.match(/\/p\[(\d+)\]/)[1])).toBeGreaterThan(30)
+    // Reading on from an earlier place still counts.
+    await book.evaluate(el => { el.scrollTop = 0 })
+    await expect.poll(async () => (await guestPlace(page)).percentage).toBeLessThan(1)
+  })
+}
+
+for (const lift of ['flick', 'tap']) test(`opens a chapter at its start when a ${lift} begins while it loads`, async ({ page }) => {
+  const { book, heading, cover } = await openPulled(page)
+  await page.evaluate(() => pull(-80))
+  await loaded(page, cover)
+  const empty = await book.evaluate(el => new Promise(resolve => {
+    new MutationObserver((_, observer) => {
+      if (![...document.querySelectorAll('[role=status]')].some(status => status.textContent === 'Loading chapter…')) return
+      observer.disconnect()
+      touch('touchstart', 400)
+      resolve(!el.childNodes.length)
+    }).observe(document.body, { childList: true, subtree: true })
+    pull(80)
+  }))
+  expect(empty).toBe(true)
+  await loaded(page, heading)
+  await book.evaluate((el, lift) => {
+    touch('touchend', lift === 'flick' ? 300 : 400)
+    const { right, top } = el.getBoundingClientRect()
+    if (lift === 'tap') el.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: right - 10, clientY: top + 300 }))
+  }, lift)
+  await page.waitForTimeout(300)
+  await expect(heading).toBeInViewport()
+  // A mouse click after it turns the page.
+  await tap(book)
+  await expect.poll(() => book.evaluate(el => el.scrollTop)).toBeGreaterThan(400)
+})
+
 test('shows the chapter and page line at the bottom while reader controls are visible', async ({ page }) => {
   const book = await openReader(page)
   const reader = page.getByRole('dialog')

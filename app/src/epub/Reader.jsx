@@ -455,10 +455,14 @@ function Pages({ book, close }) {
     const { paged, offset, size } = metrics(box)
     if (paged) box.scrollLeft = (Math.round(offset / size) + direction) * size
     else box.scrollTop += direction * Math.max(1, size - prefs.size * 2)
-    if (Math.abs(metrics(box).offset - offset) > 1) return updatePage(true)
+    // Pulled past the end of a chapter, iOS reports an offset out of range. The way back from there is no page turn.
+    if ((metrics(box).offset - offset) * direction > 1) return updatePage(true)
     const next = index + direction
     if (next >= 0 && next < total) go({ index: next, backward: direction < 0 }, false)
-    else if (next === total && current.current) save({ progress: page.progress, percentage: 1 })
+    else if (next === total && current.current?.readable) {
+      updatePage(true) // or the scroll to the end would be saved after this
+      save({ progress: place.current.progress, percentage: 1 })
+    }
   }
 
   // Back to the start of the book text, so the next swipe reads the new page.
@@ -505,12 +509,12 @@ function Pages({ book, close }) {
     const rect = pageBox(view.current)
     const x = (e.clientX - rect.left) / rect.width
     if (x > 1/3 && x < 2/3) return setControls(!controls)
-    if (touchTurns) turn(x > 0.5 ? 1 : -1)
+    if (touchTurns && !touch.current?.early) turn(x > 0.5 ? 1 : -1)
   }
 
   function swipe(e) {
     const start = touch.current
-    if (!start || !window.getSelection().isCollapsed) return
+    if (!start || start.early || !window.getSelection().isCollapsed) return
     const dx = e.changedTouches[0].clientX - start.x
     const dy = e.changedTouches[0].clientY - start.y
     if (Math.max(Math.abs(dx), Math.abs(dy)) < 48) return
@@ -729,11 +733,15 @@ function Pages({ book, close }) {
             }
             scrolling.current = { finish, timer: setTimeout(finish, 200), place }
           }}
-          onPointerDown={() => { dismissing.current = !window.getSelection().isCollapsed }}
+          onPointerDown={() => {
+            touch.current = null // a mouse has no touchstart to replace the last touch
+            dismissing.current = !window.getSelection().isCollapsed
+          }}
           onClick={tap}
           onTouchStart={e => {
             const { offset, extent, size } = metrics(view.current)
-            touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, top: offset <= 0, bottom: offset + size >= extent - 1 }
+            // early: the touch began before the chapter was there, so it turns no page in it.
+            touch.current = { early: loading, x: e.touches[0].clientX, y: e.touches[0].clientY, top: offset <= 0, bottom: offset + size >= extent - 1 }
           }} onTouchEnd={swipe}
           className={`reader-text min-w-0 flex-1 ${prefs.continuous ? 'overflow-y-auto' : 'paged'}`} />
         {android && <button className="sr-only" onClick={() => turnTo(1)}>Next page</button>}
