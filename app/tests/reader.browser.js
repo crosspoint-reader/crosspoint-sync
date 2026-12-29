@@ -1207,6 +1207,26 @@ test('moves the mark of a clipping in a drawing with its words when an imported 
   expect(Math.abs(words - mark)).toBeLessThan(2)
 })
 
+test('keeps the place when the reader has another size for one frame', async ({ page }) => {
+  const book = await openScrolled(page)
+  await page.locator('.reader-page-holder').evaluate(el => { el.style.maxWidth = '60%' })
+  await page.waitForTimeout(400)
+  const [before, after] = await book.evaluate(async el => {
+    // So far down that the wider page is too short for the offset.
+    el.scrollTop = el.scrollHeight * .9
+    await pause(400)
+    const before = savedPlace(), { style } = el.parentElement
+    await frames(1)
+    style.maxWidth = '100%' // laid out in this frame; its scroll event comes in the next one
+    await pause(0)
+    style.maxWidth = '60%'
+    await pause(600)
+    return [before, savedPlace()]
+  })
+  expect(after).toBe(before)
+  expect(Math.abs((await placeBox(book, before)).top)).toBeLessThan(2)
+})
+
 test('keeps the place scrolled to when the text size is changed before the scrolling pauses', async ({ page }) => {
   const book = await openScrolled(page)
   await page.getByRole('button', { name: 'Appearance' }).click()
@@ -1223,6 +1243,36 @@ test('keeps the place scrolled to when the text size is changed before the scrol
   await expect.poll(async () => Math.abs((await placeBox(book, before)).top)).toBeLessThan(2)
   expect((await guestPlace(page)).progress).toContain(before)
 })
+
+for (const change of ['text size', 'font']) {
+  test(`keeps the newest place when a new ${change} comes before the last scroll event`, async ({ page }) => {
+    const book = await openScrolled(page, { font: 'geist-mono' })
+    await page.getByRole('button', { name: 'Appearance' }).click()
+    const [first, before] = await book.evaluate(async (el, change) => {
+      el.scrollTop = 900
+      await frames(2)
+      const first = firstCharacter()
+      window.holdScroll = true
+      el.scrollTop += 600
+      const before = firstCharacter(), height = el.scrollHeight
+      if (change === 'font') {
+        window.fontArrives()
+        while (el.scrollHeight === height) await pause(0)
+      } else {
+        const size = document.querySelector('select[aria-label="Font size"]')
+        size.value = '24'
+        size.dispatchEvent(new Event('change', { bubbles: true }))
+      }
+      window.holdScroll = false
+      return [first, before]
+    }, change)
+    expect(paragraph(before)).toBeGreaterThan(paragraph(first))
+    await expect(page.getByText('Loading chapter…')).toBeHidden()
+    await page.waitForTimeout(400)
+    expect((await guestPlace(page)).progress).toContain(before)
+    expect(Math.abs((await placeBox(book, before)).top)).toBeLessThan(2)
+  })
+}
 
 test('keeps the place a link leads to when it is followed before the scrolling pauses', async ({ page }) => {
   const book = await openReader(page, { prefs: { continuous: true } })

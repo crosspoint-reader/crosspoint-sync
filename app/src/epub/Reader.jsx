@@ -112,6 +112,7 @@ function Pages({ book, close }) {
   // An imported font can arrive after the page was placed. It moves the text, so the page is placed again at once,
   // before a scroll can note a place in the moved text.
   const fonts = useFonts(prefs.family, warn, show => {
+    scrolling.current?.finish()
     show()
     if (!current.current?.readable) return
     replace(view.current)
@@ -219,6 +220,8 @@ function Pages({ book, close }) {
     let frame, fadeFrame
     const observer = new ResizeObserver(() => {
       if (!current.current?.readable || loading) return
+      // Until the page is placed again, a scroll is the browser's, even if the old size comes back.
+      if (layout(box) !== lastLayout.current) lastLayout.current = ''
       const opening = duoPages(box) && !lastDuoPages.current
       lastDuoPages.current = duoPages(box)
       if (opening) box.style.opacity = '0'
@@ -527,7 +530,7 @@ function Pages({ book, close }) {
   }
 
   function change(next) {
-    saveScrolled()
+    scrolling.current?.finish()
     setPrefs(savePreferences(prefs, next, state.key))
     setTarget({ index, position: visible.current ?? place.current })
   }
