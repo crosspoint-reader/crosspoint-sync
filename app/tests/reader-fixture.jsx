@@ -43,7 +43,9 @@ if (location.search === '?hidden-marks' || location.search === '?tiny-marks') {
 if (location.search === '?indented') { // as in many books: the lines of a paragraph are indented in the file
   const text = await zip.file('OPS/text/page.xhtml').async('string')
   const lines = Array.from({ length: 20 }, (_, i) => `Line ${i + 1} of the text goes on\n          in the file.`).join('\n          ')
-  zip.file('OPS/text/page.xhtml', text.replace(/(<p>Words to read[^<]*<\/p>)+/, `<p>\n          ${lines}\n        </p>`.repeat(12)))
+  zip.file('OPS/text/page.xhtml', text.replace(/(<p>Words to read[^<]*<\/p>)+/, `<p>\n          ${lines}\n        </p>`.repeat(12) +
+    '<div class="plate"><img src="../images/cover.png" alt="Plate"/></div>\n<p class="last">\n          After the plate.\n        </p>')
+    .replace('</style>', '.plate, .last { page-break-before: always }</style>'))
 }
 if (location.search === '?uneven') { // short lines fill the first pages with few characters
   const text = await zip.file('OPS/text/page.xhtml').async('string')

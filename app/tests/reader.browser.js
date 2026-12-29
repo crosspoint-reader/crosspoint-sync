@@ -362,6 +362,23 @@ test('opens a place saved at a space the browser leaves out', async ({ page }) =
   await expect.poll(async () => { const { x, width } = await placeBox(book, line + 48); return x >= 0 && x < width }).toBe(true)
 })
 
+// Unlike the spaces inside a text, those at its start and end have a box in WebKit.
+for (const focus of [false, true]) test(`keeps the places around the spaces at the start and end of a text${focus ? ' with Focus Reading' : ''}`, async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const book = await openReader(page, { query: '?indented', prefs: { focus } })
+  await openChapter(page)
+  await tap(book)
+  const body = '/body/DocFragment[2]/body', progress = async () => (await guestPlace(page))?.progress
+  await reopenAt(page, { progress: body + '/p[13]/text()[1].1215', percentage: 0 }) // in the last spaces, which start at 1211
+  await expect(book.getByRole('img', { name: 'Plate' })).toBeAttached()
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(progress).toBe(body + '/div[1]/img[1]')
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(progress).toBe(body + '/p[14]/text()[1].0')
+  await page.keyboard.press('ArrowLeft')
+  await expect.poll(progress).toBe(body + '/div[1]/img[1]')
+})
+
 test('opens a place saved inside hidden text at its percentage', async ({ page }) => {
   const book = await openReader(page, { query: '?hidden' })
   await openChapter(page)
