@@ -66,7 +66,8 @@ private struct Hex: Decodable, ShapeStyle {
 private struct Row: Decodable, Identifiable {
   enum Kind: String, Decodable {
     case text, textfield, textarea, search, toggle, datetime, select, segmented, stepper, rating
-    case chips, image, grid, buttons, submit, section
+    /// info: a heading with its `detail` below, in a card.
+    case chips, image, grid, buttons, submit, section, info
   }
   struct Option: Decodable, Hashable { let value, label: String; let sfSymbol, image: String? }
   struct Item: Decodable, Identifiable { let id, image: String; let label: String? }
@@ -93,7 +94,7 @@ private struct Row: Decodable, Identifiable {
   var isCard: Bool {
     switch kind {
     case nil: button != true && link != true
-    case .toggle, .datetime, .select: true
+    case .toggle, .datetime, .select, .info: true
     case .segmented: button != true && !name.isEmpty
     default: false
     }
@@ -543,6 +544,12 @@ private struct RowView: View {
     switch row.kind {
     case nil: action
     case .text: text
+    case .info:
+      VStack(alignment: .leading, spacing: 4) {
+        Text(row.name).font(SheetFont.of(16, .semibold)).accessibilityAddTraits(.isHeader)
+        Text(row.detail ?? "").font(SheetFont.of(15)).foregroundStyle(look.secondary)
+      }
+      .fixedSize(horizontal: false, vertical: true).cardRow(padding: 14)
     case .submit:
       Button { model.submit(row.id) } label: {
         HStack(spacing: 8) {

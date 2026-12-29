@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import HistoryImport from './HistoryImport.jsx'
 vi.mock('./api.js', () => ({ api: { importHistory: vi.fn() } }))
-vi.mock('./ui.jsx', () => ({ Card: ({ children }) => <section>{children}</section>, notify: vi.fn(), STATUS: [{ id: 'finished', label: 'Finished' }, { id: 'reading', label: 'Reading' }, { id: 'paused', label: 'Paused' }, { id: 'dnf', label: 'Did Not Finish' }] }))
+vi.mock('./ui.jsx', () => ({ Card: ({ children }) => <section>{children}</section>, notify: vi.fn(), Sheet: ({ title, onClose, children }) => <div role="dialog" aria-label={title}><button onClick={onClose}>Close</button>{children}</div>, STATUS: [{ id: 'finished', label: 'Finished' }, { id: 'reading', label: 'Reading' }, { id: 'paused', label: 'Paused' }, { id: 'dnf', label: 'Did Not Finish' }] }))
 import { api } from './api.js'
 afterEach(() => { cleanup(); vi.resetAllMocks() })
 
@@ -76,4 +76,14 @@ it('requires a matching choice and preserves a finished book with an unknown dat
   fireEvent.click(button)
   await screen.findByRole('alert')
   expect(api.importHistory.mock.calls.at(-1)[3]).toEqual({ 'goodreads.1': { target: 'reader-book', status: 'finished', start_date: null, finished_date: null } })
+})
+
+it('explains the import in a sheet with a heading for each question', () => {
+  render(<HistoryImport session={{}} />)
+  fireEvent.click(screen.getByRole('button', { name: 'How it works' }))
+  const sheet = within(screen.getByRole('dialog', { name: 'How it works' }))
+  expect(sheet.getAllByRole('heading', { level: 3 }).map(h => h.textContent))
+    .toEqual(['Which file?', 'What does the import do?', 'Can I import again later?'])
+  fireEvent.click(sheet.getByRole('button', { name: 'Close' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
 })
