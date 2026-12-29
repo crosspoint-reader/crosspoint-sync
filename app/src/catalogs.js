@@ -49,6 +49,7 @@ const fromAccount = (s) => ({ id: String(s.id), name: s.name, url: s.url, auth: 
 let saves = 0
 let account = null // the session, while the account keeps the list; false when it is known not to
 let pulling = null // the newest load of the account's list, and whose it is
+let pulls = 0
 let owner = null
 
 // The account's list, or null when there is none to use (turned off, or out of reach): the
@@ -61,14 +62,15 @@ export function pullCatalogs(session) {
     cache.clear()
   }
   owner = name
+  pulls++
   return (pulling = session ? pull(session, name) : null)
 }
 async function pull(session, name) {
   const seen = `${KEY}-account ${name}`
-  const started = saves
+  const started = saves, turn = pulls
   try {
     let { enabled, sources } = await api.opdsSources(session, true)
-    if (name !== owner) return null
+    if (turn !== pulls) return null // a newer load, or someone else's turn
     account = enabled && session
     if (!enabled) return null
     let first = false
@@ -78,7 +80,7 @@ async function pull(session, name) {
       : first && localStorage.getItem(KEY) ? loadCatalogs().filter((c) => !sources.some((s) => s.url === c.url)) : []
     if (mine.length) ({ sources } = await api.saveOpdsSources(session, [...sources, ...mine]))
     if (first) localStorage.setItem(seen, '1')
-    if (name !== owner || started !== saves) return null // someone else's turn, or saved meanwhile: that save's answer is the newer list
+    if (turn !== pulls || started !== saves) return null // the same, or saved meanwhile: that save's answer is the newer list
     const list = sources.map(fromAccount)
     saveCatalogs(list)
     return list

@@ -214,6 +214,16 @@ it('has the server check a new catalog when the phone gets no answer, and still 
   }
 })
 
+it('does not let an older load turn the account off again', async () => {
+  let old
+  api.opdsSources.mockReturnValueOnce(new Promise((resolve) => { old = resolve })).mockResolvedValue({ enabled: true, sources: [home] })
+  const before = pullCatalogs(signedIn) // still under way when CrossPoint OPDS is turned on
+  await pullCatalogs(signedIn)
+  old({ enabled: false, sources: [] })
+  expect(await before).toBeNull()
+  expect(await pushCatalogs(signedIn, [local])).toHaveLength(1)
+})
+
 it('keeps one account out of the next', async () => {
   // Signed out while the first save was under way: the list is not left behind.
   localStorage.setItem('crosspoint-catalogs', JSON.stringify([local]))

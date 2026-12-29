@@ -97,6 +97,16 @@ const rewriteJson = (json: string, base: string, proxy: string) => JSON.stringif
   return through(href, base, proxy) ?? value;
 }));
 
+/** The title of an OPDS 2.0 feed; null when `json` is not one. */
+function jsonTitle(json: string): string | null {
+  try {
+    const feed = JSON.parse(json);
+    return feed?.metadata && [feed.navigation, feed.publications, feed.groups].some(Array.isArray) ? str(feed.metadata.title, 100) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** An Atom feed, or the description of a catalog's search, with every link pointed at `proxy`, and its title; null when `xml` is neither. */
 export function rewriteFeed(xml: string, base: string, proxy: string): { xml: string; title: string; root: string } | null {
   const doc = new DOMParser({ onError: () => {} }).parseFromString(xml, 'text/xml');
@@ -210,9 +220,11 @@ export function opdsRoutes(db: DB, config: Config, http: HttpTransport): { api: 
         await res.body?.cancel().catch(() => {});
         return fail(`That catalog answered ${res.status}.`);
       }
-      const feed = rewriteFeed((await readCapped(res, MAX_FEED_BYTES))?.toString('utf8') ?? '', final, '');
-      if (feed?.root !== 'feed') return fail('That address did not answer with an OPDS catalog (OPDS 2.0 catalogs are not supported yet).');
-      title = feed.title;
+      const text = (await readCapped(res, MAX_FEED_BYTES))?.toString('utf8') ?? '';
+      const feed = /json/i.test(res.headers?.get('content-type') ?? '') ? null : rewriteFeed(text, final, '');
+      const found = feed?.root === 'feed' ? feed.title : jsonTitle(text);
+      if (found === null) return fail('That address did not answer with an OPDS catalog.');
+      title = found;
     } catch (error) {
       return fail((error as { code?: string }).code === 'EBLOCKED' || (error as Error).message === 'Address not allowed'
         ? "Couldn't reach that catalog. This server can't open addresses on a private network."

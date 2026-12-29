@@ -155,6 +155,7 @@ describe('combined OPDS catalog', () => {
     const link = (href: string, rel?: string) => (rel ? { href, rel } : { href });
     const { http, seen } = web({
       'https://books.test/v2': { type: 'application/opds+json', body: JSON.stringify({
+        metadata: { title: 'New Books' },
         links: [link('/v2/search{?query,page}', 'search'), link('v2?page=2', 'next'), link('mailto:me@books.test')],
         publications: [{ metadata: { title: 'Dune' }, images: [link('https://cdn.test/dune.jpg')], links: [link('/get/1.epub')] }],
       }) },
@@ -166,7 +167,8 @@ describe('combined OPDS catalog', () => {
     const { app } = makeTestApp({}, { connectorTransport: http });
     const { username, headers } = await registerUser(app, PASSWORD);
     await turn(app, headers, true);
-    await app.request('/api/v1/opds/sources', { method: 'PUT', headers, body: JSON.stringify({ sources: [{ name: 'New', url: 'https://books.test/v2' }] }) });
+    expect(await (await app.request('/api/v1/opds/sources', add(headers, { url: 'https://books.test/v2' }))).json()).toMatchObject({ name: 'New Books' });
+    for (const url of ['https://books.test/old', 'https://books.test/bad']) expect((await app.request('/api/v1/opds/sources', add(headers, { url }))).status).toBe(422);
     const root = (await (await app.request('/api/v1/opds/sources', { headers })).json() as { sources: { id: number }[] }).sources[0].id;
     const get = (url: string) => app.request(url, { headers: basic(username) });
     const at = (url: string) => `/opds/${root}?u=${encodeURIComponent(url)}`;

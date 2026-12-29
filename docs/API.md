@@ -1114,7 +1114,7 @@ Nothing is fetched or checked.
 
 `POST /api/v1/opds/sources` with `{ "url", "name"?, "username"?, "password"? }` (or `auth` in place of the last two, as above) adds one to the end and
 returns it; `name` defaults to the catalog's own title. Here the catalog is fetched once before it is saved:
-422 with a `message` when it can't be reached, rejects the login, is not an OPDS 1.x (Atom) catalog, or is
+422 with a `message` when it can't be reached, rejects the login, is not an OPDS catalog, or is
 on a private network address and the server has `OPDS_ALLOW_PRIVATE` off (the default on Railway).
 `DELETE /api/v1/opds/sources/{id}` removes one.
 
