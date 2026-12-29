@@ -1393,8 +1393,8 @@ export function CrossPointOpds({ session, onCatalogs }) {
   const set = (key) => (e) => setV({ ...v, [key]: e.target.value })
   const turn = (on) => run(async () => {
     await api.setOpds(session, on)
-    // Turning it on in the app puts this device's catalogs on the account straight away.
-    const list = on && isApp && await pullCatalogs(session)
+    // Turning it on in the app puts this device's catalogs on the account straight away; off, the account is left out.
+    const list = isApp && await pullCatalogs(session)
     if (list) onCatalogs(list)
   })
   return (

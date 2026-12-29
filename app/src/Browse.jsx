@@ -3,7 +3,7 @@ import { impactFeedback, selectionFeedback } from '@tauri-apps/plugin-haptics'
 import { BookOpen, ChevronRight, Download, GripVertical, Loader2, Pencil, Plus, Search, Send as SendIcon, Server, Trash2 } from 'lucide-react'
 import { isApp } from './api.js'
 import { loadDevicePrefs } from './device.js'
-import { browseRetryKey, download, downloadAuthor, downloads, feed as fetchFeed, image, loadCatalogs, moveCatalog, navRows, needsAuthedImage, pendingBrowseCopy, person, pullCatalogs, pushCatalogs, readable, rememberBrowseCopy, saveCatalogs, search, sendBook } from './catalogs.js'
+import { browseRetryKey, checkCatalog, download, downloadAuthor, downloads, feed as fetchFeed, image, loadCatalogs, moveCatalog, navRows, needsAuthedImage, pendingBrowseCopy, person, pullCatalogs, pushCatalogs, readable, rememberBrowseCopy, saveCatalogs, search, sendBook } from './catalogs.js'
 import { bookSentNotice, progressLabel } from './Send.jsx'
 import { CrossPointOpds } from './Settings.jsx'
 import ConversionLog from './ConversionLog.jsx'
@@ -768,10 +768,10 @@ function CatalogForm({ initial, onSave, onCancel }) {
     setError(null)
     const url = /^https?:\/\//i.test(c.url.trim()) ? c.url.trim() : `https://${c.url.trim()}`
     try {
-      const f = await fetchFeed({ ...c, url })
-      onSave({ ...c, url, id: c.id ?? uuid(), name: c.name.trim() || f.title || new URL(url).host })
+      const f = await checkCatalog({ ...c, url })
+      onSave({ ...c, url, id: c.id ?? f.id ?? uuid(), name: c.name.trim() || f.title || new URL(url).host }, initial)
     } catch (err) {
-      setError(plainError(String(err)))
+      setError(plainError(String(err?.message ?? err)))
     }
     setBusy(false)
   }
@@ -839,8 +839,13 @@ function Manage({ session, catalogs, setCatalogs, onAccountCatalogs }) {
     window.scrollTo(0, 0) // the form opens at the top
   }
   useNativeButton('add-catalog', { sfSymbol: 'plus', anchor: 'topTrailing', label: 'Add a catalog' }, add)
-  const save = (cat) => {
-    setCatalogs(catalogs.some((c) => c.id === cat.id) ? catalogs.map((c) => (c.id === cat.id ? cat : c)) : [...catalogs, cat])
+  const latest = useRef(catalogs) // the list can change while a catalog is being checked
+  latest.current = catalogs
+  const save = (cat, old) => {
+    const list = latest.current
+    // The account may have given the edited catalog its own id meanwhile.
+    const was = list.find((c) => c.id === cat.id) ?? list.find((c) => c.url === old?.url)
+    setCatalogs(was ? list.map((c) => (c === was ? { ...cat, id: was.id } : c)) : [...list, cat])
     setEditing(null)
   }
   // Drag a card by its grip to reorder (Browse lists catalogs in this order). Pointer
@@ -1020,9 +1025,9 @@ export default function Browse({ parts, session }) {
   }
   // Signed in, the catalogs are the account's: the same on every device and on the reader.
   useEffect(() => {
-    if (!isApp || !session) return
+    if (!isApp) return
     let live = true
-    pullCatalogs(session).then((list) => live && list && setState(list))
+    pullCatalogs(session)?.then((list) => live && list && setState(list))
     return () => { live = false }
   }, [session?.server, session?.username])
   if (!isApp) {

@@ -7,12 +7,12 @@ vi.hoisted(() => {
 })
 vi.mock('./api.js', () => ({ isApp: true, api: { opdsSources: vi.fn(), setOpds: vi.fn() } }))
 vi.mock('./tabbar.js', () => ({ useNativeBack() {}, useNativeButton() {}, useSheet() {} }))
-vi.mock('./catalogs.js', async (orig) => ({ ...await orig(), loadCatalogs: vi.fn(), feed: vi.fn(), search: vi.fn(), pullCatalogs: vi.fn(async () => null), download: vi.fn(), downloads: vi.fn(), sendBook: vi.fn() }))
+vi.mock('./catalogs.js', async (orig) => ({ ...await orig(), loadCatalogs: vi.fn(), feed: vi.fn(), search: vi.fn(), checkCatalog: vi.fn(), pullCatalogs: vi.fn(async () => null), download: vi.fn(), downloads: vi.fn(), sendBook: vi.fn() }))
 vi.mock('./ReadBook.jsx', () => ({ preloadReader() {}, localEpubs: vi.fn(), ReaderSheet: ({ file }) => <p>Reading {file.name}</p> }))
 import { localEpubs } from './ReadBook.jsx'
 import Browse from './Browse.jsx'
 import { api } from './api.js'
-import { download, downloads, feed as fetchFeed, loadCatalogs, pullCatalogs, search, sendBook } from './catalogs.js'
+import { checkCatalog, download, downloads, feed as fetchFeed, loadCatalogs, pullCatalogs, search, sendBook } from './catalogs.js'
 // Node's experimental storage can shadow jsdom's localStorage.
 vi.stubGlobal('localStorage', new JSDOM('', { url: 'https://app.test' }).window.localStorage)
 const catalogs = [{ id: 'a', name: 'First catalog', url: 'https://first.example/opds' }, { id: 'b', name: 'Second catalog', url: 'https://second.example/opds' }]
@@ -308,9 +308,43 @@ it('turns CrossPoint OPDS on from the Catalogs page and shows the account\'s cat
   expect(api.setOpds).toHaveBeenCalledWith(expect.anything(), true)
 })
 
+it('keeps what changed in the list while a new catalog was being checked', async () => {
+  loadCatalogs.mockReturnValue(catalogs)
+  let answer
+  checkCatalog.mockRejectedValueOnce(new Error("Couldn't reach that catalog.")).mockReturnValue(new Promise((resolve) => { answer = resolve }))
+  render(<Browse parts={['browse', 'manage']} />)
+  fireEvent.click(screen.getAllByRole('button', { name: 'Add a catalog' })[0])
+  fireEvent.change(screen.getByPlaceholderText('Catalog address (OPDS)'), { target: { value: 'http://calibre:8083/opds' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Check and save' }))
+  await screen.findByText("Couldn't reach that catalog.") // as the server says it, without "Error:"
+  fireEvent.click(screen.getByRole('button', { name: 'Check and save' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Remove First catalog' }))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }))
+  answer({ title: 'Calibre', id: '9' })
+  expect(await screen.findByText('Calibre')).toBeTruthy()
+  expect(JSON.parse(localStorage.getItem('crosspoint-catalogs')).map((c) => [c.id, c.name])).toEqual([['b', 'Second catalog'], ['9', 'Calibre']])
+})
+
+it('saves an edit to the same catalog when the account gave it another id meanwhile', async () => {
+  const list = catalogs.map((c) => ({ ...c, auth: { kind: 'none' } }))
+  loadCatalogs.mockReturnValue(list)
+  api.opdsSources.mockResolvedValue({ enabled: true, sources: [] })
+  let load, answer
+  pullCatalogs.mockReturnValueOnce(new Promise((resolve) => { load = resolve }))
+  checkCatalog.mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+  render(<Browse session={{ server: 'https://sync.test', username: 'me' }} parts={['browse', 'manage']} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Edit First catalog' }))
+  fireEvent.change(screen.getByPlaceholderText('Name (optional)'), { target: { value: 'Renamed' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Check and save' }))
+  await act(async () => load(list.map((c, i) => ({ ...c, id: String(100 + i) }))))
+  await act(async () => answer({ title: 'First' }))
+  expect(JSON.parse(localStorage.getItem('crosspoint-catalogs')).map((c) => [c.id, c.name])).toEqual([['100', 'Renamed'], ['101', 'Second catalog']])
+})
+
 it('leaves CrossPoint OPDS out for a guest', () => {
   loadCatalogs.mockReturnValue(catalogs)
   render(<Browse parts={['browse', 'manage']} />)
+  expect(pullCatalogs).toHaveBeenCalledWith(undefined) // forgets who was signed in before
   expect(screen.queryByText('Enable CrossPoint OPDS')).toBeNull()
 })
 
