@@ -439,15 +439,16 @@ export function LogoLoader({ className = 'size-10' }) {
 }
 
 // Shown only after a moment, so a quick load doesn't flash the loader; its space is kept either way.
-export function Spinner() {
+export function Spinner({ children }) {
   const [shown, setShown] = useState(false)
   useEffect(() => {
     const t = setTimeout(() => setShown(true), 300)
     return () => clearTimeout(t)
   }, [])
   return (
-    <div className="grid place-items-center py-16">
-      <LogoLoader className={`size-10 ${shown ? '' : 'invisible'}`} />
+    <div className={`grid place-items-center gap-3 py-16 ${shown ? '' : 'invisible'}`}>
+      <LogoLoader />
+      {children && <p role="status" className="text-sm text-stone-500">{children}</p>}
     </div>
   )
 }
@@ -900,13 +901,13 @@ export function SearchToggle({ open, onToggle, className = 'right-3' }) {
   )
 }
 
-export function SearchField({ value, onChange, label, placeholder = label }) {
+export function SearchField({ value, onChange, label, placeholder = label, autoFocus = true }) {
   return (
     <div className="relative mt-4 md:max-w-md">
       <Search className="pointer-events-none absolute top-3.5 left-4 size-5 text-stone-400" />
       <input
         type="search"
-        autoFocus
+        autoFocus={autoFocus}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-label={label}

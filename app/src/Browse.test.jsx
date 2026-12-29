@@ -108,18 +108,18 @@ it('keeps successful results while another catalog loads or fails', async () => 
   search.mockImplementation((cat) => cat.id === 'a' ? Promise.resolve(feed([entry('First book')])) : new Promise((_, fail) => { reject = fail }))
   render(<Browse parts={['browse', 'search', 'books']} />)
   expect(await screen.findByRole('button', { name: /First book/ })).toBeTruthy()
-  expect(screen.getByRole('status').textContent).toBe('Searching catalogs…')
+  expect(screen.getByText('Still searching Second catalog…')).toBeTruthy()
   await act(async () => reject(new Error('Connection failed')))
-  expect(screen.getByRole('alert').textContent).toContain('Second catalog: Error: Connection failed')
+  expect(screen.getByRole('alert').textContent).toBe('Second catalog: Connection failed')
   expect(screen.getByRole('button', { name: /First book/ })).toBeTruthy()
-  expect(screen.queryByRole('status')).toBeNull()
+  expect(screen.queryByText('Still searching Second catalog…')).toBeNull()
   expect(screen.queryByText('No matches')).toBeNull()
 })
 
 it('opens search from the icon, on every catalog screen', async () => {
   loadCatalogs.mockReturnValue(catalogs)
   fetchFeed.mockResolvedValue(feed())
-  search.mockResolvedValue(feed())
+  search.mockResolvedValue(feed([entry('First book')]))
   for (const [parts, label, to] of [
     [['browse'], 'Search all catalogs', '#/browse/search/new%20words'],
     [['browse', 'a'], 'Search First catalog', '#/browse/a/s/new%20words'],
@@ -155,6 +155,49 @@ it('shows one empty state after all catalogs return no matches', async () => {
   render(<Browse parts={['browse', 'search', 'nothing']} />)
   expect(await screen.findByText('No matches')).toBeTruthy()
   expect(screen.queryByRole('list', { name: 'Search results' })).toBeNull()
+})
+
+it('holds back a failed catalog until all have answered, then says there are no matches', async () => {
+  loadCatalogs.mockReturnValue(catalogs)
+  let answer
+  search.mockImplementation((cat) => cat.id === 'a'
+    ? Promise.reject('HTTP status client error (404 Not Found) for url (https://first.example/osd.xml)')
+    : new Promise((resolve) => { answer = resolve }))
+  render(<Browse parts={['browse', 'search', 'nothing']} />)
+  await act(async () => {})
+  expect(screen.getByText('Still searching Second catalog…')).toBeTruthy()
+  expect(screen.queryByRole('alert')).toBeNull()
+  await act(async () => answer(feed()))
+  expect(screen.queryByText('Still searching Second catalog…')).toBeNull()
+  expect(screen.getByText('No matches')).toBeTruthy()
+  expect(screen.getByRole('alert').textContent).toBe('First catalog has a problem right now (error 404).')
+})
+
+it('adds late books at the end and searches a failed catalog again', async () => {
+  loadCatalogs.mockReturnValue(catalogs)
+  const answers = {}
+  search.mockImplementation((cat) => new Promise((resolve, reject) => { answers[cat.id] = { resolve, reject } }))
+  const titles = () => screen.getAllByRole('listitem').map((li) => within(li).getByRole('button').textContent)
+  render(<Browse parts={['browse', 'search', 'books']} />)
+  expect(screen.getByText('Searching 2 catalogs…')).toBeTruthy()
+  await act(async () => answers.b.resolve(feed([entry('Second book')])))
+  await act(async () => answers.a.reject(new Error('Connection failed')))
+  search.mockClear()
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(search).toHaveBeenCalledOnce()
+  expect(screen.queryByRole('alert')).toBeNull()
+  await act(async () => answers.a.resolve(feed([entry('First book')])))
+  expect(titles()).toEqual([expect.stringContaining('Second book'), expect.stringContaining('First book')])
+})
+
+it('says when a search in one catalog has no matches', async () => {
+  loadCatalogs.mockReturnValue(catalogs)
+  search.mockResolvedValue(feed([], { navigation: [{ title: 'No records found.', href: 'https://first.example/opds', rel: 'subsection' }] }))
+  render(<Browse parts={['browse', 'a', 's', 'nothing']} />)
+  expect(await screen.findByText('No matches')).toBeTruthy()
+  expect(screen.queryByText('This shelf is empty')).toBeNull()
+  expect(screen.getByRole('searchbox', { name: 'Search First catalog' }).value).toBe('nothing')
+  expect(document.activeElement).toBe(document.body)
 })
 
 it('uses the cover grid for grouped single-catalog searches too', async () => {

@@ -664,7 +664,8 @@ function Home({ session, onSession, onLogout, theme }) {
       <main className="app-main relative mx-auto w-full min-w-0 max-w-xl pb-16 md:max-w-6xl md:pb-10">
         {/* Settings opens from the Library only; sub-screens have a back link instead. */}
         {parts.length < 2 && NAV[0].active(route) && <SettingsLink />}
-        <RefreshPill active={booksLoading && !!books && !pulling} />
+        {/* The catalogs show nothing from the library, and have their own loading sign. */}
+        <RefreshPill active={booksLoading && !!books && !pulling && route !== 'browse'} />
         <Toaster />
         <OfflineContext.Provider value={isOffline}>{page}</OfflineContext.Provider>
         {/* A copy kept with the book it opened as lets that book's page find it again. */}

@@ -120,9 +120,9 @@ export const needsAuthedImage = (cat, url) => !!url && (cat.auth?.kind ?? 'none'
 export const image = (cat, url) => memo(`i ${authKey(cat, url)} ${url}`, () => invoke('opds_image', { url, auth: authFor(cat, url) }))
 
 // Rows worth showing from a feed's navigation: drop page chrome (start, self, html
-// alternates, and the first/last page links Calibre's content server adds).
+// alternates, and the first/last page links Calibre's content server adds) and Gutenberg's row for a search without matches.
 export const navRows = (links) =>
-  links.filter((l) => !['start', 'self', 'alternate', 'search', 'up', 'first', 'last'].includes(l.rel) && !/html/.test(l.mime ?? ''))
+  links.filter((l) => !['start', 'self', 'alternate', 'search', 'up', 'first', 'last'].includes(l.rel) && !/html/.test(l.mime ?? '') && l.title !== 'No records found.')
 
 // Formats CrossPoint reads, best first.
 const FORMATS = [
