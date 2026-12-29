@@ -332,16 +332,21 @@ for (const [name, query] of [['text with a font size of 0', '?tiny-marks'], ['in
       await page.keyboard.press('ArrowRight')
       await expect.poll(async () => (await guestPlace(page))?.progress).not.toBe(progress)
       progress = (await guestPlace(page)).progress
-      // The letter before the saved place is on an earlier page, the one after it is not on a later page.
+      // The first letter on the page is at the saved place, or after the spaces there.
       expect(await book.evaluate((el, progress) => {
         const [, p, text, offset] = progress.match(/\/p\[(\d+)\]\/text\(\)\[(\d+)\]\.(\d+)$/) ?? []
         if (!p) return progress
-        const node = [...el.querySelectorAll('p')[p - 1].childNodes].filter(node => node.nodeType === Node.TEXT_NODE)[text - 1]
+        const saved = [...el.querySelectorAll('p')[p - 1].childNodes].filter(node => node.nodeType === Node.TEXT_NODE)[text - 1]
         const paged = el.classList.contains('paged'), box = el.getBoundingClientRect(), range = document.createRange()
-        const rect = at => { range.setStart(node, at); range.setEnd(node, at + 1); return range.getBoundingClientRect() }
-        const last = node.data.slice(0, offset).trimEnd().length - 1, next = +offset + node.data.slice(offset).search(/\S/)
-        if (last >= 0 && node.data.slice(0, offset).trim() && (paged ? rect(last).left >= box.left - 1 : rect(last).bottom > box.top)) return 'too far on: ' + progress
-        return (paged ? rect(next).left >= box.right : rect(next).top >= box.bottom) ? 'on a later page: ' + progress : 'right'
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+        while (walker.nextNode()) for (const { index } of walker.currentNode.data.matchAll(/\S/g)) {
+          range.setStart(walker.currentNode, index)
+          range.setEnd(walker.currentNode, index + 1)
+          const rect = range.getBoundingClientRect()
+          if (!rect.width && !rect.height || (paged ? rect.left < box.left - 1 : rect.bottom <= box.top)) continue
+          const right = walker.currentNode === saved && index === +offset + saved.data.slice(offset).search(/\S/)
+          return right ? 'right' : `${progress} instead of ${index} in "${walker.currentNode.data.trim()}"`
+        }
       }, progress)).toBe('right')
     }
   })

@@ -1,4 +1,4 @@
-import { metrics, pageBox, pieces, textRect } from './layout.js'
+import { drawnBox, metrics, pageBox, pieces, textRect } from './layout.js'
 
 // Not part of a clipping's text, as on the e-reader.
 const furigana = ({ node }) => node.parentElement?.closest('rt')
@@ -60,7 +60,7 @@ export function pageEdge(chapter, view, place, back, lines) {
   const { entries, offsets } = indexed(chapter)
   const edge = pageBox(view)[back ? 'left' : 'right'] + place - view.scrollLeft
   // Hidden text, such as a page number of the printed book, has no box.
-  const box = at => { const rect = textRect(entries[at].node, offsets[at]); return rect.width || rect.height ? rect : null }
+  const box = at => drawnBox(textRect(entries[at].node, offsets[at]))
   let last = -1, next = 0, limit = entries.length // the last letter before the edge, the first after it
   while (next < limit) {
     const mid = (next + limit) >> 1
