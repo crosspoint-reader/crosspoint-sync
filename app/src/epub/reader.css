@@ -75,20 +75,21 @@
 @media (prefers-reduced-motion: no-preference) { .reader-dialog[open] { animation: reader-in .18s ease-out; } }
 @keyframes reader-in { from { opacity: 0; } }
 .reader-dialog {
-  /* Not --native-inset-top: the hidden tab bar keeps reporting its portrait inset after rotating. */
+  /* Not --native-inset-*: the hidden tab bar keeps reporting its old insets after rotating. */
   padding-top: var(--safe-top);
-  padding-left: max(var(--safe-left), var(--native-inset-left, 0px));
-  padding-right: max(var(--safe-right), var(--native-inset-right, 0px));
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
   /* The page line sits in the home indicator area; the text ends just above it. */
   --status-gap: max(6px, calc(var(--safe-bottom) - 20px));
   padding-bottom: calc(var(--status-gap) + 1.25rem);
 }
-/* A closed iPhone Duo: the page takes the side its clock and buttons are on (Reader.swift hides the clock). */
+/* A closed iPhone Duo: the page takes the side its clock is on (Reader.swift hides the clock and keeps the buttons at
+   the top). The safe area there differs with the camera's corner, so the text starts at a fixed place below the buttons. */
 @media (max-width: 700px) and (max-height: 700px) {
-  .reader-dialog:has(.reader-duo) { padding-left: 0; padding-right: 0; }
-  /* Turned right, the camera is at the bottom of that side: the text ends above it. */
+  .reader-dialog:has(.reader-duo) { --safe-top: 1.75rem; padding-left: 0; padding-right: 0; }
+  /* Turned right, the camera is at the bottom: the text ends above it, and the page line is below it. */
   @media (orientation: landscape) {
-    .reader-dialog:has(.reader-duo) { padding-bottom: max(calc(var(--status-gap) + 1.25rem), min(env(safe-area-inset-right), 4.5rem)); }
+    .reader-dialog:has(.reader-duo) { --status-gap: 6px; padding-bottom: max(calc(var(--status-gap) + 1.25rem), min(var(--safe-bottom), 4.5rem)); }
   }
 }
 .reader-status { height: calc(var(--status-gap) + 1.25rem); padding-top: .125rem; }

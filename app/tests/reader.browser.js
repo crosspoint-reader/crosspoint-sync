@@ -160,9 +160,9 @@ for (const [name, query, closed, open] of [
   } else {
     // In large text a page can begin inside a paragraph. In smaller text those words are further down the page.
     await click('Appearance')
-    await resizeText(page, '30')
+    await resizeText(page, '40')
     await click('Close')
-    for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowRight')
+    for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight')
     const { progress } = await guestPlace(page)
     expect(progress).toMatch(/\.[1-9]\d*$/)
     target = () => placeBox(book, progress)
@@ -353,12 +353,30 @@ test('keeps reader panels clear of a side status rail', async ({ page }) => {
 
 test('uses the full width of a closed Duo, and keeps the side free on its open screen', async ({ browser }) => {
   const { context, page } = await openDuo(browser)
-  await page.evaluate(() => document.documentElement.style.setProperty('--native-inset-right', '84px'))
+  await page.evaluate(() => {
+    document.documentElement.style.setProperty('--safe-right', '84px')
+    document.documentElement.style.setProperty('--native-inset-right', '84px')
+  })
   const dialog = page.getByRole('dialog', { name: 'EPUB reader' })
   await page.setViewportSize({ width: 951, height: 669 })
   await expect(dialog).toHaveCSS('padding-right', '84px')
+  // Turned to portrait: the web view's safe area is gone, the hidden tab bar still reports the old one.
+  await page.evaluate(() => document.documentElement.style.setProperty('--safe-right', '0px'))
+  await page.setViewportSize({ width: 669, height: 951 })
+  await expect(dialog).toHaveCSS('padding-right', '0px')
+  await page.evaluate(() => document.documentElement.style.setProperty('--safe-right', '84px'))
   await page.setViewportSize({ width: 466, height: 678 })
   await expect(dialog).toHaveCSS('padding-right', '0px')
+  // The native buttons are at the top. The text starts at the same place below them, whatever safe area iOS reports.
+  for (const top of ['0px', '84px']) {
+    await page.evaluate(top => document.documentElement.style.setProperty('--safe-top', top), top)
+    await expect(dialog).toHaveCSS('padding-top', '28px')
+    await expect(dialog.locator('.reader-duo')).toHaveCSS('padding-top', '56px')
+  }
+  // Turned right, the camera is at the bottom: the text ends above it.
+  await page.evaluate(() => document.documentElement.style.setProperty('--safe-bottom', '84px'))
+  await page.setViewportSize({ width: 678, height: 466 })
+  await expect(dialog).toHaveCSS('padding-bottom', '72px')
   await context.close()
 })
 
