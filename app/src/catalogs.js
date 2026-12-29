@@ -112,7 +112,15 @@ const authFor = (cat, url) => {
 }
 const authKey = (cat, url) => JSON.stringify(authFor(cat, url) ?? null)
 export const feed = (cat, url = cat.url) => memo(`f ${authKey(cat, url)} ${url}`, () => invoke('opds_feed', { url, auth: authFor(cat, url) }))
-export const search = (cat, query) => memo(`s ${authKey(cat, cat.url)} ${cat.url} ${query}`, () => invoke('opds_search', { url: cat.url, query, auth: cat.auth }))
+export const search = (cat, query) => memo(`s ${authKey(cat, cat.url)} ${cat.url} ${query}`, async () => {
+  // Where the catalog takes a search, so only the first one loads its start page.
+  const key = `${KEY}-search ${cat.url}`
+  const found = await invoke('opds_search', { url: cat.url, query, auth: cat.auth, template: localStorage.getItem(key) })
+  try {
+    localStorage.setItem(key, found.search_template)
+  } catch { /* looked up again next time */ }
+  return found
+})
 
 // An <img> sends no credentials, so covers from a catalog behind a login are fetched
 // by the app (with the catalog's auth) and handed back as data: URLs.

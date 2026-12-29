@@ -104,7 +104,15 @@ pub async fn fetch_feed(auth: &Auth, url: &str) -> Result<Feed> {
   }
 }
 
-pub async fn search(auth: &Auth, root_url: &str, query: &str) -> Result<Feed> {
+/// `saved` is the `search_template` of an earlier search's answer. It saves loading the
+/// catalog's start page, which can be slow, and is looked up again when it stops working.
+pub async fn search(auth: &Auth, root_url: &str, query: &str, saved: Option<&str>) -> Result<Feed> {
+  if let Some(template) = saved {
+    match search_at(auth, root_url, template, query).await {
+      Err(e) if !e.downcast_ref::<reqwest::Error>().is_some_and(|e| e.is_timeout() && !e.is_connect()) => {}
+      done => return done,
+    }
+  }
   let root = fetch_feed(auth, root_url).await?;
   let advertised = root.search_template.ok_or_else(|| anyhow!("This catalog doesn't support search"))?;
   // Catalogs advertise either a template directly or an OpenSearch description (OSDD).
@@ -114,8 +122,14 @@ pub async fn search(auth: &Auth, root_url: &str, query: &str) -> Result<Feed> {
     let body = get(auth_for(auth, root_url, &advertised), &advertised).await?.text().await?;
     parse_osdd(&body, &advertised).ok_or_else(|| anyhow!("Couldn't read this catalog's search description"))?
   };
-  let url = expand_search_template(&template, query).ok_or_else(|| anyhow!("Unsupported search template: {}", template))?;
-  fetch_feed(auth_for(auth, root_url, &url), &url).await
+  search_at(auth, root_url, &template, query).await
+}
+
+async fn search_at(auth: &Auth, root_url: &str, template: &str, query: &str) -> Result<Feed> {
+  let url = expand_search_template(template, query).ok_or_else(|| anyhow!("Unsupported search template: {}", template))?;
+  let mut feed = fetch_feed(auth_for(auth, root_url, &url), &url).await?;
+  feed.search_template = Some(template.to_string());
+  Ok(feed)
 }
 
 /// Download a book, reporting (downloaded, total) as it streams.
@@ -349,8 +363,14 @@ mod login_tests {
     let logins = |seen: &Mutex<Vec<String>>| seen.lock().unwrap().iter().map(|r| r.contains("authorization: basic")).collect::<Vec<_>>();
 
     let (home, at_home) = serve("application/atom+xml", feed(r#"<link rel="search" type="application/atom+xml" href="/find?q={searchTerms}"/>"#));
-    super::search(&auth, &home, "dune").await.unwrap();
+    let found = super::search(&auth, &home, "dune", None).await.unwrap();
     assert_eq!(logins(&at_home), [true, true]);
+
+    // The next search goes straight there, and one with an outdated address starts over.
+    super::search(&auth, &home, "emma", found.search_template.as_deref()).await.unwrap();
+    assert_eq!(logins(&at_home), [true, true, true]);
+    super::search(&auth, &home, "emma", Some("http://127.0.0.1:1/?q={searchTerms}")).await.unwrap();
+    assert_eq!(logins(&at_home), [true, true, true, true, true]);
 
     // Another address: once as the template itself, once as a search description that links on.
     let (results, at_results) = serve("application/atom+xml", feed(""));
@@ -363,7 +383,7 @@ mod login_tests {
       ("application/opensearchdescription+xml", format!("{description}/osdd.xml")),
     ] {
       let (home, at_home) = serve("application/atom+xml", feed(&format!(r#"<link rel="search" type="{mime}" href="{href}"/>"#)));
-      super::search(&auth, &home, "dune").await.unwrap();
+      super::search(&auth, &home, "dune", None).await.unwrap();
       assert_eq!(logins(&at_home), [true]);
     }
     assert_eq!(logins(&at_results), [false, false]);
@@ -379,7 +399,7 @@ mod live_tests {
   #[ignore]
   async fn gutenberg_search_to_download_link() {
     let root = "https://m.gutenberg.org/ebooks.opds/";
-    let hits = super::search(&super::Auth::None, root, "pride and prejudice").await.unwrap();
+    let hits = super::search(&super::Auth::None, root, "pride and prejudice", None).await.unwrap();
     // List entries are books with real covers that link to their detail feed.
     let hit = &hits.entries[0];
     assert!(hit.cover.as_deref().is_some_and(|c| c.contains("/cache/epub/")));

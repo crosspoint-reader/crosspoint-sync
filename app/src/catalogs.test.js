@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest'
-import { download, feed, getDownloadGeneration, image, moveCatalog, needsAuthedImage, plannedDownloadName, readable, rememberReaderConnection, removeDownload, sendBook, sendDownload, sendFile, storedCover } from './catalogs.js'
+import { download, feed, getDownloadGeneration, image, moveCatalog, needsAuthedImage, plannedDownloadName, readable, rememberReaderConnection, removeDownload, search, sendBook, sendDownload, sendFile, storedCover } from './catalogs.js'
 import { invoke } from '@tauri-apps/api/core'
 import { connect, readBytes as residentBytes } from './device.js'
 import { forgetImport, fulfillAcsm, previousJob } from './protectedContent.js'
@@ -399,4 +399,13 @@ it('recovers a pending Browse download after relaunch and forgets a removed shel
   await reopened.removeDownload('Book.acsm')
   vi.resetModules()
   expect((await import('./catalogs.js')).pendingBrowseCopy(key)).toBeUndefined()
+})
+
+it("sends the next search straight to the catalog's search address", async () => {
+  const cat = { url: 'https://library.example/opds', auth: { kind: 'none' } }
+  const template = 'https://library.example/opds/search{?query}'
+  invoke.mockResolvedValue({ entries: [], search_template: template })
+  await search(cat, 'dune')
+  await search(cat, 'emma')
+  expect(invoke.mock.calls.map(([, args]) => args.template)).toEqual([null, template])
 })

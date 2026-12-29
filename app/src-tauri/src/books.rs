@@ -94,8 +94,8 @@ pub async fn opds_feed(url: String, auth: Option<Auth>) -> Res<Feed> {
 }
 
 #[tauri::command]
-pub async fn opds_search(url: String, query: String, auth: Option<Auth>) -> Res<Feed> {
-  opds::search(&auth.unwrap_or_default(), &url, &query).await.map_err(err)
+pub async fn opds_search(url: String, query: String, auth: Option<Auth>, template: Option<String>) -> Res<Feed> {
+  opds::search(&auth.unwrap_or_default(), &url, &query, template.as_deref()).await.map_err(err)
 }
 
 #[tauri::command]
