@@ -122,7 +122,9 @@ window.__TAURI_INTERNALS__ = {
       return
     }
     if (cmd === 'read_import' || cmd === 'read_download') return data
-    if (cmd === 'list_saved_fonts') return []
+    // A test can set window.importedFont to { list, read }.
+    if (cmd === 'list_saved_fonts') return window.importedFont?.list ?? []
+    if (cmd === 'read_font_file') return window.importedFont.read()
     if (cmd === 'reader_is_duo') return location.search === '?duo'
     return -1
   },
