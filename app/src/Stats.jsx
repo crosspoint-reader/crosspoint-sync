@@ -148,7 +148,7 @@ function GenreShelf({ rows }) {
             <span className="absolute inset-x-1.5 top-1.5 h-px bg-current opacity-30" />
             <span className="absolute inset-x-1.5 top-2.5 h-px bg-current opacity-30" />
             <span
-              className={`mt-2 min-h-0 max-w-[2lh] flex-1 overflow-hidden leading-tight font-semibold [writing-mode:vertical-rl] rotate-180 ${
+              className={`mt-2 min-h-0 max-w-[2.5em] flex-1 overflow-hidden leading-tight font-semibold [writing-mode:vertical-rl] rotate-180 ${
                 genre.length > 14 ? 'text-xs' : 'text-sm'
               }`}
             >
