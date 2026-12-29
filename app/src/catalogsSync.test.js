@@ -192,6 +192,22 @@ it('checks a catalog as typed, and has the server add one only it can reach', as
   expect(api.addOpdsSource).not.toHaveBeenCalled()
 })
 
+it('names the switch when the phone cannot reach a new catalog and CrossPoint OPDS is off', async () => {
+  const typed = { name: '', url: 'http://calibre:2/opds', auth: { kind: 'none' } }
+  const lost = 'error sending request for url (http://calibre:2/opds)'
+  invoke.mockRejectedValue(lost)
+  api.opdsSources.mockResolvedValue({ enabled: false, sources: [] })
+  await pullCatalogs(signedIn)
+  await expect(checkCatalog(typed)).rejects.toThrow('turn on CrossPoint OPDS')
+  invoke.mockRejectedValue('That catalog needs a login.')
+  await expect(checkCatalog(typed)).rejects.toBe('That catalog needs a login.')
+
+  invoke.mockRejectedValue(lost)
+  pullCatalogs(undefined) // a guest has no switch
+  await expect(checkCatalog(typed)).rejects.toBe(lost)
+  expect(api.addOpdsSource).not.toHaveBeenCalled()
+})
+
 it('asks again once a catalog has its id on the account', async () => {
   api.opdsSources.mockResolvedValue({ enabled: true, sources: [home] })
   await pullCatalogs(signedIn)

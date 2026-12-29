@@ -2,6 +2,7 @@ import SparkMD5 from 'spark-md5'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { connect, joinPath, readBytes } from './device.js'
 import { api, ipcBytes } from './api.js'
+import { lostConnection } from './connection.js'
 import { destinationKey, forgetImport, fulfillAcsm, previousJob, readerKey } from './protectedContent.js'
 import { optimizeEpub } from './epub/optimize.js'
 import { repairEpub } from './epub/repair.js'
@@ -46,7 +47,7 @@ export function saveCatalogs(list) {
 // ponytail: last save wins and a change made offline is replaced on the next load; merge per catalog if people edit on two devices at once.
 const fromAccount = (s) => ({ id: String(s.id), name: s.name, url: s.url, auth: s.auth ?? { kind: 'none' } })
 let saves = 0
-let account = null // the session, while the account keeps the list
+let account = null // the session, while the account keeps the list; false when it is known not to
 let pulling = null // the newest load of the account's list, and whose it is
 let owner = null
 
@@ -65,7 +66,7 @@ async function pull(session, name) {
   try {
     let { enabled, sources } = await api.opdsSources(session, true)
     if (name !== owner) return null
-    account = enabled ? session : null
+    account = enabled && session
     if (!enabled) return null
     let first = false
     try { first = !localStorage.getItem(seen) } catch { /* treated as not first: nothing is added */ }
@@ -149,6 +150,7 @@ export async function checkCatalog(cat) {
     return { title: (await feed({ ...cat, id: undefined })).title }
   } catch (error) {
     await pulling
+    if (account === false && lostConnection(String(error))) throw new Error('Can’t connect. If only your sync server can reach this catalog, turn on CrossPoint OPDS at the bottom of this page.')
     if (!account) throw error
     // The login is also sent the way servers before `auth` take it.
     const saved = await api.addOpdsSource(account, { url: cat.url, ...cat.auth, auth: cat.auth }).catch((e) => { throw e.unreachable ? error : e })
