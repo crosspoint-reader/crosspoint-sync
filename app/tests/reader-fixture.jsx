@@ -63,7 +63,7 @@ if (location.search === '?photos') { // 20 MB of pictures in a chapter, and some
   for (const i of [1, 2, 3, 4]) zip.file(`OPS/images/${i}.png`, new Blob([png, new Uint8Array(5 * 1024 * 1024)]))
   zip.file('OPS/images/5.jfif', png)
   zip.file('OPS/images/broken.png', 'not an image')
-  const pictures = ['1.png"', '2.png"', 'broken.png" style="width:20%"', 'missing.png" alt="Harbor"', '3.png"', '4.png"', '1.png"', '5.jfif"']
+  const pictures = ['1.png"', '2.png"', 'broken.png" style="width:20%"', 'missing.png" alt="Harbor"', 'missing.png" alt=""', '3.png"', '4.png"', '1.png"', '5.jfif"']
   zip.file('OPS/text/cover.xhtml', `<html xmlns="http://www.w3.org/1999/xhtml"><body>${
     pictures.map(picture => `<p><img src="../images/${picture}/></p>`).join('')}<p>After</p></body></html>`)
 }

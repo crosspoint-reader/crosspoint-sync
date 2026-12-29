@@ -845,9 +845,9 @@ test('shows every picture of a chapter with large ones, and names those it canno
   const book = await openReader(page, { query: '?photos' })
   await expect(book.getByText('After')).toBeAttached()
   const images = await book.locator('img').evaluateAll(images => images.map(img => ({ shown: img.naturalWidth || img.alt, src: img.src, width: img.style.width })))
-  expect(images.map(img => img.shown)).toEqual([1200, 1200, 'Missing image', 'Harbor', 1200, 1200, 1200, 1200])
+  expect(images.map(img => img.shown)).toEqual([1200, 1200, 'Missing image', 'Harbor', '', 1200, 1200, 1200, 1200])
   expect(images[2].width).toBe('') // in a narrow box, WebKit leaves the text out
-  expect(images[6].src).toBe(images[0].src) // loaded once
+  expect(images[7].src).toBe(images[0].src) // loaded once
 })
 
 test('stops loading pictures when the book is closed', async ({ page }) => {

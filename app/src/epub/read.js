@@ -376,7 +376,7 @@ export async function openEpub(data) {
             target.append(img)
             if (el.id) fragments.set(el.id, img)
             illustrations.set(address, img)
-            if (src) images.push([img, src])
+            if (src) images.push([img, src, el.hasAttribute('alt')])
           } else if (!/^(script|style|head|title|rp|iframe|object|template)$/i.test(name)) {
             const safe = /^(p|div|section|article|h[1-6]|br|hr|em|i|b|strong|cite|dfn|u|s|strike|ins|del|sup|sub|blockquote|pre|code|ol|ul|li|dl|dt|dd|ruby|rt|big|small|figure|figcaption|table|caption|thead|tbody|tfoot|tr|th|td)$/
             const link = name === 'a' && linkTarget(chapters, source, el.getAttribute('href') || el.getAttribute('xlink:href'))
@@ -419,7 +419,7 @@ export async function openEpub(data) {
       }
       const urls = new Map() // a file can be used many times
       let remaining = 128 * 1024 * 1024 // about the size of the pictures in the file, which is in memory already
-      for (const [img, src] of images) {
+      for (const [img, src, described] of images) {
         if (!wanted()) break
         if (!urls.has(src)) {
           urls.set(src, await bytes(zip, src, remaining).then(blob => {
@@ -435,7 +435,7 @@ export async function openEpub(data) {
         // Its size is known once it loads. Decoding every picture first would keep a chapter with many photos closed for seconds.
         if (url && await new Promise(done => { img.onload = () => done(true); img.onerror = () => done(false); img.src = url })) continue
         img.removeAttribute('src')
-        img.alt ||= 'Missing image'
+        if (!described) img.alt = 'Missing image' // an empty text means decorative
         img.style.width = img.style.height = '' // WebKit only draws the text if it fits
       }
       if (!prefs.continuous) fitIllustration(wrapper, illustrations, nodes.some(({ node }) => !node.parentElement.closest('svg')))
