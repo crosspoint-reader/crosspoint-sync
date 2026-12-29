@@ -320,6 +320,66 @@ test('the page after a place that is only a percentage is past that percentage',
   }
 })
 
+for (const [name, query] of [['text with a font size of 0', '?tiny-marks'], ['indented lines in the file', '?indented']]) for (const continuous of [false, true]) {
+  test(`saves the first words on the page with ${name}, ${continuous ? 'scrolling' : 'by pages'}`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    const book = await openReader(page, { query, prefs: { continuous } })
+    await openChapter(page)
+    // The page is placed once more right after its chapter has loaded.
+    await page.evaluate(async () => { for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame) })
+    let progress = (await guestPlace(page))?.progress
+    for (let i = 0; i < 6; i++) {
+      await page.keyboard.press('ArrowRight')
+      await expect.poll(async () => (await guestPlace(page))?.progress).not.toBe(progress)
+      progress = (await guestPlace(page)).progress
+      // The first letter on the page is at the saved place, or after the spaces there.
+      expect(await book.evaluate((el, progress) => {
+        const [, p, text, offset] = progress.match(/\/p\[(\d+)\]\/text\(\)\[(\d+)\]\.(\d+)$/) ?? []
+        if (!p) return progress
+        const saved = [...el.querySelectorAll('p')[p - 1].childNodes].filter(node => node.nodeType === Node.TEXT_NODE)[text - 1]
+        const paged = el.classList.contains('paged'), box = el.getBoundingClientRect(), range = document.createRange()
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+        while (walker.nextNode()) for (const { index } of walker.currentNode.data.matchAll(/\S/g)) {
+          range.setStart(walker.currentNode, index)
+          range.setEnd(walker.currentNode, index + 1)
+          const rect = range.getBoundingClientRect()
+          if (!rect.width && !rect.height || (paged ? rect.left < box.left - 1 : rect.bottom <= box.top)) continue
+          const right = walker.currentNode === saved && index === +offset + saved.data.slice(offset).search(/\S/)
+          return right ? 'right' : `${progress} instead of ${index} in "${walker.currentNode.data.trim()}"`
+        }
+      }, progress)).toBe('right')
+    }
+  })
+}
+
+test('opens a place saved at a space the browser leaves out', async ({ page }) => {
+  const book = await openReader(page, { query: '?indented' })
+  await openChapter(page)
+  await tap(book)
+  const line = '/body/DocFragment[2]/body/p[10]/text()[1].'
+  await reopenAt(page, { progress: line + 40, percentage: .3 }) // in the indent of the second line
+  await expect(book.locator('p').nth(9)).toBeAttached()
+  await expect.poll(async () => { const { x, width } = await placeBox(book, line + 48); return x >= 0 && x < width }).toBe(true)
+})
+
+// Unlike the spaces inside a text, those at its start and end have a box in WebKit.
+for (const focus of [false, true]) test(`keeps the places around the spaces at the start and end of a text${focus ? ' with Focus Reading' : ''}`, async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const book = await openReader(page, { query: '?indented', prefs: { focus } })
+  await openChapter(page)
+  await tap(book)
+  const body = '/body/DocFragment[2]/body', progress = async () => (await guestPlace(page))?.progress
+  await reopenAt(page, { progress: body + '/p[13]/text()[1].1215', percentage: 0 }) // in the last spaces, which start at 1211
+  await expect(book.getByRole('img', { name: 'Plate' })).toBeAttached()
+  await expect(page.getByText('Loading chapter…')).toBeHidden()
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(progress).toBe(body + '/div[1]/img[1]')
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(progress).toBe(body + '/p[14]/text()[1].0')
+  await page.keyboard.press('ArrowLeft')
+  await expect.poll(progress).toBe(body + '/div[1]/img[1]')
+})
+
 test('opens a place saved inside hidden text at its percentage', async ({ page }) => {
   const book = await openReader(page, { query: '?hidden' })
   await openChapter(page)

@@ -111,6 +111,9 @@ export function textRect(node, offset) {
   return range.getBoundingClientRect()
 }
 
+// Collapsed spaces in WebKit and hidden text have an empty box.
+export const drawnBox = box => box?.width || box?.height ? box : null
+
 // A link can lead to an anchor with nothing to show, often in a paragraph of its own before a heading. That can be pages before the
 // heading, so the link goes to the text or picture after it, or to the end of the last one before it.
 export function aimAnchors(view, { fragments }) {
@@ -138,22 +141,28 @@ export function visiblePlace(view, chapter, index, ends, right = false) {
   const { paged, offset: scroll, extent, size } = metrics(view)
   const box = pageBox(view)
   const left = right && paged ? box.left + box.width / 2 : box.left
-  function before(node, offset) {
-    const rect = textRect(node, offset)
-    return paged ? rect.left < left - 1 : rect.bottom <= box.top
+  const before = rect => paged ? rect.left < left - 1 : rect.bottom <= box.top
+  // The first of `length` texts or letters that is not before the page. In WebKit, collapsed spaces and text with
+  // a font size of 0 have no box and seem to be in the corner of the window, so the next one with a box counts instead.
+  function first(length, rectAt) {
+    let start = 0, end = length, found = length
+    while (start < end) {
+      const mid = (start + end) >> 1
+      let at = mid, rect
+      while (at < end && !(rect = drawnBox(rectAt(at)))) at++
+      if (rect && before(rect)) start = at + 1
+      else {
+        if (rect) found = at
+        end = mid
+      }
+    }
+    return found
   }
   const nodes = chapter.readable
-  let start = 0, end = nodes.length
-  while (start < end) {
-    const mid = (start + end) >> 1
-    const { node } = nodes[mid]
-    // The caret after a wrapped space can be missing or land in the next column.
-    if (before(node, node.data.trimEnd().length - 1)) start = mid + 1
-    else end = mid
-  }
-  const entry = nodes[start]
-  const first = entry && textRect(entry.node, 0)
-  if (!first || (paged ? first.left >= box.right : first.top >= box.bottom)) {
+  // The caret after a wrapped space can be missing or land in the next column.
+  const entry = nodes[first(nodes.length, i => textRect(nodes[i].node, nodes[i].node.data.trimEnd().length - 1))]
+  const opening = entry && textRect(entry.node, 0)
+  if (!opening || (paged ? opening.left >= box.right : opening.top >= box.bottom)) {
     for (const [progress, image] of chapter.illustrations) {
       const rect = image.getBoundingClientRect()
       if (paged ? rect.right > left && rect.left < box.right : rect.bottom > box.top && rect.top < box.bottom) {
@@ -163,12 +172,7 @@ export function visiblePlace(view, chapter, index, ends, right = false) {
     if (right) return visiblePlace(view, chapter, index, ends) // the last page can be alone on the left
     return { progress: chapter.root, percentage: percentageAt(ends, index, scroll / Math.max(1, paged ? extent : extent - size)) }
   }
-  let offset = 0, limit = entry.node.length
-  while (offset < limit) {
-    const mid = (offset + limit) >> 1
-    if (before(entry.node, mid)) offset = mid + 1
-    else limit = mid
-  }
+  let offset = first(entry.node.length, i => textRect(entry.node, i))
   if (offset && /[\uDC00-\uDFFF]/.test(entry.node.data[offset])) offset--
   return { progress: anchor(entry, offset), percentage: percentageAt(ends, index, (entry.start + offset) / chapter.count) }
 }
@@ -190,21 +194,27 @@ export function hideBefore(view) {
   }
 }
 
+// The box of the text at a place. A place from another browser or a percentage can be at a collapsed space. That has no box in
+// WebKit, and with Focus Reading textRect gives the letter before it, which can be a page back, so the next letter counts.
+function placeRect(node, offset) {
+  const own = drawn.get(node)?.collapses ? null : drawnBox(textRect(node, offset))
+  return own ?? textRect(node, offset + Math.max(0, node.data.slice(offset).search(/\S/)))
+}
+
 // A percentage alone, such as an audiobook's, counts characters like visiblePlace does. By pages it can
 // open a page whose next one is still behind that percentage.
 function placeAt({ readable, count }, fraction) {
   const at = Math.floor(fraction * count + 1e-6)
   const entry = readable.findLast(n => n.start <= at)
-  return entry && textRect(entry.node, at - entry.start)
+  return entry && placeRect(entry.node, at - entry.start)
 }
 
 export function restore(view, chapter, index, ends, position, right = false) {
   evenColumns(view)
   const target = position?.progress && position.progress !== chapter.root && locate(chapter, position.progress)
   const found = position?.fragment ? chapter.fragments.get(position.fragment)?.getClientRects()[0]
-    : target ? textRect(target.node, target.offset) : chapter.illustrations.get(position?.progress)?.getClientRects()[0]
+    : target ? placeRect(target.node, target.offset) : chapter.illustrations.get(position?.progress)?.getClientRects()[0]
   // Hidden text has an empty box; its percentage places it instead.
-  const drawnBox = box => box?.width || box?.height ? box : null
   const exact = drawnBox(found)
   const { paged, size, extent, offset } = metrics(view)
   const box = pageBox(view)

@@ -98,6 +98,34 @@ it('opens a place on a blank line that preformatted text keeps', async () => {
   expect(measured).toEqual(['\n'])
 })
 
+// Bookmarks are found by their exact place, so these must never change.
+it.each([true, false])('saves the first character on each page (paged: %s)', async paged => {
+  const { chap, view, extent, side } = await open(passage, false, paged)
+  const places = []
+  for (let at = 0; at < extent; at += 70) {
+    view[side] = at
+    places.push(visiblePlace(view, chap, 0, [1]).progress.replace('/body/DocFragment[1]/body', ''))
+  }
+  expect(places).toEqual([
+    '/h1[1]/text()[1].0', '/h1[1]/text()[1].8', '/p[1]/text()[1].3', '/p[1]/i[1]/text()[1].3', '/p[1]/text()[2].0', '/p[1]/text()[2].6',
+    '/p[1]/text()[2].13', '/p[2]/text()[1].0', '/p[2]/text()[1].7', '/p[2]/text()[1].14', '/p[2]/a[1]/text()[1].5', '/p[2]/text()[2].6',
+    '/p[2]/text()[2].13', '/p[3]/strong[1]/text()[1].3', '/p[3]/text()[1].6', '/p[3]/text()[1].12', '/p[3]/text()[1].19', '',
+    '/p[4]/text()[1].0', '/p[4]/text()[1].11', '/p[4]/text()[2].5', '/p[4]/text()[2].12', '/p[4]/text()[2].18', '/p[4]/text()[2].25',
+  ])
+})
+
+it.each([[false, 'place'], [false, 'percentage'], [true, 'place'], [true, 'percentage']])('opens a collapsed space at the letter after it (Focus Reading: %s, by %s)', async (focus, by) => {
+  const { chap, view } = await open('<body><p>Alpha\n   Beta</p></body>', focus)
+  const { getBoundingClientRect } = Range.prototype
+  // As WebKit does: only the first of several spaces has a box.
+  Range.prototype.getBoundingClientRect = function () {
+    return /\s\s$/.test(this.startContainer.data.slice(0, this.endOffset)) ? { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 } : getBoundingClientRect.call(this)
+  }
+  // "Beta" starts the second page; the space is on the first.
+  restore(view, chap, 0, [1], { progress: by === 'place' ? '/body/DocFragment[1]/body/p[1]/text()[1].6' : 'audiobookshelf:1', percentage: by === 'place' ? 0 : 6 / 13 })
+  expect(view.scrollLeft).toBe(70)
+})
+
 it.each([true, false])('keeps every place, bookmark and page the same (paged: %s)', async paged => {
   const read = async focus => {
     document.body.replaceChildren()
