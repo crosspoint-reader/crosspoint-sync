@@ -76,6 +76,20 @@ it('also waits for native removal when an expired session triggers logout', asyn
   expect(screen.getByRole('heading', { name: 'Sign in' })).toBeTruthy()
 })
 
+it('stops pull to refresh when the reload finds an expired session', async () => {
+  const done = vi.fn()
+  vi.stubGlobal('CrossPointRefresh', { done })
+  render(<App />)
+  await act(async () => {})
+  done.mockClear()
+  api.books.mockReturnValue(new Promise(() => {}))
+  api.activity.mockRejectedValueOnce(Object.assign(new Error('Signed out'), { status: 401 }))
+  act(() => { dispatchEvent(new Event('crosspoint-refresh')) })
+  expect(done).not.toHaveBeenCalled()
+  await screen.findByRole('heading', { name: 'Sign in' })
+  expect(done).toHaveBeenCalled()
+})
+
 it.each(['pending', 'complete'])('ignores a stale password-change callback when logout is %s', async (phase) => {
   let finish
   logout.mockReturnValueOnce(new Promise((r) => { finish = r }))

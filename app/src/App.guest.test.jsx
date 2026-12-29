@@ -83,3 +83,19 @@ it('skips sign-in to the catalogs, Reader and Settings, and remembers it until s
   expect(screen.getByRole('heading', { name: 'Sign in' })).toBeTruthy()
   expect(localStorage.getItem('crosspoint-guest')).toBeNull()
 })
+
+it('stops pull to refresh on the sign-in screen and in Guest mode, where nothing reloads', async () => {
+  location.hash = ''
+  const done = vi.fn()
+  vi.stubGlobal('CrossPointRefresh', { done })
+  const pull = () => {
+    done.mockClear()
+    act(() => { dispatchEvent(new Event('crosspoint-refresh')) })
+    expect(done).toHaveBeenCalledOnce()
+  }
+  render(<App />)
+  await act(async () => {})
+  pull()
+  fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }))
+  pull()
+})
