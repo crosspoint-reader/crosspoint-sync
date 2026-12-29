@@ -325,7 +325,7 @@ for (const [name, query] of [['text with a font size of 0', '?tiny-marks'], ['in
     await page.setViewportSize({ width: 390, height: 844 })
     const book = await openReader(page, { query, prefs: { continuous } })
     await openChapter(page)
-    // The page is placed once more right after its chapter has loaded.
+    // A moment for anything that still moves the page after its chapter has loaded.
     await page.evaluate(async () => { for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame) })
     let progress = (await guestPlace(page))?.progress
     for (let i = 0; i < 6; i++) {
@@ -661,7 +661,7 @@ async function openPulled(page) {
   await settled(page)
   return { book, heading: book.getByRole('heading', { name: 'Chapter one' }), cover: book.locator('img[src^="blob:"]').first() }
 }
-// The page is placed once more right after its chapter has loaded.
+// A moment for anything that still moves the page after its chapter has loaded.
 const settled = page => page.evaluate(async () => { for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame) })
 const loaded = async (page, first) => {
   await expect(first).toBeInViewport()
@@ -683,6 +683,126 @@ test('opens the chapter past the end or start of a continuous scroll when the te
   await page.evaluate(() => bounce(-80, () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))))
   expect(await book.evaluate(el => el.scrollTop)).toBeGreaterThan(400)
   await expect(heading).toBeAttached()
+})
+
+test('scrolls to the very start and end of a chapter with a picture there', async ({ page }) => {
+  const book = await openReader(page, { query: '?edges', prefs: { continuous: true } })
+  const top = () => book.evaluate(el => Math.round(el.scrollTop))
+  const heading = book.getByRole('heading', { name: 'Chapter one' })
+  await openChapter(page)
+  await settled(page)
+  expect(await top()).toBe(0)
+  const { progress } = await guestPlace(page)
+  expect(progress).toContain('/h1')
+  // Too short for the picture and the heading, then high enough again.
+  await resize(page, { width: 844, height: 390 })
+  expect(await top()).toBeGreaterThan(200)
+  await expect(heading).toBeInViewport()
+  await resize(page, { width: 390, height: 844 })
+  expect(await top()).toBe(0)
+  await reopenAt(page, {})
+  await loaded(page, heading)
+  expect(await top()).toBe(0)
+  expect((await guestPlace(page)).progress).toBe(progress)
+  await page.keyboard.press('ArrowLeft')
+  await loaded(page, book.locator('img').last())
+  expect(await book.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(1)
+})
+
+test('stays at a second line or picture that is on the first page of a continuous scroll', async ({ page }) => {
+  const book = await openReader(page, { query: '?edges', prefs: { continuous: true } })
+  const top = () => book.evaluate(el => Math.round(el.scrollTop))
+  const scrollTo = async (target, above = 0) => {
+    await target.evaluate((el, above) => { const view = el.closest('article'); view.scrollTop += el.getBoundingClientRect().top - view.getBoundingClientRect().top - above }, above)
+    await page.waitForTimeout(300) // the place is saved once the scrolling pauses
+  }
+  const stays = async (target, name) => {
+    await scrollTo(target)
+    await expect.poll(async () => (await guestPlace(page))?.progress).toContain(name)
+    const place = await guestPlace(page), at = await top()
+    expect(at).toBeGreaterThan(200)
+    await resize(page, { width: 390, height: 800 })
+    expect(Math.abs(await top() - at)).toBeLessThan(2)
+    await page.reload()
+    await page.getByRole('button', { name: 'Read Book.epub' }).click()
+    await loaded(page, target)
+    expect(Math.abs(await top() - at)).toBeLessThan(2)
+    expect((await guestPlace(page)).progress).toBe(place.progress)
+    await resize(page, { width: 390, height: 844 })
+  }
+  await loaded(page, book.locator('img').first())
+  await stays(book.locator('img').nth(1), 'img')
+  await openChapter(page)
+  await stays(book.getByText('Hello 🌊 world.'), '/p')
+  // A picture that was scrolled away does not come back at another size. One that is partly on the page does.
+  const heading = book.getByRole('heading', { name: 'Chapter one' })
+  await scrollTo(heading)
+  const at = await top()
+  await resize(page, { width: 390, height: 800 })
+  expect(Math.abs(await top() - at)).toBeLessThan(2)
+  await scrollTo(heading, 100)
+  await resize(page, { width: 390, height: 844 })
+  expect(await top()).toBe(0)
+})
+
+test('keeps the space above a picture at the start of a chapter', async ({ page }) => {
+  const book = await openReader(page, { query: '?edges', prefs: { continuous: true } })
+  const top = () => book.evaluate(el => Math.round(el.scrollTop))
+  await loaded(page, book.locator('img').first())
+  expect(await top()).toBe(0)
+  await resize(page, { width: 390, height: 700 })
+  expect(await top()).toBe(0)
+  // A small scroll and back saves the place at the picture.
+  await book.evaluate(el => { el.scrollTop = 30 })
+  await page.waitForTimeout(300)
+  await book.evaluate(el => { el.scrollTop = 0 })
+  await expect.poll(async () => (await guestPlace(page))?.progress).toContain('img')
+  await reopenAt(page, {})
+  await loaded(page, book.locator('img').first())
+  expect(await top()).toBe(0)
+})
+
+test('places the page again when its width changes by part of a pixel', async ({ page }) => {
+  const book = await openReader(page, { prefs: { continuous: true } })
+  await openChapter(page)
+  await settled(page)
+  // The width at which the last word of every paragraph goes to another line.
+  const width = await book.evaluate(el => {
+    const height = width => { el.style.flex = 'none'; el.style.width = width + 'px'; return el.scrollHeight }
+    let low = 250, high = 390
+    const full = height(high)
+    while (high - low > 0.02) { const mid = (low + high) / 2; if (height(mid) === full) high = mid; else low = mid }
+    return high
+  })
+  const set = async width => {
+    await book.evaluate((el, width) => { el.style.width = width + 'px' }, width)
+    await settled(page)
+    await settled(page)
+  }
+  await set(width)
+  const line = book.locator('p').nth(40)
+  const top = () => line.evaluate(el => el.getBoundingClientRect().top - el.closest('article').getBoundingClientRect().top)
+  await line.evaluate(el => { const view = el.closest('article'); view.scrollTop += el.getBoundingClientRect().top - view.getBoundingClientRect().top })
+  await page.waitForTimeout(300)
+  const rounded = await book.evaluate(el => el.clientWidth), at = await top()
+  await set(width - 0.05)
+  expect(await book.evaluate(el => el.clientWidth)).toBe(rounded)
+  expect(Math.abs(await top() - at)).toBeLessThan(2)
+})
+
+test('keeps the height of the page when it changes while a chapter loads', async ({ page }) => {
+  const book = await openReader(page)
+  await loaded(page, book.locator('img').first())
+  await page.evaluate(() => Object.defineProperty(document.fonts, 'ready', { value: new Promise(done => { window.fontsReady = done }) }))
+  await page.getByRole('button', { name: 'Reading tools' }).click()
+  await page.getByRole('button', { name: 'Contents' }).click()
+  await page.getByRole('button', { name: 'Chapter one' }).click()
+  await expect(book.locator('p').nth(9)).toBeAttached()
+  await resize(page, { width: 844, height: 390 })
+  await page.evaluate(() => window.fontsReady())
+  await expect(page.getByText('Loading chapter…')).toBeHidden()
+  await settled(page)
+  expect(await book.evaluate(el => parseFloat(el.style.getPropertyValue('--page-height')) - el.clientHeight)).toBe(0)
 })
 
 test('opens the next chapter where the browser scrolls further than its rounded heights', async ({ page }) => {
