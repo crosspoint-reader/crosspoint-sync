@@ -88,6 +88,17 @@ it('finds a book without an author again after adding it from Files', async () =
   expect(await screen.findByRole('button', { name: 'Read tales-1923.epub' })).toBeTruthy()
 })
 
+it('reads the newest copy that was added for a book, and picks none of two that only look like it', async () => {
+  const meta = { title: 'Middlemarch', author: 'George Eliot' }
+  const first = { name: 'Middlemarch.epub', size: 12, meta }
+  const updated = { name: 'Middlemarch (1).epub', size: 14, meta: { ...meta, document: 'book-id' } }
+  const older = { ...updated, name: 'eliot.epub' }
+  downloads.mockResolvedValue([updated, older, first]) // newest first
+  expect((await localEpubs())(book, [book])).toMatchObject({ name: updated.name, document: 'book-id' })
+  downloads.mockResolvedValue([first, { ...first, name: 'other.epub' }])
+  expect((await localEpubs())(book, [book])).toBeNull()
+})
+
 it('finds a file added from Files for one of two editions with the same title', async () => {
   const editions = [{ document: 'first', title: 'Middlemarch', author: 'George Eliot' }, { document: 'second', title: 'Middlemarch', author: 'George Eliot' }]
   keepAndList()

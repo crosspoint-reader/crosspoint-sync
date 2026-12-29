@@ -250,13 +250,10 @@ pub async fn keep_book(app: AppHandle, request: Request<'_>) -> Res<String> {
   let name = safe_name(&header("x-name").ok_or("missing x-name")?)?;
   let bytes = body_bytes(&request)?;
   let dir = books_dir(&app)?;
-  let name = if fs::metadata(dir.join(&name)).is_ok_and(|m| m.len() == bytes.len() as u64) {
-    name
-  } else {
-    let name = unique_name(&dir, &name);
+  let name = copy_name(&dir, &name, &bytes);
+  if !dir.join(&name).exists() {
     fs::write(dir.join(&name), &bytes).map_err(err)?;
-    name
-  };
+  }
   // x-title / x-author / x-document: the library book this file belongs to, so it is found again by them.
   if let Some(title) = header("x-title") {
     update_index(&dir, |index| remember_book(index, &name, title, header("x-author"), header("x-document")))?;
@@ -401,13 +398,23 @@ fn now_ms() -> u64 {
 }
 
 fn unique_name(dir: &PathBuf, name: &str) -> String {
-  if !dir.join(name).exists() {
-    return name.to_string();
-  }
+  free_name(name, |c| !dir.join(c).exists())
+}
+
+/// The name of the copy that already has these bytes, else a free one.
+fn copy_name(dir: &PathBuf, name: &str, bytes: &[u8]) -> String {
+  free_name(name, |c| match fs::metadata(dir.join(c)) {
+    Ok(m) => m.len() == bytes.len() as u64 && fs::read(dir.join(c)).is_ok_and(|saved| saved == bytes),
+    Err(_) => true,
+  })
+}
+
+/// `name`, or the first of "name (1)", "name (2)"... that `fits`.
+fn free_name(name: &str, fits: impl Fn(&str) -> bool) -> String {
   let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
-  (1..)
-    .map(|n| if ext.is_empty() { format!("{} ({})", stem, n) } else { format!("{} ({}).{}", stem, n, ext) })
-    .find(|c| !dir.join(c).exists())
+  std::iter::once(name.to_string())
+    .chain((1..).map(|n| if ext.is_empty() { format!("{} ({})", stem, n) } else { format!("{} ({}).{}", stem, n, ext) }))
+    .find(|c| fits(c))
     .unwrap()
 }
 
@@ -530,6 +537,20 @@ mod tests {
         assert_eq!(upload_filename(input, &[], rename), expected);
       }
     }
+  }
+
+  #[test]
+  fn a_kept_file_shares_a_name_only_with_the_same_contents() {
+    let dir = std::env::temp_dir().join(format!("crosspoint-copy-name-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let keep = |bytes: &[u8]| {
+      let name = copy_name(&dir, "Dune.epub", bytes);
+      fs::write(dir.join(&name), bytes).unwrap();
+      name
+    };
+    let names = [keep(b"one"), keep(b"two"), keep(b"three"), keep(b"two"), keep(b"one")];
+    fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(names, ["Dune.epub", "Dune (1).epub", "Dune (2).epub", "Dune (1).epub", "Dune.epub"]);
   }
 
   #[test]
