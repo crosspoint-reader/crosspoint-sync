@@ -3,6 +3,7 @@ import { ArrowLeft, BookOpen, ChevronLeft, CircleAlert, CircleCheck, CircleX, Cl
 import { api, isApp } from './api.js'
 import { lostConnection, plainError } from './connection.js'
 import { coverBlob } from './coverCache.js'
+import { t, locale, translateError } from './i18n.js'
 import { useNativeBack, useNativeButton, useSheet } from './tabbar.js'
 import { plainText, useNativeSheet } from './nativeSheet.js'
 
@@ -95,11 +96,11 @@ export function Sheet({ title, onClose, onBack, children }) {
           ...(keyboard && { paddingBottom: '0.25rem' }),
         }} className="relative max-h-[88dvh] w-full overflow-y-auto overscroll-contain rounded-t-[28px] bg-stone-50 [clip-path:inset(0_round_28px_28px_0_0)] p-5 pb-[max(1.25rem,var(--safe-bottom))] md:max-w-lg md:rounded-[28px] md:[clip-path:inset(0_round_28px)] md:p-6">
         <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-stone-300 md:hidden" />
-        <button onClick={onClose} className="absolute top-3 right-3 grid size-10 place-items-center rounded-full text-stone-500 active:bg-stone-200" aria-label="Close">
+        <button onClick={onClose} className="absolute top-3 right-3 grid size-10 place-items-center rounded-full text-stone-500 active:bg-stone-200" aria-label={t('common.close')}>
           <X className="size-5" />
         </button>
         <div className="flex items-center pr-10">
-          {onBack && <button type="button" onClick={onBack} aria-label="Back" className="-my-2 -ml-2.5 grid size-10 place-items-center rounded-full text-brand-600 active:bg-stone-200"><ChevronLeft className="size-6" /></button>}
+          {onBack && <button type="button" onClick={onBack} aria-label={t('common.back')} className="-my-2 -ml-2.5 grid size-10 place-items-center rounded-full text-brand-600 active:bg-stone-200"><ChevronLeft className="size-6" /></button>}
           <h2 className="font-display text-xl font-semibold text-stone-900">{title}</h2>
         </div>
         {children}
@@ -121,14 +122,14 @@ export async function writeClipboard(text) {
 /** Copy text to the clipboard and say so. */
 export async function copyText(text, title) {
   if (await writeClipboard(text)) notify({ title })
-  else notify({ error: true, title: "Couldn't copy", detail: 'Select the text and copy it instead.' })
+  else notify({ error: true, title: t('ui.copyFailed.title'), detail: t('ui.copyFailed.detail') })
 }
 
 // A dropdown under its button, by default in the top bar (place moves it); the backdrop closes it. Each entry: { id, title, Icon, run, badge?, destructive? }.
 export function MenuList({ entries, onClose, width = 'w-64', place = 'native-menu top-12' }) {
   return (
     <>
-      <button type="button" aria-label="Close menu" className="fixed inset-0 z-30" onClick={onClose} />
+      <button type="button" aria-label={t('ui.closeMenu')} className="fixed inset-0 z-30" onClick={onClose} />
       <div role="menu" className={`${place} absolute right-0 z-30 ${width} divide-y divide-stone-100 overflow-hidden rounded-xl bg-surface shadow-lg ring-1 ring-stone-950/10`}>
         {entries.map(({ id, title, Icon, badge, destructive, run }) => (
           <button
@@ -155,15 +156,15 @@ export function SaveRecoveryToken({ token, onDone }) {
   const [saved, setSaved] = useState(false)
   // Shown in the dialog: the sign-in screen has no toasts.
   const [copied, setCopied] = useState(null)
-  const intro = 'Your old recovery token no longer works. You need this one to reset a forgotten password. Save it in a password manager or another safe place.'
+  const intro = t('ui.recoveryToken.intro')
   const native = useNativeSheet(useId(), {
-    title: 'Save your new recovery token',
+    title: t('ui.recoveryToken.title'),
     dismissible: false,
     rows: [
       { id: 'text', kind: 'text', label: intro },
       { id: 'token', kind: 'text', label: token, copyValue: token },
-      { id: 'saved', kind: 'toggle', label: 'I saved it somewhere safe', on: saved },
-      { id: 'done', kind: 'submit', label: 'Done', disabled: !saved },
+      { id: 'saved', kind: 'toggle', label: t('ui.recoveryToken.saved'), on: saved },
+      { id: 'done', kind: 'submit', label: t('common.done'), disabled: !saved },
     ],
   }, {
     onField: (id, v) => id === 'saved' && setSaved(v === 'true'),
@@ -171,23 +172,23 @@ export function SaveRecoveryToken({ token, onDone }) {
   })
   if (native) return null
   return (
-    <Sheet title="Save your new recovery token" onClose={() => { if (saved) onDone() }}>
+    <Sheet title={t('ui.recoveryToken.title')} onClose={() => { if (saved) onDone() }}>
       <p className="mt-3 text-sm/6 text-stone-600">{intro}</p>
       <div className="mt-3 flex items-center gap-1 rounded-xl bg-stone-100 py-1 pr-1 pl-3">
         <code className="min-w-0 flex-1 select-all break-all font-mono text-xs text-stone-800">{token}</code>
-        <button type="button" aria-label="Copy" onClick={async () => setCopied(await writeClipboard(token))} className="flex size-9 shrink-0 items-center justify-center rounded-lg text-stone-600 active:bg-stone-200">
+        <button type="button" aria-label={t('common.copy')} onClick={async () => setCopied(await writeClipboard(token))} className="flex size-9 shrink-0 items-center justify-center rounded-lg text-stone-600 active:bg-stone-200">
           <Copy className="size-4" />
         </button>
       </div>
       <p role="status" className={`mt-2 min-h-5 text-xs ${copied === false ? 'text-red-700' : 'text-stone-500'}`}>
-        {copied === true ? 'Copied.' : copied === false ? "Couldn't copy. Select the token and copy it instead." : ''}
+        {copied === true ? t('ui.recoveryToken.copied') : copied === false ? t('ui.recoveryToken.copyFailed') : ''}
       </p>
       <label className="mt-2 flex items-center gap-3 text-sm text-stone-700">
         <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} className="size-5 accent-brand-500" />
-        I saved it somewhere safe
+        {t('ui.recoveryToken.saved')}
       </label>
       <button type="button" disabled={!saved} onClick={onDone} className="mt-5 h-12 w-full rounded-xl bg-brand-500 text-base font-semibold text-white active:bg-brand-600 disabled:opacity-60">
-        Done
+        {t('common.done')}
       </button>
     </Sheet>
   )
@@ -213,7 +214,7 @@ export function ActionSheet({ title, children, rows, onRow, onField, check = fal
       await onConfirm(value.trim())
       onClose()
     } catch (e) {
-      setError(e?.message || String(e))
+      setError(translateError(e?.message || String(e)))
     } finally {
       pending.current = false
       setBusy(false)
@@ -231,7 +232,7 @@ export function ActionSheet({ title, children, rows, onRow, onField, check = fal
       inputLabel && { id: 'value', kind: 'textfield', label: inputLabel, value, disabled: busy, keyboard: 'plain', focus: true },
       error && { id: 'error', kind: 'text', label: error, destructive: true },
       { id: 'submit', kind: 'submit', ...(check && { check }), label: busy ? pendingLabel : actionLabel, destructive: danger, disabled: busy || !valid },
-      !check && { id: 'cancel', label: 'Cancel', button: true, disabled: busy },
+      !check && { id: 'cancel', label: t('common.cancel'), button: true, disabled: busy },
     ].filter(Boolean),
   }, {
     onField: (id, v) => id === 'value' ? setValue(v) : onField?.(id, v),
@@ -262,7 +263,7 @@ export function ActionSheet({ title, children, rows, onRow, onField, check = fal
             {busy ? pendingLabel : actionLabel}
           </button>
           <button type="button" disabled={busy} onClick={close} className="h-12 rounded-xl bg-surface text-base font-semibold text-stone-700 ring-1 ring-stone-950/10 active:bg-stone-100 disabled:opacity-60">
-            Cancel
+            {t('common.cancel')}
           </button>
         </div>
       </form>
@@ -271,10 +272,10 @@ export function ActionSheet({ title, children, rows, onRow, onField, check = fal
 }
 
 export const STATUS = [
-  { id: 'reading', label: 'Reading', icon: BookOpen, sfSymbol: 'book' },
-  { id: 'paused', label: 'Paused', icon: Pause, sfSymbol: 'pause' },
-  { id: 'finished', label: 'Finished', icon: CircleCheck, sfSymbol: 'checkmark.circle' },
-  { id: 'dnf', label: 'Did Not Finish', icon: CircleX, sfSymbol: 'xmark.circle' },
+  { id: 'reading', label: t('status.reading'), icon: BookOpen, sfSymbol: 'book' },
+  { id: 'paused', label: t('status.paused'), icon: Pause, sfSymbol: 'pause' },
+  { id: 'finished', label: t('status.finished'), icon: CircleCheck, sfSymbol: 'checkmark.circle' },
+  { id: 'dnf', label: t('status.dnf'), icon: CircleX, sfSymbol: 'xmark.circle' },
 ]
 // What you are not reading now: the Library's shelves.
 export const SHELVES = STATUS.filter((s) => s.id !== 'reading')
@@ -381,7 +382,7 @@ export function Cover({ session, book, small = false, tiny = false, moves = fals
     <div ref={ref} style={style} className={`${frame} flex flex-col justify-between bg-cover ${tiny ? 'p-1' : small ? 'p-1 md:p-2.5' : 'p-2.5'}`}>
       <div className="paper-grain absolute inset-0 opacity-[0.06]" />
       <p className={`relative line-clamp-5 font-serif font-semibold break-words hyphens-auto text-stone-800 ${tiny ? 'text-[0.45rem]/tight' : small ? 'text-[0.45rem]/tight md:text-sm/tight' : 'text-sm/tight'}`}>
-        {book.title || book.filename || 'Untitled'}
+        {book.title || book.filename || t('ui.untitled')}
       </p>
       <p className={`relative line-clamp-2 text-stone-500 ${tiny ? 'text-[0.35rem]/tight' : small ? 'text-[0.35rem]/tight md:text-[0.65rem]/tight' : 'text-[0.65rem]/tight'}`}>{book.author}</p>
     </div>
@@ -414,7 +415,7 @@ export function FadeIn({ books, className, children }) {
 // The app icon's glowing mark with its left page turning over the spine: the app's loader.
 export function LogoLoader({ className = 'size-10' }) {
   return (
-    <svg viewBox="98 59 316 392" role="img" aria-label="Loading" className={`cp-loader overflow-visible ${className}`}>
+    <svg viewBox="98 59 316 392" role="img" aria-label={t('ui.loading')} className={`cp-loader overflow-visible ${className}`}>
       <radialGradient id="cp-glow">
         <stop stopColor="var(--loader-glow)" stopOpacity="0.6" />
         <stop offset="0.5" stopColor="var(--loader-glow)" stopOpacity="0.2" />
@@ -454,15 +455,15 @@ export function Spinner({ children }) {
 }
 
 // After "Couldn't load …": the server's own words. A lost connection has none worth showing.
-export const reason = (error) => error.unreachable ? '' : ` (${error.message})`
+export const reason = (error) => error.unreachable ? '' : ` (${translateError(error.message)})`
 
 export { lostConnection, plainError }
 
-export const NOTHING_SAVED = 'Can’t connect. Nothing is saved here yet.'
+export const NOTHING_SAVED = t('ui.nothingSaved')
 
 export function ErrorNote({ error }) {
   if (error.unreachable) return <ConnectionLine role="alert" className="my-12 justify-center">{NOTHING_SAVED}</ConnectionLine>
-  return <p className="my-12 text-center text-sm text-stone-500">{error.message}</p>
+  return <p className="my-12 text-center text-sm text-stone-500">{translateError(error.message)}</p>
 }
 
 // Tiny fetch hook: [data, error, reload].
@@ -565,18 +566,18 @@ export function duration(seconds) {
   const minutes = Math.round(seconds / 60)
   const h = Math.floor(minutes / 60)
   const m = minutes % 60
-  return h ? (m ? `${h}h ${m}m` : `${h}h`) : `${m}m`
+  return h ? (m ? t('ui.duration.hoursMinutes', { h, m }) : t('ui.duration.hours', { h })) : t('ui.duration.minutes', { m })
 }
 
 export function ago(unix) {
   const s = Date.now() / 1000 - unix
-  if (s < 3600) return `${Math.max(1, Math.round(s / 60))}m ago`
-  if (s < 86400) return `${Math.round(s / 3600)}h ago`
-  if (s < 86400 * 30) return `${Math.round(s / 86400)}d ago`
-  return new Date(unix * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+  if (s < 3600) return t('ui.ago.minutes', { count: Math.max(1, Math.round(s / 60)) })
+  if (s < 86400) return t('ui.ago.hours', { count: Math.round(s / 3600) })
+  if (s < 86400 * 30) return t('ui.ago.days', { count: Math.round(s / 86400) })
+  return new Date(unix * 1000).toLocaleDateString(locale, { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
-export const pct = (p) => `${Math.round(p * 100)}%`
+export const pct = (p) => t('ui.percent', { value: Math.round(p * 100) })
 
 // App-wide confirmation toast: notify({ title, detail?, error? }) from anywhere;
 // <Toaster /> in the shell shows the latest one above the tab bar.
@@ -585,7 +586,7 @@ export function notify(toast) {
   toasts.dispatchEvent(new CustomEvent('toast', { detail: { id: Date.now() + Math.random(), ...toast, title: plainError(toast.title), detail: plainError(toast.detail) } }))
 }
 
-export const folderLabel = (folder) => (!folder || folder === '/' ? 'SD Card Root' : folder)
+export const folderLabel = (folder) => (!folder || folder === '/' ? t('ui.sdCardRoot') : folder)
 
 export function Toaster() {
   const [toast, setToast] = useState(null)
@@ -644,7 +645,7 @@ function BookRowBones() {
 
 export function PageSkeleton({ route }) {
   return (
-    <div className="px-4 pt-6 pb-4 md:px-8 lg:px-12" aria-busy="true" aria-label="Loading">
+    <div className="px-4 pt-6 pb-4 md:px-8 lg:px-12" aria-busy="true" aria-label={t('ui.loading')}>
       <Bone className="h-3 w-24 md:hidden" />
       <Bone className="mt-3 h-8 w-48 md:mt-1.5" />
       {route === 'stats' ? (
@@ -694,7 +695,7 @@ export function ConnectionLine({ role = 'status', className = 'mt-1', children }
 export function OfflineNote({ className, stale = true, error }) {
   const offline = useContext(OfflineContext)
   if (error?.unreachable) return <ConnectionLine role="alert" className={className}>{NOTHING_SAVED}</ConnectionLine>
-  return offline && <ConnectionLine className={className}>{stale ? 'Can’t connect. This may be out of date.' : 'Can’t reach the sync server.'}</ConnectionLine>
+  return offline && <ConnectionLine className={className}>{stale ? t('ui.outOfDate') : t('ui.noServer')}</ConnectionLine>
 }
 
 // Background refresh: the turning-page mark, floating and centered at the
@@ -734,7 +735,7 @@ export function ViaHardcover({ slug, inline = false }) {
       }}
       className={`${inline ? '' : 'absolute top-3 right-4 '}text-[0.65rem] font-medium text-stone-400 hover:text-stone-600`}
     >
-      via Hardcover
+      {t('ui.viaHardcover')}
     </a>
   )
 }
@@ -882,7 +883,7 @@ export function Chip({ name, onRemove }) {
   return (
     <span className="relative flex h-9 min-w-0 items-center rounded-full bg-stone-200/70 pl-3.5 text-sm text-stone-800 focus-within:ring-2 focus-within:ring-brand-500/60">
       <span className="truncate">{name}</span>
-      <button type="button" aria-label={`Remove ${name}`} onClick={onRemove} className="relative grid h-full w-9 shrink-0 place-items-center rounded-full text-stone-600 outline-none before:absolute before:-inset-y-1 before:inset-x-0 active:bg-stone-300">
+      <button type="button" aria-label={t('ui.removeName', { name })} onClick={onRemove} className="relative grid h-full w-9 shrink-0 place-items-center rounded-full text-stone-600 outline-none before:absolute before:-inset-y-1 before:inset-x-0 active:bg-stone-300">
         <X aria-hidden="true" className="size-4" />
       </button>
     </span>
@@ -891,7 +892,7 @@ export function Chip({ name, onRemove }) {
 
 // A page's search: an icon at the top right (a system button on iOS) that opens a field under the title.
 export function SearchToggle({ open, onToggle, className = 'right-3' }) {
-  const label = open ? 'Close search' : 'Search'
+  const label = open ? t('ui.closeSearch') : t('common.search')
   const Icon = open ? X : Search
   useNativeButton('search', { sfSymbol: open ? 'xmark' : 'magnifyingglass', anchor: 'topTrailing', label }, onToggle)
   return (

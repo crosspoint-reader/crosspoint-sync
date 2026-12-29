@@ -12,7 +12,7 @@ private final class SaveResult: @unchecked Sendable {
 @_cdecl("crosspoint_save_image_to_photos")
 public func saveImageToPhotos(_ bytes: UnsafePointer<UInt8>, _ length: Int) -> UnsafeMutablePointer<CChar>? {
   guard let image = UIImage(data: Data(bytes: bytes, count: length)) else {
-    return strdup("That image couldn't be read.")
+    return strdup(String(localized: "That image couldn't be read."))
   }
   // Photos won't take indexed-colour images, so redraw every image as plain
   // RGB and save it as a PNG.
@@ -34,13 +34,13 @@ public func saveImageToPhotos(_ bytes: UnsafePointer<UInt8>, _ length: Int) -> U
     done.wait()
   }
   guard result.status == .authorized || result.status == .limited else {
-    return strdup("CrossPoint Sync can't add to your photos. Turn on Photos access for CrossPoint Sync in Settings.")
+    return strdup(String(localized: "CrossPoint Sync can't add to your photos. Turn on Photos access for CrossPoint Sync in Settings."))
   }
 
   PHPhotoLibrary.shared().performChanges({
     PHAssetCreationRequest.forAsset().addResource(with: .photo, data: png, options: nil)
   }) { saved, error in
-    if !saved { result.failure = error?.localizedDescription ?? "Photos didn't save the image." }
+    if !saved { result.failure = error?.localizedDescription ?? String(localized: "Photos didn't save the image.") }
     done.signal()
   }
   done.wait()

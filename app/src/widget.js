@@ -1,6 +1,7 @@
 import { decodeHistory, hasReadingTime, localDay, longestReadingStreak, readingStreak } from './readingHistory.js'
 import { invoke } from '@tauri-apps/api/core'
 import { cached, isApp } from './api.js'
+import { t } from './i18n.js'
 import { coverBlob } from './coverCache.js'
 import { includeCrossPaperInFinishedBooks, includeInFinishedBooks } from './crossPaperCounts.js'
 
@@ -22,7 +23,7 @@ async function publish(data, cover, imagesOnly = false) {
 export function clearWidget() {
   version++
   last = ''
-  return publish({ label: 'CROSSPOINT SYNC', title: 'Sign in to see your reading', author: '', percent: -1, stats: '' }, '')
+  return publish({ label: 'CROSSPOINT SYNC', title: t('app.widget.signIn'), author: '', percent: -1, stats: '' }, '')
 }
 
 async function coverBase64(url, width = 168, height = 252) {
@@ -62,11 +63,11 @@ export async function updateWidget({ session, books, summary, activity, goals })
   const finished = (activity?.books ?? []).filter((b) => countable.has(b.document) && b.finished_at && new Date(b.finished_at * 1000).getFullYear() === year).length
   const pages = (activity?.books ?? []).filter((b) => shown.has(b.document)).reduce((n, b) => n + (b.pages_read ?? 0), 0)
   const stats = hasReadingTime(summary)
-    ? `${readingStreak(summary, activity)}-day streak · ${Math.round(summary.seconds / 3600)}h read`
-    : `${pages.toLocaleString()} pages · ${finished} finished this year`
+    ? t('app.widget.streak', { count: readingStreak(summary, activity), hours: Math.round(summary.seconds / 3600) })
+    : t('app.widget.pages', { count: pages, finished })
   const data = current
-    ? { label: 'CONTINUE READING', title: current.title || current.filename || 'Untitled book', author: current.author ?? '', percent: Math.round(current.percentage * 100), stats }
-    : { label: 'CROSSPOINT SYNC', title: 'Nothing in progress', author: '', percent: -1, stats }
+    ? { label: t('app.widget.continueReading'), title: current.title || current.filename || t('common.untitledBook'), author: current.author ?? '', percent: Math.round(current.percentage * 100), stats }
+    : { label: 'CROSSPOINT SYNC', title: t('app.widget.nothing'), author: '', percent: -1, stats }
   const today = localDay(new Date())
   const dates = new Set(activity?.reading_days ?? [])
   if (summary?.anchor_day > 0 && summary.history_b64) {

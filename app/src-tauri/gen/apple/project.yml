@@ -41,6 +41,7 @@ targets:
         buildPhase: resources
         type: folder
       - path: LaunchScreen.storyboard
+      - path: Localizable.xcstrings
     info:
       path: crosspoint-sync-app_iOS/Info.plist
       properties:
@@ -179,6 +180,7 @@ targets:
     deploymentTarget: "16.0"
     sources:
       - path: CrossPointWidget
+      - path: Localizable.xcstrings
     info:
       path: CrossPointWidget/Info.plist
       properties:
@@ -215,6 +217,7 @@ targets:
     sources:
       - path: CrossPointShare
         excludes: [Info.plist, CrossPointShare.entitlements]
+      - path: Localizable.xcstrings
     info:
       path: CrossPointShare/Info.plist
       properties:

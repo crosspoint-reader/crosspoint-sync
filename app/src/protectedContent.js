@@ -1,4 +1,5 @@
 import { http } from './api.js'
+import { t, translateError } from './i18n.js'
 import { acquireRunner, releaseRunner } from './pluginRunner.js'
 
 const PLUGIN = 'protected-content'
@@ -8,20 +9,14 @@ const START_TIMEOUT_MS = 45_000
 const TIMEOUT_MS = 6 * 60_000
 const LEASE_MS = 10 * 60_000
 
-const NEEDS_PLUGIN =
-  "Saved the .acsm. To fetch the book, turn on Settings → Connectivity → Plugins on the reader, install Protected Content (Send → Plugins) and sign in to it once from the reader's web page."
-const NEEDS_PLUGINS_ENABLED =
-  'Saved the .acsm. To fetch the book, turn on Settings → Connectivity → Plugins on the reader.'
-const NEEDS_FIRMWARE =
-  'Saved the .acsm. Reader firmware 2.0.0 or later with the Protected Content plugin can fetch the book.'
-const NOT_SIGNED_IN =
-  "Protected Content isn't signed in. Open the reader's web page in a browser, sign in on the Protected Content card, then send the .acsm again."
-const GONE =
-  "The app can no longer check on an earlier fetch job, and the .acsm is gone from the card, so it can't tell whether the book arrived. If it isn't in the reader's library, send again to upload the .acsm and fetch it again; otherwise remove it from this list."
-const TIMED_OUT = 'Timed out waiting for the reader to fetch the book. It may still finish: send again to check on it.'
-const BUSY =
-  'Another queued copy of this .acsm is still being fetched. Send this one again once that copy finishes.'
-const NOT_STARTED = "The reader didn't start fetching the book. Check that Protected Content loads on the reader's web page."
+const NEEDS_PLUGIN = t('protected.needsPlugin')
+const NEEDS_PLUGINS_ENABLED = t('protected.needsPluginsOn')
+const NEEDS_FIRMWARE = t('protected.needsFirmware')
+const NOT_SIGNED_IN = t('protected.notSignedIn')
+const GONE = t('protected.gone')
+const TIMED_OUT = t('protected.timedOut')
+const BUSY = t('protected.busy')
+const NOT_STARTED = t('protected.notStarted')
 
 class HttpError extends Error {
   constructor(message, status) {
@@ -39,17 +34,17 @@ async function readError(res) {
   const text = (await res.text().catch(() => '')).trim()
   try {
     const parsed = JSON.parse(text)
-    if (typeof parsed?.error === 'string') return parsed.error
+    if (typeof parsed?.error === 'string') return translateError(parsed.error)
   } catch {
     // Older readers return plain text.
   }
-  return text || `HTTP ${res.status}`
+  return translateError(text) || `HTTP ${res.status}`
 }
 
 async function hasProtectedContent(base) {
   const res = await http(`${base}/api/plugins`, { signal: AbortSignal.timeout(8000) })
   if (res.status === 404) return false // firmware without the plugin system
-  if (!res.ok) throw new Error(`Couldn't list the reader's plugins: ${await readError(res)}`)
+  if (!res.ok) throw new Error(t('protected.listFailed', { reason: await readError(res) }))
   const data = await res.json()
   return Array.isArray(data) && data.some(p => typeof p?.name === 'string' && p.name.toLowerCase() === PLUGIN && p.hasPluginJs !== false)
 }
@@ -61,15 +56,15 @@ async function submitJob(base, args) {
     body: JSON.stringify({ plugin: PLUGIN, action: 'fulfill', args }),
     signal: AbortSignal.timeout(8000),
   })
-  if (!res.ok) throw new HttpError(`The reader refused the fetch job: ${await readError(res)}`, res.status)
+  if (!res.ok) throw new HttpError(t('protected.refused', { reason: await readError(res) }), res.status)
   const { id } = await res.json()
-  if (!Number.isSafeInteger(id) || id <= 0) throw new Error('The reader accepted the fetch job without an id.')
+  if (!Number.isSafeInteger(id) || id <= 0) throw new Error(t('protected.noId'))
   return id
 }
 
 async function jobStatus(base, id) {
   const res = await http(`${base}/api/plugin-jobs/status?id=${id}`, { signal: AbortSignal.timeout(8000) })
-  if (!res.ok) throw new HttpError(`Job status failed: ${await readError(res)}`, res.status)
+  if (!res.ok) throw new HttpError(t('protected.statusFailed', { reason: await readError(res) }), res.status)
   const data = await res.json()
   const state = ['pending', 'running', 'done', 'error', 'unknown'].includes(data?.state) ? data.state : 'unknown'
   return { state, result: data?.result && typeof data.result === 'object' ? data.result : null }
@@ -80,8 +75,8 @@ const transient = (e) => !(e instanceof HttpError) || e.status >= 500
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 function pluginError(result) {
-  const raw = typeof result?.error === 'string' ? result.error : 'Protected Content reported an error.'
-  return /not activated|sign in/i.test(raw) ? NOT_SIGNED_IN : raw
+  const raw = typeof result?.error === 'string' ? result.error : t('protected.error')
+  return /not activated|sign in/i.test(raw) ? NOT_SIGNED_IN : translateError(raw)
 }
 
 export const readerKey = (host) =>
@@ -188,7 +183,7 @@ async function onReader(base, path) {
 function done(id, result, onLog) {
   const title = typeof result?.title === 'string' ? result.title : undefined
   const dest = typeof result?.dest === 'string' ? result.dest : undefined
-  onLog(`Job ${id} done: ${dest ?? 'no destination reported'}`)
+  onLog(dest ? t('protected.log.done', { id, path: dest }) : t('protected.log.doneNowhere', { id }))
   return { title, dest }
 }
 
@@ -196,7 +191,7 @@ export async function fulfillAcsm({ base, reader = base, version, path, owner = 
   if (!supportsPluginJobs(version)) return { skipped: NEEDS_FIRMWARE }
   const args = { path }
   if (new TextEncoder().encode(JSON.stringify(args)).length > ARGS_MAX_BYTES) {
-    throw new Error('The reader path is too long for Protected Content. Use a shorter folder or file name.')
+    throw new Error(t('protected.pathTooLong'))
   }
   const key = jobKey(reader, path, owner)
   let earlier = jobs.get(key)
@@ -214,7 +209,7 @@ export async function fulfillAcsm({ base, reader = base, version, path, owner = 
     if (Date.now() >= orphanExpiry(orphan)) {
       dropJob(orphanKey)
     } else if (orphan.id === null) {
-      throw new Error('An earlier fetch may still be queued for this file. Check the reader and retry in a few minutes.')
+      throw new Error(t('protected.earlierQueued'))
     } else {
       const { state } = await jobStatus(base, orphan.id)
       if (state === 'running') throw new Error(BUSY)
@@ -240,7 +235,7 @@ export async function fulfillAcsm({ base, reader = base, version, path, owner = 
     try {
       const queued = await submitJob(base, args)
       setJob(key, entry(queued))
-      onLog(`Queued ${PLUGIN}/fulfill job ${queued} for ${path}`)
+      onLog(t('protected.log.queued', { action: `${PLUGIN}/fulfill`, id: queued, path }))
       return { id: queued }
     } catch (e) {
       if (e instanceof HttpError && !lostSubmit) {
@@ -259,7 +254,7 @@ export async function fulfillAcsm({ base, reader = base, version, path, owner = 
   }
   if (resumed) {
     id = earlier.id
-    onLog(`Resuming job ${id} for ${path}`)
+    onLog(t('protected.log.resumed', { id, path }))
   } else {
     const queued = await submit()
     if (queued.skipped) return queued
@@ -278,7 +273,7 @@ export async function fulfillAcsm({ base, reader = base, version, path, owner = 
       try {
         status = await jobStatus(base, id)
       } catch (e) {
-        if (e.status === 403) throw new Error('Plugins were turned off on the reader.')
+        if (e.status === 403) throw new Error(t('protected.pluginsOff'))
         if (!transient(e)) throw e
         if (now() - since > TIMEOUT_MS) throw new Error(TIMED_OUT)
         continue
@@ -290,7 +285,7 @@ export async function fulfillAcsm({ base, reader = base, version, path, owner = 
         if (!started) {
           started = true
           since = now()
-          onLog(`Job ${id} started on the reader`)
+          onLog(t('protected.log.started', { id }))
           onPhase('fetching')
         }
         if (now() - since > TIMEOUT_MS) throw new Error(TIMED_OUT)
@@ -309,7 +304,7 @@ export async function fulfillAcsm({ base, reader = base, version, path, owner = 
         resumed = false
         activeJob = null
         if (!(await onReader(base, path))) {
-          onLog(`Job ${id} is gone and ${path} is no longer on the reader`)
+          onLog(t('protected.log.gone', { id, path }))
           throw new Error(GONE)
         }
         const queued = await submit()
@@ -321,8 +316,8 @@ export async function fulfillAcsm({ base, reader = base, version, path, owner = 
         activeJob = null
         throw new Error(
           started
-            ? "The reader finished the fetch job without a result the app could read. Check the reader's library before sending the .acsm again."
-            : 'The reader lost the fetch job before it ran.',
+            ? t('protected.noResult')
+            : t('protected.lost'),
         )
       }
     }

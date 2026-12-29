@@ -5,6 +5,7 @@ import { isApp } from './api.js'
 import { downloads, epubCover, keepBook, removeDownload } from './catalogs.js'
 import { listImports, removeImport } from './importQueue.js'
 import { useNativeButton } from './tabbar.js'
+import { t } from './i18n.js'
 import { fileDocument, matchBook } from './epub/position.js'
 
 const loadReader = () => import('./epub/Reader.jsx')
@@ -23,7 +24,7 @@ const pickEpub = pick => e => {
   const selected = e.target.files[0]
   e.target.value = ''
   if (!selected) return
-  if (!isEpub(selected)) return notify({ error: true, title: 'Choose an EPUB file' })
+  if (!isEpub(selected)) return notify({ error: true, title: t('reading.chooseEpubFile') })
   pick(selected)
 }
 
@@ -33,8 +34,8 @@ export function ReadBook({ session, file, onRead }) {
   useEffect(() => { loadReader() }, [])
   if (!isEpub(file)) return null
   return <>
-    <button type="button" aria-label={`Read ${file.name}`} onClick={() => onRead ? onRead(file) : setOpen(file)} className="inline-flex min-h-11 shrink-0 items-center gap-1 text-sm font-semibold text-brand-600">
-      <BookOpen className="size-4" /> Read
+    <button type="button" aria-label={t('reading.readFile', { name: file.name })} onClick={() => onRead ? onRead(file) : setOpen(file)} className="inline-flex min-h-11 shrink-0 items-center gap-1 text-sm font-semibold text-brand-600">
+      <BookOpen className="size-4" /> {t('reading.read')}
     </button>
     {!onRead && open && <ReaderSheet session={session} file={open} onClose={() => setOpen(null)} />}
   </>
@@ -43,8 +44,8 @@ export function ReadBook({ session, file, onRead }) {
 // The book page's main button, when its EPUB is on this phone.
 export function ReadButton({ file, onRead }) {
   return (
-    <button type="button" aria-label={`Read ${file.name}`} onClick={() => onRead(file)} className="mt-4 flex h-12.5 w-full items-center justify-center rounded-full bg-brand-500 text-base font-semibold text-white shadow-sm transition active:scale-[0.98] active:bg-brand-600 md:max-w-sm">
-      Read
+    <button type="button" aria-label={t('reading.readFile', { name: file.name })} onClick={() => onRead(file)} className="mt-4 flex h-12.5 w-full items-center justify-center rounded-full bg-brand-500 text-base font-semibold text-white shadow-sm transition active:scale-[0.98] active:bg-brand-600 md:max-w-sm">
+      {t('reading.read')}
     </button>
   )
 }
@@ -54,11 +55,11 @@ export function OpenEpub({ session }) {
   const input = useRef(null)
   const [open, setOpen] = useState(null)
   return <>
-    <input ref={input} type="file" className="hidden" accept={filesOnly('.epub')} aria-label="Choose an EPUB" onChange={pickEpub(selected => {
+    <input ref={input} type="file" className="hidden" accept={filesOnly('.epub')} aria-label={t('reading.chooseEpub')} onChange={pickEpub(selected => {
       setOpen(selected)
     })} />
     <button type="button" onClick={() => input.current.click()} className="mt-3 flex min-h-13 w-full items-center gap-3 rounded-xl bg-surface px-5 py-3 text-left text-base text-brand-600 active:bg-stone-100">
-      <span className="flex-1">Open an EPUB</span>
+      <span className="flex-1">{t('reading.openEpub')}</span>
       <Plus className="size-4" />
     </button>
     {/* A copy kept with the book it opened as lets that book's page find it again; reading works without one. */}
@@ -212,23 +213,23 @@ export function TopRead({ session, book, file, onAdded }) {
   useEffect(() => { if (file) loadReader() }, [file])
   const title = book.title || book.filename?.replace(/\.epub$/i, '')
   const entries = [
-    { id: 'files', title: 'Add from Files', Icon: FolderOpen, sfSymbol: 'folder', run: () => input.current.click() },
-    title && { id: 'opds', title: 'Search in OPDS', Icon: Search, sfSymbol: 'magnifyingglass', run: () => { location.hash = catalogSearchHref(title) } },
+    { id: 'files', title: t('reading.addFromFiles'), Icon: FolderOpen, sfSymbol: 'folder', run: () => input.current.click() },
+    title && { id: 'opds', title: t('reading.searchOpds'), Icon: Search, sfSymbol: 'magnifyingglass', run: () => { location.hash = catalogSearchHref(title) } },
   ].filter(Boolean)
   const tap = () => setMenu(m => !m)
   useNativeButton('read', {
-    sfSymbol: 'book', anchor: 'topTrailing', label: 'Get this book', hidden: !!file,
+    sfSymbol: 'book', anchor: 'topTrailing', label: t('reading.getBook'), hidden: !!file,
     menu: entries.map(({ id, title, sfSymbol }) => ({ id, title, sfSymbol })),
   }, tap, id => entries.find(e => e.id === id)?.run())
   return <div className="relative">
-    <input ref={input} type="file" className="hidden" accept={filesOnly('.epub')} aria-label="Choose this book's EPUB" onChange={pickEpub(selected => {
+    <input ref={input} type="file" className="hidden" accept={filesOnly('.epub')} aria-label={t('reading.chooseBookEpub')} onChange={pickEpub(selected => {
       keepBook(selected, { title: book.title, author: book.author, document: book.document }).then(onAdded, () => {})
       // Read and sync it as this book, whatever the file is called.
       selected.document = book.document
       setOpen(selected)
     })} />
-    {!file && <button type="button" aria-label="Get this book" aria-haspopup="menu" aria-expanded={menu} onClick={tap} className="native-hide inline-flex h-11 items-center gap-1.5 rounded-full px-3 text-base font-semibold text-brand-600 transition active:bg-stone-200/70 md:hover:bg-stone-100">
-      <BookOpen className="size-5" /> Get
+    {!file && <button type="button" aria-label={t('reading.getBook')} aria-haspopup="menu" aria-expanded={menu} onClick={tap} className="native-hide inline-flex h-11 items-center gap-1.5 rounded-full px-3 text-base font-semibold text-brand-600 transition active:bg-stone-200/70 md:hover:bg-stone-100">
+      <BookOpen className="size-5" /> {t('reading.get')}
     </button>}
     {menu && !file && <MenuList entries={entries} onClose={() => setMenu(false)} width="w-56" />}
     {open && <ReaderSheet session={session} file={open} onClose={() => setOpen(null)} />}

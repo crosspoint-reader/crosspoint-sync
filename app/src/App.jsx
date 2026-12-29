@@ -10,6 +10,7 @@ import { keepBook } from './catalogs.js'
 import { listen } from '@tauri-apps/api/event'
 import { Eye, EyeOff, Loader2, Lock, Newspaper, Server, Settings as SettingsIcon, ShieldCheck, User } from 'lucide-react'
 import { useTheme } from './theme.js'
+import { t, translateError } from './i18n.js'
 import { DEFAULT_SERVER, syncShortcutsCache, api, hostedServer, isApp, lastServer, loadSession, login, logout, offline, cached, recover, register, saveSession, applySavedPosition } from './api.js'
 import { STATUS, BackBar, ErrorNote, LoadCacheProvider, OfflineContext, PageSkeleton, RefreshPill, SaveRecoveryToken, Toaster, segment, segments, useLoad, notify } from './ui.jsx'
 import { ClippingsIcon, EReader, LibraryIcon, StatsIcon, android } from './navIcons.js'
@@ -78,7 +79,7 @@ function Login({ onLogin, onSkip }) {
       // What the fields show, even if autofill set them without an input event.
       const username = usernameRef.current?.value ?? form.username
       const password = passwordRef.current?.value ?? form.password
-      if ((creating || recovering) && password.length < 4) throw new Error('Pick a password of at least 4 characters.')
+      if ((creating || recovering) && password.length < 4) throw new Error(t('login.passwordTooShort'))
       if (recovering) {
         const r = await recover(server, form.token, password)
         if (r.token) setRecovered(r)
@@ -87,7 +88,7 @@ function Login({ onLogin, onSkip }) {
         onLogin(await (creating ? register : login)(server, username, password))
       }
     } catch (err) {
-      setError(err.status === 401 ? 'Wrong username or password.' : err.message)
+      setError(err.status === 401 ? t('login.wrongCredentials') : translateError(err.message))
     }
     setBusy(false)
   }
@@ -98,7 +99,7 @@ function Login({ onLogin, onSkip }) {
     setRecovered(null)
     setRecovering(false)
     setForm((f) => ({ ...f, username: recovered.username ?? f.username, token: '' }))
-    setError(`Your password is changed, but signing in failed (${recovered.loginError?.message || 'network error'}). Sign in with your new password.`)
+    setError(t('login.recoveredNotSignedIn', { reason: translateError(recovered.loginError?.message) || t('login.networkError') }))
   }
 
   return (
@@ -110,7 +111,7 @@ function Login({ onLogin, onSkip }) {
           <img src={`${import.meta.env.BASE_URL}logo.png`} alt="" className="size-12 rounded-lg ring-1 ring-white/20 md:size-14" />
           <h1 className="mt-4 font-display text-3xl/tight font-semibold tracking-tight text-white md:text-5xl/tight">CrossPoint Sync</h1>
           <p className="mt-2 hidden max-w-md text-base/7 text-white/75 md:block">
-            Progress, clippings and reading stats from every CrossPoint and CrossInk reader, in one place.
+            {t('login.tagline')}
           </p>
         </div>
       </div>
@@ -120,18 +121,18 @@ function Login({ onLogin, onSkip }) {
         onSubmit={submit}
         className="flex flex-1 flex-col px-5 pt-4 pb-5 md:max-w-md md:justify-center md:px-10 lg:max-w-lg lg:px-16"
       >
-        <h2 className="font-display text-2xl font-semibold text-stone-900">{recovering ? 'Recover your account' : creating ? 'Create your account' : 'Sign in'}</h2>
+        <h2 className="font-display text-2xl font-semibold text-stone-900">{recovering ? t('login.recoverTitle') : creating ? t('login.createTitle') : t('login.signIn')}</h2>
         <p className="mt-1 text-sm/6 text-stone-500">
           {recovering
-            ? 'Paste the recovery token from Settings and pick a new password, then enter it in CrossPoint Sync on your reader too.'
-            : creating ? 'Pick a username and password, then use the same ones in CrossPoint Sync on your reader.' : 'Use the username and password from CrossPoint Sync on your reader.'}
+            ? t('login.recoverHint')
+            : creating ? t('login.createHint') : t('login.signInHint')}
         </p>
 
         {!hostedServer && (
         <div className={`mt-5 ${segments}`}>
           {[
             [false, 'CrossPoint'],
-            [true, 'Self-hosted'],
+            [true, t('login.selfHosted')],
           ].map(([v, label]) => (
             <button
               key={label}
@@ -152,7 +153,7 @@ function Login({ onLogin, onSkip }) {
               value={form.server}
               onChange={set('server')}
               onKeyDown={next(usernameRef)}
-              placeholder="192.168.1.20:8080 or sync.example.com"
+              placeholder={t('login.serverPlaceholder')}
               inputMode="url"
               enterKeyHint="next"
               autoCapitalize="none"
@@ -170,7 +171,7 @@ function Login({ onLogin, onSkip }) {
               value={form.token}
               onChange={set('token')}
               onKeyDown={next(passwordRef)}
-              placeholder="Recovery token (xp1_…)"
+              placeholder={t('login.recoveryToken')}
               enterKeyHint="next"
               autoComplete="off"
               autoCapitalize="none"
@@ -184,7 +185,7 @@ function Login({ onLogin, onSkip }) {
             value={form.username}
             onChange={set('username')}
             onKeyDown={next(passwordRef)}
-            placeholder="Username"
+            placeholder={t('login.username')}
             autoComplete="username"
             enterKeyHint="next"
             autoCapitalize="none"
@@ -197,7 +198,7 @@ function Login({ onLogin, onSkip }) {
             inputRef={passwordRef}
             value={form.password}
             onChange={set('password')}
-            placeholder={recovering ? 'New password' : 'Password'}
+            placeholder={recovering ? t('login.newPassword') : t('login.password')}
             type={showPassword ? 'text' : 'password'}
             autoComplete={recovering || creating ? 'new-password' : 'current-password'}
             enterKeyHint="go"
@@ -206,7 +207,7 @@ function Login({ onLogin, onSkip }) {
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
                 className="-mr-2 grid size-10 place-items-center rounded-full text-stone-400 active:bg-stone-100"
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-label={showPassword ? t('login.hidePassword') : t('login.showPassword')}
               >
                 {showPassword ? <EyeOff className="size-5" strokeWidth={1.75} /> : <Eye className="size-5" strokeWidth={1.75} />}
               </button>
@@ -221,10 +222,10 @@ function Login({ onLogin, onSkip }) {
             disabled={busy}
             className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-brand-500 text-base font-semibold text-white shadow-sm transition active:scale-[0.98] active:bg-brand-600 disabled:opacity-60"
           >
-            {busy ? <Loader2 className="size-5 animate-spin" /> : recovering ? 'Set password and sign in' : creating ? 'Create account' : 'Sign in'}
+            {busy ? <Loader2 className="size-5 animate-spin" /> : recovering ? t('login.setPassword') : creating ? t('login.create') : t('login.signIn')}
           </button>
           <p className="mt-4 text-center text-sm text-stone-500">
-            {creating || recovering ? 'Already have an account?' : 'No account yet?'}{' '}
+            {creating || recovering ? t('login.haveAccount') : t('login.noAccount')}{' '}
             <button
               type="button"
               onClick={() => {
@@ -234,12 +235,12 @@ function Login({ onLogin, onSkip }) {
               }}
               className="font-semibold text-brand-600"
             >
-              {creating || recovering ? 'Sign in' : 'Create one'}
+              {creating || recovering ? t('login.signIn') : t('login.createOne')}
             </button>
           </p>
           {!creating && !recovering && (
             <p className="mt-2 text-center text-sm text-stone-500">
-              Forgot your password?{' '}
+              {t('login.forgot')}{' '}
               <button
                 type="button"
                 onClick={() => {
@@ -248,7 +249,7 @@ function Login({ onLogin, onSkip }) {
                 }}
                 className="font-semibold text-brand-600"
               >
-                Recover account
+                {t('login.recover')}
               </button>
             </p>
           )}
@@ -259,9 +260,9 @@ function Login({ onLogin, onSkip }) {
                 onClick={onSkip}
                 className="h-12 w-full rounded-2xl bg-surface text-sm font-semibold text-stone-700 ring-1 ring-stone-950/10 active:bg-stone-100"
               >
-                Skip for now
+                {t('login.skip')}
               </button>
-              <p className="mt-2 text-xs/5 text-stone-500">Browse catalogs and send books, fonts, sleep screens and plugins without an account. Sign in later from Settings to sync progress.</p>
+              <p className="mt-2 text-xs/5 text-stone-500">{t('login.skipHint')}</p>
             </div>
           )}
         </div>
@@ -297,17 +298,17 @@ function useHash() {
   return [hash.replace(/^#\/?/, '').split('/'), from.current]
 }
 
-const BACK_LABELS = { stats: 'Stats', clippings: 'Clippings', browse: 'Catalogs', reader: 'Reader', settings: 'Settings' }
-const backTo = (hash) => ({ href: hash, label: BACK_LABELS[hash.replace(/^#\/?/, '').split('/')[0]] ?? 'Library' })
+const BACK_LABELS = { stats: t('tabs.stats'), clippings: t('tabs.clippings'), browse: t('tabs.catalogs'), reader: t('tabs.reader'), settings: t('common.settings') }
+const backTo = (hash) => ({ href: hash, label: BACK_LABELS[hash.replace(/^#\/?/, '').split('/')[0]] ?? t('tabs.library') })
 
 // The e-reader itself: its books and settings, and sending to it.
-const READER = { href: '#/reader', label: 'Reader', icon: EReader, sf: 'tab-reader', active: (r) => ['reader', 'send'].includes(r) }
+const READER = { href: '#/reader', label: t('tabs.reader'), icon: EReader, sf: 'tab-reader', active: (r) => ['reader', 'send'].includes(r) }
 
 const NAV = [
   // Catalogs (Browse) and, in the app, CrossPaper open from the foot of the Library.
-  { href: '#/', label: 'Library', icon: LibraryIcon, sf: 'tab-library', active: (r) => !['stats', 'send', 'reader', 'clippings', 'settings', ...(isApp ? [] : ['crosspaper'])].includes(r) },
-  { href: '#/clippings', label: 'Clippings', icon: ClippingsIcon, sf: 'tab-clippings', active: (r) => r === 'clippings' },
-  { href: '#/stats', label: 'Stats', icon: StatsIcon, sf: 'tab-stats', active: (r) => r === 'stats' },
+  { href: '#/', label: t('tabs.library'), icon: LibraryIcon, sf: 'tab-library', active: (r) => !['stats', 'send', 'reader', 'clippings', 'settings', ...(isApp ? [] : ['crosspaper'])].includes(r) },
+  { href: '#/clippings', label: t('tabs.clippings'), icon: ClippingsIcon, sf: 'tab-clippings', active: (r) => r === 'clippings' },
+  { href: '#/stats', label: t('tabs.stats'), icon: StatsIcon, sf: 'tab-stats', active: (r) => r === 'stats' },
   // Reader needs the app (it finds the reader on your Wi-Fi). The web gives CrossPaper that place.
   isApp ? READER : { href: '#/crosspaper', label: 'CrossPaper', icon: Newspaper, sf: 'newspaper', active: (r) => r === 'crosspaper' },
 ]
@@ -320,9 +321,9 @@ function useVisibleNav(nav) {
 
 // Without an account: the tools that work on this device alone.
 const GUEST_NAV = [
-  { href: '#/browse', label: 'Library', icon: LibraryIcon, sf: 'tab-library', active: (r) => !['reader', 'send', 'settings'].includes(r) },
+  { href: '#/browse', label: t('tabs.library'), icon: LibraryIcon, sf: 'tab-library', active: (r) => !['reader', 'send', 'settings'].includes(r) },
   READER,
-  { href: '#/settings', label: 'Settings', icon: SettingsIcon, sf: 'gearshape', active: (r) => r === 'settings' },
+  { href: '#/settings', label: t('common.settings'), icon: SettingsIcon, sf: 'gearshape', active: (r) => r === 'settings' },
 ]
 
 // Skipping sign-in is remembered on this device until the user signs in.
@@ -379,11 +380,11 @@ function TabBar({ route, nav = NAV }) {
 
 // Phone: settings gear top right of the Library, opening the Settings page.
 function SettingsLink() {
-  useNativeButton('settings', { sfSymbol: 'gearshape', anchor: 'topTrailing' }, () => (location.hash = '#/settings'))
+  useNativeButton('settings', { sfSymbol: 'gearshape', anchor: 'topTrailing', label: t('common.settings') }, () => (location.hash = '#/settings'))
   return (
     <a
       href="#/settings"
-      aria-label="Settings"
+      aria-label={t('common.settings')}
       className="native-hide absolute top-4 right-3 z-20 grid size-11 place-items-center rounded-full text-stone-600 active:bg-stone-200/70 md:hidden"
     >
       <SettingsIcon className="size-6" strokeWidth={1.75} />
@@ -425,7 +426,7 @@ function Sidebar({ route, session, nav = NAV }) {
         >
           <SettingsIcon className="size-5 shrink-0" strokeWidth={1.75} />
           <span className="min-w-0">
-            <span className="block text-sm font-semibold">Settings</span>
+            <span className="block text-sm font-semibold">{t('common.settings')}</span>
             <span className="block truncate font-mono text-xs text-stone-500">
               {session.username} · {new URL(session.server).host}
             </span>
@@ -448,7 +449,7 @@ function useIncomingFiles(onRead) {
       const detail = String(error)
       if (detail === lastError) return
       lastError = detail
-      notify({ error: true, title: "Couldn't import files", detail })
+      notify({ error: true, title: t('app.importFailed'), detail: translateError(detail) })
     }
     const stop = watchImports(entries => {
       location.hash = importRoute(entries)
@@ -471,7 +472,7 @@ function IncomingReader({ reading, session, onClose }) {
 function Paper({ session }) {
   return (
     <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
-      {isApp && <BackBar back="#/" label="Library" />}
+      {isApp && <BackBar back="#/" label={t('tabs.library')} />}
       <CrossPaper session={session} />
     </div>
   )
@@ -716,7 +717,7 @@ export default function App() {
       setSession(null)
       setSignOut(null)
     } catch (error) {
-      setSignOut({ error: error.message || 'Please try again.' })
+      setSignOut({ error: translateError(error.message) || t('app.pleaseTryAgain') })
     }
   }
   useEffect(() => {
@@ -739,10 +740,10 @@ export default function App() {
     <main className="mx-auto flex min-h-dvh max-w-md items-center px-6">
       <div className="w-full space-y-4 text-center">
         {signOut.error ? <>
-          <p role="alert" className="text-sm text-red-600">Couldn’t finish signing out. {signOut.error}</p>
-          <p className="text-sm text-stone-500">Retry to clear saved Shortcuts data and finish signing out.</p>
-          <button type="button" onClick={handleLogout} className="h-12 w-full rounded-2xl bg-brand-600 text-sm font-semibold text-white">Retry sign out</button>
-        </> : <p role="status" className="flex items-center justify-center gap-2 text-sm text-stone-600"><Loader2 className="size-4 animate-spin" /> Signing out…</p>}
+          <p role="alert" className="text-sm text-red-600">{t('app.signOutFailed', { reason: signOut.error })}</p>
+          <p className="text-sm text-stone-500">{t('app.signOutHint')}</p>
+          <button type="button" onClick={handleLogout} className="h-12 w-full rounded-2xl bg-brand-600 text-sm font-semibold text-white">{t('app.retrySignOut')}</button>
+        </> : <p role="status" className="flex items-center justify-center gap-2 text-sm text-stone-600"><Loader2 className="size-4 animate-spin" /> {t('app.signingOut')}</p>}
       </div>
     </main>
   )

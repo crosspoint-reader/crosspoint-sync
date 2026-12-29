@@ -14,6 +14,7 @@ import {
 } from '@sosweetham/tauri-plugin-system-components-api'
 import { invoke } from '@tauri-apps/api/core'
 import { isApp } from './api.js'
+import { t } from './i18n.js'
 
 // Resolve before React mounts; older iPhones keep the same HTML controls as Android.
 export let nativeTabBar = false
@@ -102,7 +103,7 @@ export function useNativeButton(id, { sfSymbol, anchor, label = id, menu, level 
 
 // to: a hash, or a function (e.g. history.back).
 export const useNativeBack = (to) =>
-  useNativeButton('back', { sfSymbol: 'chevron.backward', anchor: 'topLeading', label: 'Back' }, () =>
+  useNativeButton('back', { sfSymbol: 'chevron.backward', anchor: 'topLeading', label: t('common.back') }, () =>
     typeof to === 'function' ? to() : (location.hash = to)
   )
 

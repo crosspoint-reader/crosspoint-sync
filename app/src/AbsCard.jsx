@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Headphones } from 'lucide-react'
 import { api } from './api.js'
+import { t } from './i18n.js'
 import { Calibrate, clock } from './SpotifyCard.jsx'
 import { Card, pct, useLoad } from './ui.jsx'
 
@@ -28,13 +29,13 @@ export default function AbsCard({ session, book, revision = 0 }) {
       </p>
       <dl className="mt-3 grid grid-cols-2 gap-3">
         <div>
-          <dt className="text-xs text-stone-500">Reader</dt>
+          <dt className="text-xs text-stone-500">{t('services.audio.reader')}</dt>
           <dd className="font-mono text-sm font-semibold text-stone-900">{pct(book.percentage)}</dd>
         </div>
         <div>
           <dt className="text-xs text-stone-500">Audiobookshelf</dt>
           <dd className="font-mono text-sm font-semibold text-stone-900">
-            {data.finished ? 'Finished' : data.listened_pct == null ? 'Not started' : pct(data.listened_pct)}
+            {data.finished ? t('status.finished') : data.listened_pct == null ? t('services.audio.notStarted') : pct(data.listened_pct)}
           </dd>
           {data.position_ms != null && (
             <dd className="truncate text-xs text-stone-500">
@@ -44,7 +45,7 @@ export default function AbsCard({ session, book, revision = 0 }) {
         </div>
       </dl>
       <button type="button" onClick={() => setCalibrating(!calibrating)} className="mt-2 w-full text-center text-xs font-medium text-stone-500">
-        {calibrating ? 'Cancel' : data.anchor ? 'Lined up with your reader · Adjust' : 'Not the right spot?'}
+        {calibrating ? t('common.cancel') : data.anchor ? t('services.audio.adjust') : t('services.audio.wrongSpot')}
       </button>
       {calibrating && (
         <Calibrate

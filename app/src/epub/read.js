@@ -1,4 +1,5 @@
 import JSZip from 'jszip'
+import { t } from '../i18n.js'
 
 // Port of crosspoint-launcher's EpubBook and EpubPosition. Never mount publisher markup.
 function resolve(base, href) {
@@ -11,7 +12,7 @@ function resolve(base, href) {
 
 async function bytes(zip, path, limit) {
   const file = path && zip.file(path)
-  if (!file) throw Error('Missing EPUB file: ' + path)
+  if (!file) throw Error(t('reading.epub.missingFile', { path }))
   return new Promise((accept, reject) => {
     let size = 0
     const chunks = []
@@ -20,7 +21,7 @@ async function bytes(zip, path, limit) {
       size += chunk.length
       if (size > limit) {
         stream.pause()
-        reject(RangeError('EPUB section is too large.'))
+        reject(RangeError(t('reading.epub.sectionTooLarge')))
       } else chunks.push(chunk)
     }).on('error', reject).on('end', () => accept(new Blob(chunks))).resume()
   })
@@ -33,9 +34,9 @@ async function xml(zip, path) {
   const encoding = (a === 255 && b === 254) ? 'utf-16le' : (a === 254 && b === 255) ? 'utf-16be'
     : /^<\?xml[^>]*encoding=["']([^"']+)/i.exec(header)?.[1] || 'utf-8'
   const text = new TextDecoder(encoding).decode(raw)
-  if (/<!ENTITY/i.test(text)) throw Error('Unsupported EPUB entities.')
+  if (/<!ENTITY/i.test(text)) throw Error(t('reading.epub.entities'))
   const doc = new DOMParser().parseFromString(text.replaceAll('&nbsp;', '&#160;'), 'application/xml')
-  if (doc.querySelector('parsererror')) throw Error('Invalid or encrypted EPUB section.')
+  if (doc.querySelector('parsererror')) throw Error(t('reading.epub.invalidSection'))
   return doc
 }
 
@@ -67,7 +68,7 @@ async function contents(zip, opf, items, chapters) {
       if (toc.length) return toc
     } catch { /* A broken contents file does not make the spine unreadable. */ }
   }
-  return chapters.map((_, index) => ({ index, label: 'Chapter ' + (index + 1) }))
+  return chapters.map((_, index) => ({ index, label: t('reading.chapter', { number: index + 1 }), untitled: true }))
 }
 
 // Parse in an inert document. Match selectors against the XHTML, never the app.
@@ -314,11 +315,11 @@ export async function openEpub(data) {
   const opf = await xml(zip, path)
   const items = new Map(elements(opf, 'item').map(el => [el.id, resolve(path, el.getAttribute('href'))]))
   const chapters = elements(opf, 'itemref').map(el => items.get(el.getAttribute('idref')))
-  if (!chapters.length || chapters.some(p => !p || !zip.file(p))) throw Error('Missing EPUB chapters.')
+  if (!chapters.length || chapters.some(p => !p || !zip.file(p))) throw Error(t('reading.epub.missingChapters'))
   if (zip.file('META-INF/encryption.xml')) {
     const encryption = await xml(zip, 'META-INF/encryption.xml')
     if (elements(encryption, 'CipherReference').some(el => chapters.includes(resolve('', el.getAttribute('URI'))))) {
-      throw Error('This EPUB has protected chapters. Open it in a compatible reader.')
+      throw Error(t('reading.epub.protected'))
     }
   }
   const toc = await contents(zip, opf, items, chapters)
@@ -329,13 +330,13 @@ export async function openEpub(data) {
     async preview({ index, fragment }) {
       const doc = await xml(zip, chapters[index])
       const note = fragment ? doc.getElementById(fragment) : elements(doc, 'body')[0]
-      return note?.textContent.trim().slice(0, 2000) || 'No preview available.'
+      return note?.textContent.trim().slice(0, 2000) || t('reading.noPreview')
     },
     // Stops loading pictures when wanted() is no longer true.
     async chapter(index, prefs = {}, wanted = () => true) {
       const source = chapters[index]
       const body = elements(await xml(zip, source), 'body')[0]
-      if (!body) throw Error('Missing chapter body.')
+      if (!body) throw Error(t('reading.epub.missingBody'))
       const content = document.createDocumentFragment()
       const nodes = []
       const links = []
@@ -353,7 +354,7 @@ export async function openEpub(data) {
       const illustrations = new Map()
       let count = 0
       function copy(parent, target, path, depth) {
-        if (depth > 64) throw Error('EPUB nesting is too deep.')
+        if (depth > 64) throw Error(t('reading.epub.tooDeep'))
         const indexes = new Map()
         for (const el of parent.childNodes) {
           const name = el.localName || 'text()'
@@ -394,7 +395,7 @@ export async function openEpub(data) {
             if (link) {
               child.setAttribute('href', '#')
               child.dataset.link = links.length
-              links.push({ ...link, label: el.textContent.trim() || 'Link' })
+              links.push({ ...link, label: el.textContent.trim() || t('reading.epub.link') })
             }
             if (el.id || el.getAttribute('name')) fragments.set(el.id || el.getAttribute('name'), child)
             if (el.getAttribute('dir')) child.dir = el.getAttribute('dir')
@@ -446,7 +447,7 @@ export async function openEpub(data) {
         // Its size is known once it loads. Decoding every picture first would keep a chapter with many photos closed for seconds.
         if (url && await new Promise(done => { img.onload = () => done(true); img.onerror = () => done(false); img.src = url })) continue
         img.removeAttribute('src')
-        if (!described) img.alt = large.has(src) ? 'Image too large' : 'Missing image' // an empty text means decorative
+        if (!described) img.alt = large.has(src) ? t('reading.epub.imageTooLarge') : t('reading.epub.imageMissing') // an empty text means decorative
         img.style.width = img.style.height = '' // WebKit only draws the text if it fits
       }
       if (!prefs.continuous) fitIllustration(wrapper, illustrations, nodes.some(({ node }) => !node.parentElement.closest('svg')))

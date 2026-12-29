@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		10CA112E0000000000000101 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 10CA112E0000000000000001 /* Localizable.xcstrings */; };
+		10CA112E0000000000000102 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 10CA112E0000000000000001 /* Localizable.xcstrings */; };
+		10CA112E0000000000000103 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 10CA112E0000000000000001 /* Localizable.xcstrings */; };
+		10CA112E0000000000000104 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 10CA112E0000000000000002 /* InfoPlist.xcstrings */; };
 		B76F867D23C7519BB0310001 /* PreviewCover.jpg in Resources */ = {isa = PBXBuildFile; fileRef = B76F867D23C7519BB0310002 /* PreviewCover.jpg */; };
 		A65E756C12B6408AA9200001 /* ReadingMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = A65E756C12B6408AA9200002 /* ReadingMetrics.swift */; };
 		05558E78087CE893FD133EED /* WidgetReload.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FDA312FF333FEE325F3784 /* WidgetReload.swift */; };
@@ -80,6 +84,8 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		10CA112E0000000000000001 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		10CA112E0000000000000002 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		B76F867D23C7519BB0310002 /* PreviewCover.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = PreviewCover.jpg; sourceTree = "<group>"; };
 		A65E756C12B6408AA9200002 /* ReadingMetrics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingMetrics.swift; sourceTree = "<group>"; };
 		06400398C81B2BCE0778BAED /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
@@ -209,6 +215,7 @@
 		40A0A8B29D3D10E2D3A512B6 /* crosspoint-sync-app_iOS */ = {
 			isa = PBXGroup;
 			children = (
+				10CA112E0000000000000002 /* InfoPlist.xcstrings */,
 				EE38B36BD152DF32937EF8A3 /* crosspoint-sync-app_iOS.entitlements */,
 				17ACFB99C55BF8081926A15E /* Info.plist */,
 			);
@@ -297,6 +304,7 @@
 				EFAC7081BE0965C9641C74F2 /* assets */,
 				72ED45BA68D8C2F5A99C542D /* Assets.xcassets */,
 				FEFB9FFA8A213DFAD642AEFC /* LaunchScreen.storyboard */,
+				10CA112E0000000000000001 /* Localizable.xcstrings */,
 				40A0A8B29D3D10E2D3A512B6 /* crosspoint-sync-app_iOS */,
 				5D0311949078ABF664D17E2B /* CrossPointWidget */,
 				1D1EE26C8E6DDBCBB6DD847A /* Externals */,
@@ -389,7 +397,7 @@
 		C7443E56E1E907B3C23F3D65 /* Share target */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = A434166406DD78CBF6633EDD;
-			buildPhases = (B64159187A2FBB4BD4268F41, );
+			buildPhases = (B64159187A2FBB4BD4268F41, 10CA112E0000000000000003, );
 			buildRules = ();
 			dependencies = ();
 			name = CrossPointShare;
@@ -417,6 +425,7 @@
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				Base,
+				de,
 				en,
 			);
 			mainGroup = C6909A934DEDCD389C924B62;
@@ -439,6 +448,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B76F867D23C7519BB0310001 /* PreviewCover.jpg in Resources */,
+				10CA112E0000000000000101 /* Localizable.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -450,6 +460,16 @@
 				ACF9F68415059FC751B85E40 /* Assets.xcassets in Resources */,
 				184305EE28170BE91A0DA0D7 /* LaunchScreen.storyboard in Resources */,
 				F5379C59BD1403E2BDA6098F /* assets in Resources */,
+				10CA112E0000000000000102 /* Localizable.xcstrings in Resources */,
+				10CA112E0000000000000104 /* InfoPlist.xcstrings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		10CA112E0000000000000003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				10CA112E0000000000000103 /* Localizable.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -1,4 +1,5 @@
 import { http, isApp } from '../api.js'
+import { t } from '../i18n.js'
 
 // readme.club's community e-ink wallpapers.
 //
@@ -12,13 +13,13 @@ const SITE = 'https://www.readme.club'
 export const FEED = `${SITE}/wallpapers/rss.xml`
 
 export const CATEGORIES = [
-  ['', 'All'],
-  ['dark', 'Dark'],
-  ['light', 'Light'],
-  ['minimalist', 'Minimalist'],
-  ['pop_culture', 'Pop culture'],
-  ['custom', 'Custom'],
-  ['other', 'Other'],
+  ['', t('wallpaper.category.all')],
+  ['dark', t('wallpaper.category.dark')],
+  ['light', t('wallpaper.category.light')],
+  ['minimalist', t('wallpaper.category.minimalist')],
+  ['pop_culture', t('wallpaper.category.popCulture')],
+  ['custom', t('wallpaper.category.custom')],
+  ['other', t('wallpaper.category.other')],
 ]
 export const canFilter = isApp
 
@@ -37,7 +38,7 @@ function cached(key, load) {
 
 async function text(url) {
   const res = await http(url)
-  if (!res.ok) throw new Error(`readme.club answered ${res.status}`)
+  if (!res.ok) throw new Error(t('wallpaper.siteAnswered', { status: res.status }))
   return res.text()
 }
 
@@ -66,7 +67,7 @@ export function communityPage({ category = '', q = '', page = 1 } = {}) {
       total = r.total_count
       const path = links.get(r.id.slice(0, 8))
       if (r.is_nsfw || !path || !r.thumbnail_path) continue
-      items.push({ id: r.id, title: r.title || 'Untitled', thumb: r.thumbnail_path, page: SITE + path, device: r.target_device })
+      items.push({ id: r.id, title: r.title || t('wallpaper.untitled'), thumb: r.thumbnail_path, page: SITE + path, device: r.target_device })
     }
     return { items, total }
   })
@@ -74,13 +75,13 @@ export function communityPage({ category = '', q = '', page = 1 } = {}) {
 
 async function rssPage() {
   const res = await fetch(FEED)
-  if (!res.ok) throw new Error(`readme.club answered ${res.status}`)
+  if (!res.ok) throw new Error(t('wallpaper.siteAnswered', { status: res.status }))
   const doc = new DOMParser().parseFromString(await res.text(), 'application/xml')
   const tag = (el, t) => el.getElementsByTagName(t)[0]?.textContent?.trim() ?? ''
   const items = [...doc.getElementsByTagName('item')]
     .map((it) => {
       const image = it.getElementsByTagName('enclosure')[0]?.getAttribute('url') ?? ''
-      return { id: image, title: tag(it, 'title') || 'Untitled', thumb: image, image, page: tag(it, 'link') }
+      return { id: image, title: tag(it, 'title') || t('wallpaper.untitled'), thumb: image, image, page: tag(it, 'link') }
     })
     .filter((w) => w.image.startsWith('https://'))
   return { items, total: items.length }

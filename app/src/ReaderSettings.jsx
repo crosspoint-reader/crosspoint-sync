@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { listReaderSettings, updateReaderSettings } from './device.js'
 import { ChevronDown, Search } from 'lucide-react'
+import { t, translateError } from './i18n.js'
 import { ActionSheet, Card, Toggle } from './ui.jsx'
 
 const isSecret = item => item?.type === 'string' && (typeof item.hasPassword === 'boolean' || ['koPassword', 'opdsPassword'].includes(item.key))
@@ -22,7 +23,7 @@ export default function ReaderSettings({ device }) {
   async function retryLocal() {
     setBusy(true)
     try { await reload() }
-    catch (e) { setError(e.message) }
+    catch (e) { setError(translateError(e.message)) }
     finally { setBusy(false) }
   }
   useEffect(() => {
@@ -30,7 +31,7 @@ export default function ReaderSettings({ device }) {
     setItems(undefined)
     setError('')
     setMessage('')
-    if (base) listReaderSettings(base).then(v => { if (live) setItems(v) }, e => { if (live) setError(e.message) })
+    if (base) listReaderSettings(base).then(v => { if (live) setItems(v) }, e => { if (live) setError(translateError(e.message)) })
     return () => { live = false }
   }, [base])
 
@@ -47,7 +48,7 @@ export default function ReaderSettings({ device }) {
       const current = next?.find(item => item.key === key)
       if (!current) {
         setItems(undefined)
-        setError('Could not verify the reader setting. Retry to load current settings.')
+        setError(t('readerSettings.unverified'))
         return null
       }
       // The reader does not return a stored password. A successful write plus
@@ -55,17 +56,17 @@ export default function ReaderSettings({ device }) {
       const applied = secret && typeof current.hasPassword === 'boolean'
         ? !writeError && current.hasPassword === Boolean(value)
         : current.value === value
-      if (!applied) setError(writeError?.message ?? 'Reader did not apply the requested setting.')
-      else setMessage('Reader setting updated')
+      if (!applied) setError(translateError(writeError?.message) ?? t('readerSettings.notApplied'))
+      else setMessage(t('readerSettings.updated'))
       return secret ? '' : current.value
     } catch (e) {
       setItems(undefined)
-      setError(`Reader settings may have changed, but the connection was lost before verification: ${e.message}`)
+      setError(t('readerSettings.connectionLost', { reason: translateError(e.message) }))
       return null
     } finally { setBusy(false) }
   }
 
-  if (!base) return <p className="mt-5 text-sm text-stone-500">Open File Transfer or Calibre Wireless on your reader, then connect it on the same Wi-Fi.</p>
+  if (!base) return <p className="mt-5 text-sm text-stone-500">{t('readerSettings.connect')}</p>
   const visibleItems = (items ?? []).filter(item => typeof item.category === 'string' && item.category.trim())
   const categories = new Map()
   const term = query.trim().toLowerCase()
@@ -79,20 +80,20 @@ export default function ReaderSettings({ device }) {
     {visibleItems.length > 0 && <>
       <label className="flex min-h-11 items-center gap-2 rounded-xl bg-surface px-3 ring-1 ring-stone-950/10 focus-within:ring-2 focus-within:ring-brand-500">
         <Search className="size-4 shrink-0 text-stone-500" />
-        <input type="search" aria-label="Search reader settings" placeholder="Search reader settings" value={query} onChange={e => setQuery(e.target.value)} className="h-11 min-w-0 flex-1 text-stone-900 outline-none placeholder:text-stone-500 md:text-sm" />
+        <input type="search" aria-label={t('readerSettings.search')} placeholder={t('readerSettings.search')} value={query} onChange={e => setQuery(e.target.value)} className="h-11 min-w-0 flex-1 text-stone-900 outline-none placeholder:text-stone-500 md:text-sm" />
       </label>
-      <p className="text-xs/5 text-stone-500">Switches and menus apply immediately on your reader. Tap Save for text and numbers.</p>
+      <p className="text-xs/5 text-stone-500">{t('readerSettings.hint')}</p>
     </>}
-    {items && !visibleItems.length && <p role="status" className="text-sm text-stone-500">This reader has no settings to show.</p>}
-    {visibleItems.length > 0 && !visibleItems.some(matches) && <p role="status" className="text-sm text-stone-500">No matching settings.</p>}
-    {items === undefined && !error && <p role="status" className="text-sm text-stone-500">Loading reader settings…</p>}
-    {items === null && <p className="text-sm text-amber-700">Update your reader firmware to manage settings in the app.</p>}
-    {error && <p role="alert" className="wrap-anywhere text-sm text-red-700">{error} <button type="button" disabled={busy} onClick={retryLocal} className="min-h-11 underline disabled:opacity-50">Retry</button></p>}
+    {items && !visibleItems.length && <p role="status" className="text-sm text-stone-500">{t('readerSettings.empty')}</p>}
+    {visibleItems.length > 0 && !visibleItems.some(matches) && <p role="status" className="text-sm text-stone-500">{t('readerSettings.noMatch')}</p>}
+    {items === undefined && !error && <p role="status" className="text-sm text-stone-500">{t('readerSettings.loading')}</p>}
+    {items === null && <p className="text-sm text-amber-700">{t('readerSettings.updateFirmware')}</p>}
+    {error && <p role="alert" className="wrap-anywhere text-sm text-red-700">{error} <button type="button" disabled={busy} onClick={retryLocal} className="min-h-11 underline disabled:opacity-50">{t('common.retry')}</button></p>}
     {message && <p role="status" className="text-sm text-brand-700">{message}</p>}
     {[...categories].map(([category, settings], index) => (
       <SettingGroup key={category} title={category} count={settings.filter(matches).length} searching={!!term} initiallyOpen={index === 0}>
         {settings.map(item => <div key={item.key} hidden={!matches(item)}>
-          <SettingRow item={item} disabled={busy} onChange={value => busy ? null : change(item.key, value)} onInvalid={() => setError(`Choose a whole number from ${item.min} to ${item.max} in steps of ${item.step}.`)} />
+          <SettingRow item={item} disabled={busy} onChange={value => busy ? null : change(item.key, value)} onInvalid={() => setError(t('readerSettings.range', { min: item.min, max: item.max, step: item.step }))} />
         </div>)}
       </SettingGroup>
     ))}
@@ -145,11 +146,11 @@ function SettingRow({ item, disabled, onChange, onInvalid }) {
     {item.type === 'toggle' ? <Toggle id={`reader-setting-${item.key}`} label={item.name} checked={item.value === 1} disabled={disabled} onChange={checked => onChange(checked ? 1 : 0)} />
       : item.type === 'enum' ? <select id={`reader-setting-${item.key}`} aria-label={item.name} value={item.value} disabled={disabled} onChange={e => onChange(Number(e.target.value))} className="h-11 max-w-[55%] bg-transparent text-right text-stone-600">{item.options?.map((label, i) => <option key={i} value={i}>{label}</option>)}</select>
       : item.type === 'value' ? <input id={`reader-setting-${item.key}`} aria-label={item.name} type="number" min={item.min} max={item.max} step={item.step} value={draft} disabled={disabled} onChange={e => setDraft(e.target.value)} className="h-11 w-20 rounded-lg bg-stone-50 p-2 text-right" />
-      : item.type === 'string' ? <input id={`reader-setting-${item.key}`} aria-label={item.name} type={secret ? 'password' : 'text'} value={draft} placeholder={secret ? 'Enter new value' : undefined} autoComplete={secret ? 'off' : undefined} disabled={disabled} onChange={e => setDraft(e.target.value)} className="h-11 min-w-0 flex-1 rounded-lg bg-stone-50 p-2" />
+      : item.type === 'string' ? <input id={`reader-setting-${item.key}`} aria-label={item.name} type={secret ? 'password' : 'text'} value={draft} placeholder={secret ? t('readerSettings.newValue') : undefined} autoComplete={secret ? 'off' : undefined} disabled={disabled} onChange={e => setDraft(e.target.value)} className="h-11 min-w-0 flex-1 rounded-lg bg-stone-50 p-2" />
       : <span className="max-w-[55%] wrap-anywhere text-stone-500">{String(item.value ?? '')}</span>}
-    {secret && <span className="text-stone-500">{secretSet ? 'Set' : 'Not set'}</span>}
-    {changed && <button type="button" disabled={disabled} onClick={saveDraft} aria-label={`Save ${item.name}`} className="h-11 shrink-0 font-semibold text-brand-700 disabled:opacity-50">Save</button>}
-    {secretSet && <button type="button" disabled={disabled} onClick={() => setConfirmClear(true)} aria-label={`Clear ${item.name}`} className="h-11 shrink-0 font-semibold text-red-700 disabled:opacity-50">Clear</button>}
-    {confirmClear && <ActionSheet title={`Clear ${item.name}?`} actionLabel="Confirm clear" pendingLabel="Clearing…" danger onClose={() => setConfirmClear(false)} onConfirm={async () => { await onChange(''); setDraft('') }}>Remove the stored value from this reader?</ActionSheet>}
+    {secret && <span className="text-stone-500">{secretSet ? t('readerSettings.set') : t('readerSettings.notSet')}</span>}
+    {changed && <button type="button" disabled={disabled} onClick={saveDraft} aria-label={t('readerSettings.save', { name: item.name })} className="h-11 shrink-0 font-semibold text-brand-700 disabled:opacity-50">{t('common.save')}</button>}
+    {secretSet && <button type="button" disabled={disabled} onClick={() => setConfirmClear(true)} aria-label={t('readerSettings.clear', { name: item.name })} className="h-11 shrink-0 font-semibold text-red-700 disabled:opacity-50">{t('common.clear')}</button>}
+    {confirmClear && <ActionSheet title={t('readerSettings.clearTitle', { name: item.name })} actionLabel={t('readerSettings.confirmClear')} pendingLabel={t('readerSettings.clearing')} danger onClose={() => setConfirmClear(false)} onConfirm={async () => { await onChange(''); setDraft('') }}>{t('readerSettings.clearText')}</ActionSheet>}
   </div>
 }

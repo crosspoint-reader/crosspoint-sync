@@ -1,4 +1,5 @@
 import { uploadFont, uploadTrueType } from '../device.js'
+import { t } from '../i18n.js'
 import { convert, familyName, localFamily, localFontIdentity, trueTypeFiles } from './google.js'
 import { cpfontFamilies } from './saved.js'
 
@@ -27,13 +28,13 @@ export async function sendImportedFonts(pickedFiles, { base, trueType, progress 
   }
   const picked = await localFamily(pickedFiles)
   const family = familyName(picked.family) || 'CustomFont'
-  if (!picked.styles.regular) throw new Error('Choose .ttf, .otf or .cpfont files')
+  if (!picked.styles.regular) throw new Error(t('fonts.chooseFiles'))
   const actualStyles = new Set(pickedFiles.map(file => localFontIdentity(file.name).style))
   if (!actualStyles.has('regular')) {
-    if (!trueType) throw new Error('Include the regular font style before converting this family to .cpfont')
+    if (!trueType) throw new Error(t('fonts.needsRegular'))
     delete picked.styles.regular
   }
-  progress(trueType ? 'Sending font…' : 'Converting font…')
+  progress(trueType ? t('fonts.sendingFont') : t('fonts.convertingFont'))
   const files = trueType ? trueTypeFiles(family, picked.styles) : await convert(family, picked.styles)
   for (const font of files) await (trueType ? uploadTrueType : uploadFont)(base, family, font)
 }

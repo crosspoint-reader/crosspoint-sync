@@ -1,7 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Trans } from 'react-i18next'
 import { BookOpen, ChevronLeft, ChevronRight, Merge, Plus, Search, Smartphone, Star } from 'lucide-react'
 import { OpenEpub, ReadBook, ReaderSheet, catalogSearchHref, fileBook, libraryBook, libraryMatchKey, localEpubs, usePhoneFiles } from './ReadBook.jsx'
 import { isApp } from './api.js'
+import { t, translateError } from './i18n.js'
 import { loadCatalogs } from './catalogs.js'
 import { useShowCrossPaper } from './CrossPaper.jsx'
 import { RATING_WORDS, StarRating, firstDuplicate, norm, useRating } from './Book.jsx'
@@ -23,12 +25,12 @@ function ReadingCard({ session, book, epub, onRead }) {
         <Cover session={session} book={book} className="w-24" />
         <div className="flex min-w-0 flex-1 flex-col self-stretch">
           <h2 className="line-clamp-2 font-display text-lg/snug font-semibold text-stone-900 md:text-xl/snug">
-            <a href={`#/book/${book.document}`} className="outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:underline">{book.title || book.filename || 'Untitled book'}</a>
+            <a href={`#/book/${book.document}`} className="outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:underline">{book.title || book.filename || t('common.untitledBook')}</a>
           </h2>
           <p className="truncate text-sm text-stone-500">{book.author}</p>
           <div className="mt-auto pt-3 md:max-w-md">
             <div className="mb-1.5 flex justify-between text-xs tabular-nums text-stone-500">
-              <span className="font-semibold text-brand-600">{book.history_only ? 'Historical reading' : pct(book.percentage)}</span>
+              <span className="font-semibold text-brand-600">{book.history_only ? t('library.history') : pct(book.percentage)}</span>
               <span>{ago(book.timestamp)}</span>
             </div>
             {!book.history_only && <ProgressBar value={book.percentage} />}
@@ -37,11 +39,17 @@ function ReadingCard({ session, book, epub, onRead }) {
       </div>
       {epub && !book.history_only && (
         <div className="relative z-10 flex min-h-11 items-center gap-2 border-t border-stone-100 px-4 text-sm text-stone-500 md:px-6">
-          <Smartphone className="size-4" /><span className="flex-1">On this phone</span><ReadBook session={session} file={epub} onRead={onRead} />
+          <Smartphone className="size-4" /><span className="flex-1">{t('library.onThisPhone')}</span><ReadBook session={session} file={epub} onRead={onRead} />
         </div>
       )}
     </div>
   )
+}
+
+function coverLabel(b) {
+  const title = b.title || b.filename || t('common.untitledBook')
+  const book = b.author ? t('library.titleByAuthor', { title, author: b.author }) : title
+  return b.history_only ? t('library.coverHistory', { book }) : t('library.coverRead', { book, progress: pct(b.percentage) })
 }
 
 const scrollTimelines = globalThis.CSS?.supports?.('animation-timeline: view()')
@@ -116,7 +124,7 @@ function ReadingCarousel({ session, books, findEpub, onRead }) {
         {order.map((b, i) => (
           <li key={b.document} className="carousel-item relative w-(--step) shrink-0 snap-center">
             {/* Tab enters the list at the middle cover, then goes through the others. */}
-            <a href={`#/book/${b.document}`} tabIndex={inside || i === at ? 0 : -1} onClick={(e) => onClick(e, i)} onFocus={(e) => onFocus(e, i)} aria-label={`${b.title || b.filename || 'Untitled book'}${b.author ? ` by ${b.author}` : ''}, ${b.history_only ? 'historical reading' : `${pct(b.percentage)} read`}`} className="relative mx-[calc((var(--step)-var(--cover))/2)] block rounded-md bg-stone-200 shadow-lg ring-offset-stone-50 outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2">
+            <a href={`#/book/${b.document}`} tabIndex={inside || i === at ? 0 : -1} onClick={(e) => onClick(e, i)} onFocus={(e) => onFocus(e, i)} aria-label={coverLabel(b)} className="relative mx-[calc((var(--step)-var(--cover))/2)] block rounded-md bg-stone-200 shadow-lg ring-offset-stone-50 outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2">
               <FadeIn books={[b]} className="relative">{covers[i]}</FadeIn>
             </a>
             {/* In the list, so a screen reader gets it right after its book. */}
@@ -127,17 +135,17 @@ function ReadingCarousel({ session, books, findEpub, onRead }) {
       {/* Lies over the list, between the covers and Read; a swipe goes through to the list. */}
       <div className="pointer-events-none z-1 col-start-1 row-start-2">
         <div className="flex items-center justify-center gap-3 px-4">
-          {arrow(-1, 'Previous book', ChevronLeft)}
+          {arrow(-1, t('library.previousBook'), ChevronLeft)}
           {/* The cover's label says all of this. */}
           <div aria-hidden="true" className="min-w-0 text-center md:w-72">
-            <p className="truncate font-display text-base/snug font-semibold text-stone-900 md:text-lg/snug">{book.title || book.filename || 'Untitled book'}</p>
+            <p className="truncate font-display text-base/snug font-semibold text-stone-900 md:text-lg/snug">{book.title || book.filename || t('common.untitledBook')}</p>
             <p className="truncate text-sm text-stone-500">{book.author || '\u00a0'}</p>
           </div>
-          {arrow(1, 'Next book', ChevronRight)}
+          {arrow(1, t('library.nextBook'), ChevronRight)}
         </div>
         {/* The bar is as wide as the cover. */}
         <div aria-hidden="true" className="mx-auto mt-3 w-32 text-center text-xs text-stone-500 tabular-nums md:w-44">
-          {book.history_only ? 'Historical reading' : <><ProgressBar value={book.percentage} className="mb-1.5" />{pct(book.percentage)} read</>}
+          {book.history_only ? t('library.history') : <><ProgressBar value={book.percentage} className="mb-1.5" />{t('library.read', { progress: pct(book.percentage) })}</>}
         </div>
       </div>
     </div>
@@ -167,8 +175,8 @@ export function NativeRatingSheet({ session, book, title, onChange, onClose }) {
   useNativeSheet(useId(), {
     title,
     rows: [
-      { id: 'rating', kind: 'rating', label: 'How was it?', value: String(whole ?? 0), detail: whole ? `${value === whole ? '' : `${value} of 5 · `}${RATING_WORDS[whole - 1]}` : 'Tap to rate' },
-      error && { id: 'error', kind: 'text', label: `Couldn't save your rating: ${error}`, destructive: true },
+      { id: 'rating', kind: 'rating', label: t('library.rating.question'), value: String(whole ?? 0), detail: whole ? (value === whole ? RATING_WORDS[whole - 1] : t('library.rating.exact', { value, words: RATING_WORDS[whole - 1] })) : t('library.rating.tap') },
+      error && { id: 'error', kind: 'text', label: t('library.rating.failed', { reason: translateError(error) }), destructive: true },
     ].filter(Boolean),
   }, {
     onField: (_, v) => { const n = Number(v); if (n ? n !== whole : whole) rate(n || whole) },
@@ -183,25 +191,25 @@ function RowRating({ session, book, onChange }) {
   const [rating, setRating] = useState(book.user_rating || null)
   const [open, setOpen] = useState(false)
   useEffect(() => setRating(book.user_rating || null), [book.user_rating])
-  const title = book.title || 'this book'
+  const title = book.title || t('library.thisBook')
   const rated = (next, here) => { setRating(next); if (next && here) setOpen(false); onChange?.() }
   return (
     <>
       <button
         type="button"
         onClick={() => setOpen(true)}
-        aria-label={rating ? `Your rating for ${title}: ${rating} of 5. Change` : `Rate ${title}`}
+        aria-label={rating ? t('library.rating.change', { title, rating }) : t('library.rating.rateBook', { title })}
         className={`relative z-10 inline-flex h-8 shrink-0 items-center gap-1 self-center rounded-full text-xs font-medium outline-none transition focus-visible:ring-2 focus-visible:ring-brand-500/60 md:self-start ${
           rating ? 'px-1.5 active:bg-stone-100' : 'border border-stone-200 bg-surface/60 px-3 text-stone-600 active:bg-stone-100 md:hover:border-stone-300'
         }`}
       >
-        {rating ? <MiniStars value={rating} /> : <><Star className="size-3.5 text-stone-400" strokeWidth={1.75} />Rate</>}
+        {rating ? <MiniStars value={rating} /> : <><Star className="size-3.5 text-stone-400" strokeWidth={1.75} />{t('library.rating.rate')}</>}
       </button>
       {open && (nativeSheets() ? (
         <NativeRatingSheet session={session} book={{ ...book, user_rating: rating }} title={title} onChange={rated} onClose={() => setOpen(false)} />
       ) : (
         <Sheet title={title} onClose={() => setOpen(false)}>
-          <p className="text-sm text-stone-500">How was it?</p>
+          <p className="text-sm text-stone-500">{t('library.rating.question')}</p>
           <StarRating session={session} book={{ ...book, user_rating: rating }} onChange={rated} />
         </Sheet>
       ))}
@@ -214,7 +222,7 @@ const shelfGrid = 'mt-4 grid grid-cols-1 gap-3 md:mt-8 md:grid-cols-4 md:gap-x-6
 
 function Row({ session, book, onChange }) {
   const rate = book.status === 'finished' || book.status === 'dnf'
-  const title = book.title || book.filename || 'Untitled book'
+  const title = book.title || book.filename || t('common.untitledBook')
   const link = 'block truncate md:text-sm text-[0.95rem] font-semibold text-stone-900 outline-none after:absolute after:inset-0 focus-visible:underline'
   return (
     // The link covers the whole row; the stars sit above it so they stay tappable.
@@ -225,7 +233,7 @@ function Row({ session, book, onChange }) {
         <p className="truncate text-xs text-stone-500">{book.author}</p>
         {['reading', 'paused'].includes(book.status) && book.timestamp && <p className="text-xs text-stone-500">{ago(book.timestamp)}</p>}
         {/* A file you have not read yet has no progress. */}
-        {book.status === 'finished' || book.percentage === undefined ? null : book.history_only ? <p className="mt-2 text-xs text-stone-500">Historical reading</p> : <div className="mt-2 flex items-center gap-2">
+        {book.status === 'finished' || book.percentage === undefined ? null : book.history_only ? <p className="mt-2 text-xs text-stone-500">{t('library.history')}</p> : <div className="mt-2 flex items-center gap-2">
           <ProgressBar value={book.percentage} className="flex-1" />
           <span className="font-mono text-[0.7rem] text-stone-500">{pct(book.percentage)}</span>
         </div>}
@@ -258,7 +266,7 @@ function useRemembered(key, value) {
   return value ?? last
 }
 
-const PHONE = { id: 'phone', label: 'On This Phone' }
+const PHONE = { id: 'phone', label: t('library.phoneShelf') }
 
 // The latest stands in front, the two before it lean out behind it, past the edges.
 const places = ['z-1', '-translate-x-[56%] translate-y-[14%] scale-110 -rotate-6', 'translate-x-[56%] translate-y-[14%] scale-110 rotate-6']
@@ -298,12 +306,12 @@ function Shelves({ session, books, activity }) {
   const first = shelves[0]?.id
   useLayoutEffect(() => { if (row.current) row.current.scrollLeft = 0 }, [first])
   return shelves.length > 0 && (
-    <nav aria-label="Shelves" className="mt-7 will-change-transform">
-      <h2 className={h2}>Shelves</h2>
+    <nav aria-label={t('library.shelves')} className="mt-7 will-change-transform">
+      <h2 className={h2}>{t('library.shelves')}</h2>
       {/* Three fit on a phone, and the edge of a fourth shows that the row scrolls. */}
       <ul ref={row} className="-mx-4 mt-2 flex snap-x scroll-px-4 gap-3 overflow-x-auto px-4 py-1 [scrollbar-width:none] md:-mx-8 md:scroll-px-8 md:gap-6 md:px-8 lg:-mx-12 lg:scroll-px-12 lg:px-12">
         {shelves.map((s) => {
-          const count = s.books && `${s.books.length} ${s.books.length === 1 ? 'book' : 'books'}`
+          const count = s.books && t('library.books', { count: s.books.length })
           return (
             <li key={s.id} className="w-[29%] shrink-0 snap-start md:w-44">
               <a href={`#/library/${s.id}`} aria-label={count ? `${s.label}, ${count}` : s.label} className="group block rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
@@ -330,7 +338,7 @@ function PhoneBooks({ session, books }) {
           {files.map((file) => <Row key={file.id ?? file.name} session={session} book={{ ...fileBook(file, libraryBook(books, file)), status: undefined }} />)}
         </div>
       )}
-      {files?.length === 0 && <p className="mt-2 text-sm/6 text-stone-500">Books you download or open here show up in this list.</p>}
+      {files?.length === 0 && <p className="mt-2 text-sm/6 text-stone-500">{t('library.phoneEmpty')}</p>}
       <OpenEpub session={session} />
     </>
   )
@@ -347,12 +355,12 @@ function MoreBooks() {
         <h2 className={`mt-8 ${h2}`}>CrossPaper</h2>
         <Card className="mt-3">
           <a href="#/crosspaper" className="flex min-h-13 items-center gap-3 px-5 py-3 text-base text-stone-900 active:bg-stone-100">
-            <span className="flex-1">Today, feeds and past editions</span><ChevronRight className="size-4 text-stone-400" />
+            <span className="flex-1">{t('library.crossPaper')}</span><ChevronRight className="size-4 text-stone-400" />
           </a>
         </Card>
       </>}
 
-      <h2 className={`mt-8 ${h2}`}>Online Catalogs</h2>
+      <h2 className={`mt-8 ${h2}`}>{t('catalogs.online')}</h2>
       <Card className="mt-3 divide-y divide-stone-100">
         {catalogs.map((c) => (
           <a key={c.id} href={`#/browse/${c.id}`} className="flex min-h-13 items-center gap-3 px-5 py-3 text-base text-stone-900 active:bg-stone-100">
@@ -360,7 +368,7 @@ function MoreBooks() {
           </a>
         ))}
         <a href="#/browse/manage" className="flex min-h-13 items-center gap-3 px-5 py-3 text-base text-brand-600 active:bg-stone-100">
-          <span className="flex-1">{catalogs.length ? 'Add or edit catalogs' : 'Add a catalog'}</span><Plus className="size-4" />
+          <span className="flex-1">{catalogs.length ? t('catalogs.addOrEdit') : t('catalogs.add')}</span><Plus className="size-4" />
         </a>
       </Card>
     </>
@@ -411,18 +419,18 @@ export default function Library({ session, books, activity, tab, onChange }) {
   return (
     <div className="px-4 pt-4 pb-4 md:px-8 md:pt-6 lg:px-12">
       {reading && <ReaderSheet session={session} file={reading} onClose={() => setReading(null)} />}
-      {shelf && !searching && <BackBar back="#/" label="Library" />}
-      <h1 className={h1}>{!shelf || searching ? 'Library' : tab === 'reading' ? 'Currently Reading' : shelf.label}</h1>
+      {shelf && !searching && <BackBar back="#/" label={t('library.title')} />}
+      <h1 className={h1}>{!shelf || searching ? t('library.title') : tab === 'reading' ? t('library.currentlyReading') : shelf.label}</h1>
       <OfflineNote />
       <SearchToggle open={searching} onToggle={toggleSearch} className={shelf ? 'right-3' : 'right-14'} />
-      {searching && <SearchField value={query} onChange={setQuery} label="Search books" placeholder="Search title or author" />}
+      {searching && <SearchField value={query} onChange={setQuery} label={t('library.search.label')} placeholder={t('library.search.placeholder')} />}
       {q ? (
         <>
-          <p role="status" className="mt-2 text-sm text-stone-500">{shown.length} book{shown.length === 1 ? '' : 's'} found</p>
-          {rows || <EmptyState compact icon={Search} title="No books match">Try another title or author.</EmptyState>}
+          <p role="status" className="mt-2 text-sm text-stone-500">{t('library.search.found', { count: shown.length })}</p>
+          {rows || <EmptyState compact icon={Search} title={t('library.search.none')}>{t('library.search.noneHint')}</EmptyState>}
           {isApp && (
             <Card className="mt-5"><a href={catalogSearchHref(query.trim())} className="flex min-h-13 items-center gap-3 px-5 py-3 text-base text-stone-900 active:bg-stone-100">
-              <span className="min-w-0 flex-1 truncate">Search online catalogs for “{query.trim()}”</span><ChevronRight className="size-4 text-stone-400" />
+              <span className="min-w-0 flex-1 truncate">{t('library.search.online', { query: query.trim() })}</span><ChevronRight className="size-4 text-stone-400" />
             </a></Card>
           )}
         </>
@@ -432,7 +440,7 @@ export default function Library({ session, books, activity, tab, onChange }) {
             <a href={`#/book/${dupe.document}`} className="mt-4 flex items-center gap-2 rounded-xl bg-brand-50 px-4 py-3 text-sm text-brand-800 active:bg-brand-100">
               <Merge className="size-4 shrink-0" />
               <span className="min-w-0 flex-1">
-                <span className="font-semibold">{dupe.title}</span> appears more than once. Merge the copies to keep progress together.
+                <Trans i18nKey="library.duplicate" components={{ book: <span className="font-semibold">{dupe.title}</span> }} />
               </span>
               <ChevronRight className="size-4 shrink-0" />
             </a>
@@ -441,8 +449,8 @@ export default function Library({ session, books, activity, tab, onChange }) {
             <section className="mt-5">
               <h2 className={h2}>
                 {/* Its parts are hidden, so a screen reader stops here once. */}
-                <a href="#/library/reading" aria-label={`Currently Reading, ${shown.length}`} className="flex min-h-11 items-center gap-1">
-                  <span aria-hidden="true" className="flex-1">Currently Reading</span>
+                <a href="#/library/reading" aria-label={`${t('library.currentlyReading')}, ${shown.length}`} className="flex min-h-11 items-center gap-1">
+                  <span aria-hidden="true" className="flex-1">{t('library.currentlyReading')}</span>
                   <span aria-hidden="true" className="font-sans text-sm font-normal text-stone-500 tabular-nums">{shown.length}</span><ChevronRight aria-hidden="true" className="size-4 text-stone-400" />
                 </a>
               </h2>
@@ -460,25 +468,25 @@ export default function Library({ session, books, activity, tab, onChange }) {
 // What each Library tab says when it's empty, and where to go instead.
 const EMPTY = {
   reading: {
-    note: 'Your shelf is waiting',
-    title: 'Nothing in progress',
-    body: 'Open a book on your CrossPoint and it shows up here as it syncs.',
+    note: t('library.empty.reading.note'),
+    title: t('library.empty.reading.title'),
+    body: t('library.empty.reading.body'),
   },
   paused: {
-    note: 'Taking a breather?',
-    title: 'No paused books',
-    body: 'Set a book aside from its page and it waits here until you pick it back up.',
+    note: t('library.empty.paused.note'),
+    title: t('library.empty.paused.title'),
+    body: t('library.empty.paused.body'),
   },
   finished: {
-    note: 'The best part is ahead',
-    title: 'No finished books yet',
-    body: 'Books you finish land here, along with how long each one took.',
-    action: ['#/stats', 'See your stats'],
+    note: t('library.empty.finished.note'),
+    title: t('library.empty.finished.title'),
+    body: t('library.empty.finished.body'),
+    action: ['#/stats', t('library.empty.finished.action')],
   },
   dnf: {
-    note: 'Life is too short',
-    title: 'Nothing abandoned',
-    body: 'Books you stop reading go here, guilt-free. Not every book is for everyone.',
+    note: t('library.empty.dnf.note'),
+    title: t('library.empty.dnf.title'),
+    body: t('library.empty.dnf.body'),
   },
 }
 
@@ -487,11 +495,11 @@ function LibraryEmpty({ tab, hasBooks }) {
     return (
       <EmptyState
         icon={BookOpen}
-        note="Let's get reading"
-        title="No books synced yet"
-        action={isApp ? <EmptyAction href="#/send">Send a book to your reader</EmptyAction> : null}
+        note={t('library.empty.library.note')}
+        title={t('library.empty.library.title')}
+        action={isApp ? <EmptyAction href="#/send">{t('library.empty.library.action')}</EmptyAction> : null}
       >
-        Turn on CrossPoint Sync in your reader&apos;s settings and your books appear here as you read.
+        {t('library.empty.library.body')}
       </EmptyState>
     )
   }

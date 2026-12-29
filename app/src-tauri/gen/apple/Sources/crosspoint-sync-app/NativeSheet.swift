@@ -420,9 +420,9 @@ private struct SheetView: View {
   private func header(_ sheet: Sheet) -> some View {
     HStack(spacing: 12) {
       if sheet.back == true {
-        circle("chevron.backward", "Back", .glass) { model.send("onBack", nil, nil) }
+        circle("chevron.backward", String(localized: "Back"), .glass) { model.send("onBack", nil, nil) }
       } else if sheet.canClose {
-        circle("xmark", "Close", .glass, model.close)
+        circle("xmark", String(localized: "Close"), .glass, model.close)
       }
       Text(sheet.title ?? "").font(.system(.title3, design: .serif)).lineLimit(1)
         .opacity(!model.largeTitle ? 1 : sheet.hasBar && scrolled > 44 ? 1 : 0)
@@ -434,7 +434,7 @@ private struct SheetView: View {
         circle("checkmark", check.name, .glassProminent) { model.submit(check.id) }
           .foregroundStyle(.white).disabled(check.disabled == true)
       } else if sheet.back == true && sheet.canClose {
-        circle("xmark", "Close", .glass, model.close)
+        circle("xmark", String(localized: "Close"), .glass, model.close)
       }
     }
     .padding(.horizontal, 20)
@@ -863,7 +863,7 @@ private struct LiveRow: View {
       .accessibilityLabel(option?.sfSymbol == nil ? "\(name) \(row.name)" : option?.label ?? "")
     }
     return HStack(spacing: 8) {
-      side(less, "Decrease", 14, now - step, now > low)
+      side(less, String(localized: "Decrease"), 14, now - step, now > low)
       if let detail = row.detail {
         Text(detail).font(SheetFont.of(16, .semibold)).frame(maxWidth: .infinity, minHeight: 48).background(look.box, in: .rect(cornerRadius: 24))
           .accessibilityLabel(row.name).accessibilityValue(detail)
@@ -876,7 +876,7 @@ private struct LiveRow: View {
         }
         .accessibilityLabel(row.name).accessibilityValue(number(now))
       }
-      side(more, "Increase", 24, now + step, now < high)
+      side(more, String(localized: "Increase"), 24, now + step, now < high)
     }
   }
 

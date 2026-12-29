@@ -4,6 +4,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { http, ipcBytes, isApp } from './api.js'
 import { crossPaperCredit } from './crossPaperAttribution.js'
+import { t } from './i18n.js'
 
 // Clipping share cards: a 1080x1350 image (the portrait size feeds prefer) drawn
 // on a canvas with the app's own fonts and colours, then handed to the native
@@ -103,7 +104,7 @@ function coverPlaceholder(ctx, x, y, w, h, title, r = 10) {
 
 export async function renderCard({ quote, title, author, chapter, coverUrl, source, note }) {
   // Fonts are split by script, so ask for the letters of everything drawn.
-  const text = ['A passage worth keeping', quote, title, author, chapter, note, ...Object.values(source ?? {})].join(' ')
+  const text = [t('shareCard.passage'), quote, title, author, chapter, note, ...Object.values(source ?? {})].join(' ')
   await Promise.all(
     ['italic 400 48px Lora', '600 48px Lora', '500 34px "Inter Variable"', '500 40px Caveat', '500 30px Caveat', '400 24px "Geist Mono"'].map((f) =>
       document.fonts.load(f, text)
@@ -149,7 +150,7 @@ export async function renderCard({ quote, title, author, chapter, coverUrl, sour
   ctx.save()
   ctx.translate(edge + 8, -56)
   ctx.rotate(-0.02)
-  ctx.fillText('A passage worth keeping', 0, 0)
+  ctx.fillText(t('shareCard.passage'), 0, 0)
   ctx.restore()
 
   ctx.save()
@@ -295,14 +296,14 @@ const limitedSourceByline = (source, limit) => {
 export function shareText(meta, limit = Infinity) {
   // Stats and other non-quote cards bring their own text.
   if (meta.text) return meta.text.length > limit ? `${meta.text.slice(0, limit - 1).replace(/\s+\S*$/, '')}\u2026` : meta.text
-  const bylineTail = `\u201D\n\u2014 ${meta.source && Number.isFinite(limit) ? limitedSourceByline(meta.source, Math.max(0, limit - 6)) : byline(meta)}`
+  const bylineTail = `${t('shareCard.quoteEnd')}\n\u2014 ${meta.source && Number.isFinite(limit) ? limitedSourceByline(meta.source, Math.max(0, limit - 6)) : byline(meta)}`
   const note = meta.note?.trim() || ''
   const noteRoom = Number.isFinite(limit) ? Math.max(0, limit - bylineTail.length - 5) : Infinity
   const noteTail = note && noteRoom > 0 ? `\n\n${note.length > noteRoom ? `${note.slice(0, noteRoom - 1).trimEnd()}…` : note}` : ''
-  const tail = `\u201D${noteTail}${bylineTail.slice(1)}`
+  const tail = `${t('shareCard.quoteEnd')}${noteTail}${bylineTail.slice(1)}`
   const room = limit - tail.length - 1
   const quote = meta.quote.length > room ? `${meta.quote.slice(0, Math.max(0, room - 1)).replace(/\s+\S*$/, '')}\u2026` : meta.quote
-  return `\u201C${quote}${tail}`
+  return `${t('shareCard.quoteStart')}${quote}${tail}`
 }
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
@@ -424,7 +425,7 @@ export async function copyImage(blob, meta, { imageOnly = false } = {}) {
 
 /** Save the card: Downloads in the app, a file download in a browser. */
 export function saveImage(blob, meta) {
-  return saveFile(blob, meta.fileName ?? `${meta.title} clipping.png`)
+  return saveFile(blob, meta.fileName ?? t('shareCard.clippingFile', { title: meta.title }))
 }
 
 // Save a generated file on this device; resolves to { where, photos }.
@@ -457,8 +458,8 @@ export const isIosApp = () => isApp && isIos()
 export function savedMessage({ where }) {
   const filename = where.split('/').pop()
   return isIosApp()
-    ? `Saved ${filename} in the Files app: Browse → On My iPhone/iPad → CrossPoint.`
-    : isApp ? `Saved ${filename} to ${where.startsWith('Download/CrossPoint Sync/') ? 'Downloads → CrossPoint Sync' : 'your Downloads folder'}.` : `Downloaded ${filename}. Check your browser’s downloads.`
+    ? t('shareCard.savedInFiles', { filename })
+    : isApp ? t(where.startsWith('Download/CrossPoint Sync/') ? 'shareCard.savedInSyncFolder' : 'shareCard.savedInDownloads', { filename }) : t('shareCard.downloaded', { filename })
 }
 
 // Compose pages that accept prefilled text. Images can't ride along in a URL, so
@@ -472,7 +473,7 @@ export const PLATFORMS = [
     id: 'reddit',
     name: 'Reddit',
     limit: 10000,
-    url: (t, meta) => `https://www.reddit.com/submit?type=TEXT&title=${encodeURIComponent(meta.postTitle ?? `From ${byline(meta)}`)}&text=${encodeURIComponent(t)}`,
+    url: (text, meta) => `https://www.reddit.com/submit?type=TEXT&title=${encodeURIComponent(meta.postTitle ?? t('shareCard.from', { book: byline(meta) }))}&text=${encodeURIComponent(text)}`,
   },
 ]
 
@@ -542,7 +543,7 @@ function paperCanvas() {
 // Reading stats card: headline numbers, recently finished covers, and a 12-week
 // pages chart. `tiles` are [label, value] pairs (value already formatted).
 // Shared by the stats cards: paper background, "My reading" eyebrow, heading, headline numbers.
-async function statsBase(heading, tiles, cols = 2, tilesTop = 400, eyebrow = 'My reading') {
+async function statsBase(heading, tiles, cols = 2, tilesTop = 400, eyebrow = t('shareCard.myReading')) {
   await Promise.all(['600 48px Lora', '500 34px "Inter Variable"', '500 40px Caveat', '400 24px "Geist Mono"'].map((f) => document.fonts.load(f)))
   const { canvas, ctx } = paperCanvas()
 
@@ -554,7 +555,7 @@ async function statsBase(heading, tiles, cols = 2, tilesTop = 400, eyebrow = 'My
   ctx.fillText(eyebrow, 0, 0)
   ctx.restore()
   ctx.fillStyle = C.ink
-  ctx.font = '600 84px Lora'
+  shrinkFont(ctx, heading, 84, W - PAD * 2)
   ctx.fillText(heading, PAD, 250)
 
   // Headline numbers, `cols` per row.
@@ -563,11 +564,11 @@ async function statsBase(heading, tiles, cols = 2, tilesTop = 400, eyebrow = 'My
     const x = PAD + (i % cols) * colW
     const y = tilesTop + Math.floor(i / cols) * 170
     ctx.fillStyle = C.ink
-    ctx.font = '600 76px Lora'
+    shrinkFont(ctx, String(value), 76, colW - 24)
     ctx.fillText(String(value), x, y)
     ctx.fillStyle = C.soft
     ctx.font = '500 30px "Inter Variable"'
-    ctx.fillText(label, x, y + 48)
+    ctx.fillText(fit(ctx, label, colW - 24), x, y + 48)
   })
   return { canvas, ctx, bottom: tilesTop + 48 + (Math.ceil(Math.min(tiles.length, 4) / cols) - 1) * 170 }
 }
@@ -595,10 +596,10 @@ function moodLine(ctx, y, moods) {
   if (!moods?.length) return 0
   ctx.fillStyle = C.faint
   ctx.font = '400 22px "Geist Mono"'
-  ctx.fillText('MOODS', PAD, y)
+  ctx.fillText(t('shareCard.moods'), PAD, y)
   ctx.fillStyle = C.brand
   ctx.font = '600 36px Lora'
-  ctx.fillText(moods.slice(0, 3).join(' · '), PAD, y + 46)
+  ctx.fillText(fit(ctx, moods.slice(0, 3).join(' · '), W - PAD * 2), PAD, y + 46)
   return 90
 }
 
@@ -753,6 +754,12 @@ function fit(ctx, text, width) {
   return `${t.trimEnd()}…`
 }
 
+// Sets the largest font up to `size` at which `text` fits `width`.
+function shrinkFont(ctx, text, size, width) {
+  do ctx.font = `600 ${size}px Lora`
+  while (ctx.measureText(text).width > width && (size -= 2) >= 24)
+}
+
 // Year in books card, centred like a poster: the year, its covers fanned out as on the page,
 // up to three numbers and the most-read author. `books` are up to five { title, cover_url }.
 export async function renderYearCard({ year, tiles, books, author }) {
@@ -772,7 +779,7 @@ export async function renderYearCard({ year, tiles, books, author }) {
   ctx.save()
   ctx.translate(W / 2, 374)
   ctx.rotate(-0.02)
-  ctx.fillText('My year in books', 0, 0)
+  ctx.fillText(t('shareCard.myYear'), 0, 0)
   ctx.restore()
 
   // Outer covers first, so the middle one ends up on top.
@@ -807,12 +814,12 @@ export async function renderYearCard({ year, tiles, books, author }) {
     ctx.fillText(String(value), x, 1068)
     ctx.fillStyle = C.soft
     ctx.font = '500 28px "Inter Variable"'
-    ctx.fillText(label, x, 1114)
+    ctx.fillText(fit(ctx, label, colW - 24), x, 1114)
   })
   if (author) {
     ctx.fillStyle = C.brand
     ctx.font = 'italic 400 38px Lora'
-    ctx.fillText(fit(ctx, `Most read: ${author}`, W - PAD * 2), W / 2, 1204)
+    ctx.fillText(fit(ctx, t('shareCard.mostRead', { author }), W - PAD * 2), W / 2, 1204)
   }
   signature(ctx, logo)
   return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
@@ -822,7 +829,7 @@ export async function renderYearCard({ year, tiles, books, author }) {
 // progress bar with pages and time left; then up to four headline numbers.
 // `progress` is 0-1, `pages` e.g. "Page 128 of 304", `left` e.g. "3h 20m left",
 // `tiles` [label, value] pairs like the stats card's.
-export async function renderProgressCard({ title, author, series, coverUrl, progress, pages, left, tiles = [], moods = [], label = 'Currently reading', caption = 'of the way through' }) {
+export async function renderProgressCard({ title, author, series, coverUrl, progress, pages, left, tiles = [], moods = [], label = t('shareCard.currentlyReading'), caption = t('shareCard.wayThrough') }) {
   await Promise.all(['600 48px Lora', '500 34px "Inter Variable"', '500 40px Caveat', '400 24px "Geist Mono"'].map((f) => document.fonts.load(f)))
   const [cover, logo] = await Promise.all([coverUrl ? loadImage(coverUrl, isApp) : null, loadImage(`${import.meta.env.BASE_URL}logo.png`, false)])
   const canvas = document.createElement('canvas')
@@ -889,7 +896,7 @@ export async function renderProgressCard({ title, author, series, coverUrl, prog
   if (moods.length && y < cy + ch - 90) {
     ctx.fillStyle = C.faint
     ctx.font = '400 22px "Geist Mono"'
-    ctx.fillText('MOODS', tx, cy + ch - 52)
+    ctx.fillText(t('shareCard.moods'), tx, cy + ch - 52)
     ctx.fillStyle = C.brand
     ctx.font = '600 32px Lora'
     ctx.fillText(fit(ctx, moods.slice(0, 3).join(' · '), tw), tx, cy + ch - 8)
@@ -909,7 +916,7 @@ export async function renderProgressCard({ title, author, series, coverUrl, prog
   ctx.fillStyle = C.soft
   ctx.font = '500 34px "Inter Variable"'
   ctx.textAlign = 'right'
-  ctx.fillText(caption, W - PAD, py - 8)
+  ctx.fillText(fit(ctx, caption, W - PAD * 2 - bigW - 120), W - PAD, py - 8)
   ctx.textAlign = 'left'
 
   const barY = py + 44
@@ -944,7 +951,7 @@ export async function renderProgressCard({ title, author, series, coverUrl, prog
     shown.forEach(([label, value], i) => {
       const x = PAD + i * colW
       ctx.fillStyle = C.ink
-      ctx.font = `600 ${shown.length > 3 ? 50 : 62}px Lora`
+      shrinkFont(ctx, String(value), shown.length > 3 ? 50 : 62, colW - 36)
       ctx.fillText(fit(ctx, String(value), colW - 36), x, ty)
       ctx.fillStyle = C.soft
       ctx.font = '500 26px "Inter Variable"'

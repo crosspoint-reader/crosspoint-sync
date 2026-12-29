@@ -1,11 +1,12 @@
 import { http } from '../api.js'
+import { t, translateError } from '../i18n.js'
 
 // Google Fonts catalog via Fontsource's keyless API; the TTFs come from Google's CSS2 API,
 // which serves full (unsubsetted) TrueType files to clients without a browser user agent.
 let catalog
 export function googleFonts() {
   catalog ??= http('https://api.fontsource.org/v1/fonts?type=google')
-    .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`Font list failed (${res.status})`))))
+    .then((res) => (res.ok ? res.json() : Promise.reject(new Error(t('fonts.googleListFailed', { status: res.status })))))
     .catch((e) => {
       catalog = null
       throw e
@@ -46,7 +47,7 @@ export async function downloadFamily(font) {
     faces = Object.fromEntries(Object.entries(faces).filter(([, [ital]]) => !ital))
     text = await css(font.family, faces)
   }
-  if (!text) throw new Error(`Google Fonts doesn't have ${font.family}`)
+  if (!text) throw new Error(t('fonts.notOnGoogle', { name: font.family }))
   const urls = {}
   for (const block of text.split('@font-face').slice(1)) {
     const ital = /font-style:\s*italic/.test(block) ? 1 : 0
@@ -59,10 +60,10 @@ export async function downloadFamily(font) {
     const url = urls[face.join(',')]
     if (!url) continue
     const res = await http(url)
-    if (!res.ok) throw new Error(`Couldn't download ${font.family} ${style}`)
+    if (!res.ok) throw new Error(t('fonts.downloadFailed', { name: `${font.family} ${style}` }))
     out[style] = new Uint8Array(await res.arrayBuffer())
   }
-  if (!out.regular) throw new Error(`Google Fonts didn't send a TrueType file for ${font.family}`)
+  if (!out.regular) throw new Error(t('fonts.noTrueType', { name: font.family }))
   return out
 }
 
@@ -72,11 +73,11 @@ export function convert(family, styles) {
     const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' })
     worker.onmessage = ({ data }) => {
       worker.terminate()
-      data.error ? reject(new Error(data.error)) : resolve(data.files)
+      data.error ? reject(new Error(translateError(data.error))) : resolve(data.files)
     }
     worker.onerror = (e) => {
       worker.terminate()
-      reject(new Error(e.message || 'Font conversion failed'))
+      reject(new Error(e.message || t('fonts.conversionFailed')))
     }
     worker.postMessage({ family, styles })
   })

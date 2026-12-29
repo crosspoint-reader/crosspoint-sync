@@ -2,16 +2,18 @@ import { useEffect, useId, useState } from 'react'
 import { ChevronDown, Pencil, Trash2 } from 'lucide-react'
 import { Sheet } from '../ui.jsx'
 import { nativeSheets, useNativeSheet } from '../nativeSheet.js'
+import { t } from '../i18n.js'
 import { Preferences, fontLabels, preferenceRows, preferenceValue } from './preferences.jsx'
 import { spine } from './read.js'
 
+export const panelTitles = { Appearance: t('reading.appearance'), Contents: t('reading.contents'), Bookmarks: t('reading.bookmarks'), 'Links and footnotes': t('reading.links') }
 const action = 'min-h-11 text-sm font-semibold text-brand-700 disabled:opacity-50'
 const field = 'h-11 min-w-0 flex-1 rounded-xl bg-surface px-3 text-base ring-1 ring-stone-950/10'
 
 const number = text => +text.replace(',', '.') // a native keyboard types the region's decimal comma
 const percentOk = text => text.trim() !== '' && number(text) >= 0 && number(text) <= 100
-const markLabel = item => item.name || item.summary || 'Bookmark'
-const percentLabel = item => Math.round(item.percentage * 100) + '%'
+const markLabel = item => item.name || item.summary || t('reading.bookmark')
+const percentLabel = item => t('reading.percent', { value: Math.round(item.percentage * 100) })
 const nameFits = name => new TextEncoder().encode(name).length <= 128
 
 function MarkRow({ item, edit, go }) {
@@ -20,16 +22,16 @@ function MarkRow({ item, edit, go }) {
   const label = markLabel(item)
   return <div className="flex items-center gap-1 border-b border-stone-200 py-2">
     {editing ? <form className="flex min-w-0 flex-1 gap-2" onSubmit={e => { e.preventDefault(); edit({ ...item, name }); setEditing(false) }}>
-      <input aria-label="Bookmark name" autoFocus value={name} onChange={e => setName(e.target.value)} className={field} />
-      <button className={action} disabled={!nameFits(name)}>Save</button>
+      <input aria-label={t('reading.bookmarkName')} autoFocus value={name} onChange={e => setName(e.target.value)} className={field} />
+      <button className={action} disabled={!nameFits(name)}>{t('common.save')}</button>
     </form> : <>
       <button className="min-h-11 min-w-0 flex-1 text-left text-sm wrap-anywhere" onClick={() => go(item)}>
         <span className="line-clamp-3">{label}</span>
         <span className="text-xs text-stone-500">{percentLabel(item)}</span>
       </button>
-      <button aria-label="Rename bookmark" className="grid size-11 place-items-center" onClick={() => { setName(item.name || ''); setEditing(true) }}><Pencil className="size-4" /></button>
+      <button aria-label={t('reading.renameBookmark')} className="grid size-11 place-items-center" onClick={() => { setName(item.name || ''); setEditing(true) }}><Pencil className="size-4" /></button>
     </>}
-    <button aria-label="Remove bookmark" className="grid size-11 place-items-center" onClick={() => edit({ id: item.id, deleted: 1 })}><Trash2 className="size-4" /></button>
+    <button aria-label={t('reading.removeBookmark')} className="grid size-11 place-items-center" onClick={() => edit({ id: item.id, deleted: 1 })}><Trash2 className="size-4" /></button>
   </div>
 }
 
@@ -38,7 +40,7 @@ function Preview({ link, book, go }) {
   return <div className="border-b border-stone-200 py-2">
     <div className="flex items-center gap-2">
       <button className="min-h-11 flex-1 text-left" onClick={() => go(link)}>{link.label}</button>
-      <button aria-label="Preview" aria-expanded={!!text} className="grid size-11 shrink-0 place-items-center text-stone-500" onClick={async () => {
+      <button aria-label={t('reading.preview')} aria-expanded={!!text} className="grid size-11 shrink-0 place-items-center text-stone-500" onClick={async () => {
         if (text) return setText('')
         try { setText(await book.preview(link)) } catch (e) { setText(e.message) }
       }}><ChevronDown className={`size-5 motion-safe:transition-transform ${text ? 'rotate-180' : ''}`} /></button>
@@ -67,24 +69,24 @@ export default function Panels({ panel, close, book, entry: current, links, go, 
     { id: 'go', label: page.link.label },
   ] : mark ? [
     { id: 'go', label: markLabel(mark), detail: percentLabel(mark) },
-    { id: 'name', kind: 'textfield', label: 'Bookmark name', value: page.name },
-    { id: 'save', kind: 'submit', check: true, label: 'Save', disabled: !nameFits(page.name) },
-    { id: 'remove', label: 'Remove bookmark', destructive: true, button: true },
+    { id: 'name', kind: 'textfield', label: t('reading.bookmarkName'), value: page.name },
+    { id: 'save', kind: 'submit', check: true, label: t('common.save'), disabled: !nameFits(page.name) },
+    { id: 'remove', label: t('reading.removeBookmark'), destructive: true, button: true },
   ] : panel === 'Appearance' ? preferenceRows(prefs, fonts, duo, labels)
     : panel === 'Contents' ? [
-      { id: 'percent', kind: 'textfield', label: 'Book percentage', placeholder: 'Book percentage', value: percent, keyboard: 'decimal', actionLabel: 'Go to %' },
+      { id: 'percent', kind: 'textfield', label: t('reading.bookPercentage'), placeholder: t('reading.bookPercentage'), value: percent, keyboard: 'decimal', actionLabel: t('reading.goToPercent') },
       ...book.toc.map((entry, i) => ({ id: 'toc-' + i, label: entry.label, ...(entry === current && { sfSymbol: 'checkmark' }) })),
     ]
-    : panel === 'Links and footnotes' ? (links.length ? links.map((link, i) => ({ id: 'link-' + i, label: link.label })) : [{ id: 'empty', kind: 'text', label: 'No links in this chapter.' }])
+    : panel === 'Links and footnotes' ? (links.length ? links.map((link, i) => ({ id: 'link-' + i, label: link.label })) : [{ id: 'empty', kind: 'text', label: t('reading.noLinks') }])
     : bookmarks.length ? bookmarks.map(item => ({ id: 'mark-' + item.id, label: markLabel(item), detail: percentLabel(item) }))
-    : [{ id: 'empty', kind: 'text', label: 'Use the bookmark button to save a place.' }]
+    : [{ id: 'empty', kind: 'text', label: t('reading.noBookmarks') }]
   async function open(link) {
     setPage({ link })
     let text
     try { text = await book.preview(link) } catch (e) { text = e.message }
     setPage(p => p?.link === link ? { link, text } : p)
   }
-  const native = useNativeSheet(useId(), { title: panel, rows, back: !!page }, {
+  const native = useNativeSheet(useId(), { title: panelTitles[panel], rows, back: !!page }, {
     onRow: id => {
       if (id === 'percent') { if (percentOk(percent)) goPercent(percent) }
       else if (id === 'go') go(page.link ?? mark)
@@ -108,7 +110,7 @@ export default function Panels({ panel, close, book, entry: current, links, go, 
     onDismiss: close,
   })
   if (native) return null
-  return <Sheet title={panel} onClose={close} onBack={more ? () => setMore(false) : undefined}>
+  return <Sheet title={panelTitles[panel]} onClose={close} onBack={more ? () => setMore(false) : undefined}>
     <div className="mt-3">
       {panel === 'Appearance' && <Preferences prefs={prefs} fonts={fonts} change={change} duo={duo} more={more} setMore={setMore} />}
       {panel === 'Contents' && <>
@@ -116,14 +118,14 @@ export default function Panels({ panel, close, book, entry: current, links, go, 
           e.preventDefault()
           goPercent(percent)
         }}>
-          <input className={field} aria-label="Book percentage" placeholder="Book percentage" type="number" min="0" max="100" required value={percent} onChange={e => setPercent(e.target.value)} />
-          <button className={action}>Go to %</button>
+          <input className={field} aria-label={t('reading.bookPercentage')} placeholder={t('reading.bookPercentage')} type="number" min="0" max="100" required value={percent} onChange={e => setPercent(e.target.value)} />
+          <button className={action}>{t('reading.goToPercent')}</button>
         </form>
         {book.toc.map((entry, i) => <button key={i} className={`block min-h-12 w-full border-b border-stone-200 py-2 text-left text-sm ${entry === current ? 'font-bold text-brand-700' : ''}`} aria-current={entry === current} onClick={() => go(entry)}>{entry.label}</button>)}
       </>}
-      {panel === 'Links and footnotes' && (links.length ? links.map((link, i) => <Preview key={i} link={link} book={book} go={go} />) : <p>No links in this chapter.</p>)}
+      {panel === 'Links and footnotes' && (links.length ? links.map((link, i) => <Preview key={i} link={link} book={book} go={go} />) : <p>{t('reading.noLinks')}</p>)}
       {panel === 'Bookmarks' && <>
-        {!bookmarks.length && <p className="text-sm text-stone-500">Use the bookmark button to save a place.</p>}
+        {!bookmarks.length && <p className="text-sm text-stone-500">{t('reading.noBookmarks')}</p>}
         {bookmarks.map(item => <MarkRow key={item.id} item={item} edit={edit} go={go} />)}
       </>}
     </div>

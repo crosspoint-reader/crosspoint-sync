@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Check, PenLine } from 'lucide-react'
 import { api, cached } from './api.js'
+import { t, translateError } from './i18n.js'
 import { Card, Cover, reason, useLoad } from './ui.jsx'
 
 // The newest book in front, the ones before it behind it on the right, all standing on one line.
@@ -27,21 +28,21 @@ export function ReadingGoalCard({ session, goals, latest = [] }) {
       {latest.length > 0 && <CoverStack session={session} books={latest} />}
       <div className="min-w-0 flex-1">
         <div className="flex items-center justify-between">
-          <h2 className="text-xs text-stone-500">Your {year} reading goal</h2>
-          <a href="#/settings/goals" aria-label="Edit reading goal" className="-my-3.5 -mr-3.5 grid size-11 place-items-center rounded-full text-brand-600 active:bg-stone-100 md:hover:bg-stone-100">
+          <h2 className="text-xs text-stone-500">{t('goals.title', { year })}</h2>
+          <a href="#/settings/goals" aria-label={t('goals.edit')} className="-my-3.5 -mr-3.5 grid size-11 place-items-center rounded-full text-brand-600 active:bg-stone-100 md:hover:bg-stone-100">
             {/* Smaller than the share icon, with lines as thick: 2.2 at 16 px is 1.75 at 20 px. */}
             <PenLine className="size-4" strokeWidth={2.2} />
           </a>
         </div>
-        <p className="mt-0.5 text-xl font-semibold text-stone-900 md:text-2xl">{goal.completed} of {goal.target} books</p>
+        <p className="mt-0.5 text-xl font-semibold text-stone-900 md:text-2xl">{t('goals.books', { completed: goal.completed, count: goal.target })}</p>
         {remaining <= 0 ? (
-          <p className="mt-1 flex items-center gap-1 text-xs font-medium text-brand-600"><Check className="size-3.5" strokeWidth={2.5} /> Goal reached</p>
+          <p className="mt-1 flex items-center gap-1 text-xs font-medium text-brand-600"><Check className="size-3.5" strokeWidth={2.5} /> {t('goals.reached')}</p>
         ) : (
           <>
-            <div role="progressbar" aria-label={`${year} reading goal`} aria-valuemin={0} aria-valuemax={goal.target} aria-valuenow={goal.completed} aria-valuetext={`${goal.completed} of ${goal.target} books finished`} className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-stone-100">
+            <div role="progressbar" aria-label={t('goals.progress', { year })} aria-valuemin={0} aria-valuemax={goal.target} aria-valuenow={goal.completed} aria-valuetext={t('goals.finished', { completed: goal.completed, count: goal.target })} className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-stone-100">
               <div className="h-full rounded-full bg-brand-500" style={{ width: `${goal.completed / goal.target * 100}%` }} />
             </div>
-            <p className="mt-1.5 text-xs text-stone-500">{remaining} more {remaining === 1 ? 'book' : 'books'} to reach your goal</p>
+            <p className="mt-1.5 text-xs text-stone-500">{t('goals.remaining', { count: remaining })}</p>
           </>
         )}
       </div>
@@ -84,28 +85,28 @@ function GoalEditor({ session }) {
     try {
       setSaved(remove ? await api.removeReadingGoal(session, Number(year)) : await api.setReadingGoal(session, Number(year), n))
       setDraft(null)
-    } catch (e) { setFailure(e.message) }
+    } catch (e) { setFailure(translateError(e.message)) }
     finally { setBusy(false) }
   }
   const row = 'flex items-center gap-3 px-4 py-3 text-sm font-medium text-stone-800'
   const inputClass = 'h-9 w-20 rounded-lg bg-stone-100 px-3 text-right text-sm tabular-nums text-stone-900 outline-none focus:ring-2 focus:ring-brand-300 disabled:opacity-50'
-  if (error && !data) return <Card className="mt-3 p-4"><p role="alert" className="text-sm text-stone-500">{error.status === 404 ? 'This server does not support reading goals yet.' : `Couldn't load your reading goals${reason(error)}.`}</p><button className="mt-2 min-h-11 text-sm font-semibold text-brand-600" onClick={reload}>Retry</button></Card>
-  if (!data) return <p className="mt-3 text-sm text-stone-500">Loading reading goals…</p>
+  if (error && !data) return <Card className="mt-3 p-4"><p role="alert" className="text-sm text-stone-500">{error.status === 404 ? t('goals.unsupported') : t('goals.loadError', { reason: reason(error) })}</p><button className="mt-2 min-h-11 text-sm font-semibold text-brand-600" onClick={reload}>{t('common.retry')}</button></Card>
+  if (!data) return <p className="mt-3 text-sm text-stone-500">{t('goals.loading')}</p>
   return (
     <Card className="mt-3 divide-y divide-stone-100">
       <label className={row}>
-        <span className="flex-1">Set a reading goal</span>
-        <input aria-label="Books to finish" type="number" inputMode="numeric" min="1" max="10000" step="1" placeholder="Books" value={draft ?? goal?.target ?? ''} disabled={busy} onChange={e => setDraft(e.target.value)} onBlur={commit} onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()} className={inputClass} />
+        <span className="flex-1">{t('goals.set')}</span>
+        <input aria-label={t('goals.target')} type="number" inputMode="numeric" min="1" max="10000" step="1" placeholder={t('goals.placeholder')} value={draft ?? goal?.target ?? ''} disabled={busy} onChange={e => setDraft(e.target.value)} onBlur={commit} onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()} className={inputClass} />
       </label>
       <label className={row}>
-        <span className="flex-1">Year</span>
-        <input aria-label="Goal year" type="number" min="2000" max="9999" step="1" value={year} disabled={busy} onChange={e => { setYear(e.target.value); setDraft(null); setFailure('') }} className={inputClass} />
+        <span className="flex-1">{t('goals.year')}</span>
+        <input aria-label={t('goals.goalYear')} type="number" min="2000" max="9999" step="1" value={year} disabled={busy} onChange={e => { setYear(e.target.value); setDraft(null); setFailure('') }} className={inputClass} />
       </label>
       {(goal || failure || error) && (
         <div className="space-y-1 px-4 py-3 text-sm text-stone-500">
-          {goal && <p>{goal.completed} of {goal.target} books finished</p>}
-          {failure && <p role="alert" className="text-red-600">Could not save your change: {failure}</p>}
-          {error && <p role="status">Showing saved goals. Refresh when you are back online.</p>}
+          {goal && <p>{t('goals.finished', { completed: goal.completed, count: goal.target })}</p>}
+          {failure && <p role="alert" className="text-red-600">{t('goals.saveError', { reason: failure })}</p>}
+          {error && <p role="status">{t('goals.offline')}</p>}
         </div>
       )}
     </Card>

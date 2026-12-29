@@ -100,11 +100,11 @@ class MainActivity : TauriActivity() {
       val failures = mutableListOf<String>()
       if (link != null) {
         try { IncomingFiles.saveLink(applicationContext, link, "$delivery-link") }
-        catch (error: Exception) { failures.add(error.message ?: "Couldn't save link") }
+        catch (error: Exception) { failures.add(error.message ?: getString(R.string.import_save_link)) }
       }
       for ((index, uri) in uris.withIndex()) {
         try { IncomingFiles.copy(applicationContext, uri, "$delivery-$index") }
-        catch (error: Exception) { failures.add(error.message ?: "Couldn't import file") }
+        catch (error: Exception) { failures.add(error.message ?: getString(R.string.import_failed)) }
       }
       runOnUiThread {
         webView?.evaluateJavascript("dispatchEvent(new Event('crosspoint-imports-changed'))", null)
