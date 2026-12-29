@@ -6,6 +6,7 @@ import { JSDOM } from 'jsdom'
 // Node's experimental localStorage can shadow jsdom's storage in Vitest.
 vi.stubGlobal('localStorage', new JSDOM('', { url: 'https://app.test' }).window.localStorage)
 
+vi.mock('@tauri-apps/api/core', async (original) => ({ ...await original(), invoke: vi.fn(async () => {}) }))
 vi.mock('./api.js', () => ({
   DEFAULT_SERVER: 'https://sync.test', isApp: true, hostedServer: null,
   loadSession: vi.fn(() => null), lastServer: vi.fn(() => 'https://sync.test'),
@@ -30,6 +31,7 @@ vi.mock('./Library.jsx', () => ({ default: () => null }))
 vi.mock('./Book.jsx', () => ({ default: () => null }))
 vi.mock('./Stats.jsx', () => ({ default: () => null }))
 vi.mock('./Clippings.jsx', () => ({ default: () => null }))
+const { invoke } = await import('@tauri-apps/api/core')
 const { watchImports, readImport } = await import('./importQueue.js')
 const { default: App } = await import('./App.jsx')
 let incoming
@@ -40,6 +42,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   localStorage.clear()
+  delete window.CrossPointRefresh
   vi.clearAllMocks()
 })
 
@@ -82,4 +85,22 @@ it('skips sign-in to the catalogs, Reader and Settings, and remembers it until s
   fireEvent.click(screen.getByRole('button', { name: 'Guest settings' }))
   expect(screen.getByRole('heading', { name: 'Sign in' })).toBeTruthy()
   expect(localStorage.getItem('crosspoint-guest')).toBeNull()
+})
+
+it('stops pull to refresh on the sign-in screen and in Guest mode, where nothing reloads', async () => {
+  location.hash = ''
+  const done = vi.fn()
+  window.CrossPointRefresh = { done }
+  const pull = () => {
+    done.mockClear()
+    invoke.mockClear()
+    act(() => { dispatchEvent(new Event('crosspoint-refresh')) })
+    expect(done).toHaveBeenCalledOnce() // Android
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('end_refresh') // iOS
+  }
+  render(<App />)
+  await act(async () => {})
+  pull()
+  fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }))
+  pull()
 })

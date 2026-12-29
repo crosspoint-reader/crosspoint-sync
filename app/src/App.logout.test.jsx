@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { StrictMode } from 'react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 const settingsCallbacks = vi.hoisted(() => ({ onSession: null, onLogout: null }))
@@ -28,7 +28,7 @@ vi.mock('./Send.jsx', () => ({ default: () => null }))
 vi.mock('./Wallpaper.jsx', () => ({ default: () => null }))
 vi.mock('./Browse.jsx', () => ({ default: () => null }))
 vi.mock('./Clippings.jsx', () => ({ default: () => null }))
-const { api, loadSession, logout, saveSession } = await import('./api.js')
+const { api, loadSession, login, logout, saveSession } = await import('./api.js')
 const { default: App } = await import('./App.jsx')
 
 beforeEach(() => {
@@ -74,6 +74,53 @@ it('also waits for native removal when an expired session triggers logout', asyn
   expect(screen.queryByRole('heading', { name: 'Sign in' })).toBeNull()
   await act(async () => { finish() })
   expect(screen.getByRole('heading', { name: 'Sign in' })).toBeTruthy()
+})
+
+describe('pull to refresh', () => {
+  const done = vi.fn(), pull = () => act(() => { dispatchEvent(new Event('crosspoint-refresh')) })
+  beforeEach(() => {
+    done.mockClear()
+    vi.stubGlobal('CrossPointRefresh', { done })
+  })
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('stops when the reload finds an expired session, and while signing out', async () => {
+    let finish
+    logout.mockReturnValueOnce(new Promise((r) => { finish = r }))
+    render(<App />)
+    await act(async () => {})
+    done.mockClear()
+    api.books.mockReturnValue(new Promise(() => {}))
+    api.activity.mockRejectedValueOnce(Object.assign(new Error('Signed out'), { status: 401 }))
+    pull()
+    expect(done).not.toHaveBeenCalled()
+    await screen.findByText('Signing out…')
+    await waitFor(() => expect(done).toHaveBeenCalled())
+    done.mockClear()
+    pull()
+    expect(done).toHaveBeenCalledOnce()
+    await act(async () => { finish() })
+  })
+
+  it('waits for the books after signing in', async () => {
+    loadSession.mockReturnValue(null)
+    login.mockResolvedValue({ server: 'https://sync.test', username: 'reader', key: 'secret' })
+    render(<App />)
+    await act(async () => {})
+    fireEvent.change(screen.getByPlaceholderText('Username'), { target: { value: 'reader' } })
+    fireEvent.change(screen.getByPlaceholderText('Password'), { target: { value: 'password' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    await screen.findByRole('button', { name: 'Sign out' })
+    await act(async () => {})
+    let load
+    api.books.mockReturnValue(new Promise((r) => { load = r }))
+    done.mockClear()
+    pull()
+    await act(async () => {})
+    expect(done).not.toHaveBeenCalled()
+    await act(async () => { load([]) })
+    expect(done).toHaveBeenCalledOnce()
+  })
 })
 
 it.each(['pending', 'complete'])('ignores a stale password-change callback when logout is %s', async (phase) => {

@@ -726,6 +726,14 @@ export default function App() {
   useEffect(() => {
     if (!session) clearWidget()
   }, [session])
+  // Only Home has something to reload. Elsewhere, let the spinner go at once, also one from a pull that ended in a sign-out.
+  const home = !!session && !signOut
+  useEffect(() => {
+    if (home) return
+    endRefresh()
+    addEventListener('crosspoint-refresh', endRefresh)
+    return () => removeEventListener('crosspoint-refresh', endRefresh)
+  }, [home])
   if (signOut) return (
     <main className="mx-auto flex min-h-dvh max-w-md items-center px-6">
       <div className="w-full space-y-4 text-center">
