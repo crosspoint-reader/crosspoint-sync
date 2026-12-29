@@ -745,7 +745,7 @@ function CatalogForm({ initial, onSave, onCancel }) {
       const f = await checkCatalog({ ...c, url })
       onSave({ ...c, url, id: c.id ?? f.id ?? uuid(), name: c.name.trim() || f.title || new URL(url).host })
     } catch (err) {
-      setError(plainError(String(err)))
+      setError(plainError(String(err?.message ?? err)))
     }
     setBusy(false)
   }

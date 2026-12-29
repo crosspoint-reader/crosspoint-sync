@@ -268,10 +268,12 @@ it('turns CrossPoint OPDS on from the Catalogs page and shows the account\'s cat
 it('keeps what changed in the list while a new catalog was being checked', async () => {
   loadCatalogs.mockReturnValue(catalogs)
   let answer
-  checkCatalog.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+  checkCatalog.mockRejectedValueOnce(new Error("Couldn't reach that catalog.")).mockReturnValue(new Promise((resolve) => { answer = resolve }))
   render(<Browse parts={['browse', 'manage']} />)
   fireEvent.click(screen.getAllByRole('button', { name: 'Add a catalog' })[0])
   fireEvent.change(screen.getByPlaceholderText('Catalog address (OPDS)'), { target: { value: 'http://calibre:8083/opds' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Check and save' }))
+  await screen.findByText("Couldn't reach that catalog.") // as the server says it, without "Error:"
   fireEvent.click(screen.getByRole('button', { name: 'Check and save' }))
   fireEvent.click(screen.getByRole('button', { name: 'Remove First catalog' }))
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }))
