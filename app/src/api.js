@@ -13,11 +13,21 @@ export function hostedServerUrl(url) {
 }
 export const hostedServer = !isApp ? hostedServerUrl(location) : null
 
+// WebKit cannot read more than 100 MB at once from a file made in memory, as a shared or downloaded book is.
+// Android has no such limit, and cannot start in the middle of a file that another app streams.
+const PART = 64 * 1024 * 1024
+export async function fileBytes(file) {
+  if (file.size <= PART || /Android/i.test(navigator.userAgent)) return new Uint8Array(await file.arrayBuffer())
+  const bytes = new Uint8Array(file.size)
+  for (let at = 0; at < file.size; at += PART) bytes.set(new Uint8Array(await file.slice(at, at + PART).arrayBuffer()), at)
+  return bytes
+}
+
 // File bytes for raw-body commands (send_bytes, save_file). Android's WebView can't
 // pass request bodies to Tauri's IPC protocol, so there the message is JSON-encoded
 // and a Uint8Array would become a huge number array; send base64 text instead.
 export async function ipcBytes(blob) {
-  if (!/Android/i.test(navigator.userAgent)) return new Uint8Array(await blob.arrayBuffer())
+  if (!/Android/i.test(navigator.userAgent)) return fileBytes(blob)
   const url = await new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(reader.result)

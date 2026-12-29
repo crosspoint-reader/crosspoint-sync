@@ -7,6 +7,22 @@ test.beforeEach(async ({ page }) => {
   await page.waitForFunction(() => window.optimizerTest)
 })
 
+test('reads a file of more than 100 MB made in memory', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { JSZip, optimizeEpub, fixture, inspect } = window.optimizerTest
+    const { ipcBytes } = await import('/src/api.js')
+    const zip = await JSZip.loadAsync(await fixture())
+    // A different number in every megabyte, so a lost or moved part shows.
+    const large = new Uint8Array(150 * 1024 * 1024)
+    for (let i = 0; i < 150; i++) large[i * 1024 * 1024] = i + 1
+    zip.file('OPS/large.bin', large)
+    const data = await zip.generateAsync({ type: 'uint8array' }), file = new File([data], 'Large.epub')
+    const bytes = await ipcBytes(file)
+    return { same: bytes.length === data.length && bytes.every((byte, i) => byte === data[i]), width: (await inspect(await optimizeEpub(file, { device: 'X4' }))).width }
+  })
+  expect(result).toEqual({ same: true, width: 480 })
+})
+
 for (const [device, width, height] of [['X3', 528, 792], ['X4', 480, 720]]) {
   test(`optimizes a complete EPUB for ${device}`, async ({ page }) => {
     const result = await page.evaluate(async (device) => {
