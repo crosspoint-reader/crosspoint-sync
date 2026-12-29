@@ -40,6 +40,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   localStorage.clear()
+  delete window.CrossPointRefresh
   vi.clearAllMocks()
 })
 
@@ -87,7 +88,7 @@ it('skips sign-in to the catalogs, Reader and Settings, and remembers it until s
 it('stops pull to refresh on the sign-in screen and in Guest mode, where nothing reloads', async () => {
   location.hash = ''
   const done = vi.fn()
-  vi.stubGlobal('CrossPointRefresh', { done })
+  window.CrossPointRefresh = { done }
   const pull = () => {
     done.mockClear()
     act(() => { dispatchEvent(new Event('crosspoint-refresh')) })
