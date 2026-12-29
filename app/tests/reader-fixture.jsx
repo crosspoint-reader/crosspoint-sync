@@ -58,6 +58,16 @@ if (location.search === '?loose') {
 if (location.search === '?illustration') {
   zip.file('OPS/text/cover.xhtml', '<html xmlns="http://www.w3.org/1999/xhtml"><body><p style="margin:1em 0"><img src="../images/cover.png"/></p></body></html>')
 }
+if (location.search === '?photos') { // 20 MB of pictures in a chapter, and some that cannot be shown
+  const png = await zip.file('OPS/images/cover.png').async('uint8array')
+  for (const i of [1, 2, 3, 4]) zip.file(`OPS/images/${i}.png`, new Blob([png, new Uint8Array(5 * 1024 * 1024)]))
+  zip.file('OPS/images/5.jfif', png)
+  zip.file('OPS/images/broken.png', 'not an image')
+  zip.file('OPS/images/huge.png', new Uint8Array(129 * 1024 * 1024), { compression: 'DEFLATE' })
+  const pictures = ['1.png"', '2.png"', 'broken.png" style="width:20%"', 'missing.png" alt="Harbor"', 'missing.png" alt=""', '3.png"', '4.png"', '1.png"', '5.jfif"', 'huge.png"']
+  zip.file('OPS/text/cover.xhtml', `<html xmlns="http://www.w3.org/1999/xhtml"><body>${
+    pictures.map(picture => `<p><img src="../images/${picture}/></p>`).join('')}<p>After</p></body></html>`)
+}
 if (location.search === '?assets') {
   zip.file('OPS/images/map.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="green"/></svg>')
   zip.file('OPS/text/cover.xhtml', '<html xmlns="http://www.w3.org/1999/xhtml"><body dir="rtl"><section dir="rtl"><p>Right to left</p><img id="map" src="../images/map.svg" alt="Map"/></section></body></html>')

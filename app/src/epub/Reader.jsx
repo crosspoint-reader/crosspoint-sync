@@ -158,7 +158,7 @@ function Pages({ book, close }) {
     setLoading(true)
     warn('')
     const position = visible.current = target.fragment ? { fragment: target.fragment } : target.position
-    book.chapter(index, prefs).then(async chapter => {
+    book.chapter(index, prefs, () => live).then(async chapter => {
       if (!live) return chapter.dispose()
       current.current = chapter
       box.style.setProperty('--page-height', box.clientHeight + 'px')
