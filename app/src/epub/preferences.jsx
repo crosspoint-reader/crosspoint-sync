@@ -50,8 +50,8 @@ export function savePreferences(before, next, book) {
   return { ...next, own: [...own, ...changed] }
 }
 
-// loaded: called with a function that puts an imported family's faces in use, all at once, so the page can be placed again around it.
-export function useFonts(family, warn, loaded = show => show()) {
+// loaded: called once an imported family's faces are in use, so the page can be placed again.
+export function useFonts(family, warn, loaded = () => {}) {
   const [files, setFiles] = useState([])
   const onLoaded = useRef(loaded)
   onLoaded.current = loaded
@@ -60,21 +60,19 @@ export function useFonts(family, warn, loaded = show => show()) {
     const font = files.find(f => f.family === family)
     if (!font) return
     let live = true
-    let faces = []
-    // One by one, so a file that cannot be read leaves the others in use.
-    Promise.allSettled(font.files.map(async name => {
-      const [{ data }] = await readFont({ family, files: [name] })
-      const face = new FontFace(family, data, {
-        weight: /bold/i.test(name) ? '700' : '400', style: /italic|oblique/i.test(name) ? 'italic' : 'normal',
-      })
-      await face.load()
-      return face
-    })).then(loads => {
-      if (!live) return
-      faces = loads.flatMap(load => load.value ?? [])
-      if (faces.length) onLoaded.current(() => faces.forEach(face => document.fonts.add(face)))
-      if (faces.length < font.files.length) warn('Could not load this font.')
-    })
+    const faces = []
+    readFont(font).then(async parts => {
+      for (const { name, data } of parts) {
+        const face = new FontFace(family, data, {
+          weight: /bold/i.test(name) ? '700' : '400', style: /italic|oblique/i.test(name) ? 'italic' : 'normal',
+        })
+        await face.load()
+        if (!live) return
+        faces.push(face)
+        document.fonts.add(face)
+      }
+      if (live) onLoaded.current()
+    }).catch(() => warn('Could not load this font.'))
     return () => { live = false; faces.forEach(f => document.fonts.delete(f)) }
   }, [family, files])
   return files.map(f => f.family)
