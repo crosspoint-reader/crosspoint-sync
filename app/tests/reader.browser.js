@@ -371,6 +371,7 @@ for (const focus of [false, true]) test(`keeps the places around the spaces at t
   const body = '/body/DocFragment[2]/body', progress = async () => (await guestPlace(page))?.progress
   await reopenAt(page, { progress: body + '/p[13]/text()[1].1215', percentage: 0 }) // in the last spaces, which start at 1211
   await expect(book.getByRole('img', { name: 'Plate' })).toBeAttached()
+  await expect(page.getByText('Loading chapter…')).toBeHidden()
   await page.keyboard.press('ArrowRight')
   await expect.poll(progress).toBe(body + '/div[1]/img[1]')
   await page.keyboard.press('ArrowRight')
