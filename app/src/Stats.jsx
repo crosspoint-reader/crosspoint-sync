@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { BookOpen, CalendarDays, ChevronLeft, ChevronRight, CircleCheck } from 'lucide-react'
-import YearInBooks, { countedFinishes } from './YearInBooks.jsx'
+import YearInBooks, { countedFinishes, pagesOf, yearInBooks } from './YearInBooks.jsx'
 import ShareSheet from './ShareSheet.jsx'
 import WeekGrid, { FALLBACK_PAGES, SHADES, ShadeLegend, UNKNOWN_SHADE, WEEKDAYS } from './WeekGrid.jsx'
 import { ReadingGoalCard } from './ReadingGoals.jsx'
@@ -309,6 +309,10 @@ function pagesByDay(days, readingDays = []) {
   return byDay
 }
 
+// "+" when a finished book has no synced pages of its own (read elsewhere): the synced total is a minimum.
+const plusFor = (finished, activity) =>
+  finished.some((b) => !activity.days.some((d) => d.books?.some((x) => x.document === b.document && x.pages > 0))) ? '+' : ''
+
 // Read days from device history and chosen dates, mapped to recorded seconds (undefined when unknown).
 function timeByDay(summary, activity) {
   const { read, anchor } = decodeHistory(summary.history_b64, summary.anchor_day, activity?.reading_days)
@@ -381,6 +385,10 @@ function ReadingCalendar({ summary, activity, books = [] }) {
     const tip = `${fmt(d, { weekday: 'short', month: 'short', day: 'numeric' })}: ${byDay.has(key) ? tipFor(key) : 'no reading'}`
     return <div key={d.getTime()} data-tip={tip} aria-label={tip} style={style} className={`aspect-square ${round} ${unmeasured(key) ? UNKNOWN_SHADE : SHADES[level(key)]}`} />
   }
+  const plus = plusFor((activity?.books ?? []).filter((b) => {
+    const day = b.finished_at && localDay(new Date(b.finished_at * 1000))
+    return day && day >= localDay(first) && day <= localDay(last) && books.some((x) => x.document === b.document)
+  }), activity)
   // Share the visible period, reading days, available page/time totals and longest streak.
   const share = () => {
     let pageTotal = 0, secondsTotal = 0, streak = 0, run = 0
@@ -422,7 +430,7 @@ function ReadingCalendar({ summary, activity, books = [] }) {
       subtitle: label,
       tiles: [
         ['reading days', count],
-        ...(hasPages ? [['pages read', Math.round(pageTotal).toLocaleString()]] : []),
+        ...(hasPages ? [['pages read', `${Math.round(pageTotal).toLocaleString()}${pageTotal > 0 ? plus : ''}`]] : []),
         ...(hasDaily ? [['time read', duration(secondsTotal)]] : []),
         ['day streak', streak],
       ],
@@ -441,7 +449,7 @@ function ReadingCalendar({ summary, activity, books = [] }) {
             fileName: `Reading days ${label}.png`,
             text: `${count} reading ${count === 1 ? 'day' : 'days'}, ${label}. Tracked with CrossPoint Sync.`,
           }}
-          renderKey={`${scale}-${back}-${count}-${JSON.stringify([...pages])}-${JSON.stringify([...time])}`}
+          renderKey={`${scale}-${back}-${count}-${plus}-${JSON.stringify([...pages])}-${JSON.stringify([...time])}`}
           onClose={() => setSharing(false)}
           render={share}
         />
@@ -607,14 +615,20 @@ function StatsShare({ summary, activity, books, onClose, includeCrossPaper }) {
     .filter((b) => b.finished_at && shown.has(b.document) && includeInFinishedBooks(shown.get(b.document), includeCrossPaper) && inPeriod(localDay(new Date(b.finished_at * 1000))))
     .sort((a, b) => b.finished_at - a.finished_at)
   const days = activity.days.filter((d) => inPeriod(d.day))
-  const pages = Math.round(days.reduce((n, d) => n + d.pages, 0))
+  // A year has the same total as Year in books. A shorter period has only the synced pages: a finished
+  // book does not say how much of it was read then.
+  const counted = period === 'year'
+    ? pagesOf(yearInBooks({ year: Number(p.from.slice(0, 4)), books, activity, includeCrossPaper }))
+    : Math.round(days.reduce((n, d) => n + d.pages, 0)).toLocaleString()
+  // Finished books with no known pages: leave the number out, "0 pages read" would be wrong.
+  const pages = !counted || counted === '0' ? (finished.length ? null : '0') : period === 'year' ? counted : counted + plusFor(finished, activity)
   // Books read in the period, newest first, for covers and moods when nothing was finished.
   const read = [...new Set(days.slice().reverse().flatMap((d) => (d.books ?? []).map((b) => b.document)))].filter((d) => shown.has(d))
   const daily = summary?.daily ?? []
   const seconds = daily.filter((d) => inPeriod(d.date)).reduce((n, d) => n + d.seconds, 0)
   const tiles = [
     [period === 'week' ? `finished ${back ? (back === 1 ? 'last week' : 'that week') : 'this week'}` : `finished in ${p.name}`, finished.length],
-    ['pages read', pages.toLocaleString()],
+    ...(pages ? [['pages read', pages]] : []),
     ...(daily.length
       ? [
           ['hours read', Math.round(seconds / 3600).toLocaleString()],
@@ -634,7 +648,7 @@ function StatsShare({ summary, activity, books, onClose, includeCrossPaper }) {
     title: heading,
     postTitle: mine,
     fileName: `${heading}.png`,
-    text: `${mine}: ${finished.length} finished, ${pages.toLocaleString()} pages read. Tracked with CrossPoint Sync.`,
+    text: `${mine}: ${finished.length} finished${pages ? `, ${pages} pages read` : ''}. Tracked with CrossPoint Sync.`,
   }
   return (
     <ShareSheet

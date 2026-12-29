@@ -3,14 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import Stats, { decodeHistory } from './Stats.jsx'
 import { setIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
-import { renderCalendarCard } from './shareCard.js'
+import { renderCalendarCard, renderStatsCard } from './shareCard.js'
 
 vi.mock('./shareCard.js', async (importOriginal) => ({
   ...await importOriginal(),
   renderCalendarCard: vi.fn(),
+  renderStatsCard: vi.fn(),
 }))
 vi.mock('./ShareSheet.jsx', () => ({
-  default: ({ render }) => <button onClick={render}>Render calendar share</button>,
+  default: ({ render, children, meta }) => <>{children}<button onClick={render}>Render calendar share</button><p>{meta.text}</p></>,
 }))
 
 const day = (s) => Date.parse(`${s}T00:00:00Z`)
@@ -349,6 +350,19 @@ describe('reading grids', () => {
     expect(getByLabelText('Wed, Sep 30: 5 pages')).toBeTruthy()
   })
 
+  it.each([
+    ['2026-09-10', false, '25+'],
+    ['2026-09-28', true, '25'],
+    ['2024-09-10', false, '25'],
+  ])('marks shared pages as a minimum for a book finished on %s, synced: %s', (finished, hasSynced, expected) => {
+    const activity = { ...synced, books: [{ document: 'a', finished_at: day(finished) / 1000 }],
+      days: synced.days.map((d) => ({ ...d, books: hasSynced ? [{ document: 'a', pages: d.pages }] : [] })) }
+    const { getByRole } = render(<Stats session={{}} books={[{ document: 'a', title: 'A' }]} summary={summary} activity={activity} />)
+    fireEvent.click(getByRole('button', { name: 'Share your reading days' }))
+    fireEvent.click(getByRole('button', { name: 'Render calendar share' }))
+    expect(renderCalendarCard.mock.lastCall[0].tiles).toContainEqual(['pages read', expected])
+  })
+
   it('preserves page shading and range across the first CrossInk stats upload', () => {
     const props = { session: {}, books: [], activity: synced }
     const { getByRole, getByLabelText, rerender } = render(<Stats {...props} />)
@@ -539,4 +553,41 @@ it('shows the covers of the three books finished last this year on the goal card
   const { getByText } = render(<Stats session={{}} books={books} activity={data} goals={{ goals: [{ year: 2026, target: 12, completed: 4 }] }} />)
   const card = getByText('4 of 12 books').parentElement.parentElement
   expect([...card.querySelectorAll('img')].map((i) => i.src)).toEqual(['fourth', 'third', 'second'].map((d) => `https://covers.test/${d}.jpg`))
+})
+
+it('shares the same pages for a year as Year in books, and only synced pages for a month', () => {
+  const books = [{ document: 'a', title: 'By hand', page_count: 300 }, { document: 'b', title: 'Reading', page_count: 400 }]
+  const data = {
+    ...activity,
+    books: [{ document: 'a', finished_at: day('2026-09-10') / 1000 }, { document: 'b' }],
+    days: [{ day: '2026-09-28', syncs: 1, pages: 20, books: [{ document: 'b', pages: 20 }] }],
+  }
+  const { getByRole } = render(<Stats session={{}} books={books} summary={null} activity={data} />)
+  fireEvent.click(getByRole('button', { name: 'Share your stats' }))
+  const pages = () => {
+    fireEvent.click(getByRole('button', { name: 'Render calendar share' }))
+    return renderStatsCard.mock.lastCall[0].tiles.find(([label]) => label === 'pages read')[1]
+  }
+  expect(pages()).toBe('320')
+  fireEvent.click(getByRole('radio', { name: 'Month' }))
+  expect(pages()).toBe('20+') // the book finished by hand has no synced pages
+})
+
+it('leaves the pages out of a month with finished books but no synced pages', () => {
+  const books = [{ document: 'a', title: 'By hand', page_count: 300 }]
+  const share = (finished) => {
+    const { getByRole, getByText, unmount } = render(<Stats session={{}} books={books} summary={null} activity={{ ...activity, books: finished, days: [] }} />)
+    fireEvent.click(getByRole('button', { name: 'Share your stats' }))
+    fireEvent.click(getByRole('radio', { name: 'Month' }))
+    fireEvent.click(getByRole('button', { name: 'Render calendar share' }))
+    const text = getByText(/Tracked with CrossPoint Sync/).textContent
+    unmount()
+    return [renderStatsCard.mock.lastCall[0].tiles.map(([label, value]) => `${value} ${label}`), text]
+  }
+  const [tiles, text] = share([{ document: 'a', finished_at: day('2026-09-10') / 1000 }])
+  expect(tiles.join()).not.toContain('pages read')
+  expect(text).toContain('1 finished. Tracked')
+  const [none, noneText] = share([])
+  expect(none).toContain('0 pages read')
+  expect(noneText).toContain('0 finished, 0 pages read.')
 })

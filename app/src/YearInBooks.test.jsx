@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { coverWall, yearInBooks } from './YearInBooks.jsx'
 
 const at = (day) => new Date(`${day}T12:00`).getTime() / 1000
@@ -27,9 +27,9 @@ const clippings = [
 ]
 
 it('counts only the chosen year', () => {
-  const y = yearInBooks({ year: 2026, books, activity, clippings, daily: [{ date: '2026-01-01', seconds: 7200 }, { date: '2025-01-01', seconds: 3600 }], includeCrossPaper: true })
+  const y = yearInBooks({ year: 2026, books, activity, clippings, summary: { daily: [{ date: '2026-01-01', seconds: 7200 }, { date: '2025-01-01', seconds: 3600 }] }, includeCrossPaper: true })
   expect(y.finished.map((b) => b.document)).toEqual(['a', 'b'])
-  expect([y.pages, y.seconds, y.readingDays.length, y.streak.length]).toEqual([50, 7200, 4, 3])
+  expect([y.pages, y.seconds, y.readingDays.length, y.streak.length]).toEqual([1140, 7200, 4, 3])
 })
 
 it('leaves out pages from books the library hides', () => {
@@ -38,7 +38,7 @@ it('leaves out pages from books the library hides', () => {
     { day: '2026-01-06', pages: 40, books: [{ document: 'hidden', pages: 40 }] },
   ]
   const y = yearInBooks({ year: 2026, books, activity: { ...activity, days }, includeCrossPaper: true })
-  expect(y.pages).toBe(30)
+  expect(y.pages).toBe(1140) // the finished books only
   expect([...y.dayPages]).toEqual([['2026-01-05', 30]])
   expect(y.weekdays[0]).toBe(30) // Monday
   expect(y.weekdays[1]).toBe(0)
@@ -53,7 +53,35 @@ it('is not thrown off by rounding when a day has hidden books', () => {
   ]
   const y = yearInBooks({ year: 2026, books, activity: { ...activity, days }, includeCrossPaper: true })
   expect(y.weekdays.slice(0, 3)).toEqual([0, 0, 1])
-  expect(y.pages).toBe(1)
+})
+
+it('counts each page once over the years', () => {
+  const day = (day, document, pages) => ({ day, pages, books: [{ document, pages }] })
+  const days = [
+    day('2025-12-20', 'a', 100), // finished in 2026
+    day('2026-01-05', 'a', 200),
+    day('2026-01-06', 'c', 40), // finished in 2025, so its whole length counts there
+    day('2026-01-07', 'd', 60), // not finished
+  ]
+  const pages = (year) => yearInBooks({ year, books, activity: { ...activity, days }, includeCrossPaper: true }).pages
+  expect(pages(2025)).toBe(300 + 100)
+  expect(pages(2026)).toBe(880 - 100 + 260 + 60)
+  // Also when no book was finished in the earlier year: the Stats share card can show that year.
+  const alone = { ...activity, books: activity.books.filter((b) => b.document !== 'c'), days: days.slice(0, 2) }
+  expect([2025, 2026].map((year) => yearInBooks({ year, books, activity: alone, includeCrossPaper: true }).pages)).toEqual([100, 880 - 100 + 260])
+})
+
+it('counts the days the reader recorded itself, as Stats does', () => {
+  // Bits 0 and 1 of the history: 10 and 9 January 2026.
+  const summary = {
+    history_b64: btoa(String.fromCharCode(3)), anchor_day: (Date.UTC(2026, 0, 10) - Date.UTC(2000, 0, 1)) / 86400000,
+    daily: [{ date: '2026-01-02', seconds: 60 }, { date: '2026-01-12', seconds: 60 }, { date: '2026-01-13', seconds: 0 },
+      { date: '2026-12-31', seconds: 60 }], // from a reader with a wrong clock
+  }
+  vi.useFakeTimers({ now: new Date('2026-06-01T12:00') })
+  const y = yearInBooks({ year: 2026, books, activity, summary, includeCrossPaper: true })
+  vi.useRealTimers()
+  expect(y.readingDays).toEqual(['2026-01-01', '2026-01-02', '2026-01-03', '2026-01-05', '2026-01-09', '2026-01-10', '2026-01-12'])
 })
 
 it('finds the records and a line to show', () => {

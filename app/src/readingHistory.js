@@ -60,8 +60,8 @@ export function longestRun(days) {
   return best
 }
 
-export function longestReadingStreak(summary, activity) {
-  if (!hasDatedHistory(summary, activity)) return summary?.streak ?? 0
+// Every known read day up to today: synced or chosen days and the reader's own history.
+export function readDates(summary, activity) {
   const today = localDay(new Date())
   const dates = new Set((activity?.reading_days ?? []).filter((day) => day <= today))
   const { read, anchor, length } = decodeHistory(summary?.history_b64, summary?.anchor_day ?? 0)
@@ -70,8 +70,13 @@ export function longestReadingStreak(summary, activity) {
     const day = new Date(anchor.getTime() - n * DAY_MS).toISOString().slice(0, 10)
     if (day <= today) dates.add(day)
   }
+  return [...dates].sort()
+}
+
+export function longestReadingStreak(summary, activity) {
+  if (!hasDatedHistory(summary, activity)) return summary?.streak ?? 0
   let longest = 0, run = 0, previous
-  for (const day of [...dates].sort()) {
+  for (const day of readDates(summary, activity)) {
     const time = Date.parse(`${day}T00:00:00Z`)
     run = time - previous === DAY_MS ? run + 1 : 1
     longest = Math.max(longest, run)
