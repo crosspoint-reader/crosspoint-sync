@@ -1,6 +1,33 @@
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { api } from './api.js'
-import { Card, notify, STATUS } from './ui.jsx'
+import { useNativeSheet } from './nativeSheet.js'
+import { Card, notify, Sheet, STATUS } from './ui.jsx'
+
+const HELP = [
+  ['Which file?', 'Goodreads or StoryGraph: the CSV file, up to 10 MB.\nKOReader or KOInsight: the database or a ZIP, up to 50 MB. KOReader keeps its database at settings/statistics.sqlite3.'],
+  ['What does the import do?', 'It adds books you read in the past. Books that are already here keep their stats, status, dates and your place in them. Nothing is sent to linked services. Export an account backup first, just to be safe.'],
+  ['Can I import again later?', 'Yes, with your newest, complete KOReader or KOInsight file. For each book in it, the new reading time replaces what came from KOReader before, and nothing is counted twice. Status and dates stay as they are.'],
+]
+
+function HowItWorks({ onClose }) {
+  const title = 'How it works'
+  const native = useNativeSheet(useId(), {
+    title, rows: HELP.flatMap(([label, detail], i) => [
+      { id: `gap-${i}`, kind: 'section' },
+      { id: label, kind: 'info', label, detail },
+    ]).slice(1),
+  }, { onDismiss: onClose })
+  if (native) return null
+  return (
+    <Sheet title={title} onClose={onClose}>
+      {HELP.map(([label, detail]) => <Card key={label} className="mt-3 p-4">
+        {/* The fold around the import hides its h3s. */}
+        <h3 className="block! font-semibold text-stone-900">{label}</h3>
+        <p className="mt-1 whitespace-pre-line text-sm/6 text-stone-600">{detail}</p>
+      </Card>)}
+    </Sheet>
+  )
+}
 
 export default function HistoryImport({ session }) {
   const input = useRef(null)
@@ -10,6 +37,7 @@ export default function HistoryImport({ session }) {
   const [finishes, setFinishes] = useState({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+  const [help, setHelp] = useState(false)
   const button = 'min-h-11 rounded-xl bg-stone-100 px-4 text-sm font-semibold text-stone-800 disabled:opacity-50'
 
   async function review() {
@@ -39,8 +67,9 @@ export default function HistoryImport({ session }) {
   return (
     <Card className="mt-3 space-y-3 p-4">
       <h3 className="font-semibold text-stone-900">Import reading history</h3>
-      <p className="text-sm text-stone-500">Upload a Goodreads or StoryGraph CSV (up to 10 MB), or a KOReader / KOInsight database or ZIP (up to 50 MB). KOReader keeps its database at settings/statistics.sqlite3.</p>
-      <p className="text-sm text-stone-500">Your reader positions stay unchanged. Existing book stats, statuses and dates are preserved, and no updates are sent to linked services. Export an account backup before importing.</p>
+      <p className="text-sm text-stone-500">Add books you read before, from Goodreads, StoryGraph, KOReader or KOInsight.</p>
+      <button type="button" aria-haspopup="dialog" className="-mt-4 mb-1 block min-h-11 text-sm font-semibold text-brand-600" onClick={() => setHelp(true)}>How it works</button>
+      {help && <HowItWorks onClose={() => setHelp(false)} />}
       <fieldset disabled={busy} className="space-y-3 disabled:opacity-60">
         <div className="flex flex-wrap items-center gap-3">
           <button type="button" className={button} onClick={() => input.current.click()}>Choose file</button>
