@@ -93,6 +93,18 @@ const reachable = pages => invoke.mockImplementation(async (_command, { url }) =
   throw new Error('no route to ' + url)
 })
 
+it('remembers where the server takes a search', async () => {
+  api.opdsSources.mockResolvedValue({ enabled: true, sources: [home] })
+  const [cat] = await pullCatalogs(signedIn)
+  const start = `https://sync.test/opds/7?u=${encodeURIComponent(cat.url)}`
+  reachable({ [start]: { search_template: start + '&q={searchTerms}' } })
+  await search(cat, 'dune')
+  await search(cat, 'emma')
+  expect(invoke.mock.calls.map(([, { url, template }]) => [url, template])).toEqual([
+    [cat.url, null], [start, null], [cat.url, null], [start, start + '&q={searchTerms}'],
+  ])
+})
+
 it('reads a catalog the phone cannot reach through the server, with the sync login', async () => {
   api.opdsSources.mockResolvedValue({ enabled: true, sources: [{ ...home, url: 'http://calibre:8083/opds' }] })
   const [cat] = await pullCatalogs(signedIn)
@@ -107,7 +119,7 @@ it('reads a catalog the phone cannot reach through the server, with the sync log
   ])
   expect(await feed(cat, 'http://calibre:8083/new')).toBe('new books')
   expect(await search(cat, 'dune')).toBe('the feed')
-  expect(invoke).toHaveBeenLastCalledWith('opds_search', { url: start, query: 'dune', auth: login })
+  expect(invoke).toHaveBeenLastCalledWith('opds_search', { url: start, query: 'dune', auth: login, template: null })
 
   // Links in its feeds lead to the server already.
   invoke.mockClear()

@@ -9,7 +9,7 @@ function resolve(base, href) {
   } catch { return null }
 }
 
-function bytes(zip, path, limit) {
+async function bytes(zip, path, limit) {
   const file = path && zip.file(path)
   if (!file) throw Error('Missing EPUB file: ' + path)
   return new Promise((accept, reject) => {
@@ -20,7 +20,7 @@ function bytes(zip, path, limit) {
       size += chunk.length
       if (size > limit) {
         stream.pause()
-        reject(Error('EPUB section is too large.'))
+        reject(RangeError('EPUB section is too large.'))
       } else chunks.push(chunk)
     }).on('error', reject).on('end', () => accept(new Blob(chunks))).resume()
   })
@@ -298,6 +298,12 @@ function fitIllustration(wrapper, illustrations, hasText) {
   }
 }
 
+// Hyphenation, the choice of letter shapes and screen readers depend on it.
+function copyLanguage(el, copy) {
+  const language = ['xml:lang', 'lang'].map(name => el.getAttribute(name)?.trim()).find(tag => tag && !/^und\b/i.test(tag)) // und: not known
+  if (language) copy.setAttribute('lang', language) // drawings have no lang property
+}
+
 // False for a paragraph or a part of one: it holds only parts of a line.
 export const holdsBlocks = el => !!el.querySelector(':not(a, b, big, br, cite, code, del, dfn, em, i, img, ins, rt, ruby, s, small, span, strike, strong, sub, sup, svg, svg *, u)')
 
@@ -325,7 +331,8 @@ export async function openEpub(data) {
       const note = fragment ? doc.getElementById(fragment) : elements(doc, 'body')[0]
       return note?.textContent.trim().slice(0, 2000) || 'No preview available.'
     },
-    async chapter(index, prefs = {}) {
+    // Stops loading pictures when wanted() is no longer true.
+    async chapter(index, prefs = {}, wanted = () => true) {
       const source = chapters[index]
       const body = elements(await xml(zip, source), 'body')[0]
       if (!body) throw Error('Missing chapter body.')
@@ -337,6 +344,8 @@ export async function openEpub(data) {
       const ids = 'epub-' + ++styleId + '-'
       const wrapper = document.createElement('div')
       if (body.getAttribute('dir')) wrapper.dir = body.getAttribute('dir')
+      copyLanguage(body.ownerDocument.documentElement, wrapper)
+      copyLanguage(body, wrapper)
       const copies = new Map([[body, wrapper]])
       content.append(wrapper)
       let visible = 0
@@ -371,11 +380,12 @@ export async function openEpub(data) {
             const src = resolve(source, el.getAttribute('src') || el.getAttribute('href') || el.getAttribute('xlink:href'))
             const img = document.createElement('img')
             img.alt = el.getAttribute('alt') || ''
+            copyLanguage(el, img)
             copies.set(el, img)
             target.append(img)
             if (el.id) fragments.set(el.id, img)
             illustrations.set(address, img)
-            if (src && /\.(png|jpe?g|gif|webp|svg)$/i.test(src)) images.push([img, src])
+            if (src) images.push([img, src, el.hasAttribute('alt')])
           } else if (!/^(script|style|head|title|rp|iframe|object|template)$/i.test(name)) {
             const safe = /^(p|div|section|article|h[1-6]|br|hr|em|i|b|strong|cite|dfn|u|s|strike|ins|del|sup|sub|blockquote|pre|code|ol|ul|li|dl|dt|dd|ruby|rt|big|small|figure|figcaption|table|caption|thead|tbody|tfoot|tr|th|td)$/
             const link = name === 'a' && linkTarget(chapters, source, el.getAttribute('href') || el.getAttribute('xlink:href'))
@@ -388,6 +398,7 @@ export async function openEpub(data) {
             }
             if (el.id || el.getAttribute('name')) fragments.set(el.id || el.getAttribute('name'), child)
             if (el.getAttribute('dir')) child.dir = el.getAttribute('dir')
+            copyLanguage(el, child)
             if (name === 'td' || name === 'th') {
               child.colSpan = Math.min(100, Number(el.getAttribute('colspan')) || 1)
               child.rowSpan = Math.min(100, Number(el.getAttribute('rowspan')) || 1)
@@ -416,28 +427,33 @@ export async function openEpub(data) {
         el.style.removeProperty('break-before')
         el.style.marginTop = '0'
       }
-      const urls = []
-      let remaining = 16 * 1024 * 1024
-      for (const [img, src] of images) {
-        try {
-          const blob = await bytes(zip, src, remaining)
-          remaining -= blob.size
-          const url = URL.createObjectURL(src.toLowerCase().endsWith('.svg') ? new Blob([blob], { type: 'image/svg+xml' }) : blob)
-          urls.push(url)
-          if (img.localName === 'image') img.setAttribute('href', url)
-          else {
-            img.src = url
-            await img.decode()
-          }
-        } catch {
-          img.removeAttribute('src')
+      const urls = new Map() // a file can be used many times
+      const large = new Set()
+      let remaining = 128 * 1024 * 1024 // about the size of the pictures in the file, which is in memory already
+      for (const [img, src, described] of images) {
+        if (!wanted()) break
+        if (!urls.has(src)) {
+          urls.set(src, await bytes(zip, src, remaining).then(blob => {
+            remaining -= blob.size
+            return URL.createObjectURL(src.toLowerCase().endsWith('.svg') ? new Blob([blob], { type: 'image/svg+xml' }) : blob)
+          }).catch(error => { if (error instanceof RangeError) large.add(src); return null }))
         }
+        const url = urls.get(src)
+        if (img.localName === 'image') {
+          if (url) img.setAttribute('href', url)
+          continue
+        }
+        // Its size is known once it loads. Decoding every picture first would keep a chapter with many photos closed for seconds.
+        if (url && await new Promise(done => { img.onload = () => done(true); img.onerror = () => done(false); img.src = url })) continue
+        img.removeAttribute('src')
+        if (!described) img.alt = large.has(src) ? 'Image too large' : 'Missing image' // an empty text means decorative
+        img.style.width = img.style.height = '' // WebKit only draws the text if it fits
       }
       if (!prefs.continuous) fitIllustration(wrapper, illustrations, nodes.some(({ node }) => !node.parentElement.closest('svg')))
       fonts.forEach(font => document.fonts.add(font))
       return { content, nodes, count, root, illustrations, fragments, links, dispose() {
         generated?.remove()
-        urls.forEach(url => URL.revokeObjectURL(url))
+        urls.forEach(url => url && URL.revokeObjectURL(url))
         fonts.forEach(font => document.fonts.delete(font))
       } }
     },

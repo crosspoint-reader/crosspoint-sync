@@ -469,7 +469,9 @@ function SectionRail({ cat, link }) {
 // named: the page shows several catalogs, so say whose error it is.
 function CatalogError({ cat, error, named, className = 'mt-3' }) {
   if (lostConnection(error)) return <ConnectionLine role="alert" className={className}>Can’t connect to {cat.name}.</ConnectionLine>
-  return <p role="alert" className={`text-sm text-red-600 ${className}`}>{named && `${cat.name}: `}{error}</p>
+  const status = /HTTP status .*?\((\d+)/.exec(error)?.[1]
+  if (status) return <p role="alert" className={`text-sm text-stone-500 ${className}`}>{cat.name} has a problem right now (error {status}).</p>
+  return <p role="alert" className={`text-sm text-red-600 ${className}`}>{named && `${cat.name}: `}{error.replace(/^Error: /, '')}</p>
 }
 
 // A catalog on the storefront: its root feed fanned out into rails (common-stacks' Library layout).
@@ -527,8 +529,10 @@ function CatalogBlock({ cat }) {
 }
 
 // The search icon at the top right, and the field it opens under the title.
-function SearchBox({ value = '', onSubmit, label, className = 'top-6! right-3' }) {
-  const [open, setOpen] = useState(false)
+// noMatches: starts open, so the words can be changed right away.
+function SearchBox({ value = '', onSubmit, label, noMatches = false, className = 'top-6! right-3' }) {
+  const [toggled, setOpen] = useState(null)
+  const open = toggled ?? noMatches
   const [q, setQ] = useState(value)
   return (
     <>
@@ -540,7 +544,7 @@ function SearchBox({ value = '', onSubmit, label, className = 'top-6! right-3' }
             if (q.trim()) onSubmit(q.trim())
           }}
         >
-          <SearchField value={q} onChange={setQ} label={label} />
+          <SearchField value={q} onChange={setQ} label={label} autoFocus={!!toggled} />
         </form>
       )}
     </>
@@ -569,36 +573,58 @@ function Storefront({ catalogs }) {
   )
 }
 
+const NoMatches = () => (
+  <EmptyState compact icon={Search} title="No matches">
+    Check the spelling, or search only for the title or the author.
+  </EmptyState>
+)
+
 // Search every catalog at once, keeping the source attached to each result.
 function SearchAll({ catalogs, query, home }) {
-  const [results, setResults] = useState({})
-  useEffect(() => {
-    let live = true
-    setResults({})
-    for (const c of catalogs) {
-      search(c, query).then(
-        (f) => live && setResults((r) => ({ ...r, [c.id]: { entries: f.groups.length ? f.groups.flatMap((g) => g.entries) : f.entries, next: f.next } })),
-        (e) => live && setResults((r) => ({ ...r, [c.id]: { error: String(e) } }))
+  // In the order the catalogs answer, so late books never move the ones on screen.
+  const [results, setResults] = useState([])
+  const current = useRef(null)
+  function ask(cats) {
+    const run = current.current
+    const add = (result) => current.current === run && setResults((r) => [...r, result])
+    for (const cat of cats) {
+      search(cat, query).then(
+        (f) => add({ cat, entries: f.groups.length ? f.groups.flatMap((g) => g.entries) : f.entries, next: f.next }),
+        (e) => add({ cat, error: String(e) })
       )
     }
+  }
+  useEffect(() => {
+    current.current = {}
+    setResults([])
+    ask(catalogs)
     return () => {
-      live = false
+      current.current = null
     }
   }, [catalogs, query])
-  const entries = catalogs.flatMap((cat) => (results[cat.id]?.entries ?? []).map((entry) => ({ cat, entry })))
-  const loading = catalogs.some((cat) => !results[cat.id])
-  const errors = catalogs.filter((cat) => results[cat.id]?.error)
+  const entries = results.flatMap(({ cat, entries = [] }) => entries.map((entry) => ({ cat, entry })))
+  const waiting = catalogs.filter((c) => !results.some((r) => r.cat.id === c.id))
+  const loading = waiting.length > 0
+  const errors = loading ? [] : results.filter((r) => r.error)
+  const noMatches = !loading && !entries.length && errors.length < results.length
+  function retry() {
+    setResults(results.filter((r) => !r.error))
+    ask(errors.map((r) => r.cat))
+  }
   return (
     <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
       <BackBar {...home} />
       <h1 className="mt-2 font-display text-3xl/tight font-semibold tracking-tight text-title">“{query}”</h1>
-      <SearchBox value={query} label="Search all catalogs" onSubmit={searchAll} />
-      {loading && <p role="status" className="mt-6 text-sm text-stone-500">Searching catalogs…</p>}
-      {errors.map((cat) => (
-        <CatalogError key={cat.id} cat={cat} error={results[cat.id].error} named />
-      ))}
+      <SearchBox value={query} label="Search all catalogs" onSubmit={searchAll} noMatches={noMatches} />
+      {/* Keeps its height while empty, so an error doesn't push the books down. */}
+      <div className="mt-1 flex min-h-5 items-center justify-between gap-4">
+        <div className="min-w-0">
+          {errors.map(({ cat, error }) => <CatalogError key={cat.id} cat={cat} error={error} named className="" />)}
+        </div>
+        {errors.length > 0 && <button type="button" onClick={retry} className="-my-3 min-h-11 shrink-0 text-sm font-semibold text-brand-600">Retry</button>}
+      </div>
       {entries.length > 0 && (
-        <ul aria-label="Search results" className={`mt-6 ${gridClass}`}>
+        <ul aria-label="Search results" className={`mt-3 ${gridClass}`}>
           {entries.map(({ cat, entry }, i) => (
             <li key={`${cat.id}-${entry.id}-${i}`} className="min-w-0">
               <Tile cat={cat} entry={entry} onOpen={openBook(cat)} />
@@ -607,13 +633,10 @@ function SearchAll({ catalogs, query, home }) {
           ))}
         </ul>
       )}
-      {!loading && !entries.length && !errors.length && (
-        <EmptyState compact icon={Search} title="No matches">
-          Try another title or author.
-        </EmptyState>
-      )}
+      {loading && <Spinner>{results.length ? 'Still searching' : 'Searching'} {waiting.length === 1 ? waiting[0].name : `${waiting.length} catalogs`}…</Spinner>}
+      {noMatches && <NoMatches />}
       <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2">
-        {catalogs.filter((cat) => results[cat.id]?.next).map((cat) => (
+        {results.filter((r) => r.next).map(({ cat }) => (
           <a key={cat.id} href={href(cat, 's', query)} className="flex min-h-11 items-center text-sm font-semibold text-brand-600">
             More results from {cat.name}
           </a>
@@ -655,6 +678,8 @@ function FeedView({ cat, url, query, home }) {
   const rows = feed ? navRows(feed.navigation) : []
   // Grouped feeds (OPDS 2 lanes) also flatten their books into entries; show the lanes instead.
   const loose = feed?.groups.length && !query ? [] : (feed?.entries ?? [])
+  const empty = feed && !rows.length && !loose.length && !feed.groups.length
+  const noMatches = !!(empty && query)
   const open = openBook(cat)
 
   return (
@@ -664,10 +689,10 @@ function FeedView({ cat, url, query, home }) {
         {query ? `“${query}”` : (feed?.title ?? cat.name)}
       </h1>
       {(query || (feed && feed.title !== cat.name)) && <p className="mt-1 text-sm text-stone-500">{cat.name}</p>}
-      <SearchBox value={query} label={`Search ${cat.name}`} onSubmit={(q) => (location.hash = href(cat, 's', q))} />
+      <SearchBox value={query} label={`Search ${cat.name}`} onSubmit={(q) => (location.hash = href(cat, 's', q))} noMatches={noMatches} />
 
       {error && <CatalogError cat={cat} error={error} className="mt-1" />}
-      {!feed && !error && <Spinner />}
+      {!feed && !error && <Spinner>{query && 'Searching…'}</Spinner>}
 
       {feed && (
         <>
@@ -709,7 +734,8 @@ function FeedView({ cat, url, query, home }) {
             </div>
           )}
 
-          {!rows.length && !loose.length && !feed.groups.length && (
+          {noMatches && <NoMatches />}
+          {empty && !query && (
             <EmptyState compact icon={BookOpen} title="This shelf is empty">
               Nothing is listed here yet. Try another section of the catalog.
             </EmptyState>

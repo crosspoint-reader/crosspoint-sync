@@ -130,6 +130,16 @@ it('names a waiting book by the title and author inside it', async () => {
   expect(screen.getByText('EPUB · 1 KB')).toBeTruthy()
 })
 
+it('shows rounded-up units for waiting book sizes', async () => {
+  store.entries = [
+    { id: 'mb', name: 'Small.epub', size: 1048570 },
+    { id: 'gb', name: 'Large.epub', size: 1073741823 },
+  ]
+  render(<Send />)
+  expect(await screen.findByText('EPUB · 1.0 MB')).toBeTruthy()
+  expect(await screen.findByText('EPUB · 1.0 GB')).toBeTruthy()
+})
+
 it('keeps a waiting book open once it is sent', async () => {
   let finish
   sendBook.mockResolvedValueOnce({ name: 'Shared.epub' }).mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))

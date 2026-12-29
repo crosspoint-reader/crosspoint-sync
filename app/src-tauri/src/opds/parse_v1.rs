@@ -291,8 +291,13 @@ fn handle_feed_link(feed: &mut Feed, attrs: &[(String, String)], base: &Option<U
             if template.contains("{searchTerms}") {
                 feed.search_template = Some(template);
             } else if mime.as_deref() == Some("application/opensearchdescription+xml") {
-                // We mark this; a real-world client would fetch and parse the OSDD.
-                feed.search_template = Some(href);
+                // Gutenberg still links to its description, but the file is gone (404).
+                feed.search_template = Some(if href == "https://www.gutenberg.org/catalog/osd-books.xml" {
+                    "https://m.gutenberg.org/ebooks/search.opds/?query={searchTerms}".into()
+                } else {
+                    // We mark this; a real-world client would fetch and parse the OSDD.
+                    href
+                });
             }
         }
         Some("http://opds-spec.org/facet") => {
@@ -450,6 +455,15 @@ pub(crate) fn push_reference(text: &mut String, r: &quick_xml::events::BytesRef)
 #[cfg(test)]
 mod tests {
     use super::parse;
+
+    #[test]
+    fn searches_gutenberg_without_its_missing_description() {
+        let xml = br#"<feed xmlns="http://www.w3.org/2005/Atom">
+  <link rel="search" type="application/opensearchdescription+xml" href="https://www.gutenberg.org/catalog/osd-books.xml"/>
+</feed>"#;
+        let feed = super::parse(xml, "https://m.gutenberg.org/ebooks.opds/").unwrap();
+        assert_eq!(feed.search_template.as_deref(), Some("https://m.gutenberg.org/ebooks/search.opds/?query={searchTerms}"));
+    }
 
     #[test]
     fn keeps_calibre_inline_search_template() {

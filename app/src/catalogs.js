@@ -137,8 +137,7 @@ const stuck = direct => Promise.race([direct.then(() => false, () => true), new 
 
 // A catalog can be out of the phone's reach but not the server's, such as one on the server's own network. When the phone
 // gets no feed, or none within 3 seconds, the server is asked too and the first answer counts.
-async function load(command, cat, url, args) {
-  const ask = url => invoke(command, { url, ...args, auth: authFor(cat, url) })
+async function load(cat, url, ask) {
   const direct = ask(url)
   if (fromServer(cat, url)) return direct
   if (!await stuck(direct) || !cat.id) return direct
@@ -148,8 +147,16 @@ async function load(command, cat, url, args) {
   }
   return Promise.any([direct, server()]).catch(() => direct)
 }
-export const feed = (cat, url = cat.url) => memo(`f ${cat.id} ${authKey(cat, url)} ${url}`, () => load('opds_feed', cat, url))
-export const search = (cat, query) => memo(`s ${cat.id} ${authKey(cat, cat.url)} ${cat.url} ${query}`, () => load('opds_search', cat, cat.url, { query }))
+export const feed = (cat, url = cat.url) => memo(`f ${cat.id} ${authKey(cat, url)} ${url}`, () => load(cat, url, url => invoke('opds_feed', { url, auth: authFor(cat, url) })))
+export const search = (cat, query) => memo(`s ${cat.id} ${authKey(cat, cat.url)} ${cat.url} ${query}`, () => load(cat, cat.url, async url => {
+  // Where the catalog takes a search, so only the first one loads its start page.
+  const key = `${KEY}-search ${url}`
+  const found = await invoke('opds_search', { url, query, auth: authFor(cat, url), template: localStorage.getItem(key) })
+  try {
+    localStorage.setItem(key, found.search_template)
+  } catch { /* looked up again next time */ }
+  return found
+}))
 
 // Whether a new or changed catalog answers: its title, and its id when it had to be the server that asked, which adds it.
 export async function checkCatalog(cat) {
@@ -175,9 +182,9 @@ export const needsAuthedImage = (cat, url) => !!url && (fromServer(cat, url) || 
 export const image = (cat, url) => memo(`i ${authKey(cat, url)} ${url}`, () => invoke('opds_image', { url, auth: authFor(cat, url) }))
 
 // Rows worth showing from a feed's navigation: drop page chrome (start, self, html
-// alternates, and the first/last page links Calibre's content server adds).
+// alternates, and the first/last page links Calibre's content server adds) and Gutenberg's row for a search without matches.
 export const navRows = (links) =>
-  links.filter((l) => !['start', 'self', 'alternate', 'search', 'up', 'first', 'last'].includes(l.rel) && !/html/.test(l.mime ?? ''))
+  links.filter((l) => !['start', 'self', 'alternate', 'search', 'up', 'first', 'last'].includes(l.rel) && !/html/.test(l.mime ?? '') && l.title !== 'No records found.')
 
 // Formats CrossPoint reads, best first.
 const FORMATS = [

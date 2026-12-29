@@ -55,6 +55,9 @@ const icon = 'grid size-11 place-items-center rounded-full active:bg-stone-950/1
 const activeItems = key => marks(key).filter(item => !item.deleted)
 const steps = { ArrowLeft: -1, PageUp: -1, ArrowRight: 1, PageDown: 1 }
 
+// Changes with the size of the page or its box.
+const layout = box => [metrics(box).size, box.clientWidth, box.clientHeight].join()
+
 function Pages({ book, close }) {
   const { state, initial, chapters, ends, toc, duo } = book
   const total = chapters.length
@@ -62,11 +65,11 @@ function Pages({ book, close }) {
   const current = useRef(null)
   const visible = useRef(null)
   const lastOffset = useRef(0)
-  const lastSize = useRef(0)
-  const lastHeight = useRef(0)
-  // A continuous-scroll save waiting for the scrolling to pause; closing saves it at once, while the text is still there.
+  const lastLayout = useRef('')
+  // A continuous-scroll place, saved by finish() once the scrolling pauses: { finish, timer, place }. Closing and a new layout save
+  // it at once: the text goes, or moves.
   const scrolling = useRef(null)
-  useLayoutEffect(() => () => { clearTimeout(scrolling.current?.timer); scrolling.current?.run() }, [])
+  useLayoutEffect(() => () => scrolling.current?.finish(), [])
   const lastDuoPages = useRef(false)
   const history = useRef([])
   const touch = useRef(null)
@@ -106,9 +109,15 @@ function Pages({ book, close }) {
   const [clipped, setClipped] = useState('') // for screen readers
   const [syncMessage, setSyncMessage] = useState('')
   const { place, fraction, status, conflict, resolve, sync, save } = usePosition(book, setTarget, warn)
-  // An imported font can arrive after the page was placed; place it again once the text has reflowed.
-  const [fontsLoaded, setFontsLoaded] = useState(0)
-  const fonts = useFonts(prefs.family, warn, () => setFontsLoaded(n => n + 1))
+  // An imported font can arrive after the page was placed. It moves the text, so the page is placed again at once,
+  // before a scroll can note a place in the moved text.
+  const fonts = useFonts(prefs.family, warn, show => {
+    scrolling.current?.finish()
+    show()
+    if (!current.current?.readable) return
+    replace(view.current)
+    paint(painted.current) // the marks in a drawing are placed by its letters
+  })
   useDisplay(prefs, !panel)
   const { index } = target
   // Several contents entries can share a chapter file; the current one is set with each page.
@@ -121,8 +130,23 @@ function Pages({ book, close }) {
   useReadingTime(state, active)
   useEffect(() => { window.dispatchEvent(new Event('reader-active')) }, [panel, loading, conflict])
 
+  function drop() {
+    clearTimeout(scrolling.current?.timer)
+    scrolling.current = null
+  }
+
+  function saveScrolled() {
+    const place = scrolling.current?.place
+    drop()
+    if (!place) return
+    visible.current = place
+    lastOffset.current = null // unknown: a bounce can end where the page was before
+    save(place)
+  }
+
   // Place the current chapter again at the place being read, e.g. after its layout changed.
   function replace(box) {
+    saveScrolled()
     // A percentage alone falls on other words in each layout, so then the first words on the page are kept.
     if (!restore(box, current.current, index, ends, visible.current, duoPages(box))) visible.current = null
     updatePage()
@@ -134,8 +158,9 @@ function Pages({ book, close }) {
     if (!chapter) return
     const info = metrics(box)
     lastOffset.current = info.offset
-    lastSize.current = info.size
-    lastHeight.current = box.clientHeight
+    lastLayout.current = layout(box)
+    // A page turn while the text still scrolls is newer than the place that waits for the pause.
+    if (moved) drop()
     const position = currentPlace(box, chapter)
     // A new layout keeps the place it was laid out for: the top of its page can be before it, and each fold would go further back.
     if (moved || !visible.current) visible.current = position
@@ -155,10 +180,11 @@ function Pages({ book, close }) {
   useEffect(() => {
     let live = true
     const box = view.current
+    drop() // the new text has its own place
     setLoading(true)
     warn('')
     const position = visible.current = target.fragment ? { fragment: target.fragment } : target.position
-    book.chapter(index, prefs).then(async chapter => {
+    book.chapter(index, prefs, () => live).then(async chapter => {
       if (!live) return chapter.dispose()
       current.current = chapter
       box.style.setProperty('--page-height', box.clientHeight + 'px')
@@ -194,6 +220,8 @@ function Pages({ book, close }) {
     let frame, fadeFrame
     const observer = new ResizeObserver(() => {
       if (!current.current?.readable || loading) return
+      // Until the page is placed again, a scroll is the browser's, even if the old size comes back.
+      if (layout(box) !== lastLayout.current) lastLayout.current = ''
       const opening = duoPages(box) && !lastDuoPages.current
       lastDuoPages.current = duoPages(box)
       if (opening) box.style.opacity = '0'
@@ -218,8 +246,6 @@ function Pages({ book, close }) {
     return () => { unlock.current = setTimeout(() => { style.minHeight = '' }, 500) } // the keyboard is still closing
   }, [!noting])
 
-  useEffect(() => { if (fontsLoaded && !loading && current.current?.readable) replace(view.current) }, [fontsLoaded])
-
   useEffect(() => {
     if (loading || !current.current?.readable) return
     // The shortest first, so a clipping inside a longer one can be opened.
@@ -227,7 +253,7 @@ function Pages({ book, close }) {
       .sort(([a], [b]) => a.text.length - b.text.length)
     paint(painted.current)
     return () => { painted.current = []; paint([]) }
-  }, [clips, loading, target, fontsLoaded])
+  }, [clips, loading, target])
 
   // WebKit leaves the highlights out of text it lays out again while a panel covers the page.
   useEffect(() => { if (!panel) paint(painted.current) }, [panel])
@@ -504,6 +530,7 @@ function Pages({ book, close }) {
   }
 
   function change(next) {
+    scrolling.current?.finish()
     setPrefs(savePreferences(prefs, next, state.key))
     setTarget({ index, position: visible.current ?? place.current })
   }
@@ -684,23 +711,32 @@ function Pages({ book, close }) {
         {android && <button className="sr-only" onClick={() => turnTo(-1)}>Previous page</button>}
         <article ref={view} tabIndex={0} aria-label="Book text" lang={book.language || undefined} style={typography(prefs)}
           onScroll={() => {
-            const scrolled = () => {
-              const { offset, size, extent } = metrics(view.current)
-              // A resize can scroll the page before it is placed again; that is not a page turn.
-              if (!loading && !conflict && current.current?.readable && size === lastSize.current && view.current.clientHeight === lastHeight.current && offset >= 0 && offset + size <= extent + 1 && offset !== lastOffset.current) updatePage(true)
+            const box = view.current
+            // A resize can scroll the page before it is placed again, and iOS bounces past both ends. Neither is a page turn.
+            const steady = () => {
+              const { offset, size, extent } = metrics(box)
+              return layout(box) === lastLayout.current && offset >= 0 && offset + size <= extent + 1
             }
-            // Continuous scroll saves once the scrolling pauses, not on every frame.
-            clearTimeout(scrolling.current?.timer)
-            scrolling.current = null
-            const { paged, offset, size } = metrics(view.current)
+            if (scrolling.current?.place && !steady()) return
+            const moved = () => !loading && !conflict && current.current?.readable && steady() && metrics(box).offset !== lastOffset.current
+            drop()
+            const { paged, offset, size } = metrics(box)
             if (paged) {
               // TalkBack centers a short text, which can stop between two pages.
               const page = Math.round(offset / size) * size
-              if (android && Math.abs(page - offset) > 1) view.current.scrollLeft = page
-              return scrolled()
+              if (android && Math.abs(page - offset) > 1) box.scrollLeft = page
+              if (moved()) updatePage(true)
+              return
             }
-            const run = () => { scrolling.current = null; scrolled() }
-            scrolling.current = { run, timer: setTimeout(run, 200) }
+            // Continuous scroll saves once the scrolling pauses, not on every frame.
+            const place = moved() && currentPlace(box, current.current)
+            const finish = () => {
+              if (!steady()) return saveScrolled()
+              // The text can have moved on since the last event.
+              drop()
+              if (moved()) updatePage(true)
+            }
+            scrolling.current = { finish, timer: setTimeout(finish, 200), place }
           }}
           onPointerDown={() => {
             touch.current = null // a mouse has no touchstart to replace the last touch
