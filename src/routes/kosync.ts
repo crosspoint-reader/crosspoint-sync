@@ -569,10 +569,10 @@ export function kosyncRoutes(db: DB, config: Config, refreshProgress: ProgressRe
     // Another instance's mirror is asking: answer from what we have (see connectors/kosync.ts).
     if (!c.req.header('x-crosspoint-mirror')) {
       const refresh = refreshProgress(user.id, canonical);
-      // KOReader drops a pull after 2 s ("wantread"). Answer from what we have;
-      // the refresh carries on and the next pull has its result.
-      await (c.req.header('user-agent')?.startsWith('KOReader/')
-        ? Promise.race([refresh, sleep(1500, undefined, { ref: false })])
+      // KOReader (its HTTP client says lua-Spore) drops a pull after 2 s ("wantread").
+      // Answer from what we have; the refresh carries on and the next pull has its result.
+      await (c.req.header('user-agent')?.startsWith('lua-Spore')
+        ? Promise.race([refresh, sleep(1000, undefined, { ref: false })])
         : refresh);
     }
     autoPause(db, { userId: user.id, document: canonical });

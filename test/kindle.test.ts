@@ -360,9 +360,11 @@ describe('kindle connector API + on-demand refresh', () => {
   it('answers KOReader before its 2 s pull timeout while Amazon is slow', async () => {
     const fake = fionaFake({ rulerLength: 100000 });
     let delay = 0;
-    const { app } = makeTestApp({}, {
+    const { app, db } = makeTestApp({}, {
       connectorTransport: async (url, init) => {
-        await new Promise((r) => setTimeout(r, delay));
+        const wait = delay;
+        delay = 0; // only the first call is slow
+        await new Promise((r) => setTimeout(r, wait));
         return fake.transport(url, init);
       },
     });
@@ -376,17 +378,16 @@ describe('kindle connector API + on-demand refresh', () => {
       body: JSON.stringify({ document: DOC, progress: '/body/1/0', percentage: 0.1, device: 'Kindle', device_id: 'ko1' }),
     });
 
-    delay = 1800;
+    delay = 1500;
     const started = Date.now();
-    const res = await app.request(`/syncs/progress/${DOC}`, { headers: { ...headers, 'user-agent': 'KOReader/2026.07.1' } });
-    expect(Date.now() - started).toBeLessThan(1750);
+    const res = await app.request(`/syncs/progress/${DOC}`, { headers: { ...headers, 'user-agent': 'lua-Spore' } });
+    expect(Date.now() - started).toBeLessThan(1400);
     expect((await res.json()).percentage).toBeCloseTo(0.1, 5);
 
     // The refresh carried on: Amazon's place is there afterwards.
-    delay = 0;
-    await new Promise((r) => setTimeout(r, 600));
-    const body = await (await app.request(`/api/v1/progress/${DOC}`, { headers })).json();
-    expect(body.devices.find((r: { device_id: string }) => r.device_id === 'kindle')?.percentage).toBeCloseTo(0.25, 5);
+    await new Promise((r) => setTimeout(r, 800));
+    const row = db.prepare("SELECT percentage FROM progress WHERE device_id = 'kindle'").get() as { percentage: number };
+    expect(row.percentage).toBeCloseTo(0.25, 5);
   });
 
   it('auto-matches a newly synced book on first progress GET — no dashboard action', async () => {
