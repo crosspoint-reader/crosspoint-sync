@@ -1331,6 +1331,29 @@ test('keeps the place while the bold of a font just chosen is still loading', as
   arrive.bold()
 })
 
+test('keeps the place when another font is chosen while the bold of the first is still loading', async ({ page }) => {
+  const arrive = {}, waiting = name => new Promise(done => { arrive[name] = done })
+  const fonts = { noto_sans: waiting('noto_sans'), open_dyslexic: waiting('open_dyslexic') }
+  await page.route(/(noto_sans|open_dyslexic)_bold\./, async route => { await fonts[route.request().url().match(/noto_sans|open_dyslexic/)[0]]; await route.continue() })
+  const book = await openReader(page)
+  await openChapter(page)
+  await page.addStyleTag({ content: '.reader-text p { font-weight: bold }' })
+  await book.evaluate(el => { el.scrollLeft = Math.round(el.scrollWidth / el.clientWidth * 0.7) * el.clientWidth })
+  await settled(page)
+  const place = await firstVisible(book)
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  await page.getByRole('radio', { name: 'Sans', exact: true }).click()
+  await settled(page)
+  await page.getByRole('radio', { name: 'Dyslexic' }).click()
+  await settled(page)
+  const width = await book.evaluate(el => el.scrollWidth)
+  arrive.open_dyslexic()
+  await expect.poll(() => book.evaluate(el => el.scrollWidth)).not.toBe(width)
+  await settled(page)
+  expect(await shows(book, place)).toBe(true)
+  arrive.noto_sans()
+})
+
 test('keeps the text where it was scrolled to while a font just chosen loads', async ({ page }) => {
   let arrive
   const waiting = new Promise(done => { arrive = done })

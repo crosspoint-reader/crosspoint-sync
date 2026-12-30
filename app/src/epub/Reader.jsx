@@ -157,7 +157,9 @@ function Pages({ book, close }) {
     updatePage()
   }
 
-  const waiting = useRef(false) // for fonts
+  const awaited = useRef(new WeakSet()) // font files
+  const latest = useRef()
+  latest.current = relayout // the chapter or the screen can have changed when a font arrives
   function relayout() {
     if (!current.current?.readable) return
     lastDuoPages.current = duoPages(view.current) // these are in place already, so they need not fade in
@@ -165,11 +167,11 @@ function Pages({ book, close }) {
     paint(painted.current) // the marks in a drawing are placed by its letters
     // A font just chosen loads while the text shows in another one. Its bold and italic can come later than the rest, and each
     // of them moves the text, so the page is placed again each time.
-    if (waiting.current || document.fonts.status !== 'loading') return
-    waiting.current = true
-    const chapter = current.current
-    const faces = [...document.fonts].filter(face => face.status === 'loading').map(face => face.loaded.catch(() => {}))
-    Promise.race([document.fonts.ready, ...faces]).then(() => { waiting.current = false; if (current.current === chapter) relayout() })
+    for (const face of document.fonts) {
+      if (face.status !== 'loading' || awaited.current.has(face)) continue
+      awaited.current.add(face)
+      face.loaded.then(() => latest.current(), () => {})
+    }
   }
 
   function updatePage(moved = false) {
