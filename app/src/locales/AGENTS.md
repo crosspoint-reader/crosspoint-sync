@@ -3,12 +3,15 @@
 One file per language: `en.json` is the source, `de.json` and the others follow it.
 A text that is missing in a language shows in English.
 
+The words we use are in `glossary.md`, for all languages side by side. Each language also
+has its own rules at the end of this file. Read both before you write a text.
+
 ## Adding or changing a text
 - No visible text in the code: use `t('library.empty.title')` from `src/i18n.js`.
   That includes `aria-label`, `alt`, `placeholder`, `title` and error messages.
 - Name a key after the place, not the words. Reuse `common` and `status`.
-- Add the text to every language in the same change. Translate it yourself and follow
-  the rules of that language below.
+- Add the text to every language in the same change. Translate it yourself, with
+  the words from `glossary.md` and the rules of each language.
 - Never change a translation that exists, unless it is wrong or the human asks.
 - If the meaning of an English text changes, give it a new key. The old
   translations would be wrong otherwise.
@@ -28,7 +31,8 @@ A text that is missing in a language shows in English.
    translate the texts.
 3. Run `npm run i18n` in `app/` and commit the files it writes. The language is found
    automatically.
-4. Add a section with its rules and words to this file, like the one for German.
+4. Add a column to `glossary.md`, and a section with the rules of the language at the end
+   of this file.
 5. One PR per language. Someone who speaks it well reads the texts before the merge.
 
 ## Style in every language
@@ -42,8 +46,11 @@ A text that is missing in a language shows in English.
 - Words in a row must fit together. Read the whole list aloud: "Ungelesen, Am
   Lesen, Pausiert, Gelesen, Abgebrochen".
 - When the human changes a word, change it everywhere (also in `errors` and the
-  native texts), fix the grammar around it, and update the list below.
+  native texts), fix the grammar around it, and update `glossary.md`.
 - Unsure about a word? Show the human a few options in a real sentence, with your pick.
+- Names of menus and settings on the reader match its firmware in that language
+  ("Datentransfer", "Schriftarten verwalten"), or people can't find them. Everything
+  else uses the word that sounds best, even if the firmware has another one.
 - Keep placeholders, line breaks, `…` and tags like `<b>` as they are.
 
 ## Never translate
@@ -54,7 +61,27 @@ A text that is missing in a language shows in English.
 - Book titles, authors, chapter names and what people wrote
 - EPUB, PDF, ACSM, OPDS, CSV, ZIP, Markdown, URL, ISBN, Wi-Fi network names,
   file names, paths, addresses, commands and codes
-- Names of buttons and menus of other apps, unless that app has them in German
+- Names of buttons and menus of other apps, unless that app has them in the language
+
+## Native texts
+Widgets, Siri, the share screen and system dialogs can't read the JSON files. Their
+texts are in `native` in the language files. After a change, run `npm run i18n` in
+`app/`: it writes the files iOS and Android read. Don't edit those by hand. A test
+fails if you forget it.
+- `shared` is for both, `ios` and `android` for one of them.
+- Android: the key in `shared` and `android` is the name of the string
+  (`R.string.widget_continue`).
+- iOS: Swift finds a text by its English words. Write them exactly as in `en.json`, with
+  `String(localized:)` where Swift needs a `String`.
+- `infoPlist` has the permission questions and file types. Its keys are fixed.
+- Placeholders: `{{count, number}}` for a whole number, `{{name}}` for a text. In
+  Swift and Kotlin the values come in the order of the English text. A text with
+  plural forms needs `{{count, number}}`.
+
+## Messages from the server and the Rust code
+They stay English in the code. Their translation is in `errors` in the language file,
+with the exact English message as the key. If you add or change a message, do the same
+there. A message with a changing name or number in it can't be translated this way.
 
 ## German
 - Always "du", never "Sie". "du", "dein" and "dir" in lower case.
@@ -105,75 +132,10 @@ A text that is missing in a language shows in English.
 - English words that people use in German stay: "Server", "App", "Link", "Cover",
   "Widget", "Feed", "Plugin", "Login", "Backup", "Sync", "Streak", "Session",
   "posten".
-
-Names of menus and settings on the reader match its German firmware ("Datentransfer",
-"Schriftarten verwalten"), or people can't find them. Everything else uses the word
-that sounds best, even if the firmware has another one.
-
-| English | German |
-| --- | --- |
-| Library | Bibliothek |
-| Shelf, shelves | Regal, Regale |
-| Clipping, clippings | das Clipping, die Clippings; not "Textstelle" |
-| Clip (verb) | Clipping speichern |
-| Note | Notiz |
-| Stats | Stats as the tab and on buttons; "Statistik" in sentences |
-| Reader, e-reader (device) | Reader |
-| Reader (the tab) | Reader |
-| On This Phone | Auf diesem Handy; on the shelf "Auf dem Handy" (room for about 13 letters) |
-| Phone | Handy |
-| Currently Reading (shelf) | Weiterlesen |
-| Reading (status) | Am Lesen; with a number "3 angefangen" |
-| Not started (status) | Ungelesen |
-| Paused | Pausiert |
-| Finished | Gelesen |
-| Did Not Finish | Abgebrochen |
-| Reading goal | Leseziel |
-| Reading streak | Streak; with a number "3 Tage am Stück", not "in Folge" |
-| Reading session | Session, Lese-Session |
-| Longest streak | Längster Streak |
-| Sleep screen, wallpaper | Bildschirmschoner; keep the reader's own setting names ("Standby-Coverfilter") |
-| Retry (button) | Erneut versuchen; searching for a reader: Neu suchen |
-| Catalog | Katalog |
-| Chapter | Kapitel |
-| Progress | Fortschritt |
-| Font | Schriftart |
-| Sync (verb) | synchronisieren |
-| Sign in, sign out | Anmelden, abmelden |
-| Account | Konto |
-| Recovery token | Wiederherstellungscode |
-| Connect, link (a service) | verbinden |
-| Match (a book with a service) | verknüpfen |
-| Your year in books | Dein Lesejahr |
-| Tracked with | Getrackt mit |
-| Follow (a feed) | abonnieren |
-| Folder | Ordner |
-| SD card root | Hauptordner |
-| A passage worth keeping (on the shared picture) | Fundstück |
-| Same as browser (language) | Automatisch |
-| Metadata | Metadaten |
-| Turn on, turn off | aktivieren, deaktivieren |
-| Merge (books) | zusammenführen; clippings and services: zusammenfassen |
-| Wi-Fi | WLAN |
-| Send (to the reader) | senden |
-| Publisher font | Schriftart aus dem Buch |
-
-## Native texts
-Widgets, Siri, the share screen and system dialogs can't read the JSON files. Their
-texts are in `native` in the language files. After a change, run `npm run i18n` in
-`app/`: it writes the files iOS and Android read. Don't edit those by hand. A test
-fails if you forget it.
-- `shared` is for both, `ios` and `android` for one of them.
-- Android: the key in `shared` and `android` is the name of the string
-  (`R.string.widget_continue`).
-- iOS: Swift finds a text by its English words. Write them exactly as in `en.json`, with
-  `String(localized:)` where Swift needs a `String`.
-- `infoPlist` has the permission questions and file types. Its keys are fixed.
-- Placeholders: `{{count, number}}` for a whole number, `{{name}}` for a text. In
-  Swift and Kotlin the values come in the order of the English text. A text with
-  plural forms needs `{{count, number}}`.
-
-## Messages from the server and the Rust code
-They stay English in the code. Their translation is in `errors` in the language file,
-with the exact English message as the key. If you add or change a message, do the same
-there. A message with a changing name or number in it can't be translated this way.
+- Words from `glossary.md` that need a note:
+  - "das Clipping", not "Textstelle".
+  - "Stats" is the tab and stands on buttons. In sentences it is "Statistik".
+  - The shelf is "Auf dem Handy": it has room for about 13 letters.
+  - With a number: "3 angefangen" for books you are reading, "3 Tage am Stück" for a
+    streak, not "in Folge".
+  - "Bildschirmschoner", but keep the reader's own names ("Standby-Coverfilter").
