@@ -517,14 +517,27 @@ function Pages({ book, close }) {
     return () => { window.removeEventListener('reader-key', key); window.removeEventListener('keydown', key) }
   })
 
+  // Anywhere, since the browser can give the text a tap that began beside it.
+  useEffect(() => {
+    const down = () => {
+      touch.current = null // a mouse has no touchstart to replace the last touch
+      dismissing.current = !window.getSelection().isCollapsed
+    }
+    document.addEventListener('pointerdown', down)
+    return () => document.removeEventListener('pointerdown', down)
+  }, [])
+
   function tap(e) {
+    if (e.target.closest('button')) return // for TalkBack, it turns the page itself
     const link = e.target.closest('a')
     if (link) { e.preventDefault(); return go(current.current.links[link.dataset.link]) }
     if (!window.getSelection().isCollapsed || touch.current?.swiped || dismissing.current) return
-    const hit = painted.current.find(([, range]) => covers(range, e.clientX, e.clientY))
-    if (hit) {
+    // Beside the page lies the text of the next one, cut off.
+    const hit = view.current.contains(e.target) && painted.current.find(([, range]) => covers(range, e.clientX, e.clientY))
+    const box = hit && passageBox(hit[1], view.current)
+    if (box) {
       setClipped('')
-      return setOpenClip({ id: hit[0].id, box: passageBox(hit[1], view.current) })
+      return setOpenClip({ id: hit[0].id, box })
     }
     const rect = pageBox(view.current)
     const x = (e.clientX - rect.left) / rect.width
@@ -721,7 +734,14 @@ function Pages({ book, close }) {
       </div>}
       {error && <p role="alert" className="px-4 py-2 text-sm text-red-700">{error}</p>}
       {loading && <p role="status" className="absolute top-1/2 self-center">Loading chapter…</p>}
-      <div className="reader-page-holder flex min-h-0 flex-1" style={{ paddingInline: prefs.margin, paddingBottom: 4 }}>
+      {/* Taps and swipes count in the margins too; reader.css makes them reach the sides of a wide window. */}
+      <div className="reader-page-holder flex min-h-0 flex-1" style={{ paddingInline: prefs.margin, paddingBottom: 4 }}
+        onClick={tap}
+        onTouchStart={e => {
+          const { offset, extent, size } = metrics(view.current)
+          // early: the touch began before the chapter was there, so it turns no page in it.
+          touch.current = { early: loading, x: e.touches[0].clientX, y: e.touches[0].clientY, top: offset <= 0, bottom: offset + size >= extent - 1 }
+        }} onTouchEnd={swipe}>
         {/* Only for TalkBack, where a swipe goes to the next paragraph instead of turning the page. */}
         {android && <button className="sr-only" onClick={() => turnTo(-1)}>Previous page</button>}
         <article ref={view} tabIndex={0} aria-label="Book text" lang={book.language || undefined} style={typography(prefs)}
@@ -753,16 +773,6 @@ function Pages({ book, close }) {
             }
             scrolling.current = { finish, timer: setTimeout(finish, 200), place }
           }}
-          onPointerDown={() => {
-            touch.current = null // a mouse has no touchstart to replace the last touch
-            dismissing.current = !window.getSelection().isCollapsed
-          }}
-          onClick={tap}
-          onTouchStart={e => {
-            const { offset, extent, size } = metrics(view.current)
-            // early: the touch began before the chapter was there, so it turns no page in it.
-            touch.current = { early: loading, x: e.touches[0].clientX, y: e.touches[0].clientY, top: offset <= 0, bottom: offset + size >= extent - 1 }
-          }} onTouchEnd={swipe}
           className={`reader-text min-w-0 flex-1 ${prefs.continuous ? 'overflow-y-auto' : 'paged'}`} />
         {android && <button className="sr-only" onClick={() => turnTo(1)}>Next page</button>}
       </div>
