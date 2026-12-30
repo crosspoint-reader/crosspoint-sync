@@ -39,8 +39,8 @@ has its own rules at the end of this file. Read both before you write a text.
 - Write how people talk. Short, friendly, clear. No exclamation marks or slogans
   that the English text doesn't have.
 - Translate the meaning, not the words. Read the screen in the code first.
-- Buttons and tabs must stay short. Many languages are longer than English: look for a
-  shorter word before the layout changes.
+- Buttons and tabs must stay short. Many languages are longer than English, for example
+  German is often a third longer. Look for a shorter word before the layout changes.
 - One English word can need two words in another language. "Reading" can be a shelf, a
   status or an activity. Look at every place that shows the text.
 - Words in a row must fit together, such as the statuses of a book. Read the whole list
