@@ -7,7 +7,7 @@ const fetchMock = vi.fn()
 vi.stubGlobal('fetch', fetchMock)
 // Node's experimental localStorage can shadow jsdom's storage in Vitest.
 vi.stubGlobal('localStorage', new JSDOM('', { url: 'https://app.test' }).window.localStorage)
-const { api, cached, cacheSavedPosition, loadSession, login, offline, recover, logout, saveSession, hostedServerUrl, setShowUntitled, showUntitled, withServerCovers } = await import('./api.js')
+const { api, cached, cacheSavedPosition, loadSession, login, offline, recover, logout, saveSession, fileBytes, hostedServerUrl, setShowUntitled, showUntitled, withServerCovers } = await import('./api.js')
 const session = (username, server = 'https://sync.test') => ({ server, username, key: 'key' })
 const prefix = (s) => `crosspoint-offline:v2:${s.username}@${s.server}`
 const progress = '/api/v1/progress?limit=500'
@@ -17,6 +17,13 @@ beforeEach(async () => {
   await logout()
   localStorage.clear()
   fetchMock.mockReset()
+})
+
+it('reads a large file at once on Android, where some picked files cannot be read from the middle', async () => {
+  const file = { size: 200 * 1024 * 1024, arrayBuffer: async () => new ArrayBuffer(3), slice: () => { throw new Error('no seek') } }
+  const original = navigator
+  vi.stubGlobal('navigator', { userAgent: 'Android' })
+  try { expect(await fileBytes(file)).toHaveLength(3) } finally { vi.stubGlobal('navigator', original) }
 })
 
 it('sorts a complete clipping snapshot when the book is opened offline', async () => {

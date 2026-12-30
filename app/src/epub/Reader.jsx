@@ -1,9 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { ArrowLeft, Bookmark, BookmarkCheck, CircleMinus, Link, List, MoreHorizontal, Pencil, Quote, RefreshCw, Type, X } from 'lucide-react'
-import { api, cached, isApp } from '../api.js'
+import { api, cached, fileBytes, isApp } from '../api.js'
 import { isIos, isIosApp } from '../shareCard.js'
-import { readImport } from '../importQueue.js'
 import { nativeSheets } from '../nativeSheet.js'
 import { useNativeButton, useSheet } from '../tabbar.js'
 import { openEpub, spine } from './read.js'
@@ -30,7 +29,7 @@ export default function Reader({ session, file, onClose, onOpen }) {
     const modal = dialog.current
     modal.showModal()
     async function open() {
-      const data = file instanceof File ? await file.arrayBuffer() : file.id ? await (await readImport(file)).arrayBuffer() : await invoke('read_download', { name: file.name })
+      const data = file instanceof File ? await fileBytes(file) : file.id ? await invoke('read_import', { id: file.id }) : await invoke('read_download', { name: file.name })
       const epub = await openEpub(data)
       // Known before the first page is placed: the Duo's spreads start on the right.
       const duo = await invoke('reader_is_duo').catch(() => false)

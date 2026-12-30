@@ -1,3 +1,4 @@
+import { fileBytes } from '../api.js'
 import { readerFor, refreshReaders } from '../readers.js'
 
 // Match the reader web UI's normal mode. Advanced crop/split/rotation stay off.
@@ -15,7 +16,8 @@ export function optimizeEpub(file, { device, quality = DEFAULT_QUALITY, onProgre
     const value = Number(quality)
     const options = { width, height, quality: Number.isFinite(value) ? Math.max(1, Math.min(95, Math.round(value))) : DEFAULT_QUALITY }
     onProgress({ stage: 'optimizing', done: 0, total: 100 })
-    const blob = await convertEpub(file, options, (done) => onProgress({ stage: 'optimizing', done, total: 100 }), signal,
+    const bytes = Object.assign(await fileBytes(file), { name: file.name, size: file.size })
+    const blob = await convertEpub(bytes, options, (done) => onProgress({ stage: 'optimizing', done, total: 100 }), signal,
       (log) => onProgress({ stage: 'optimizing', log }))
     return new File([blob], file.name, { type: 'application/epub+zip', lastModified: file.lastModified })
   })

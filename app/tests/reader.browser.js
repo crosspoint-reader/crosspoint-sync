@@ -835,6 +835,11 @@ test('keeps reader tools reachable by keyboard and dismisses the open menu first
   await expect(tools).toBeFocused()
 })
 
+test('opens a shared book of more than 100 MB', async ({ page }) => {
+  const book = await openReader(page, { query: '?large' })
+  await expect(book.locator('img').first()).toBeVisible()
+})
+
 test('renders EPUB SVG illustrations and right-to-left chapter direction', async ({ page }) => {
   const book = await openReader(page, { query: '?assets' })
   await expect(book.locator('[dir="rtl"]')).toHaveCount(2)

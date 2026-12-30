@@ -55,6 +55,7 @@ if (location.search === '?loose') {
   zip.file('OPS/text/page.xhtml', `<html xmlns="http://www.w3.org/1999/xhtml"><body>Loose text<section>Section text <span style="display:block">Span text</span>${
     Array.from({ length: 30 }, (_, i) => `<p>Passage ${i + 1}. <em>Words</em> to read. Here is the next sentence in a chapter long enough to read.</p>`).join('')}</section></body></html>`)
 }
+if (location.search === '?large') zip.file('OPS/large.bin', new Uint8Array(101 * 1024 * 1024))
 if (location.search === '?illustration') {
   zip.file('OPS/text/cover.xhtml', '<html xmlns="http://www.w3.org/1999/xhtml"><body><p style="margin:1em 0"><img src="../images/cover.png"/></p></body></html>')
 }
@@ -148,4 +149,6 @@ window.__TAURI_INTERNALS__ = {
 }
 // ?session: signed in, with a server that never answers.
 const session = location.search === '?session' ? { server: 'http://127.0.0.1:9', username: 'reader', key: 'k' } : undefined
-createRoot(document.getElementById('root')).render(<ReadBook session={session} file={{ name: 'Book.epub', id: 'test' }} />)
+// ?large: a file made in memory, as a book shared to the app is.
+const file = location.search === '?large' ? new File([data], 'Book.epub') : { name: 'Book.epub', id: 'test' }
+createRoot(document.getElementById('root')).render(<ReadBook session={session} file={file} />)
