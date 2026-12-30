@@ -54,14 +54,14 @@ has its own rules at the end of this file. Read both before you write a text.
 - Keep placeholders, line breaks, `…` and tags like `<b>` as they are.
 
 ## Never translate
-- CrossPoint, CrossPoint Sync, CrossPoint Reader, CrossInk, CrossPaper, KOReader,
-  KOSync, KOInsight, BookFusion, BookOrbit, Hardcover, Readwise, Goodreads,
-  StoryGraph, Audiobookshelf, Spotify, Micro.blog, Calibre, Project Gutenberg
-  and other names of apps, services, devices, fonts and companies
+- Names of apps, services, devices, fonts and companies. Also our own, even if they look
+  like normal words: CrossPoint, CrossPoint Sync, CrossPoint Reader, CrossPaper, CrossInk
 - Book titles, authors, chapter names and what people wrote
-- EPUB, PDF, ACSM, OPDS, CSV, ZIP, Markdown, URL, ISBN, Wi-Fi network names,
-  file names, paths, addresses, commands and codes
+- File formats and technical short forms, such as EPUB, OPDS and ISBN
+- File names, paths, addresses, network names, commands and codes
 - Names of buttons and menus of other apps, unless that app has them in the language
+
+Some languages also keep everyday English words. Those are in the rules of the language.
 
 ## Native texts
 Widgets, Siri, the share screen and system dialogs can't read the JSON files. Their
