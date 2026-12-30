@@ -81,6 +81,8 @@ export function nativeFiles(languages) {
     files[`${RES}/${androidFolder(code)}/texts.xml`] = `<!-- Written by scripts/native-texts.mjs from src/locales/${code}.json. -->\n<resources>\n${[...source].filter(([key]) => texts.has(key))
       .map(([key, forms]) => androidText(key, texts.get(key), placeholders(forms[''] ?? forms.other))).join('')}</resources>\n`
   }
+  // Android offers these languages for the app in the system settings.
+  files[`${RES}/xml/locales_config.xml`] = `<!-- Written by scripts/native-texts.mjs. -->\n<locale-config xmlns:android="http://schemas.android.com/apk/res/android">\n${codes.map(code => `    <locale android:name="${code}" />\n`).join('')}</locale-config>\n`
   return files
 }
 

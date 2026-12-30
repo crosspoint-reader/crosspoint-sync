@@ -34,4 +34,5 @@ it('writes placeholders and plurals the way each system reads them', () => {
   expect(files[`${RES}/values-pt-rBR/texts.xml`]).toContain('<string name="save">R&amp;B: %s</string>')
   expect(files[`${RES}/values-pt-rBR/texts.xml`]).toContain('<item quantity="other">%2$d h em %1$d dias</item>')
   expect(files[`${APPLE}/crosspoint-sync-app.xcodeproj/project.pbxproj`]).toContain('"pt-BR",')
+  expect(files[`${RES}/xml/locales_config.xml`]).toContain('<locale android:name="pt-BR" />')
 })
