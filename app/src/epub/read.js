@@ -86,6 +86,9 @@ const replaced = ({ own = [], gap }, prop, tag) => (prop === 'letter-spacing' &&
   || (tag === 'p' && ((prop === 'text-indent' && own.includes('indent'))
     || (own.includes('gap') && (/^margin-(bottom|block-end)$/.test(prop) || (!gap && /^margin-(top|block-start)$/.test(prop))))))
 
+// Whether chapter() makes the same page with both preferences. The others are styles around the text.
+export const sameChapter = (a, b) => ['publisher', 'own', 'gap', 'continuous'].every(key => String(a[key]) === String(b[key]))
+
 let styleId = 0
 
 // Drawings in the page are rebuilt from these parts, so nothing in them can run or load anything.
@@ -149,17 +152,22 @@ function specificity(selector) {
   return count(/#/g) * 10000 + count(/[.[:]/g) * 100 + count(/(?:^|[\s>+~])[a-z]/gi)
 }
 
-function* activeRules(rules) {
+function* activeRules(rules, matches) {
   for (const rule of rules) {
     if (rule.type === CSSRule.MEDIA_RULE) {
-      if (matchMedia(rule.conditionText).matches) yield* activeRules(rule.cssRules)
+      if (matches(rule.conditionText)) yield* activeRules(rule.cssRules, matches)
     } else if (rule.type === CSSRule.SUPPORTS_RULE) {
-      if (CSS.supports(rule.conditionText)) yield* activeRules(rule.cssRules)
+      if (CSS.supports(rule.conditionText)) yield* activeRules(rule.cssRules, matches)
     } else yield rule
   }
 }
 
-async function styles(zip, doc, source, prefs, fonts, copies, ids) {
+async function styles(zip, doc, source, prefs, fonts, copies, ids, job, room) {
+  const matches = text => {
+    const query = matchMedia(text)
+    job.media.push([query, query.matches])
+    return query.matches
+  }
   const sheet = document.implementation.createHTMLDocument('').createElement('style')
   sheet.ownerDocument.head.append(sheet)
   const rules = []
@@ -172,12 +180,12 @@ async function styles(zip, doc, source, prefs, fonts, copies, ids) {
   for (const el of [...doc.querySelectorAll('link, style')].slice(0, 12)) {
     const linked = el.localName === 'link'
     if (linked && el.hasAttribute('rel') && !/\bstylesheet\b/i.test(el.getAttribute('rel'))) continue
-    if (el.hasAttribute('media') && !matchMedia(el.getAttribute('media')).matches) continue
+    if (el.hasAttribute('media') && !matches(el.getAttribute('media'))) continue
     const path = linked ? resolve(source, el.getAttribute('href')) : source
     try {
       sheet.textContent = normalize(linked ? await (await bytes(zip, path, 512 * 1024)).text() : el.textContent)
     } catch { continue }
-    for (const rule of activeRules(sheet.sheet.cssRules)) {
+    for (const rule of activeRules(sheet.sheet.cssRules, matches)) {
       if (rule.selectorText && rule.selectorText.length < 256) {
         for (const text of selectors(rule.selectorText)) {
           const pseudo = text.match(/::first-(letter|line)$/)?.[0] || ''
@@ -185,12 +193,13 @@ async function styles(zip, doc, source, prefs, fonts, copies, ids) {
           rules.push({ selector, pseudo, style: rule.style, rank: specificity(selector) })
         }
       }
-      if (rule.type !== CSSRule.FONT_FACE_RULE || prefs.publisher === 'Off' || fonts.length >= 12 || attempts >= 24) continue
+      if (rule.type !== CSSRule.FONT_FACE_RULE || prefs.publisher === 'Off' || fonts.length >= 12 || attempts >= 24 || !job.wanted) continue
       try {
         const href = /url\(["']?([^"')]+)/.exec(rule.style.getPropertyValue('src'))?.[1]
         const file = resolve(path, href)
         if (!/\.(otf|ttf|ttc|woff2?)$/i.test(file) || !zip.file(file)) continue
         attempts++
+        await room([file])
         const family = familyKey(rule.style.fontFamily)
         const name = families.get(family) || 'epub-' + ++styleId
         const data = await (await bytes(zip, file, 5 * 1024 * 1024)).arrayBuffer()
@@ -331,10 +340,19 @@ export async function openEpub(data) {
       const note = fragment ? doc.getElementById(fragment) : elements(doc, 'body')[0]
       return note?.textContent.trim().slice(0, 2000) || 'No preview available.'
     },
-    // Stops loading pictures when wanted() is no longer true.
-    async chapter(index, prefs = {}, wanted = () => true) {
+    // job: { wanted: set to false to stop loading, opened: a promise, for a chapter that is loaded ahead, media: gets each
+    // media query asked and its answer }.
+    async chapter(index, prefs = {}, job = { wanted: true, media: [] }) {
       const source = chapters[index]
-      const body = elements(await xml(zip, source), 'body')[0]
+      const doc = await xml(zip, source)
+      if (!job.wanted) throw Error('This chapter is not needed.')
+      // Many pictures or large fonts would fill the memory for a page that is maybe never opened.
+      let size = 0
+      const room = async files => {
+        for (const file of files) size += zip.file(file)?._data.uncompressedSize ?? 0
+        if (size > 16 * 1024 * 1024) await job.opened
+      }
+      const body = elements(doc, 'body')[0]
       if (!body) throw Error('Missing chapter body.')
       const content = document.createDocumentFragment()
       const nodes = []
@@ -420,18 +438,19 @@ export async function openEpub(data) {
       }
       const root = '/body/DocFragment[' + (index + 1) + ']/body'
       copy(body, wrapper, root, 0)
-      const generated = await styles(zip, body.ownerDocument, source, prefs, fonts, copies, ids)
+      const generated = await styles(zip, body.ownerDocument, source, prefs, fonts, copies, ids, job, room)
       // A chapter already starts on a new page: its opening elements, however deeply nested, need no break
       // (WebKit would insert an empty column) and no space above them.
       for (let el = wrapper.firstElementChild; el && !el.previousSibling?.textContent.trim(); el = el.firstElementChild) {
         el.style.removeProperty('break-before')
         el.style.marginTop = '0'
       }
+      await room(new Set(images.map(([, src]) => src)))
       const urls = new Map() // a file can be used many times
       const large = new Set()
       let remaining = 128 * 1024 * 1024 // about the size of the pictures in the file, which is in memory already
       for (const [img, src, described] of images) {
-        if (!wanted()) break
+        if (!job.wanted) break
         if (!urls.has(src)) {
           urls.set(src, await bytes(zip, src, remaining).then(blob => {
             remaining -= blob.size
@@ -450,8 +469,7 @@ export async function openEpub(data) {
         img.style.width = img.style.height = '' // WebKit only draws the text if it fits
       }
       if (!prefs.continuous) fitIllustration(wrapper, illustrations, nodes.some(({ node }) => !node.parentElement.closest('svg')))
-      fonts.forEach(font => document.fonts.add(font))
-      return { content, nodes, count, root, illustrations, fragments, links, dispose() {
+      return { content, fonts, nodes, count, root, illustrations, fragments, links, dispose() {
         generated?.remove()
         urls.forEach(url => url && URL.revokeObjectURL(url))
         fonts.forEach(font => document.fonts.delete(font))

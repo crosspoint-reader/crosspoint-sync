@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest'
 import JSZip from 'jszip'
-import { openEpub, percentageAt, spine } from './read.js'
+import { openEpub, percentageAt, sameChapter, spine } from './read.js'
 
 const page = (text, html = '', body = '') => `<html xmlns="http://www.w3.org/1999/xhtml" ${html}><body ${body}><p>${text}</p></body></html>`
 async function book(texts, ...attributes) {
@@ -11,6 +11,17 @@ async function book(texts, ...attributes) {
   texts.forEach((text, i) => zip.file(`${i}.xhtml`, page(text, ...attributes)))
   return openEpub(await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }))
 }
+
+it('knows every setting that changes a chapter', async () => {
+  const reads = run => {
+    const keys = new Set()
+    return Promise.resolve(run(new Proxy({ own: [] }, { get: (prefs, key) => { keys.add(key); return prefs[key] } }))).then(() => [...keys])
+  }
+  const zip = await book(['a</p><p style="margin-top: 1em; text-indent: 1em; letter-spacing: 1px">b'])
+  const used = await reads(prefs => zip.chapter(0, prefs)), compared = await reads(prefs => sameChapter(prefs, prefs))
+  expect(used).toEqual(['own', 'gap', 'continuous'])
+  expect(compared).toEqual(expect.arrayContaining(used))
+})
 
 it('gives a place the percentage CrossPoint does: by chapter size, not chapter count', async () => {
   // Four short pages before the text: by count, the text would start at 40%.
