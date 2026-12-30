@@ -253,7 +253,7 @@ function Pages({ book, close }) {
       updatePage(target.moved)
       // A heading or bookmark can be further down the page than its first words. A new layout keeps what was jumped to.
       if (found) visible.current = position
-      if (flicked) requestAnimationFrame(() => requestAnimationFrame(() => { box.style.overflow = '' }))
+      if (flicked) requestAnimationFrame(() => requestAnimationFrame(() => { if (live) box.style.overflow = '' }))
       setLoading(false)
       setShown(count => count + 1)
       timer = setTimeout(prepare, 100) // once this page is on the screen

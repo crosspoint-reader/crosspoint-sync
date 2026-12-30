@@ -200,6 +200,7 @@ async function styles(zip, doc, source, prefs, fonts, copies, ids, job, room) {
         if (!/\.(otf|ttf|ttc|woff2?)$/i.test(file) || !zip.file(file)) continue
         attempts++
         await room([file])
+        if (!job.wanted) continue
         const family = familyKey(rule.style.fontFamily)
         const name = families.get(family) || 'epub-' + ++styleId
         const data = await (await bytes(zip, file, 5 * 1024 * 1024)).arrayBuffer()

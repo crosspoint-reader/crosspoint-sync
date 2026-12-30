@@ -1240,6 +1240,28 @@ const countPictures = page => page.addInitScript(() => {
 })
 const pictures = page => page.evaluate(() => window.pictures)
 
+test('stops the movement of a second flick right after the first', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X)', hasTouch: true })
+  const page = await context.newPage()
+  const { book, heading, cover } = await openPulled(page)
+  await page.waitForTimeout(300)
+  await page.evaluate(() => { window.frames = []; window.requestAnimationFrame = run => window.frames.push(run); pull(-80) })
+  await expect(cover).toBeInViewport()
+  await expect(page.getByText('Loading chapter…')).toBeHidden()
+  await page.evaluate(() => { window.first = window.frames.splice(0); pull(80) })
+  await expect(heading).toBeInViewport()
+  await expect(page.getByText('Loading chapter…')).toBeHidden()
+  const run = name => page.evaluate(name => {
+    let frames = window[name].splice(0)
+    for (let i = 0; i < 2; i++) { const before = window.frames.length; frames.forEach(run => run()); frames = window.frames.splice(before) }
+  }, name)
+  await run('first')
+  await expect(book).toHaveCSS('overflow-y', 'hidden')
+  await run('frames')
+  await expect(book).toHaveCSS('overflow-y', 'auto')
+  await context.close()
+})
+
 test('turns to the next and previous chapter without an empty page, and releases what it loaded ahead', async ({ page }) => {
   await countPictures(page)
   const book = await openReader(page, { query: '?illustration' })
@@ -1342,18 +1364,30 @@ test('opens a chapter that was loaded ahead with its own font, and its styles fo
   expect(await book.locator('h1').evaluate(h1 => [...document.fonts].some(font => h1.style.fontFamily.includes(font.family)))).toBe(true)
 })
 
+const countFonts = page => page.addInitScript(() => {
+  const { FontFace } = window
+  window.faces = 0
+  window.FontFace = function (...args) { window.faces++; return new FontFace(...args) }
+})
+
 test('loads large fonts only once their chapter is opened', async ({ page }) => {
-  await page.addInitScript(() => {
-    const { FontFace } = window
-    window.faces = 0
-    window.FontFace = function (...args) { window.faces++; return new FontFace(...args) }
-  })
+  await countFonts(page)
   await openReader(page, { query: '?fonts' })
   await expect.poll(() => page.evaluate(() => window.faces)).toBe(3)
   await page.waitForTimeout(300)
   expect(await page.evaluate(() => window.faces)).toBe(3)
   await openChapter(page)
   expect(await page.evaluate(() => window.faces)).toBe(4)
+})
+
+test('does not load a large font any more once the book is closed', async ({ page }) => {
+  await countFonts(page)
+  await openReader(page, { query: '?fonts' })
+  await expect.poll(() => page.evaluate(() => window.faces)).toBe(3)
+  await page.waitForTimeout(300)
+  await page.getByRole('button', { name: 'Close reader' }).click()
+  await page.waitForTimeout(300)
+  expect(await page.evaluate(() => window.faces)).toBe(3)
 })
 
 test('takes away the bar at selected text when a chapter that was loaded ahead opens', async ({ page }) => {
