@@ -163,11 +163,13 @@ function Pages({ book, close }) {
     lastDuoPages.current = duoPages(view.current) // these are in place already, so they need not fade in
     replace(view.current)
     paint(painted.current) // the marks in a drawing are placed by its letters
-    // A font just chosen loads while the text shows in another one. When it is there, the page is placed again.
+    // A font just chosen loads while the text shows in another one. Its bold and italic can come later than the rest, and each
+    // of them moves the text, so the page is placed again each time.
     if (waiting.current || document.fonts.status !== 'loading') return
     waiting.current = true
     const chapter = current.current
-    document.fonts.ready.then(() => { waiting.current = false; if (current.current === chapter) relayout() })
+    const faces = [...document.fonts].filter(face => face.status === 'loading').map(face => face.loaded.catch(() => {}))
+    Promise.race([document.fonts.ready, ...faces]).then(() => { waiting.current = false; if (current.current === chapter) relayout() })
   }
 
   function updatePage(moved = false) {

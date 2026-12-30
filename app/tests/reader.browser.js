@@ -1310,6 +1310,27 @@ test('keeps the place at the end of a chapter when the fonts of a narrower famil
   expect(await shows(book, place)).toBe(true)
 })
 
+test('keeps the place while the bold of a font just chosen is still loading', async ({ page }) => {
+  const arrive = {}, waiting = name => new Promise(done => { arrive[name] = done })
+  const fonts = { regular: waiting('regular'), bold: waiting('bold') }
+  await page.route(/open_dyslexic_(regular|bold)\./, async route => { await fonts[route.request().url().match(/(regular|bold)\./)[1]]; await route.continue() })
+  const book = await openReader(page)
+  await openChapter(page)
+  await book.evaluate(el => { el.scrollLeft = Math.round(el.scrollWidth / el.clientWidth * 0.7) * el.clientWidth })
+  await settled(page)
+  const place = await firstVisible(book)
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  await page.getByRole('radio', { name: 'Dyslexic' }).click()
+  await settled(page)
+  const width = await book.evaluate(el => el.scrollWidth)
+  arrive.regular()
+  await expect.poll(() => book.evaluate(el => el.scrollWidth)).not.toBe(width)
+  await settled(page)
+  await expect.poll(() => shows(book, place)).toBe(true)
+  expect(await page.evaluate(() => document.fonts.status)).toBe('loading')
+  arrive.bold()
+})
+
 test('keeps the text where it was scrolled to while a font just chosen loads', async ({ page }) => {
   let arrive
   const waiting = new Promise(done => { arrive = done })
