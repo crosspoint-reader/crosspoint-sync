@@ -209,6 +209,19 @@ function placeAt({ readable, count }, fraction) {
   return entry && placeRect(entry.node, at - entry.start)
 }
 
+function firstLine(chapter) {
+  for (const { node } of chapter.readable) {
+    const box = drawnBox(placeRect(node, 0))
+    if (box) return box
+  }
+}
+
+// Whether the space or picture before a chapter's first line is on the page. Less than a line of it counts as scrolled away.
+export function startShows(view, chapter) {
+  const line = firstLine(chapter)
+  return metrics(view).offset <= 0 || !line || line.top - pageBox(view).top > line.height
+}
+
 export function restore(view, chapter, index, ends, position, right = false) {
   evenColumns(view)
   const target = position?.progress && position.progress !== chapter.root && locate(chapter, position.progress)
@@ -226,6 +239,15 @@ export function restore(view, chapter, index, ends, position, right = false) {
     // Match visiblePlace's one-pixel tolerance at a column boundary.
     view.scrollLeft = right ? Math.max(0, (Math.floor((x + 1) / (size / 2)) - 1) * size / 2)
       : Math.floor((x + 1) / size) * size
-  } else view.scrollTop = rect ? offset + rect.top - box.top : fraction * (extent - size)
+  } else {
+    const top = rect ? offset + rect.top - box.top : fraction * (extent - size)
+    // A place in the first line of a chapter shows what comes before it too, such as a picture, if the line still fits on the page.
+    const line = firstLine(chapter), picture = chapter.illustrations.values().next().value?.getClientRects()[0]
+    // Not its top, since a heading's own box can start below its letters, nor half of a large initial.
+    const middle = line?.top + Math.min(line?.height, parseFloat(getComputedStyle(view).lineHeight)) / 2
+    const opening = rect?.top < middle && rect.bottom > middle && offset + line.bottom - box.top <= size
+    const nothingBefore = rect && top <= size / 2 && ![line, picture].some(first => first?.top < rect.top - 1)
+    view.scrollTop = position?.start !== false && (opening || nothingBefore) ? 0 : top
+  }
   return !!exact
 }

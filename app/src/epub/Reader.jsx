@@ -8,7 +8,7 @@ import { useNativeButton, useSheet } from '../tabbar.js'
 import { openEpub, spine } from './read.js'
 import { readerState, savedPlace } from './position.js'
 import { usePosition } from './usePosition.js'
-import { aimAnchors, boldWordStarts, hideBefore, metrics, pageBox, restore, visiblePlace } from './layout.js'
+import { aimAnchors, boldWordStarts, hideBefore, metrics, pageBox, restore, startShows, visiblePlace } from './layout.js'
 import { covers, onPage, pageEdge, paint, passageBox, passageRange, selectedClip, selectedPassage, wholeSelection } from './clippings.js'
 import { ClippingMenu, NoteSheet, changedNote } from './ClippingMenu.jsx'
 import { itemId, bookmarkSummary, editMark, marks, syncMarks, syncTime } from './annotations.js'
@@ -55,7 +55,11 @@ const activeItems = key => marks(key).filter(item => !item.deleted)
 const steps = { ArrowLeft: -1, PageUp: -1, ArrowRight: 1, PageDown: 1 }
 
 // Changes with the size of the page or its box.
-const layout = box => [metrics(box).size, box.clientWidth, box.clientHeight].join()
+// Unrounded, since a part of a pixel can wrap a line.
+const layout = box => {
+  const { width, height } = getComputedStyle(box)
+  return [metrics(box).size, width, height].join()
+}
 
 function Pages({ book, close }) {
   const { state, initial, chapters, ends, toc, duo } = book
@@ -160,7 +164,7 @@ function Pages({ book, close }) {
     lastLayout.current = layout(box)
     // A page turn while the text still scrolls is newer than the place that waits for the pause.
     if (moved) drop()
-    const position = currentPlace(box, chapter)
+    const position = { ...currentPlace(box, chapter), start: startShows(box, chapter) }
     // A new layout keeps the place it was laid out for: the top of its page can be before it, and each fold would go further back.
     if (moved || !visible.current) visible.current = position
     if (android) hideBefore(box)
@@ -219,10 +223,12 @@ function Pages({ book, close }) {
     let frame, fadeFrame
     const observer = new ResizeObserver(() => {
       if (!current.current?.readable || loading) return
-      // Until the page is placed again, a scroll is the browser's, even if the old size comes back.
-      if (layout(box) !== lastLayout.current) lastLayout.current = ''
       const opening = duoPages(box) && !lastDuoPages.current
       lastDuoPages.current = duoPages(box)
+      // The observer also calls once at the start. The page is in its place then, unless its size changed while the chapter loaded.
+      if (layout(box) === lastLayout.current && box.style.getPropertyValue('--page-height') === box.clientHeight + 'px') return
+      // Until the page is placed again, a scroll is the browser's, even if the old size comes back.
+      lastLayout.current = ''
       if (opening) box.style.opacity = '0'
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
@@ -728,7 +734,7 @@ function Pages({ book, close }) {
               return
             }
             // Continuous scroll saves once the scrolling pauses, not on every frame.
-            const place = moved() && currentPlace(box, current.current)
+            const place = moved() && { ...currentPlace(box, current.current), start: startShows(box, current.current) }
             const finish = () => {
               if (!steady()) return saveScrolled()
               // The text can have moved on since the last event.

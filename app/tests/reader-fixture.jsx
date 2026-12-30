@@ -59,6 +59,13 @@ if (location.search === '?large') zip.file('OPS/large.bin', new Uint8Array(101 *
 if (location.search === '?illustration') {
   zip.file('OPS/text/cover.xhtml', '<html xmlns="http://www.w3.org/1999/xhtml"><body><p style="margin:1em 0"><img src="../images/cover.png"/></p></body></html>')
 }
+if (location.search === '?edges') { // space and pictures at the start of the first chapter, a picture at its end, and space and a picture before the second one's heading
+  const picture = height => `<p><img src="../images/cover.png" style="width:100%;height:${height}px"/></p>`
+  zip.file('OPS/text/cover.xhtml', `<html xmlns="http://www.w3.org/1999/xhtml"><head><style>body{padding-top:60px}</style></head><body>${picture(300).repeat(5)}${'<p>Words to read.</p>'.repeat(30)}${picture(1500)}</body></html>`)
+  const text = await zip.file('OPS/text/page.xhtml').async('string')
+  zip.file('OPS/text/page.xhtml', text.replace('</style>', 'body{padding-top:100px}</style>').replace('<h1>', picture(200) + '<h1 id="one">'))
+  zip.file('OPS/toc.ncx', '<ncx><navMap><navPoint><navLabel><text>Chapter one</text></navLabel><content src="text/page.xhtml#one"/></navPoint></navMap></ncx>')
+}
 if (location.search === '?photos') { // 20 MB of pictures in a chapter, and some that cannot be shown
   const png = await zip.file('OPS/images/cover.png').async('uint8array')
   for (const i of [1, 2, 3, 4]) zip.file(`OPS/images/${i}.png`, new Blob([png, new Uint8Array(5 * 1024 * 1024)]))
