@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest'
 import JSZip from 'jszip'
-import { openEpub, percentageAt, spine } from './read.js'
+import { openEpub, percentageAt, sameChapter, spine } from './read.js'
 
 const page = (text, html = '', body = '') => `<html xmlns="http://www.w3.org/1999/xhtml" ${html}><body ${body}><p>${text}</p></body></html>`
 async function book(texts, ...attributes) {
@@ -61,6 +61,14 @@ it("lets spacing changed in this book replace the publisher's", async () => {
   const logical = await book(['</p><p style="margin-block-start: 1em; margin-block-end: 1em">a'])
   const { content } = await logical.chapter(0, { own: ['gap'], gap: false })
   expect(content.querySelectorAll('p')[1].style.cssText).toBe('')
+})
+
+it('makes a chapter again only for the settings that change it', () => {
+  const prefs = { publisher: 'Off', own: ['gap'], gap: true, continuous: false, size: 20 }
+  expect(sameChapter(prefs, { ...prefs, own: ['gap'], size: 22 })).toBe(true)
+  for (const change of [{ publisher: 'All text' }, { own: ['gap', 'indent'] }, { gap: false }, { continuous: true }]) {
+    expect(sameChapter(prefs, { ...prefs, ...change })).toBe(false)
+  }
 })
 
 const svg = (parts) => `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 9 9">${parts}</svg>`

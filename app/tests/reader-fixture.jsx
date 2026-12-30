@@ -76,6 +76,7 @@ if (location.search === '?photos') { // 20 MB of pictures in a chapter, and some
   zip.file('OPS/text/cover.xhtml', `<html xmlns="http://www.w3.org/1999/xhtml"><body>${
     pictures.map(picture => `<p><img src="../images/${picture}/></p>`).join('')}<p>After</p></body></html>`)
 }
+if (location.search === '?broken') zip.file('OPS/text/cover.xhtml', '<html><body><p>')
 if (location.search === '?assets') {
   zip.file('OPS/images/map.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="green"/></svg>')
   zip.file('OPS/text/cover.xhtml', '<html xmlns="http://www.w3.org/1999/xhtml"><body dir="rtl"><section dir="rtl"><p>Right to left</p><img id="map" src="../images/map.svg" alt="Map"/></section></body></html>')
