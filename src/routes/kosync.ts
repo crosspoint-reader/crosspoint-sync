@@ -1,5 +1,6 @@
 import type { ProgressRefresh } from '../connectors/refresh.js';
 import { Hono } from 'hono';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { withTransaction, type DB } from '../db/db.js';
 import type { Config } from '../config.js';
 import { autoFinish, autoPause, autoUnpause } from '../models/pause.js';
@@ -566,7 +567,14 @@ export function kosyncRoutes(db: DB, config: Config, refreshProgress: ProgressRe
     const user = c.get('user');
     const canonical = resolveDocument(db, user.id, document);
     // Another instance's mirror is asking: answer from what we have (see connectors/kosync.ts).
-    if (!c.req.header('x-crosspoint-mirror')) await refreshProgress(user.id, canonical);
+    if (!c.req.header('x-crosspoint-mirror')) {
+      const refresh = refreshProgress(user.id, canonical);
+      // KOReader drops a pull after 2 s ("wantread"). Answer from what we have;
+      // the refresh carries on and the next pull has its result.
+      await (c.req.header('user-agent')?.startsWith('KOReader/')
+        ? Promise.race([refresh, sleep(1500, undefined, { ref: false })])
+        : refresh);
+    }
     autoPause(db, { userId: user.id, document: canonical });
     const row = db
       .prepare(
