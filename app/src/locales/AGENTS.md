@@ -39,18 +39,18 @@ has its own rules at the end of this file. Read both before you write a text.
 - Write how people talk. Short, friendly, clear. No exclamation marks or slogans
   that the English text doesn't have.
 - Translate the meaning, not the words. Read the screen in the code first.
-- Buttons and tabs must stay short. German is often a third longer than English:
-  look for a shorter word before the layout changes.
-- One English word can need two words. "Currently Reading" is "Weiterlesen" as a
-  shelf and "Am Lesen" as a status. Look at every place that shows the text.
-- Words in a row must fit together. Read the whole list aloud: "Ungelesen, Am
-  Lesen, Pausiert, Gelesen, Abgebrochen".
+- Buttons and tabs must stay short. Many languages are longer than English: look for a
+  shorter word before the layout changes.
+- One English word can need two words in another language. "Reading" can be a shelf, a
+  status or an activity. Look at every place that shows the text.
+- Words in a row must fit together, such as the statuses of a book. Read the whole list
+  aloud.
 - When the human changes a word, change it everywhere (also in `errors` and the
   native texts), fix the grammar around it, and update `glossary.md`.
 - Unsure about a word? Show the human a few options in a real sentence, with your pick.
-- Names of menus and settings on the reader match its firmware in that language
-  ("Datentransfer", "Schriftarten verwalten"), or people can't find them. Everything
-  else uses the word that sounds best, even if the firmware has another one.
+- Names of menus and settings on the reader match its firmware in that language, or
+  people can't find them. Everything else uses the word that sounds best, even if the
+  firmware has another one.
 - Keep placeholders, line breaks, `…` and tags like `<b>` as they are.
 
 ## Never translate
@@ -132,7 +132,11 @@ there. A message with a changing name or number in it can't be translated this w
 - English words that people use in German stay: "Server", "App", "Link", "Cover",
   "Widget", "Feed", "Plugin", "Login", "Backup", "Sync", "Streak", "Session",
   "posten".
+- Names from the reader's firmware: "Datentransfer", "Schriftarten verwalten".
+- The statuses of a book, in a row: "Ungelesen, Am Lesen, Pausiert, Gelesen,
+  Abgebrochen".
 - Words from `glossary.md` that need a note:
+  - "Currently Reading" is "Weiterlesen" as a shelf and "Am Lesen" as a status.
   - "das Clipping", not "Textstelle".
   - "Stats" is the tab and stands on buttons. In sentences it is "Statistik".
   - The shelf is "Auf dem Handy": it has room for about 13 letters.
