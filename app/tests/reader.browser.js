@@ -1266,6 +1266,8 @@ test('turns to the next and previous chapter without an empty page, and releases
   await countPictures(page)
   const book = await openReader(page, { query: '?illustration' })
   await loaded(page, book.locator('img').first())
+  // A font is loaded when a chapter first shows it, which can take a frame.
+  await page.evaluate(() => Promise.all(['', 'bold '].map(style => document.fonts.load(style + '1em "Noto Serif"'))))
   await page.waitForTimeout(500)
   // Frames without text while the key turns to the other chapter.
   const empty = key => book.evaluate(async (el, key) => {
@@ -1287,6 +1289,43 @@ test('turns to the next and previous chapter without an empty page, and releases
   await page.keyboard.press('Escape')
   await expect(book).toBeHidden()
   await expect.poll(() => pictures(page)).toEqual({ loaded: 2, released: 2 })
+})
+
+test('turns to a chapter that was loaded ahead without waiting for font styles it does not use', async ({ page }) => {
+  await page.route(/noto_serif_(bold_)?italic\./, () => {}) // these never arrive
+  const book = await openReader(page, { query: '?illustration' })
+  await loaded(page, book.locator('img').first())
+  await page.waitForTimeout(400)
+  await page.keyboard.press('ArrowRight')
+  await loaded(page, book.locator('h1'))
+})
+
+test('loads a chapter again when loading it ahead failed', async ({ page }) => {
+  await page.addInitScript(() => {
+    // Each chapter makes one of these for its styles. Only the second chapter's first try fails.
+    const { createHTMLDocument } = DOMImplementation.prototype
+    window.tries = 0
+    DOMImplementation.prototype.createHTMLDocument = function (...args) {
+      if (++window.tries === 2) throw Error('Not enough memory.')
+      return createHTMLDocument.apply(this, args)
+    }
+  })
+  const book = await openReader(page, { query: '?illustration' })
+  await loaded(page, book.locator('img').first())
+  await expect.poll(() => page.evaluate(() => window.tries)).toBe(2)
+  await page.keyboard.press('ArrowRight')
+  await loaded(page, book.locator('h1'))
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('can still be scrolled on an iPhone after a chapter failed to open', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X)', hasTouch: true })
+  const page = await context.newPage()
+  const { book } = await openPulled(page)
+  await page.evaluate(() => { Object.defineProperty(document.fonts, 'ready', { get: () => Promise.reject(Error('No fonts.')) }); pull(-80) })
+  await expect(page.getByRole('alert')).toHaveText('No fonts.')
+  await expect(book).toHaveCSS('overflow-y', 'auto')
+  await context.close()
 })
 
 test('opens a chapter that was loaded ahead with the settings of now', async ({ page }) => {

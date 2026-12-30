@@ -202,7 +202,13 @@ function Pages({ book, close }) {
   const prepared = useRef(new Map())
   useEffect(() => () => prepared.current.forEach(discard), [])
   function prepare() {
-    for (const i of [index + 1, index - 1]) if (i >= 0 && i < total && !prepared.current.has(i)) prepared.current.set(i, load(i, true))
+    for (const i of [index + 1, index - 1]) {
+      if (i < 0 || i >= total || prepared.current.has(i)) continue
+      const item = load(i, true)
+      prepared.current.set(i, item)
+      // It is tried again when it is opened.
+      item.chapter.catch(() => { if (prepared.current.get(i) === item) prepared.current.delete(i) })
+    }
   }
   // Those that are not near this chapter, or were made for other settings or another screen.
   function release() {
@@ -212,10 +218,6 @@ function Pages({ book, close }) {
       prepared.current.delete(i)
     }
   }
-  // Otherwise the browser loads a font when the first page with it is opened, such as the one after the cover.
-  useEffect(() => {
-    if (!loading) for (const style of ['', 'bold ', 'italic ', 'bold italic ']) document.fonts.load(`${style}1em "${prefs.family}"`, book.title || undefined).catch(() => {})
-  }, [loading, prefs.family])
 
   useEffect(() => {
     let live = true, timer
@@ -257,7 +259,7 @@ function Pages({ book, close }) {
       setLoading(false)
       setShown(count => count + 1)
       timer = setTimeout(prepare, 100) // once this page is on the screen
-    }).catch(e => { if (live) { warn(e.message); setLoading(false) } })
+    }).catch(e => { if (live) { box.style.overflow = ''; warn(e.message); setLoading(false) } })
     return () => {
       live = false
       clearTimeout(timer)
