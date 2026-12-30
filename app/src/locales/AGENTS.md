@@ -7,7 +7,8 @@ A text that is missing in a language shows in English.
 - No visible text in the code: use `t('library.empty.title')` from `src/i18n.js`.
   That includes `aria-label`, `alt`, `placeholder`, `title` and error messages.
 - Name a key after the place, not the words. Reuse `common` and `status`.
-- Add the text to every language in the same change. Translate it yourself.
+- Add the text to every language in the same change. Translate it yourself and follow
+  the rules of that language below.
 - Never change a translation that exists, unless it is wrong or the human asks.
 - If the meaning of an English text changes, give it a new key. The old
   translations would be wrong otherwise.
@@ -16,14 +17,19 @@ A text that is missing in a language shows in English.
 - Counts: `t('books', { count: n })` with `books_one` and `books_other`. Other
   languages can need more forms (`_few`, `_many`). Never add an "s" in the code.
 - Links or bold text inside a sentence: `Trans` from `react-i18next`.
-- Numbers and dates: `toLocaleString(locale)` with `locale` from `src/i18n.js`.
+- Numbers in a text: `{{pages, number}}`. Numbers alone and dates:
+  `toLocaleString(locale)` with `locale` from `src/i18n.js`.
 - Never compare or store translated text. Use an id.
-- `errors` in `de.json` holds messages from the server and the Rust code. The key is
-  the exact English message. If you change such a message, change the key too.
 
 ## Adding a language
-Copy `en.json` to `<code>.json` (`fr`, `pt-BR`), translate it and run `npm run i18n` in
-`app/`. Commit the files it writes. The language is found automatically.
+1. Copy `en.json` to `<code>.json` (`fr`, `pt-BR`) and translate it. Add the plural forms
+   the language needs.
+2. Copy `errors` from `de.json`, it is not in `en.json`. Keep the English keys and
+   translate the texts.
+3. Run `npm run i18n` in `app/` and commit the files it writes. The language is found
+   automatically.
+4. Add a section with its rules and words to this file, like the one for German.
+5. One PR per language. Someone who speaks it well reads the texts before the merge.
 
 ## Style in every language
 - Write how people talk. Short, friendly, clear. No exclamation marks or slogans
@@ -157,9 +163,11 @@ Widgets, Siri, the share screen and system dialogs can't read the JSON files. Th
 texts are in `native` in the language files. After a change, run `npm run i18n` in
 `app/`: it writes the files iOS and Android read. Don't edit those by hand. A test
 fails if you forget it.
-- `shared` is for both, `ios` and `android` for one of them. The key is the name of
-  the Android string (`R.string.widget_continue`).
-- On iOS the English text is the key: write it in Swift exactly as in `en.json`.
+- `shared` is for both, `ios` and `android` for one of them.
+- Android: the key in `shared` and `android` is the name of the string
+  (`R.string.widget_continue`).
+- iOS: Swift finds a text by its English words. Write them exactly as in `en.json`, with
+  `String(localized:)` where Swift needs a `String`.
 - `infoPlist` has the permission questions and file types. Its keys are fixed.
 - Placeholders: `{{count, number}}` for a whole number, `{{name}}` for a text. In
   Swift and Kotlin the values come in the order of the English text. A text with
@@ -167,4 +175,5 @@ fails if you forget it.
 
 ## Messages from the server and the Rust code
 They stay English in the code. Their translation is in `errors` in the language file,
-with the exact English message as the key. A new or changed message needs a new entry.
+with the exact English message as the key. If you add or change a message, do the same
+there. A message with a changing name or number in it can't be translated this way.
