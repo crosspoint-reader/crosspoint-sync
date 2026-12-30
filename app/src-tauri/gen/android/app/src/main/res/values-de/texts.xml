@@ -1,21 +1,16 @@
+<!-- Written by scripts/native-texts.mjs from src/locales/de.json. -->
 <resources>
-    <string name="widget_description">Dein aktuelles Buch und wie viel du gelesen hast</string>
     <string name="streak_widget_name">Streak</string>
     <string name="reading_widget_name">Weiterlesen</string>
     <string name="goal_widget_name">Jahresziel</string>
-    <string name="streak_widget_description">Dein Streak und deine letzten Lesetage.</string>
-    <string name="goal_widget_description">So weit bist du mit deinem Jahresziel.</string>
     <string name="widget_continue">WEITERLESEN</string>
     <string name="widget_nothing">Kein aktuelles Buch</string>
     <string name="widget_signed_out">Melde dich an, um dein aktuelles Buch zu sehen</string>
     <string name="widget_open_app">Öffne die App, um dich anzumelden</string>
     <string name="widget_streak">STREAK</string>
     <string name="widget_reading_days">Deine Lesetage</string>
-    <string name="widget_sync_history">Öffne die App, um deine Lesetage zu laden</string>
     <string name="widget_no_goal">JAHRESZIEL · OPTIONAL</string>
-    <string name="widget_goal">LESEZIEL %d</string>
     <string name="widget_own_pace">Lies in deinem Tempo</string>
-    <string name="widget_choose_goal">In den Einstellungen kannst du dir ein Ziel setzen</string>
     <string name="widget_goal_progress">%1$d von %2$d</string>
     <string name="widget_books_finished">Gelesene Bücher</string>
     <string name="widget_goal_reached">Ziel erreicht</string>
@@ -24,6 +19,20 @@
     <string name="widget_read">Gelesen</string>
     <string name="widget_not_read">Nicht gelesen</string>
     <string name="widget_stats_pages">%1$s Seiten · %2$d dieses Jahr gelesen</string>
+    <plurals name="widget_to_go">
+        <item quantity="one">Noch %d Buch</item>
+        <item quantity="other">Noch %d Bücher</item>
+    </plurals>
+    <plurals name="widget_stats_time">
+        <item quantity="one">%1$d Tag am Stück · %2$d Std. gelesen</item>
+        <item quantity="other">%1$d Tage am Stück · %2$d Std. gelesen</item>
+    </plurals>
+    <string name="widget_description">Dein aktuelles Buch und wie viel du gelesen hast</string>
+    <string name="streak_widget_description">Dein Streak und deine letzten Lesetage.</string>
+    <string name="goal_widget_description">So weit bist du mit deinem Jahresziel.</string>
+    <string name="widget_sync_history">Öffne die App, um deine Lesetage zu laden</string>
+    <string name="widget_goal">LESEZIEL %d</string>
+    <string name="widget_choose_goal">In den Einstellungen kannst du dir ein Ziel setzen</string>
     <string name="import_folder">Der Ordner für den Import konnte nicht erstellt werden</string>
     <string name="import_save_link">Der Link konnte nicht gespeichert werden</string>
     <string name="import_record_link">Der Link konnte nicht hinzugefügt werden</string>
@@ -40,13 +49,5 @@
     <plurals name="widget_longest">
         <item quantity="one">Längster Streak: %d Tag</item>
         <item quantity="other">Längster Streak: %d Tage</item>
-    </plurals>
-    <plurals name="widget_to_go">
-        <item quantity="one">Noch %d Buch</item>
-        <item quantity="other">Noch %d Bücher</item>
-    </plurals>
-    <plurals name="widget_stats_time">
-        <item quantity="one">%1$d Tag am Stück · %2$d Std. gelesen</item>
-        <item quantity="other">%1$d Tage am Stück · %2$d Std. gelesen</item>
     </plurals>
 </resources>

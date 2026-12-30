@@ -22,8 +22,8 @@ A text that is missing in a language shows in English.
   the exact English message. If you change such a message, change the key too.
 
 ## Adding a language
-Copy `en.json` to `<code>.json` (`fr`, `pt-BR`), translate it, and add the code to
-the native files listed at the end. The language is found automatically.
+Copy `en.json` to `<code>.json` (`fr`, `pt-BR`), translate it and run `npm run i18n` in
+`app/`. Commit the files it writes. The language is found automatically.
 
 ## Style in every language
 - Write how people talk. Short, friendly, clear. No exclamation marks or slogans
@@ -153,12 +153,18 @@ that sounds best, even if the firmware has another one.
 | Publisher font | Schriftart aus dem Buch |
 
 ## Native texts
-Widgets, Siri, the share screen and system dialogs can't read the JSON files.
-- iOS: `Localizable.xcstrings` and `crosspoint-sync-app_iOS/InfoPlist.xcstrings`
-  in `src-tauri/gen/apple/`. A new language also goes into `knownRegions` in
-  `project.pbxproj`.
-- Android: `strings.xml` in `res/values/` (English) and `res/values-<code>/`
-  in `src-tauri/gen/android/app/src/main/`.
-- Messages from the server and the Rust code stay English in the code. Their
-  translation is in `errors` in the language file, with the exact English message
-  as the key. A new or changed message needs a new entry.
+Widgets, Siri, the share screen and system dialogs can't read the JSON files. Their
+texts are in `native` in the language files. After a change, run `npm run i18n` in
+`app/`: it writes the files iOS and Android read. Don't edit those by hand. A test
+fails if you forget it.
+- `shared` is for both, `ios` and `android` for one of them. The key is the name of
+  the Android string (`R.string.widget_continue`).
+- On iOS the English text is the key: write it in Swift exactly as in `en.json`.
+- `infoPlist` has the permission questions and file types. Its keys are fixed.
+- Placeholders: `{{count, number}}` for a whole number, `{{name}}` for a text. In
+  Swift and Kotlin the values come in the order of the English text. A text with
+  plural forms needs `{{count, number}}`.
+
+## Messages from the server and the Rust code
+They stay English in the code. Their translation is in `errors` in the language file,
+with the exact English message as the key. A new or changed message needs a new entry.

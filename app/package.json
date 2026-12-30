@@ -8,6 +8,7 @@
     "build": "vite build",
     "tauri": "tauri",
     "test": "vitest run",
+    "i18n": "node scripts/native-texts.mjs",
     "test:optimizer": "playwright test",
     "ios:phone": "sh scripts/ios-phone.sh",
     "ios:testflight": "sh scripts/testflight.sh",
