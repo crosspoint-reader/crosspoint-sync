@@ -619,6 +619,156 @@ test('closes the open panel first, then the reader, with Android back', async ({
   await expect(reader).toHaveCount(0)
 })
 
+test('turns the page with a tap or swipe in the margin', async ({ page }) => {
+  const book = await openReader(page, { prefs: { margin: 40 } })
+  await openChapter(page)
+  const offset = () => book.evaluate(el => el.scrollLeft)
+  const { width, height } = page.viewportSize()
+  await page.mouse.click(width - 10, height / 2)
+  await expect.poll(offset).toBeGreaterThan(0)
+  const next = await offset()
+  await page.mouse.click(10, height / 2)
+  await expect.poll(offset).toBe(0)
+  await page.evaluate(([x, y]) => {
+    const touch = (type, list, clientX) => document.elementFromPoint(x, y).dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { [list]: [{ clientX, clientY: y }] }))
+    touch('touchstart', 'touches', x)
+    touch('touchend', 'changedTouches', x - 200)
+  }, [width - 10, height / 2])
+  await expect.poll(offset).toBe(next)
+  // Beside the page in a wide window, but not beside its buttons.
+  await page.setViewportSize({ width: 1200, height: 800 })
+  await settled(page)
+  const wide = await offset()
+  await page.mouse.click(1190, 20)
+  await page.evaluate(() => document.documentElement.style.setProperty('--android-top', '28px'))
+  await settled(page)
+  await page.mouse.click(1190, 80)
+  await settled(page)
+  expect(await offset()).toBe(wide)
+  await page.mouse.click(1190, 400)
+  await expect.poll(offset).toBeGreaterThan(wide)
+  await page.mouse.click(10, 400)
+  await expect.poll(offset).toBe(wide)
+})
+
+test('turns the page with a tap in the margin beside a clipping on the next page', async ({ page }) => {
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  const book = await openReader(page, { prefs: { margin: 40 } })
+  await openChapter(page)
+  await page.keyboard.press('ArrowRight')
+  await settled(page)
+  await book.evaluate(el => {
+    const box = el.getBoundingClientRect()
+    const text = [...el.querySelectorAll('p')].find(p => p.getBoundingClientRect().left >= box.left && p.getBoundingClientRect().top > box.top + 100).firstChild
+    window.getSelection().setBaseAndExtent(text, 0, text, 14)
+  })
+  await page.getByRole('button', { name: 'Add clipping' }).click()
+  await expect.poll(async () => (await drawnClippings(page, 'clippings')).length).toBe(1)
+  const [, y] = await middle(book, 'clippings')
+  const second = await book.evaluate(el => el.scrollLeft)
+  await page.keyboard.press('ArrowLeft')
+  await expect.poll(() => book.evaluate(el => el.scrollLeft)).toBe(0)
+  await page.mouse.click(page.viewportSize().width - 20, y)
+  await expect.poll(() => book.evaluate(el => el.scrollLeft)).toBe(second)
+  expect(errors).toEqual([])
+})
+
+test('opens no clipping that is cut off at the edge of the page', async ({ page }) => {
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  const book = await openReader(page)
+  await openChapter(page)
+  await page.keyboard.press('ArrowRight')
+  await settled(page)
+  await book.evaluate(el => {
+    const box = el.getBoundingClientRect()
+    const text = [...el.querySelectorAll('p')].find(p => p.getBoundingClientRect().left >= box.left && p.getBoundingClientRect().top > box.top + 100).firstChild
+    window.getSelection().setBaseAndExtent(text, 0, text, 14)
+  })
+  await page.getByRole('button', { name: 'Add clipping' }).click()
+  await expect.poll(async () => (await drawnClippings(page, 'clippings')).length).toBe(1)
+  const [, y] = await middle(book, 'clippings')
+  const second = await book.evaluate(el => el.scrollLeft)
+  await page.keyboard.press('ArrowLeft')
+  await expect.poll(() => book.evaluate(el => el.scrollLeft)).toBe(0)
+  await page.mouse.click(await book.evaluate(el => el.getBoundingClientRect().right), y)
+  await expect.poll(() => book.evaluate(el => el.scrollLeft)).toBe(second)
+  // With Continuous scroll, just below the text.
+  await tap(book, true)
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  await page.getByRole('button', { name: /^More options/ }).click()
+  await page.getByRole('switch', { name: 'Continuous scroll' }).click()
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(book).toHaveClass(/overflow-y-auto/)
+  await expect(page.getByText('Loading chapter…')).toBeHidden()
+  const [x] = await book.evaluate(el => {
+    const line = [...CSS.highlights.get('clippings')][0].getBoundingClientRect(), box = el.getBoundingClientRect()
+    el.scrollTop += line.top + line.height / 2 - box.bottom - 2
+    return [line.left + 5]
+  })
+  await settled(page)
+  await page.mouse.click(x, await book.evaluate(el => el.getBoundingClientRect().bottom) + 2)
+  await settled(page)
+  await expect(page.getByRole('button', { name: 'Remove clipping' })).toHaveCount(0)
+  await expect(book).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('turns back with a tap on the very edge of the page beside a clipping on the last one', async ({ page }) => {
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  const book = await openReader(page)
+  await openChapter(page)
+  // The first line of a paragraph is justified, so it ends where the next page begins.
+  const y = await book.evaluate(el => {
+    const text = [...el.querySelectorAll('p')].find(p => p.textContent.startsWith('Words')).firstChild, line = document.createRange()
+    line.selectNodeContents(text)
+    window.getSelection().setBaseAndExtent(text, 0, text, text.length)
+    const { top, height } = line.getClientRects()[0]
+    return top + height / 2
+  })
+  await page.getByRole('button', { name: 'Add clipping' }).click()
+  await expect.poll(async () => (await drawnClippings(page, 'clippings')).length).toBe(1)
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(() => book.evaluate(el => el.scrollLeft)).toBeGreaterThan(0)
+  await page.mouse.click(await book.evaluate(el => el.getBoundingClientRect().left), y)
+  await expect.poll(() => book.evaluate(el => el.scrollLeft)).toBe(0)
+  expect(errors).toEqual([])
+})
+
+test('selects to the end of the page when the mouse goes on beside a page in a wide window', async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 })
+  const book = await openReader(page, { prefs: { spread: false } })
+  await openChapter(page)
+  await page.keyboard.press('ArrowRight')
+  await settled(page)
+  const { x, y, width, height } = await book.boundingBox(), offset = await book.evaluate(el => el.scrollLeft)
+  await page.mouse.move(x + width / 2, y + height / 2)
+  await page.mouse.down()
+  await page.mouse.move(x + width - 20, y + height / 2, { steps: 5 })
+  const start = await page.evaluate(() => [getSelection().anchorNode.data, getSelection().anchorOffset])
+  await page.mouse.move(1150, y + height / 2, { steps: 5 })
+  await page.waitForTimeout(100)
+  // From where it began, forward.
+  expect(await page.evaluate(() => {
+    const { anchorNode, anchorOffset, focusNode, focusOffset } = getSelection(), drag = document.createRange()
+    drag.setStart(anchorNode, anchorOffset)
+    drag.setEnd(focusNode, focusOffset)
+    return [anchorNode.data, anchorOffset, drag.collapsed]
+  })).toEqual([...start, false])
+  await page.mouse.up()
+  expect(await book.evaluate(el => el.scrollLeft)).toBe(offset)
+  // A click there turns the page only when nothing is selected.
+  await page.mouse.click(1190, y + height / 2)
+  await settled(page)
+  expect(await book.evaluate(el => el.scrollLeft)).toBe(offset)
+  await page.evaluate(() => getSelection().removeAllRanges())
+  await settled(page)
+  await page.mouse.click(1190, y + height / 2)
+  await expect.poll(() => book.evaluate(el => el.scrollLeft)).toBeGreaterThan(offset)
+})
+
 test('turns pages on macOS by tap and swipe despite an old disabled-touch preference', async ({ page }) => {
   const book = await openReader(page, { prefs: { touch: false } })
   await openChapter(page)
