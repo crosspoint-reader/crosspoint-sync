@@ -21,8 +21,10 @@ export function metrics(view) {
   const size = Math.max(1, paged ? width(view, style) + gap : view.clientHeight)
   const offset = paged ? view.scrollLeft : view.scrollTop
   const extent = paged ? view.scrollWidth + gap - before(style) : view.scrollHeight
-  const pages = Math.max(1, paged ? Math.round(extent / size) : Math.ceil(extent / size))
-  const page = offset + size >= extent - 1 ? pages : Math.max(1, Math.min(pages, Math.round(offset / size) + 1))
+  // An unfolded Duo can start one column on. The column before that is no page of its own.
+  const whole = value => Math.round(value / size - (paged ? .25 : 0))
+  const pages = Math.max(1, paged ? whole(extent) : Math.ceil(extent / size))
+  const page = offset + size >= extent - 1 ? pages : Math.max(1, Math.min(pages, whole(offset) + 1))
   return { paged, offset, extent, size, page, pages }
 }
 
@@ -237,7 +239,10 @@ export function restore(view, chapter, index, ends, position, right = false) {
   if (paged) {
     const x = rect ? offset + (rect.left - box.left) * width(view) / box.width : fraction * extent
     // Match visiblePlace's one-pixel tolerance at a column boundary.
-    view.scrollLeft = right ? Math.max(0, (Math.floor((x + 1) / (size / 2)) - 1) * size / 2)
+    const left = right && Math.max(0, Math.floor((x + 1) / (size / 2)) - 1)
+    // From an odd column, the other number of columns makes the last turn a whole spread.
+    if (left % 2) view.classList.toggle('reader-odd')
+    view.scrollLeft = right ? left * size / 2
       : Math.floor((x + 1) / size) * size
   } else {
     const top = rect ? offset + rect.top - box.top : fraction * (extent - size)
