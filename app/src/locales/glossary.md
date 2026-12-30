@@ -52,4 +52,4 @@ word in a cell. When to use which word is in the rules of the language in `AGENT
 | Merge (clippings, services) | zusammenfassen |
 | Wi-Fi | WLAN |
 | Send (to the reader) | senden |
-| Publisher font | Schriftart aus dem Buch |
+| Publisher font | Verlagsschrift |
