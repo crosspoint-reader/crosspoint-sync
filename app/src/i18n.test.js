@@ -18,6 +18,12 @@ it('uses the language of the device, a choice on the web, and English for the re
   expect((await start(['de'])).language).toBe('en')
 })
 
+it('tells the weekdays apart in the German calendar', async () => {
+  await start(['de'])
+  const { WEEKDAYS, dayLabel } = await import('./WeekGrid.jsx')
+  expect(WEEKDAYS.map(dayLabel)).toEqual(['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'])
+})
+
 // "books_one" and "books_few" belong to the same text.
 const flat = (texts, path = '') => Object.entries(texts).flatMap(([key, value]) => typeof value === 'object' ? flat(value, `${path}${key}.`) : [[path + key, value]])
 const names = value => [...new Set([...value.matchAll(/{{\s*(\w+)|<(\/?\w+)/g)].map(m => m[1] ?? m[2]))].filter(n => n !== 'count').sort()

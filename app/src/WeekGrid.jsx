@@ -4,6 +4,8 @@ import { language, locale as appLocale, t } from './i18n.js'
 const DAY_MS = 86400000
 // Monday to Sunday: 1 January 2024 was a Monday.
 export const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7].map((d) => new Date(Date.UTC(2024, 0, d)).toLocaleDateString(language, { weekday: 'short', timeZone: 'UTC' }))
+// One letter is not enough: Montag and Mittwoch.
+export const dayLabel = (weekday) => weekday.slice(0, 2)
 // Shades for the reading calendar, light to dark; levels 1-4 are relative to your median day.
 export const SHADES = ['bg-stone-100', 'bg-brand-200', 'bg-brand-300', 'bg-brand-400', 'bg-brand-500']
 export const FALLBACK_PAGES = 20 // median assumed until there is enough history
@@ -54,7 +56,7 @@ export default function WeekGrid({ weeks, cell, year = false, locale = appLocale
       >
         {WEEKDAYS.map((w, r) => (
           <p key={w} style={{ gridRow: r + 1, gridColumn: 1 }} className="sticky left-0 z-10 flex min-w-6 items-center self-stretch bg-surface pr-1.5 font-mono text-[0.6rem] leading-none text-stone-400 shadow-[4px_0_0_white]">
-            {!year || r % 2 === 0 ? w[0] : ''}
+            {!year || r % 2 === 0 ? dayLabel(w) : ''}
           </p>
         ))}
         {/* Explicit cells: month labels leave gaps in row 8 that auto-placement would fill with days. */}
