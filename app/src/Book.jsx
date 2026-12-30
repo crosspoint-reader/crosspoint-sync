@@ -224,8 +224,8 @@ function Stats({ session, doc, aliases, activity: a, wide = false, revision = 0 
   if (c?.sessions) {
     cells = [
       [t('book.stats.timeRead'), duration(c.seconds)],
-      [t('book.stats.sessions'), c.sessions],
-      [t('book.stats.pagesTurned'), c.pages],
+      [t('book.stats.sessions'), c.sessions.toLocaleString(locale)],
+      [t('book.stats.pagesTurned'), c.pages && c.pages.toLocaleString(locale)],
       // Dates set by hand win over the device's; without a device date, the synced one.
       [t('book.stats.started'), a?.start_manual || !c.start_date ? date(a?.started_at) : calendarDate(c.start_date)],
       [t('book.stats.finished'), a?.finish_manual || !c.finished_date ? date(a?.finished_at) : calendarDate(c.finished_date)],

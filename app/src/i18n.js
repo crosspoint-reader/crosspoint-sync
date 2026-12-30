@@ -32,7 +32,8 @@ export const language = pick()
 // Some modules also run in a worker, which has no page.
 if (globalThis.document) {
   document.documentElement.lang = language
-  window.addEventListener('languagechange', () => { if (pick() !== language) location.reload() })
+  // Not while something is being written: the text would be lost.
+  window.addEventListener('languagechange', () => { if (pick() !== language && !document.querySelector('textarea')) location.reload() })
 }
 
 i18next.use(initReactI18next).init({

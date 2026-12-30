@@ -50,10 +50,10 @@
       "signIn": "Sign in to see your reading",
       "continueReading": "CONTINUE READING",
       "nothing": "Nothing in progress",
-      "streak_one": "{{count}}-day streak · {{hours}}h read",
-      "streak_other": "{{count}}-day streak · {{hours}}h read",
-      "pages_one": "{{count, number}} page · {{finished}} finished this year",
-      "pages_other": "{{count, number}} pages · {{finished}} finished this year"
+      "streak_one": "{{count, number}}-day streak · {{hours, number}}h read",
+      "streak_other": "{{count, number}}-day streak · {{hours, number}}h read",
+      "pages_one": "{{count, number}} page · {{finished, number}} finished this year",
+      "pages_other": "{{count, number}} pages · {{finished, number}} finished this year"
     }
   },
   "book": {
@@ -95,12 +95,12 @@
       "started": "Started",
       "finished": "Finished",
       "printPages": "Print pages",
-      "pagesRead": "{{read}} of {{total}}",
+      "pagesRead": "{{read, number}} of {{total, number}}",
       "unknown": "Unknown",
       "took": "Took",
       "readingFor": "Reading for",
-      "days_one": "{{count}} day",
-      "days_other": "{{count}} days",
+      "days_one": "{{count, number}} day",
+      "days_other": "{{count, number}} days",
       "firstSynced": "First synced"
     },
     "card": {

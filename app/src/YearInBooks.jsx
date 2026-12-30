@@ -8,7 +8,7 @@ import { renderYearCard } from './shareCard.js'
 import ShareSheet from './ShareSheet.jsx'
 import { Card, Cover, FadeIn, OfflineNote, ShareIcon, arrowButton, useLoad } from './ui.jsx'
 import { useNativeBack, useNativeButton } from './tabbar.js'
-import { language, t } from './i18n.js'
+import { language, locale, t } from './i18n.js'
 import WeekGrid, { FALLBACK_PAGES, SHADES, ShadeLegend } from './WeekGrid.jsx'
 
 const dayOf = (unix) => localDay(new Date(unix * 1000))
@@ -305,7 +305,7 @@ const Em = ({ children, wrap }) => <span className={`${wrap ? '' : 'whitespace-n
 const EmName = ({ name }) => <Em wrap>{name}</Em>
 
 // "+" when some finished books have no known length.
-export const pagesOf = (y) => (y.pages > 0 ? `${y.pages.toLocaleString(language)}${y.allPaged ? '' : '+'}` : null)
+export const pagesOf = (y) => (y.pages > 0 ? `${y.pages.toLocaleString(locale)}${y.allPaged ? '' : '+'}` : null)
 
 // Up to three [label, value] pairs, the same on the page and on the share image.
 const headline = (y) => [
@@ -478,7 +478,7 @@ export default function YearInBooks({ session, books, activity, summary, notice 
           lead={<Trans i18nKey="year.weekday" components={{ em: <Em /> }} values={{ day }} />}
           note={y.averageDays && <>{t('year.averageDays', { count: y.averageDays })}{r.fastest && r.fastest.days_to_finish < y.averageDays && ` ${t('year.fastest', { count: r.fastest.days_to_finish, title: title(r.fastest) })}`}</>}
         >
-          <div role="img" aria-label={t('year.pagesByWeekday', { days: list(y.weekdays.map((v, i) => `${weekdayName(i)} ${v.toLocaleString(language)}`)) })} className="flex h-24 items-end justify-between">
+          <div role="img" aria-label={t('year.pagesByWeekday', { days: list(y.weekdays.map((v, i) => `${weekdayName(i)} ${v.toLocaleString(locale)}`)) })} className="flex h-24 items-end justify-between">
             {y.weekdays.map((v, i) => (
               <div key={i} className="flex w-7 flex-col items-center gap-2">
                 <div className={`w-full rounded-[3px] ${i === y.bestWeekday ? TONE.high : TONE.on}`} style={{ height: Math.max(6, (v / maxWeekday) * 72) }} />
