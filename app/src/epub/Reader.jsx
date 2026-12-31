@@ -13,7 +13,7 @@ import { aimAnchors, boldWordStarts, hideBefore, metrics, pageBox, restore, star
 import { covers, onPage, pageEdge, paint, passageBox, passageRange, selectedClip, selectedPassage, wholeSelection } from './clippings.js'
 import { ClippingMenu, NoteSheet, changedNote } from './ClippingMenu.jsx'
 import { itemId, bookmarkSummary, editMark, marks, syncMarks, syncTime } from './annotations.js'
-import { preferences, savePreferences, twoPageSupported, typography, useFonts } from './preferences.jsx'
+import { boldText, preferences, savePreferences, twoPageSupported, typography, useFonts } from './preferences.jsx'
 import { android, useBack, useDisplay, useReadingTime } from './platform.js'
 import Panels from './Panels.jsx'
 import './reader.css'
@@ -851,7 +851,7 @@ function Pages({ book, close }) {
             }
             scrolling.current = { finish, timer: setTimeout(finish, 200), place }
           }}
-          className={`reader-text min-w-0 flex-1 ${prefs.continuous ? 'overflow-y-auto' : 'paged'}`} />
+          className={`reader-text min-w-0 flex-1 ${prefs.continuous ? 'overflow-y-auto' : 'paged'} ${boldText(prefs) ? 'reader-bold' : ''}`} />
         {android && <button className="sr-only" onClick={() => turnTo(1)}>Next page</button>}
       </div>
     </div>

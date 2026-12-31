@@ -112,13 +112,16 @@ it('sets size, font and page layout, with the rest under More options', () => {
   expect(screen.getByRole('switch', { name: 'Continuous scroll' })).toBeTruthy()
 })
 
-it('turns hyphenation off while Focus Reading splits words, and keeps the choice', () => {
-  const prefs = { ...preferences(), focus: true }
+it('turns hyphenation and bold text off while Focus Reading splits words, and keeps the choice', () => {
+  const prefs = { ...preferences(), bold: true, focus: true }
   expect(typography(prefs).hyphens).toBe('manual')
   show({ prefs })
-  const web = screen.getByRole('switch', { name: 'Hyphenation' })
-  expect([web.getAttribute('aria-checked'), web.disabled]).toEqual(['false', true])
-  expect(preferenceRows(prefs, []).find(row => row.id === 'hyphens')).toMatchObject({ on: false, disabled: true })
+  for (const [id, name] of [['hyphens', 'Hyphenation'], ['bold', 'Bold text']]) {
+    const web = screen.getByRole('switch', { name })
+    expect([web.getAttribute('aria-checked'), web.disabled]).toEqual(['false', true])
+    expect(preferenceRows(prefs, []).find(row => row.id === id)).toMatchObject({ on: false, disabled: true })
+  }
+  expect(preferenceRows({ ...prefs, focus: false }, []).find(row => row.id === 'bold')).toMatchObject({ on: true, disabled: false })
   expect(typography({ ...prefs, focus: false }).hyphens).toBe('auto')
 })
 

@@ -109,7 +109,7 @@ if (location.search === '?drawing') {
 <svg xmlns="http://www.w3.org/2000/svg" width="4000" height="1000" aria-label="Wide"><path d="M0 0H4000V1000H0z"/></svg>
 <div class="map"><svg xmlns="http://www.w3.org/2000/svg" height="30" viewBox="0 0 20 10" aria-label="Sea"><path class="sea" d="M0 0H20V10H0z"/></svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 30"><g transform="translate(10)"><rect class="wave" height="2"/><text style="transform: translate(10px); font-family: Book" y="20" font-size="12">
   High <tspan display="none">low</tspan>  <tspan x="60 53 46 39">tide</tspan></text></g></svg></div>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 30"><path d="M0 0h9"/><foreignObject width="200" height="30"><p xmlns="http://www.w3.org/1999/xhtml">Anchorage</p></foreignObject></svg><p>After</p></body></html>`)
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 30" font-weight="bold"><path d="M0 0h9"/><foreignObject width="200" height="30"><p xmlns="http://www.w3.org/1999/xhtml">Anchorage</p></foreignObject></svg><p>After</p></body></html>`)
 }
 if (location.search === '?table') {
   zip.file('OPS/text/cover.xhtml', '<html xmlns="http://www.w3.org/1999/xhtml"><body><table><caption>Tides</caption><thead><tr><th>Day</th><th>High</th></tr></thead><tbody><tr><td>Monday</td><td>6:12</td></tr></tbody></table></body></html>')
@@ -121,13 +121,13 @@ if (location.search === '?typography') {
     p.raised:first-letter, p[class="opening"]::first-letter { font-size: 3em; font-weight: bold }
     .opening::first-letter { float: left; line-height: .75; margin-right: .05em }
     p.lead:first-line { font-variant: small-caps; letter-spacing: .04em }
-    .initial::first-letter { initial-letter: 2 }
+    .initial::first-letter { initial-letter: 2; font-weight: normal !important }
     .cap { float: left; font-size: 300%; line-height: .75em; height: .75em }
     .opening > .emphasis { font: italic small-caps bold 1em serif }
     span { font-weight: normal; font-style: normal }
     .hanging { text-indent: -1em; margin-left: 1em }
     p { text-indent: 1.5em }
-    .plain { text-indent: 0 !important }
+    .plain { text-indent: 0 !important; font-weight: normal !important }
     @media screen {
       .decorated { text-decoration: underline }
       .footnote { text-indent: -1em }
