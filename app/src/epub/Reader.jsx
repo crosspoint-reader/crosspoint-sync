@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { invoke } from '@tauri-apps/api/core'
 import { ArrowLeft, Bookmark, BookmarkCheck, CircleMinus, Link, List, MoreHorizontal, Pencil, Quote, RefreshCw, Type, X } from 'lucide-react'
 import { api, cached, fileBytes, isApp } from '../api.js'
@@ -6,7 +7,7 @@ import { isIos, isIosApp } from '../shareCard.js'
 import { nativeSheets } from '../nativeSheet.js'
 import { useNativeButton, useSheet } from '../tabbar.js'
 import { t, translateError } from '../i18n.js'
-import { openEpub, spine } from './read.js'
+import { openEpub, sameChapter, spine } from './read.js'
 import { readerState, savedPlace } from './position.js'
 import { usePosition } from './usePosition.js'
 import { aimAnchors, boldWordStarts, hideBefore, metrics, pageBox, restore, startShows, visiblePlace } from './layout.js'
@@ -70,6 +71,7 @@ function Pages({ book, close }) {
   const visible = useRef(null)
   const lastOffset = useRef(0)
   const lastLayout = useRef('')
+  const lastExtent = useRef(0)
   // A continuous-scroll place, saved by finish() once the scrolling pauses: { finish, timer, place }. Closing and a new layout save
   // it at once: the text goes, or moves.
   const scrolling = useRef(null)
@@ -95,6 +97,7 @@ function Pages({ book, close }) {
   const [controls, setControls] = useState(true)
   const [error, warn] = useState('')
   const [loading, setLoading] = useState(true)
+  const [shown, setShown] = useState(0) // counts the chapters opened. loading can stay false when one was ready.
   const [page, setPage] = useState({ page: 1, pages: 1 })
   const [target, setTarget] = useState(() => ({ index: spine(initial, ends), position: initial }))
   const bookmarkKey = state.key + ':bookmarks'
@@ -118,9 +121,7 @@ function Pages({ book, close }) {
   const fonts = useFonts(prefs.family, warn, show => {
     scrolling.current?.finish()
     show()
-    if (!current.current?.readable) return
-    replace(view.current)
-    paint(painted.current) // the marks in a drawing are placed by its letters
+    relayout()
   })
   useDisplay(prefs, !panel)
   const { index } = target
@@ -133,7 +134,7 @@ function Pages({ book, close }) {
   const marked = bookmarks.find(b => b.xpath === page.progress) ?? bookmarks.find(b => b.xpath === page.left)
   active.current = !panel && !loading && !!current.current && !conflict
   useReadingTime(state, active)
-  useEffect(() => { window.dispatchEvent(new Event('reader-active')) }, [panel, loading, conflict])
+  useEffect(() => { window.dispatchEvent(new Event('reader-active')) }, [panel, loading, conflict, error])
 
   function drop() {
     clearTimeout(scrolling.current?.timer)
@@ -152,17 +153,36 @@ function Pages({ book, close }) {
   // Place the current chapter again at the place being read, e.g. after its layout changed.
   function replace(box) {
     saveScrolled()
+    box.style.setProperty('--page-height', box.clientHeight + 'px')
     // A percentage alone falls on other words in each layout, so then the first words on the page are kept.
     if (!restore(box, current.current, index, ends, visible.current, duoPages(box))) visible.current = null
     updatePage()
   }
 
+  const awaited = useRef(new WeakSet()) // font files
+  const latest = useRef()
+  latest.current = relayout // the chapter or the screen can have changed when a font arrives
+  function relayout() {
+    if (!current.current?.readable) return
+    lastDuoPages.current = duoPages(view.current) // these are in place already, so they need not fade in
+    replace(view.current)
+    paint(painted.current) // the marks in a drawing are placed by its letters
+    // A font just chosen loads while the text shows in another one. Its bold and italic can come later than the rest, and each
+    // of them moves the text, so the page is placed again each time.
+    for (const face of document.fonts) {
+      if (face.status !== 'loading' || awaited.current.has(face)) continue
+      awaited.current.add(face)
+      face.loaded.then(() => latest.current(), () => {})
+    }
+  }
+
   function updatePage(moved = false) {
     const box = view.current
     const chapter = current.current
-    if (!chapter) return
+    if (!chapter?.readable) return
     const info = metrics(box)
     lastOffset.current = info.offset
+    lastExtent.current = info.extent
     lastLayout.current = layout(box)
     // A page turn while the text still scrolls is newer than the place that waits for the pause.
     if (moved) drop()
@@ -183,17 +203,61 @@ function Pages({ book, close }) {
     if (moved || (!place.current && state.session && state.metadata)) save(position)
   }
 
+  // A chapter that loads. ahead: before it is opened.
+  function load(index, ahead) {
+    const item = { prefs, wanted: true, media: [] }
+    if (ahead) item.opened = new Promise(done => { item.open = done })
+    item.chapter = book.chapter(index, prefs, item)
+    item.chapter.catch(() => {}) // told when it is opened
+    return item
+  }
+
+  function discard(item) {
+    item.wanted = false
+    item.open?.()
+    item.chapter.then(chapter => chapter.dispose(), () => {})
+  }
+
+  // The next and the previous chapter wait here, so turning to them shows no empty page.
+  const prepared = useRef(new Map())
+  useEffect(() => () => prepared.current.forEach(discard), [])
+  function prepare() {
+    for (const i of [index + 1, index - 1]) {
+      if (i < 0 || i >= total || prepared.current.has(i)) continue
+      const item = load(i, true)
+      prepared.current.set(i, item)
+      // It is tried again when it is opened.
+      item.chapter.catch(() => { if (prepared.current.get(i) === item) prepared.current.delete(i) })
+    }
+  }
+  // Those that are not near this chapter, or were made for other settings or another screen.
+  function release() {
+    for (const [i, item] of prepared.current) {
+      if (Math.abs(i - index) < 2 && sameChapter(item.prefs, prefs) && item.media.every(([query, matched]) => query.matches === matched)) continue
+      discard(item)
+      prepared.current.delete(i)
+    }
+  }
+
   useEffect(() => {
-    let live = true
+    let live = true, timer
     const box = view.current
     drop() // the new text has its own place
     setLoading(true)
     warn('')
     const position = visible.current = target.fragment ? { fragment: target.fragment } : target.position
-    book.chapter(index, prefs, () => live).then(async chapter => {
-      if (!live) return chapter.dispose()
+    release()
+    const item = prepared.current.get(index) ?? load(index)
+    prepared.current.delete(index)
+    item.open?.()
+    item.chapter.then(async chapter => {
+      if (!live) return
       current.current = chapter
+      chapter.fonts.forEach(font => document.fonts.add(font))
       box.style.setProperty('--page-height', box.clientHeight + 'px')
+      // The flick that turned the page still moves the box, on into this text. That stops when the box cannot scroll for a moment.
+      const flicked = prefs.continuous && (android || isIos())
+      if (flicked) box.style.overflow = 'hidden'
       box.replaceChildren(chapter.content)
       const readable = chapter.nodes.filter(entry => !entry.node.parentElement.closest('[style*="display: none"]'))
       if (prefs.focus) boldWordStarts(readable)
@@ -211,12 +275,18 @@ function Pages({ book, close }) {
       updatePage(target.moved)
       // A heading or bookmark can be further down the page than its first words. A new layout keeps what was jumped to.
       if (found) visible.current = position
+      if (flicked) requestAnimationFrame(() => requestAnimationFrame(() => { if (live) box.style.overflow = '' }))
       setLoading(false)
-    }).catch(e => { if (live) { warn(e.message); setLoading(false) } })
+      setShown(count => count + 1)
+      timer = setTimeout(prepare, 100) // once this page is on the screen
+    }).catch(e => { if (live) { box.style.overflow = ''; warn(e.message); setLoading(false) } })
     return () => {
       live = false
-      current.current?.dispose()
+      clearTimeout(timer)
+      discard(item)
       current.current = null
+      setPassage(null) // selected in the text that goes
+      box.style.overflow = ''
       box.replaceChildren()
     }
   }, [book, target])
@@ -235,7 +305,6 @@ function Pages({ book, close }) {
       if (opening) box.style.opacity = '0'
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
-        box.style.setProperty('--page-height', box.clientHeight + 'px')
         replace(box)
         if (opening) fadeFrame = requestAnimationFrame(() => { box.style.opacity = '1' })
       })
@@ -261,7 +330,7 @@ function Pages({ book, close }) {
       .sort(([a], [b]) => a.text.length - b.text.length)
     paint(painted.current)
     return () => { painted.current = []; paint([]) }
-  }, [clips, loading, target])
+  }, [clips, loading, target, shown])
 
   // WebKit leaves the highlights out of text it lays out again while a panel covers the page.
   useEffect(() => { if (!panel) paint(painted.current) }, [panel])
@@ -560,8 +629,15 @@ function Pages({ book, close }) {
 
   function change(next) {
     scrolling.current?.finish()
-    setPrefs(savePreferences(prefs, next, state.key))
-    setTarget({ index, position: visible.current ?? place.current })
+    deselect() // its bar would stay where the text was
+    const saved = savePreferences(prefs, next, state.key)
+    // Focus Reading splits the text. Most other settings are only styles, so the chapter stays, with its pictures.
+    if (!sameChapter(saved, prefs) || saved.focus !== prefs.focus || (!loading && !current.current?.readable)) {
+      setPrefs(saved)
+      return setTarget({ index, position: visible.current ?? place.current })
+    }
+    flushSync(() => { setPrefs(saved); warn('') })
+    relayout()
   }
 
   async function manual() {
@@ -748,6 +824,9 @@ function Pages({ book, close }) {
         <article ref={view} tabIndex={0} aria-label={t('reading.bookText')} lang={book.language || undefined} style={typography(prefs)}
           onScroll={() => {
             const box = view.current
+            // Text that gets shorter as a font arrives can scroll the page to its new end. That is no page turn either.
+            const { offset, size, extent, paged } = metrics(box)
+            if (extent < lastExtent.current - 1 && offset + size >= extent - 1 && layout(box) === lastLayout.current) return relayout()
             // A resize can scroll the page before it is placed again, and iOS bounces past both ends. Neither is a page turn.
             const steady = () => {
               const { offset, size, extent } = metrics(box)
@@ -756,7 +835,6 @@ function Pages({ book, close }) {
             if (scrolling.current?.place && !steady()) return
             const moved = () => !loading && !conflict && current.current?.readable && steady() && metrics(box).offset !== lastOffset.current
             drop()
-            const { paged, offset, size } = metrics(box)
             if (paged) {
               // TalkBack centers a short text, which can stop between two pages.
               const page = Math.round(offset / size) * size

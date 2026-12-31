@@ -76,9 +76,28 @@ if (location.search === '?photos') { // 20 MB of pictures in a chapter, and some
   zip.file('OPS/text/cover.xhtml', `<html xmlns="http://www.w3.org/1999/xhtml"><body>${
     pictures.map(picture => `<p><img src="../images/${picture}/></p>`).join('')}<p>After</p></body></html>`)
 }
+if (location.search === '?broken') zip.file('OPS/text/cover.xhtml', '<html><body><p>')
 if (location.search === '?assets') {
   zip.file('OPS/images/map.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="green"/></svg>')
   zip.file('OPS/text/cover.xhtml', '<html xmlns="http://www.w3.org/1999/xhtml"><body dir="rtl"><section dir="rtl"><p>Right to left</p><img id="map" src="../images/map.svg" alt="Map"/></section></body></html>')
+}
+if (location.search === '?chapters') { // four, each with a picture; the second has a font and a rule for wide screens, the last cannot be read
+  const spine = await zip.file('OPS/content.opf').async('string')
+  const more = [3, 4].map(i => `<item id="c${i}" href="text/${i}.xhtml" media-type="application/xhtml+xml"/>`).join('')
+  zip.file('OPS/content.opf', spine.replace('</manifest>', more + '</manifest>').replace('</spine>', '<itemref idref="c3"/><itemref idref="c4"/></spine>'))
+  zip.file('OPS/fonts/book.otf', await (await fetch(new URL('../src/epub/fonts/open_dyslexic_bold.otf', import.meta.url))).arrayBuffer())
+  const chapter = (name, style = '') => `<html xmlns="http://www.w3.org/1999/xhtml"><head><style>${style}</style></head><body><h1>${name}</h1><p>Words to read.</p><img src="../images/cover.png"/></body></html>`
+  zip.file('OPS/text/cover.xhtml', chapter('One'))
+  zip.file('OPS/text/page.xhtml', chapter('Two', '@font-face { font-family: Book; src: url(../fonts/book.otf) } h1 { font-family: Book } @media (min-width: 500px) { p { font-style: italic } }'))
+  zip.file('OPS/text/3.xhtml', chapter('Three'))
+  zip.file('OPS/text/4.xhtml', '<html><body><p>')
+  const entry = (label, file) => `<navPoint><navLabel><text>${label}</text></navLabel><content src="text/${file}.xhtml"/></navPoint>`
+  zip.file('OPS/toc.ncx', `<ncx><navMap>${entry('One', 'cover')}${entry('Two', 'page')}${entry('Three', '3')}${entry('Four', '4')}</navMap></ncx>`)
+}
+if (location.search === '?fonts') { // 18 MB of them in the second chapter
+  for (const i of [1, 2, 3, 4]) zip.file(`OPS/fonts/${i}.ttf`, new Uint8Array(4.5 * 1024 * 1024))
+  const text = await zip.file('OPS/text/page.xhtml').async('string')
+  zip.file('OPS/text/page.xhtml', text.replace('</style>', [1, 2, 3, 4].map(i => `@font-face { font-family: F${i}; src: url(../fonts/${i}.ttf) }`).join('') + '</style>'))
 }
 if (location.search === '?drawing') {
   zip.file('OPS/fonts/book.otf', await (await fetch(new URL('../src/epub/fonts/open_dyslexic_bold.otf', import.meta.url))).arrayBuffer())
