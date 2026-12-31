@@ -260,7 +260,7 @@ async function styles(zip, doc, source, prefs, fonts, copies, ids, job, room) {
           const css = generated.sheet
           const index = css.insertRule('.reader-text .' + token + pseudo + '{}', css.cssRules.length)
           apply(style, css.cssRules[index].style, pseudo)
-          if (css.cssRules[index].style.fontWeight) css.insertRule('.reader-bold .' + token + pseudo + '{ font-weight: bold !important }', css.cssRules.length)
+          if (css.cssRules[index].style.fontWeight) css.insertRule('.reader-bold .' + token + ':not(svg *)' + pseudo + '{ font-weight: bold !important }', css.cssRules.length)
         }
         child.classList.add(token)
         if (pseudo === '::first-letter' && (style.cssFloat === 'left' || style.getPropertyValue(initial))) openings.add(child)

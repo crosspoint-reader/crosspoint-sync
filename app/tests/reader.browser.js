@@ -2114,6 +2114,7 @@ test('leaves the letters of a drawing as they are in bold text', async ({ page }
   await expect(book.getByText('Before')).toHaveCSS('font-weight', '700')
   await expect(book.getByText('Harbor')).toHaveCSS('font-weight', '400')
   await expect(book.getByText('Anchorage')).toHaveCSS('font-weight', '700')
+  expect(await book.getByText('Anchorage').evaluate(p => getComputedStyle(p, '::first-letter').fontWeight)).toBe('400')
 })
 
 test('renders publisher initials, first lines and emphasis without changing the book text', async ({ page }) => {
