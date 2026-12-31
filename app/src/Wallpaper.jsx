@@ -1,13 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
-import { Download, ImagePlus, Loader2, RotateCcw, RotateCw, Search, Send as SendIcon, Sparkles, Wand2 } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Download, ImagePlus, Loader2, RotateCcw, RotateCw, Search, Send as SendIcon, Undo2 } from 'lucide-react'
 import ImportedAssets, { runImportedAsset } from './ImportedAssets.jsx'
 import { isApp } from './api.js'
 import { reader, sendFile } from './catalogs.js'
 import { connect, folders, loadDevicePrefs, makeFolder } from './device.js'
 import { findReader, readerFor, readers, refreshReaders } from './readers.js'
 import { isIosApp, saveImage, savedMessage } from './shareCard.js'
-import { EmptyState, notify } from './ui.jsx'
-import { EReader } from './navIcons.js'
+import { Card, EmptyState, notify, Spinner, Toggle } from './ui.jsx'
 import { locale, t, translateError } from './i18n.js'
 import { CATEGORIES, canFilter, communityPage, fullImage } from './wallpaper/community.js'
 import { DEFAULTS, DITHERS, autoLevels, placement, renderWallpaper, toBmp } from './wallpaper/render.js'
@@ -24,31 +23,26 @@ function loadPrefs() {
   }
 }
 
-function Segmented({ value, options, onChange }) {
-  return (
-    <div className="grid gap-1 rounded-xl bg-stone-200/60 p-1" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
-      {options.map(([v, label]) => (
-        <button
-          key={v}
-          type="button"
-          onClick={() => onChange(v)}
-          className={`h-9 rounded-lg px-2 text-sm font-semibold whitespace-nowrap transition ${
-            value === v ? 'bg-raised text-stone-900 shadow-sm' : 'text-stone-500 active:bg-stone-200'
-          }`}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
-  )
-}
+const section = 'font-display text-xl text-stone-900'
+const row = 'flex min-h-13 items-center gap-3 px-5 text-base text-stone-900'
 
 function Slider({ label, value, min, max, step, onChange, format = (v) => v }) {
   return (
-    <label className="flex items-center gap-3 text-sm text-stone-600">
+    <label className={row}>
       <span className="w-20 shrink-0">{label}</span>
       <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} className="min-w-0 flex-1 accent-brand-500" />
-      <span className="w-10 text-right font-mono text-xs text-stone-700">{format(value)}</span>
+      <span className="w-11 text-right text-sm tabular-nums text-stone-500">{format(value)}</span>
+    </label>
+  )
+}
+
+function Choice({ label, value, options, onChange }) {
+  return (
+    <label className={row}>
+      <span className="shrink-0">{label}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)} className="h-11 min-w-0 flex-1 truncate bg-transparent text-right text-stone-500 outline-none">
+        {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </select>
     </label>
   )
 }
@@ -189,8 +183,16 @@ function Community({ onPick }) {
 
 const baseName = (name) => name.replace(/\.[^.]+$/, '').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'wallpaper'
 
-export default function Wallpaper() {
+const EDITOR = '#/send/wallpaper/edit'
+
+export default function Wallpaper({ editing }) {
   const [img, setImg] = useState(null) // { el, name }
+  const [status, setStatus] = useState(null) // { busy, text, error }
+  const loaded = editing && img
+  const shown = loaded || (editing && status) // loading, or it failed
+  // The list stays while an image is open, so going back shows it as it was left.
+  const listTop = useRef(0)
+  useLayoutEffect(() => { window.scrollTo(0, shown ? 0 : listTop.current) }, [!shown])
   const [s, setS] = useState(loadPrefs)
   const [devices, setDevices] = useState(readers)
   // Pick the connected reader's model when it's reachable; otherwise keep the saved choice.
@@ -207,7 +209,6 @@ export default function Wallpaper() {
       .catch(() => {})
   }, [])
   const [auto, setAuto] = useState(false)
-  const [status, setStatus] = useState(null) // { busy, text, error }
   const canvas = useRef(null)
   const result = useRef(null)
   const input = useRef(null)
@@ -223,7 +224,7 @@ export default function Wallpaper() {
       }
       return next
     })
-    setStatus(null)
+    setStatus((cur) => (cur?.busy ? cur : null)) // the reader can turn up while an image loads
   }
   // Manual tone changes drop the auto-levels lock, like the web converter.
   const tone = (patch) => {
@@ -234,6 +235,13 @@ export default function Wallpaper() {
   const imageRequest = useRef(0)
   const pendingImport = useRef(null)
   useEffect(() => () => { imageRequest.current += 1 }, [])
+  useEffect(() => {
+    if (img) return
+    if (editing && !status) location.replace('#/send/wallpaper') // reloaded: the image is gone
+    if (editing) return
+    imageRequest.current += 1 // left before the image arrived
+    setStatus(null)
+  }, [editing])
 
   function load(src, name, failure, importId = null, objectURL = false) {
     const request = ++imageRequest.current
@@ -243,27 +251,39 @@ export default function Wallpaper() {
     el.onload = () => {
       if (objectURL) URL.revokeObjectURL(src)
       if (request !== imageRequest.current) return
+      if (!objectURL && location.hash !== EDITOR) return // left the community image just now
       pendingImport.current = null
+      if (location.hash === EDITOR) window.scrollTo(0, 0)
+      else listTop.current = window.scrollY
       setImg({ el, name, importId })
+      setStatus(null)
+      location.hash = EDITOR
       set({ zoom: 1, cx: 0.5, cy: 0.5, rotation: 0 })
       setAuto(true)
-      window.scrollTo(0, 0)
     }
     el.onerror = () => {
       if (objectURL) URL.revokeObjectURL(src)
       if (request === imageRequest.current) setStatus({ error: true, text: failure })
     }
-    setStatus(null)
     el.src = src
   }
-  const open = (file, entry) => file && load(URL.createObjectURL(file), file.name, t('wallpaper.notAnImage'), entry?.id, true)
+  const open = (file, entry) => {
+    if (!file) return
+    setStatus(null)
+    return load(URL.createObjectURL(file), file.name, t('wallpaper.notAnImage'), entry?.id, true)
+  }
   const pick = async (w) => {
     const failed = t('wallpaper.downloadFailed')
+    const request = ++imageRequest.current
+    listTop.current = window.scrollY
+    setImg(null)
     setStatus({ busy: true, text: t('wallpaper.loading') })
+    location.hash = EDITOR
     try {
-      load(await fullImage(w), w.title, failed)
+      const src = await fullImage(w)
+      if (request === imageRequest.current) load(src, w.title, failed)
     } catch {
-      setStatus({ error: true, text: failed })
+      if (request === imageRequest.current) setStatus({ error: true, text: failed })
     }
   }
 
@@ -277,7 +297,7 @@ export default function Wallpaper() {
 
   // Render on the next frame so slider drags stay smooth.
   useEffect(() => {
-    if (!img) return
+    if (!loaded) return
     const id = requestAnimationFrame(() => {
       const r = renderWallpaper(img.el, s)
       result.current = r
@@ -288,17 +308,38 @@ export default function Wallpaper() {
       c.getContext('2d').putImageData(r.preview, 0, 0)
     })
     return () => cancelAnimationFrame(id)
-  }, [img, s])
+  }, [loaded, s])
 
-  // Drag the preview to move the crop.
+  // Drag the preview to move the crop. A finger holds first, so a swipe still scrolls the page.
+  const [moving, setMoving] = useState(false)
+  const holding = useRef(null) // { x, y, timer }
   const onPointerDown = (e) => {
     if (s.mode !== 'fill') return
-    e.currentTarget.setPointerCapture(e.pointerId)
-    drag.current = { x: e.clientX, y: e.clientY, cx: s.cx, cy: s.cy }
+    const { clientX: x, clientY: y } = e
+    const start = () => {
+      drag.current = { x, y, cx: s.cx, cy: s.cy }
+      setMoving(true)
+    }
+    if (e.pointerType !== 'mouse') holding.current = { x, y, timer: setTimeout(start, 300) }
+    else {
+      e.currentTarget.setPointerCapture(e.pointerId)
+      start()
+    }
   }
+  useEffect(() => {
+    if (!loaded) return
+    const el = canvas.current
+    const keepPage = (e) => { if (drag.current) e.preventDefault() } // React's own touchmove can't stop a scroll
+    el.addEventListener('touchmove', keepPage, { passive: false })
+    return () => el.removeEventListener('touchmove', keepPage)
+  }, [loaded])
   const onPointerMove = (e) => {
     const d = drag.current
-    if (!d) return
+    if (!d) {
+      const h = holding.current
+      if (h && Math.hypot(e.clientX - h.x, e.clientY - h.y) > 10) clearTimeout(h.timer)
+      return
+    }
     const p = placement(img.el, s)
     const perScreenPx = p.w / e.currentTarget.getBoundingClientRect().width // device px per CSS px
     const clamp = (v) => Math.min(1, Math.max(0, v))
@@ -314,6 +355,15 @@ export default function Wallpaper() {
       set({ cx: (p.w / 2 - p.dx) / p.scale / p.sw, cy: (p.h / 2 - p.dy) / p.scale / p.sh })
     }
     drag.current = null
+    clearTimeout(holding.current?.timer)
+    setMoving(false)
+  }
+
+  // Every option but the device, as when the image opened.
+  const startOver = () => {
+    const fresh = { ...DEFAULTS, device: s.device }
+    set({ ...fresh, ...autoLevels(img.el, fresh), gammaValue: 1 })
+    setAuto(true)
   }
 
   const fileName = () => `${baseName(img.name)}-${s.device}-${Date.now().toString(36).slice(-4)}.bmp`
@@ -370,10 +420,10 @@ export default function Wallpaper() {
 
   return (
     <div className="mt-5">
-      <ImportedAssets kind="wallpaper" actionLabel={t('wallpaper.edit')} onAction={open} removeAfter={false} onRemoved={entry => {
+      <div hidden={!!shown}><ImportedAssets kind="wallpaper" actionLabel={t('wallpaper.edit')} onAction={open} removeAfter={false} onRemoved={entry => {
         if (pendingImport.current === entry.id) { imageRequest.current += 1; pendingImport.current = null }
         setImg(current => current?.importId === entry.id ? { ...current, importId: null } : current)
-      }} actionDisabled={!!status?.busy} removalDisabled={!!status?.busy} />
+      }} actionDisabled={!!status?.busy} removalDisabled={!!status?.busy} /></div>
 
       <input
         ref={input}
@@ -386,7 +436,7 @@ export default function Wallpaper() {
         }}
       />
 
-      {!img ? (
+      {!shown ? (
         <button
           onClick={() => input.current?.click()}
           className="flex w-full max-w-xl items-center gap-3 rounded-xl border border-dashed border-stone-300 p-4 text-left transition active:scale-[0.99] md:hover:border-stone-400"
@@ -398,9 +448,9 @@ export default function Wallpaper() {
           </span>
         </button>
       ) : null}
-      {!img && status?.text && <p className={`mt-3 text-sm ${status.error ? 'text-red-700' : 'text-stone-600'}`}>{status.text}</p>}
-      {!img && <Community onPick={pick} />}
-      {!img ? null : (
+      {!img && status?.busy ? <Spinner>{status.text}</Spinner> : !loaded && status?.text && <p className={`mt-3 text-sm ${status.error ? 'text-red-700' : 'text-stone-600'}`}>{status.text}</p>}
+      <div hidden={!!shown}><Community onPick={pick} /></div>
+      {loaded && (
         <div className="md:grid md:grid-cols-[minmax(0,22rem)_1fr] md:items-start md:gap-8">
           <div className="md:sticky md:top-6">
             <canvas
@@ -412,115 +462,57 @@ export default function Wallpaper() {
               onPointerUp={endDrag}
               onPointerCancel={endDrag}
               style={{ imageRendering: 'pixelated' }}
-              className={`mx-auto block h-auto max-h-[60vh] w-auto max-w-full rounded-xl bg-surface ring-1 ring-stone-950/10 ${
-                s.mode === 'fill' ? 'cursor-grab touch-none active:cursor-grabbing' : ''
+              className={`mx-auto block h-auto max-h-[60vh] w-auto max-w-full rounded-xl bg-surface ${moving ? 'ring-2 ring-brand-500/60' : 'ring-1 ring-stone-950/10'} ${
+                s.mode === 'fill' ? 'cursor-grab touch-pan-y active:cursor-grabbing' : ''
               }`}
             />
             <p className="mt-2 text-center font-mono text-[0.65rem] text-stone-400">
               {w}×{h}
-              {s.mode === 'fill' && ` · ${t('wallpaper.dragHint')}`}
+              {s.mode === 'fill' && ` · ${t('wallpaper.holdHint')}`}
             </p>
           </div>
 
-          <div className="mt-4 space-y-5 md:mt-0">
-            <div className="space-y-4">
-              <label className="block text-xs font-medium text-stone-500">
-                {t('wallpaper.device')}
-                <div className="mt-1 flex h-11 items-center gap-2 rounded-xl bg-surface px-3 ring-1 ring-stone-950/10">
-                  <EReader className="size-4 text-stone-400" />
-                  <select value={s.device} onChange={(e) => set({ device: e.target.value })} className="h-full min-w-0 flex-1 bg-transparent text-sm text-stone-900 outline-none">
-                    {devices.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name} ({d.width}×{d.height})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </label>
-              <Segmented
-                value={s.mode}
-                options={[
-                  ['fill', t('wallpaper.fill')],
-                  ['fit', t('wallpaper.fit')],
-                ]}
-                onChange={(mode) => set({ mode })}
-              />
+          <div className="mt-6 md:mt-0">
+            <h2 className={section}>{t('wallpaper.layout')}</h2>
+            <Card className="mt-3 divide-y divide-stone-100">
+              <Choice label={t('wallpaper.device')} value={s.device} options={devices.map((d) => [d.id, `${d.name} (${d.width}×${d.height})`])} onChange={(device) => set({ device })} />
+              <Choice label={t('wallpaper.size')} value={s.mode} options={[['fill', t('wallpaper.fill')], ['fit', t('wallpaper.fit')]]} onChange={(mode) => set({ mode })} />
               {s.mode === 'fill' ? (
                 <Slider label={t('wallpaper.zoom')} value={s.zoom} min={1} max={4} step={0.05} onChange={(zoom) => set({ zoom })} format={(v) => `${v.toFixed(1)}×`} />
               ) : (
-                <Segmented
-                  value={s.background}
-                  options={[
-                    ['white', t('wallpaper.whiteEdges')],
-                    ['black', t('wallpaper.blackEdges')],
-                  ]}
-                  onChange={(background) => set({ background })}
-                />
+                <Choice label={t('wallpaper.edges')} value={s.background} options={[['white', t('wallpaper.white')], ['black', t('wallpaper.black')]]} onChange={(background) => set({ background })} />
               )}
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => set({ rotation: (s.rotation + 270) % 360 })}
-                  className="flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-stone-100 text-sm font-medium text-stone-700 active:bg-stone-200"
-                >
-                  <RotateCcw className="size-4" /> {t('wallpaper.rotateLeft')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => set({ rotation: (s.rotation + 90) % 360 })}
-                  className="flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-stone-100 text-sm font-medium text-stone-700 active:bg-stone-200"
-                >
-                  <RotateCw className="size-4" /> {t('wallpaper.rotateRight')}
-                </button>
+              <div className={row}>
+                <span className="flex-1">{t('wallpaper.rotate')}</span>
+                {[[t('wallpaper.rotateLeft'), RotateCcw, 270], [t('wallpaper.rotateRight'), RotateCw, 90]].map(([label, Icon, by]) => (
+                  <button key={label} type="button" aria-label={label} onClick={() => set({ rotation: (s.rotation + by) % 360 })} className="-mr-3 grid size-11 place-items-center rounded-full text-stone-600 active:bg-stone-100">
+                    <Icon className="size-5" />
+                  </button>
+                ))}
               </div>
-            </div>
+            </Card>
 
-            <div className="space-y-4 border-y border-stone-200 py-5">
-              <div className="flex items-center justify-between">
-                <h2 className="font-display text-xl text-stone-900">{t('wallpaper.tone')}</h2>
-                <button
-                  type="button"
-                  onClick={() => setAuto(true)}
-                  className={`flex h-9 items-center gap-1.5 rounded-full px-3 text-sm font-semibold transition ${
-                    auto ? 'bg-brand-50 text-brand-600 ring-1 ring-brand-200' : 'text-stone-600 active:bg-stone-100'
-                  }`}
-                >
-                  <Wand2 className="size-4" /> {t('wallpaper.auto')}
-                </button>
-              </div>
+            <div className="mt-6 flex items-center justify-between">
+              <h2 className={section}>{t('wallpaper.tone')}</h2>
+              <button
+                type="button"
+                onClick={() => tone({ blackPoint: 0, whitePoint: 255, gammaValue: 1, contrastValue: 0, invert: false })}
+                className="-my-2 h-11 px-2 text-sm font-semibold text-brand-600"
+              >
+                {t('wallpaper.reset')}
+              </button>
+            </div>
+            <Card className="mt-3 divide-y divide-stone-100">
+              <label className={row}><span className="flex-1">{t('wallpaper.auto')}</span><Toggle checked={auto} label={t('wallpaper.auto')} onChange={setAuto} /></label>
               <Slider label={t('wallpaper.blacks')} value={s.blackPoint} min={0} max={254} step={1} onChange={(v) => tone({ blackPoint: Math.min(v, s.whitePoint - 1) })} />
               <Slider label={t('wallpaper.whites')} value={s.whitePoint} min={1} max={255} step={1} onChange={(v) => tone({ whitePoint: Math.max(v, s.blackPoint + 1) })} />
               <Slider label={t('wallpaper.gamma')} value={s.gammaValue} min={0.3} max={3} step={0.05} onChange={(gammaValue) => tone({ gammaValue })} format={(v) => v.toFixed(2)} />
               <Slider label={t('wallpaper.contrast')} value={s.contrastValue} min={-100} max={100} step={1} onChange={(contrastValue) => tone({ contrastValue })} />
-              <div className="flex items-center justify-between gap-3">
-                <label className="flex items-center gap-2 text-sm text-stone-600">
-                  <input type="checkbox" checked={s.invert} onChange={(e) => tone({ invert: e.target.checked })} className="size-4 accent-brand-500" />
-                  {t('wallpaper.invert')}
-                </label>
-                <button
-                  type="button"
-                  onClick={() => tone({ blackPoint: 0, whitePoint: 255, gammaValue: 1, contrastValue: 0, invert: false })}
-                  className="text-sm font-medium text-stone-500 active:text-stone-800"
-                >
-                  {t('wallpaper.reset')}
-                </button>
-              </div>
-              <label className="block text-xs font-medium text-stone-500">
-                {t('wallpaper.dithering')}
-                <div className="mt-1 flex h-11 items-center gap-2 rounded-xl bg-surface px-3 ring-1 ring-stone-950/10">
-                  <Sparkles className="size-4 text-stone-400" />
-                  <select value={s.dither} onChange={(e) => set({ dither: e.target.value })} className="h-full min-w-0 flex-1 bg-transparent text-sm text-stone-900 outline-none">
-                    {DITHERS.map(([v, l]) => (
-                      <option key={v} value={v}>
-                        {l}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </label>
-            </div>
+              <label className={row}><span className="flex-1">{t('wallpaper.invert')}</span><Toggle checked={s.invert} label={t('wallpaper.invert')} onChange={(invert) => tone({ invert })} /></label>
+              <Choice label={t('wallpaper.dithering')} value={s.dither} options={DITHERS} onChange={(dither) => set({ dither })} />
+            </Card>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="mt-6 grid grid-cols-2 gap-2">
               {isApp && (
                 <button onClick={send} disabled={status?.busy} className={`${actionBase} col-span-2 bg-brand-500 text-white md:hover:bg-brand-600`}>
                   {status?.busy ? <Loader2 className="size-5 animate-spin" /> : <SendIcon className="size-5" />} {t('wallpaper.send')}
@@ -529,12 +521,12 @@ export default function Wallpaper() {
               <button onClick={save} disabled={status?.busy} className={`${actionBase} bg-surface text-stone-800 ring-1 ring-stone-950/10`}>
                 <Download className="size-4" /> {t('wallpaper.saveImage')}
               </button>
-              <button onClick={() => setImg(null)} className={`${actionBase} bg-surface text-stone-800 ring-1 ring-stone-950/10`}>
-                <ImagePlus className="size-4" /> {t('wallpaper.startOver')}
+              <button onClick={startOver} disabled={status?.busy} className={`${actionBase} bg-surface text-stone-800 ring-1 ring-stone-950/10`}>
+                <Undo2 className="size-4" /> {t('wallpaper.startOver')}
               </button>
             </div>
-            {status?.text && <p className={`text-sm ${status.error ? 'text-red-700' : 'text-stone-600'}`}>{status.text}</p>}
-            <p className="text-xs/5 text-stone-500">
+            {status?.text && <p className={`mt-3 text-sm ${status.error ? 'text-red-700' : 'text-stone-600'}`}>{status.text}</p>}
+            <p className="mt-3 text-xs/5 text-stone-500">
               {t('wallpaper.readerHint')}
             </p>
           </div>

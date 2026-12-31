@@ -630,7 +630,7 @@ function Home({ session, onSession, onLogout, theme }) {
   if (route === 'settings' && id === 'licenses') page = <FontLicenses />
   else if (route === 'settings') page = id && !SETTINGS_PAGES.includes(id) ? <Matches key={id} session={session} id={id} /> : <Settings session={session} theme={theme} onSession={onSession} onLogout={onLogout} page={id} focusGoals={id === 'goals'} />
   // One component for both, so the connection to the reader survives moving between them.
-  else if ((route === 'reader' || route === 'send') && isApp) page = <Send view={route} tab={id ?? ''} session={session} />
+  else if ((route === 'reader' || route === 'send') && isApp) page = <Send view={route} tab={id ?? ''} editing={parts[2] === 'edit'} session={session} />
   // #/browse/crosspaper: links shared with older versions.
   else if (route === 'crosspaper' || (route === 'browse' && id === 'crosspaper')) page = <Paper session={session} />
   else if (route === 'browse' && isApp) page = <Browse parts={parts} session={session} />
@@ -682,7 +682,7 @@ function Guest({ theme, onSignIn }) {
   useIncomingFiles(setReading)
   const [parts] = useHash()
   const [route, id] = parts
-  const page = route === 'reader' || route === 'send' ? <Send view={route} tab={id ?? ''} />
+  const page = route === 'reader' || route === 'send' ? <Send view={route} tab={id ?? ''} editing={parts[2] === 'edit'} />
     : route === 'crosspaper' || id === 'crosspaper' ? <Paper />
     : route === 'settings' ? (id === 'licenses' ? <FontLicenses /> : <Settings theme={theme} onSignIn={onSignIn} page={id} />)
     : <Browse parts={route === 'browse' ? parts : ['browse']} />

@@ -657,7 +657,8 @@ const title = 'font-display text-[2.125rem]/11 font-semibold text-title'
 const linkRow = 'flex min-h-13 items-center gap-3 px-5 py-3 text-base text-stone-900 active:bg-stone-100'
 
 // view: 'reader' (the tab) or 'send' (adding and sending files).
-export default function Send({ view = 'send', tab = '', session = null }) {
+// editing: a sleep screen is open on its own page (#/send/wallpaper/edit).
+export default function Send({ view = 'send', tab = '', editing = false, session = null }) {
   const paper = useShowCrossPaper()
   const [prefs, setPrefsState] = useState(loadDevicePrefs)
   const [device, setDevice] = useState({ state: 'searching' })
@@ -919,8 +920,8 @@ export default function Send({ view = 'send', tab = '', session = null }) {
     <div className="px-4 pt-4 pb-4 md:px-8 md:pt-6 lg:px-12">
       {view === 'reader' && !settings ? <h1 className={title}>{t('send.reader')}</h1> : (
         <>
-          <BackBar back="#/reader" label={t('send.reader')} />
-          <h1 className={title}>{settings ? t('send.settingsTitle') : t('send.send')}</h1>
+          <BackBar {...(editing ? { back: 'history', label: t('send.tabs.wallpaper') } : { back: '#/reader', label: t('send.reader') })} />
+          <h1 className={title}>{settings ? t('send.settingsTitle') : editing ? t('wallpaper.editTitle') : t('send.send')}</h1>
         </>
       )}
       <OfflineNote stale={false} />
@@ -945,9 +946,9 @@ export default function Send({ view = 'send', tab = '', session = null }) {
         </div>
       ) : (
         <>
-          <Tabs className="mt-4 md:max-w-xl" route="send" tabs={TABS.map(([key, label]) => [key, importCounts[key || 'books'] ? `${label} (${importCounts[key || 'books']})` : label])} tab={tab} />
+          {!editing && <Tabs className="mt-4 md:max-w-xl" route="send" tabs={TABS.map(([key, label]) => [key, importCounts[key || 'books'] ? `${label} (${importCounts[key || 'books']})` : label])} tab={tab} />}
           {tab === 'wallpaper' ? (
-            <Wallpaper />
+            <Wallpaper editing={editing} />
           ) : (
             <div className="max-w-3xl">
               {status}
