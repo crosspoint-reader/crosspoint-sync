@@ -65,6 +65,7 @@ async function openChapter(page) {
   await page.getByRole('button', { name: 'Chapter one' }).click()
   // Page turns are ignored until the chapter has loaded.
   await expect(page.getByRole('article').locator('p').nth(9)).toBeAttached()
+  await settled(page) // a chapter loaded ahead is there before the message is
   await expect(page.getByText('Loading chapter…')).toBeHidden()
 }
 
