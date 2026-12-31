@@ -65,6 +65,7 @@ async function openChapter(page) {
   await page.getByRole('button', { name: 'Chapter one' }).click()
   // Page turns are ignored until the chapter has loaded.
   await expect(page.getByRole('article').locator('p').nth(9)).toBeAttached()
+  await settled(page) // a chapter loaded ahead is there before the message is
   await expect(page.getByText('Loading chapter…')).toBeHidden()
 }
 
@@ -1037,6 +1038,28 @@ test('opens the next chapter where the browser scrolls further than its rounded 
   await loaded(page, heading)
 })
 
+test('stops the movement of a flick when it opens the next chapter on an iPhone', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X)', hasTouch: true })
+  const page = await context.newPage()
+  const { book, heading, cover } = await openPulled(page)
+  await page.evaluate(() => pull(-80))
+  await loaded(page, cover)
+  await page.waitForTimeout(300)
+  // iOS goes on moving a box that can scroll. Whether this one can, as the new text goes in.
+  const scrolls = await book.evaluate(el => new Promise(resolve => {
+    new MutationObserver((_, observer) => {
+      if (!el.querySelector('h1')) return
+      observer.disconnect()
+      resolve(getComputedStyle(el).overflowY)
+    }).observe(el, { childList: true, subtree: true })
+    pull(80)
+  }))
+  expect(scrolls).toBe('hidden')
+  await loaded(page, heading)
+  await expect(book).toHaveCSS('overflow-y', 'auto')
+  await context.close()
+})
+
 for (const [name, finish] of [['pull', () => pull(80)], ['key', () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))]]) {
   test(`keeps a book finished with a ${name} right after scrolling to its end`, async ({ page }) => {
     const { book } = await openPulled(page)
@@ -1056,17 +1079,19 @@ for (const [name, finish] of [['pull', () => pull(80)], ['key', () => window.dis
 }
 
 for (const lift of ['flick', 'tap']) test(`opens a chapter at its start when a ${lift} begins while it loads`, async ({ page }) => {
-  const { book, heading, cover } = await openPulled(page)
-  await page.evaluate(() => pull(-80))
-  await loaded(page, cover)
+  const { book, heading } = await openPulled(page)
   const empty = await book.evaluate(el => new Promise(resolve => {
+    let back = false
     new MutationObserver((_, observer) => {
+      // Back in the cover, the other chapter is opened before it can be loaded ahead.
+      if (!back && el.querySelector('img') && !el.querySelector('h1') && !document.body.textContent.includes('Loading chapter…')) { back = true; pull(80) }
+      if (!back) return
       if (![...document.querySelectorAll('[role=status]')].some(status => status.textContent === 'Loading chapter…')) return
       observer.disconnect()
       touch('touchstart', 400)
       resolve(!el.childNodes.length)
     }).observe(document.body, { childList: true, subtree: true })
-    pull(80)
+    pull(-80)
   }))
   expect(empty).toBe(true)
   await loaded(page, heading)
@@ -1384,6 +1409,217 @@ test('stops loading pictures when the book is closed', async ({ page }) => {
   })
   await openReader(page, { query: '?photos' })
   await expect.poll(() => page.evaluate(() => window.pictures)).toEqual({ loaded: 1, released: 1 })
+})
+
+// Counts the pictures the reader loads and releases.
+const countPictures = page => page.addInitScript(() => {
+  const { createObjectURL, revokeObjectURL } = URL
+  window.pictures = { loaded: 0, released: 0 }
+  URL.createObjectURL = blob => { window.pictures.loaded++; return createObjectURL(blob) }
+  URL.revokeObjectURL = url => { window.pictures.released++; revokeObjectURL(url) }
+})
+const pictures = page => page.evaluate(() => window.pictures)
+
+test('stops the movement of a second flick right after the first', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X)', hasTouch: true })
+  const page = await context.newPage()
+  const { book, heading, cover } = await openPulled(page)
+  await page.waitForTimeout(300)
+  await page.evaluate(() => { window.frames = []; window.requestAnimationFrame = run => window.frames.push(run); pull(-80) })
+  await expect(cover).toBeInViewport()
+  await expect(page.getByText('Loading chapter…')).toBeHidden()
+  await page.evaluate(() => { window.first = window.frames.splice(0); pull(80) })
+  await expect(heading).toBeInViewport()
+  await expect(page.getByText('Loading chapter…')).toBeHidden()
+  const run = name => page.evaluate(name => {
+    let frames = window[name].splice(0)
+    for (let i = 0; i < 2; i++) { const before = window.frames.length; frames.forEach(run => run()); frames = window.frames.splice(before) }
+  }, name)
+  await run('first')
+  await expect(book).toHaveCSS('overflow-y', 'hidden')
+  await run('frames')
+  await expect(book).toHaveCSS('overflow-y', 'auto')
+  await context.close()
+})
+
+test('turns to the next and previous chapter without an empty page, and releases what it loaded ahead', async ({ page }) => {
+  await countPictures(page)
+  const book = await openReader(page, { query: '?illustration' })
+  await loaded(page, book.locator('img').first())
+  // A font is loaded when a chapter first shows it, which can take a frame.
+  await page.evaluate(() => Promise.all(['', 'bold '].map(style => document.fonts.load(style + '1em "Noto Serif"'))))
+  await page.waitForTimeout(500)
+  // Frames without text while the key turns to the other chapter.
+  const empty = key => book.evaluate(async (el, key) => {
+    const first = el.firstElementChild
+    let frames = 0
+    window.dispatchEvent(new KeyboardEvent('keydown', { key }))
+    for (let i = 0; i < 200 && (el.firstElementChild === first || i < 20); i++) {
+      if (!el.childElementCount || document.body.textContent.includes('Loading chapter')) frames++
+      await new Promise(requestAnimationFrame)
+    }
+    return frames
+  }, key)
+  expect(await empty('ArrowRight')).toBe(0)
+  await expect(book.locator('h1')).toBeInViewport()
+  await expect.poll(() => pictures(page)).toEqual({ loaded: 2, released: 1 })
+  await page.waitForTimeout(300)
+  expect(await empty('ArrowLeft')).toBe(0)
+  await expect(book.locator('img')).toBeInViewport()
+  await page.keyboard.press('Escape')
+  await expect(book).toBeHidden()
+  await expect.poll(() => pictures(page)).toEqual({ loaded: 2, released: 2 })
+})
+
+test('turns to a chapter that was loaded ahead without waiting for font styles it does not use', async ({ page }) => {
+  await page.route(/noto_serif_(bold_)?italic\./, () => {}) // these never arrive
+  const book = await openReader(page, { query: '?illustration' })
+  await loaded(page, book.locator('img').first())
+  await page.waitForTimeout(400)
+  await page.keyboard.press('ArrowRight')
+  await loaded(page, book.locator('h1'))
+})
+
+test('loads a chapter again when loading it ahead failed', async ({ page }) => {
+  await page.addInitScript(() => {
+    // Each chapter makes one of these for its styles. Only the second chapter's first try fails.
+    const { createHTMLDocument } = DOMImplementation.prototype
+    window.tries = 0
+    DOMImplementation.prototype.createHTMLDocument = function (...args) {
+      if (++window.tries === 2) throw Error('Not enough memory.')
+      return createHTMLDocument.apply(this, args)
+    }
+  })
+  const book = await openReader(page, { query: '?illustration' })
+  await loaded(page, book.locator('img').first())
+  await expect.poll(() => page.evaluate(() => window.tries)).toBe(2)
+  await page.keyboard.press('ArrowRight')
+  await loaded(page, book.locator('h1'))
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('can still be scrolled on an iPhone after a chapter failed to open', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X)', hasTouch: true })
+  const page = await context.newPage()
+  const { book } = await openPulled(page)
+  await page.evaluate(() => { Object.defineProperty(document.fonts, 'ready', { get: () => Promise.reject(Error('No fonts.')) }); pull(-80) })
+  await expect(page.getByRole('alert')).toHaveText('No fonts.')
+  await expect(book).toHaveCSS('overflow-y', 'auto')
+  await context.close()
+})
+
+test('opens a chapter that was loaded ahead with the settings of now', async ({ page }) => {
+  const book = await openReader(page, { query: '?typography' })
+  await openChapter(page)
+  await page.waitForTimeout(500)
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  await page.getByRole('button', { name: /^More options/ }).click()
+  await page.getByLabel('First-line indent').selectOption('4')
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(page.getByText('Loading chapter…')).toBeHidden()
+  await page.keyboard.press('ArrowLeft')
+  await expect(book.locator('p').nth(1)).toContainText('The light in the tower')
+  expect(await book.locator('p').nth(1).evaluate(p => p.style.textIndent)).toBe('')
+})
+
+test('shows a clipping after turning to a chapter that was loaded ahead', async ({ page }) => {
+  const book = await openReader(page, { query: '?illustration' })
+  await openChapter(page)
+  await selectWords(book, 'Words to read')
+  await page.getByRole('button', { name: 'Add clipping' }).click()
+  await expect.poll(() => drawnClippings(page, 'clippings')).toEqual(['Words to read'])
+  for (const [key, shown] of [['ArrowLeft', []], ['ArrowRight', ['Words to read']]]) {
+    await page.waitForTimeout(400)
+    await page.keyboard.press(key)
+    await expect.poll(() => drawnClippings(page, 'clippings')).toEqual(shown)
+  }
+})
+
+test('loads many pictures only once their chapter is opened', async ({ page }) => {
+  await countPictures(page)
+  const book = await openReader(page, { query: '?photos' })
+  await expect(book.getByText('After')).toBeAttached()
+  const { loaded: all } = await pictures(page)
+  await openChapter(page)
+  await page.waitForTimeout(600)
+  expect(await pictures(page)).toEqual({ loaded: all, released: all })
+  await page.keyboard.press('ArrowLeft')
+  await expect(book.getByText('After')).toBeAttached()
+  expect((await pictures(page)).loaded).toBe(2 * all)
+})
+
+test('keeps only the next and the previous chapter loaded, also when one cannot be read', async ({ page }) => {
+  await countPictures(page)
+  const book = await openReader(page, { query: '?chapters' })
+  const held = async () => { const { loaded, released } = await pictures(page); return loaded - released }
+  const open = async (name, count) => {
+    await page.getByRole('button', { name: 'Reading tools' }).click()
+    await page.getByRole('button', { name: 'Contents' }).click()
+    await page.getByRole('button', { name, exact: true }).click()
+    await expect(name === 'Four' ? page.getByRole('alert') : book.getByRole('heading', { name })).toBeVisible()
+    await page.waitForTimeout(400)
+    expect(await held(), name).toBe(count)
+  }
+  await expect(book.getByRole('heading', { name: 'One' })).toBeVisible()
+  await expect.poll(held).toBe(2)
+  await open('Three', 2)
+  await open('Four', 0)
+  await expect(page.getByRole('alert')).toHaveText('Invalid or encrypted EPUB section.')
+  await open('One', 2)
+  await page.getByRole('button', { name: 'Close reader' }).click()
+  await expect.poll(held).toBe(0)
+})
+
+test('opens a chapter that was loaded ahead with its own font, and its styles for the screen of now', async ({ page }) => {
+  const book = await openReader(page, { query: '?chapters' })
+  await loaded(page, book.locator('img'))
+  await page.waitForTimeout(400)
+  await page.setViewportSize({ width: 600, height: 844 })
+  await page.getByRole('button', { name: 'Reading tools' }).click()
+  await page.getByRole('button', { name: 'Contents' }).click()
+  await page.getByRole('button', { name: 'Two', exact: true }).click()
+  await expect(book.getByRole('heading', { name: 'Two' })).toBeVisible()
+  await expect(book.locator('p')).toHaveCSS('font-style', 'italic')
+  expect(await book.locator('h1').evaluate(h1 => [...document.fonts].some(font => h1.style.fontFamily.includes(font.family)))).toBe(true)
+})
+
+const countFonts = page => page.addInitScript(() => {
+  const { FontFace } = window
+  window.faces = 0
+  window.FontFace = function (...args) { window.faces++; return new FontFace(...args) }
+})
+
+test('loads large fonts only once their chapter is opened', async ({ page }) => {
+  await countFonts(page)
+  await openReader(page, { query: '?fonts' })
+  await expect.poll(() => page.evaluate(() => window.faces)).toBe(3)
+  await page.waitForTimeout(300)
+  expect(await page.evaluate(() => window.faces)).toBe(3)
+  await openChapter(page)
+  expect(await page.evaluate(() => window.faces)).toBe(4)
+})
+
+test('does not load a large font any more once the book is closed', async ({ page }) => {
+  await countFonts(page)
+  await openReader(page, { query: '?fonts' })
+  await expect.poll(() => page.evaluate(() => window.faces)).toBe(3)
+  await page.waitForTimeout(300)
+  await page.getByRole('button', { name: 'Close reader' }).click()
+  await page.waitForTimeout(300)
+  expect(await page.evaluate(() => window.faces)).toBe(3)
+})
+
+test('takes away the bar at selected text when a chapter that was loaded ahead opens', async ({ page }) => {
+  const book = await openReader(page, { query: '?chapters' })
+  await loaded(page, book.locator('img'))
+  await page.waitForTimeout(400)
+  await selectWords(book, 'Words to read')
+  await expect(page.getByRole('toolbar', { name: 'Clipping' })).toBeVisible()
+  await page.getByRole('button', { name: 'Reading tools' }).press('Enter')
+  await page.getByRole('button', { name: 'Contents' }).press('Enter')
+  await page.getByRole('button', { name: 'Two', exact: true }).press('Enter')
+  await expect(book.getByRole('heading', { name: 'Two' })).toBeVisible()
+  await expect(page.getByRole('toolbar', { name: 'Clipping' })).toHaveCount(0)
 })
 
 test('shows a drawing in the page without running or loading anything from it', async ({ page }) => {

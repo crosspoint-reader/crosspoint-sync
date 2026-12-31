@@ -96,6 +96,7 @@ function Pages({ book, close }) {
   const [controls, setControls] = useState(true)
   const [error, warn] = useState('')
   const [loading, setLoading] = useState(true)
+  const [shown, setShown] = useState(0) // counts the chapters opened. loading can stay false when one was ready.
   const [page, setPage] = useState({ page: 1, pages: 1 })
   const [target, setTarget] = useState(() => ({ index: spine(initial, ends), position: initial }))
   const bookmarkKey = state.key + ':bookmarks'
@@ -132,7 +133,7 @@ function Pages({ book, close }) {
   const marked = bookmarks.find(b => b.xpath === page.progress) ?? bookmarks.find(b => b.xpath === page.left)
   active.current = !panel && !loading && !!current.current && !conflict
   useReadingTime(state, active)
-  useEffect(() => { window.dispatchEvent(new Event('reader-active')) }, [panel, loading, conflict])
+  useEffect(() => { window.dispatchEvent(new Event('reader-active')) }, [panel, loading, conflict, error])
 
   function drop() {
     clearTimeout(scrolling.current?.timer)
@@ -177,7 +178,7 @@ function Pages({ book, close }) {
   function updatePage(moved = false) {
     const box = view.current
     const chapter = current.current
-    if (!chapter) return
+    if (!chapter?.readable) return
     const info = metrics(box)
     lastOffset.current = info.offset
     lastExtent.current = info.extent
@@ -201,17 +202,61 @@ function Pages({ book, close }) {
     if (moved || (!place.current && state.session && state.metadata)) save(position)
   }
 
+  // A chapter that loads. ahead: before it is opened.
+  function load(index, ahead) {
+    const item = { prefs, wanted: true, media: [] }
+    if (ahead) item.opened = new Promise(done => { item.open = done })
+    item.chapter = book.chapter(index, prefs, item)
+    item.chapter.catch(() => {}) // told when it is opened
+    return item
+  }
+
+  function discard(item) {
+    item.wanted = false
+    item.open?.()
+    item.chapter.then(chapter => chapter.dispose(), () => {})
+  }
+
+  // The next and the previous chapter wait here, so turning to them shows no empty page.
+  const prepared = useRef(new Map())
+  useEffect(() => () => prepared.current.forEach(discard), [])
+  function prepare() {
+    for (const i of [index + 1, index - 1]) {
+      if (i < 0 || i >= total || prepared.current.has(i)) continue
+      const item = load(i, true)
+      prepared.current.set(i, item)
+      // It is tried again when it is opened.
+      item.chapter.catch(() => { if (prepared.current.get(i) === item) prepared.current.delete(i) })
+    }
+  }
+  // Those that are not near this chapter, or were made for other settings or another screen.
+  function release() {
+    for (const [i, item] of prepared.current) {
+      if (Math.abs(i - index) < 2 && sameChapter(item.prefs, prefs) && item.media.every(([query, matched]) => query.matches === matched)) continue
+      discard(item)
+      prepared.current.delete(i)
+    }
+  }
+
   useEffect(() => {
-    let live = true
+    let live = true, timer
     const box = view.current
     drop() // the new text has its own place
     setLoading(true)
     warn('')
     const position = visible.current = target.fragment ? { fragment: target.fragment } : target.position
-    book.chapter(index, prefs, () => live).then(async chapter => {
-      if (!live) return chapter.dispose()
+    release()
+    const item = prepared.current.get(index) ?? load(index)
+    prepared.current.delete(index)
+    item.open?.()
+    item.chapter.then(async chapter => {
+      if (!live) return
       current.current = chapter
+      chapter.fonts.forEach(font => document.fonts.add(font))
       box.style.setProperty('--page-height', box.clientHeight + 'px')
+      // The flick that turned the page still moves the box, on into this text. That stops when the box cannot scroll for a moment.
+      const flicked = prefs.continuous && (android || isIos())
+      if (flicked) box.style.overflow = 'hidden'
       box.replaceChildren(chapter.content)
       const readable = chapter.nodes.filter(entry => !entry.node.parentElement.closest('[style*="display: none"]'))
       if (prefs.focus) boldWordStarts(readable)
@@ -229,12 +274,18 @@ function Pages({ book, close }) {
       updatePage(target.moved)
       // A heading or bookmark can be further down the page than its first words. A new layout keeps what was jumped to.
       if (found) visible.current = position
+      if (flicked) requestAnimationFrame(() => requestAnimationFrame(() => { if (live) box.style.overflow = '' }))
       setLoading(false)
-    }).catch(e => { if (live) { warn(e.message); setLoading(false) } })
+      setShown(count => count + 1)
+      timer = setTimeout(prepare, 100) // once this page is on the screen
+    }).catch(e => { if (live) { box.style.overflow = ''; warn(e.message); setLoading(false) } })
     return () => {
       live = false
-      current.current?.dispose()
+      clearTimeout(timer)
+      discard(item)
       current.current = null
+      setPassage(null) // selected in the text that goes
+      box.style.overflow = ''
       box.replaceChildren()
     }
   }, [book, target])
@@ -278,7 +329,7 @@ function Pages({ book, close }) {
       .sort(([a], [b]) => a.text.length - b.text.length)
     paint(painted.current)
     return () => { painted.current = []; paint([]) }
-  }, [clips, loading, target])
+  }, [clips, loading, target, shown])
 
   // WebKit leaves the highlights out of text it lays out again while a panel covers the page.
   useEffect(() => { if (!panel) paint(painted.current) }, [panel])
