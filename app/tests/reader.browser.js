@@ -2113,7 +2113,9 @@ test('leaves the letters of a drawing as they are in bold text', async ({ page }
   const book = await openReader(page, { query: '?drawing', prefs: { bold: true } })
   await expect(book.getByText('Before')).toHaveCSS('font-weight', '700')
   await expect(book.getByText('Harbor')).toHaveCSS('font-weight', '400')
+  await expect(book.getByText('High')).toHaveCSS('font-weight', '400')
   await expect(book.getByText('Anchorage')).toHaveCSS('font-weight', '700')
+  await expect(book.getByText('Depth')).toHaveCSS('font-weight', '700')
   expect(await book.getByText('Anchorage').evaluate(p => getComputedStyle(p, '::first-letter').fontWeight)).toBe('400')
 })
 
