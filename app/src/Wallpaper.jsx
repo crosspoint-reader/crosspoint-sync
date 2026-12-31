@@ -181,6 +181,7 @@ function Community({ onPick }) {
   )
 }
 
+const decimals = (v, digits) => v.toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits })
 const baseName = (name) => name.replace(/\.[^.]+$/, '').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'wallpaper'
 
 const EDITOR = '#/send/wallpaper/edit'
@@ -478,7 +479,7 @@ export default function Wallpaper({ editing }) {
               <Choice label={t('wallpaper.device')} value={s.device} options={devices.map((d) => [d.id, `${d.name} (${d.width}×${d.height})`])} onChange={(device) => set({ device })} />
               <Choice label={t('wallpaper.size')} value={s.mode} options={[['fill', t('wallpaper.fill')], ['fit', t('wallpaper.fit')]]} onChange={(mode) => set({ mode })} />
               {s.mode === 'fill' ? (
-                <Slider label={t('wallpaper.zoom')} value={s.zoom} min={1} max={4} step={0.05} onChange={(zoom) => set({ zoom })} format={(v) => `${v.toFixed(1)}×`} />
+                <Slider label={t('wallpaper.zoom')} value={s.zoom} min={1} max={4} step={0.05} onChange={(zoom) => set({ zoom })} format={(v) => `${decimals(v, 1)}×`} />
               ) : (
                 <Choice label={t('wallpaper.edges')} value={s.background} options={[['white', t('wallpaper.white')], ['black', t('wallpaper.black')]]} onChange={(background) => set({ background })} />
               )}
@@ -506,7 +507,7 @@ export default function Wallpaper({ editing }) {
               <label className={row}><span className="flex-1">{t('wallpaper.auto')}</span><Toggle checked={auto} label={t('wallpaper.auto')} onChange={setAuto} /></label>
               <Slider label={t('wallpaper.blacks')} value={s.blackPoint} min={0} max={254} step={1} onChange={(v) => tone({ blackPoint: Math.min(v, s.whitePoint - 1) })} />
               <Slider label={t('wallpaper.whites')} value={s.whitePoint} min={1} max={255} step={1} onChange={(v) => tone({ whitePoint: Math.max(v, s.blackPoint + 1) })} />
-              <Slider label={t('wallpaper.gamma')} value={s.gammaValue} min={0.3} max={3} step={0.05} onChange={(gammaValue) => tone({ gammaValue })} format={(v) => v.toFixed(2)} />
+              <Slider label={t('wallpaper.gamma')} value={s.gammaValue} min={0.3} max={3} step={0.05} onChange={(gammaValue) => tone({ gammaValue })} format={(v) => decimals(v, 2)} />
               <Slider label={t('wallpaper.contrast')} value={s.contrastValue} min={-100} max={100} step={1} onChange={(contrastValue) => tone({ contrastValue })} />
               <label className={row}><span className="flex-1">{t('wallpaper.invert')}</span><Toggle checked={s.invert} label={t('wallpaper.invert')} onChange={(invert) => tone({ invert })} /></label>
               <Choice label={t('wallpaper.dithering')} value={s.dither} options={DITHERS} onChange={(dither) => set({ dither })} />
