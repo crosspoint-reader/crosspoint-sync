@@ -632,7 +632,13 @@ pub fn list_saved_fonts(app: AppHandle) -> Res<Vec<SavedFont>> {
 pub async fn save_font_file(app: AppHandle, request: Request<'_>) -> Res<()> {
   let header = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).and_then(urlencoding_decode).ok_or("missing header");
   let dir = fonts_dir(&app, Some(&header("x-family")?))?;
-  fs::write(dir.join(safe_name(&header("x-name")?)?), body_bytes(&request)?).map_err(err)
+  let file = dir.join(safe_name(&header("x-name")?)?);
+  // A font that doesn't fit leaves the older copy as it was.
+  let part = dir.join(".part");
+  fs::write(&part, body_bytes(&request)?).and_then(|_| fs::rename(&part, file)).map_err(|e| {
+    let _ = fs::remove_file(&part);
+    err(e)
+  })
 }
 
 #[tauri::command]
@@ -642,6 +648,10 @@ pub async fn read_font_file(app: AppHandle, family: String, name: String) -> Res
 }
 
 #[tauri::command]
-pub fn delete_saved_font(app: AppHandle, family: String) -> Res<()> {
-  fs::remove_dir_all(fonts_dir(&app, Some(&family))?).map_err(err)
+pub fn delete_saved_font(app: AppHandle, family: String, name: Option<String>) -> Res<()> {
+  let dir = fonts_dir(&app, Some(&family))?;
+  match name {
+    Some(name) => fs::remove_file(dir.join(safe_name(&name)?)).map_err(err),
+    None => fs::remove_dir_all(dir).map_err(err),
+  }
 }

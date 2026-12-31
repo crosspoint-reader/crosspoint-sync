@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, FileUp, Loader2, Search, Trash2, Type } from 'lucide-react'
 import { deleteFont, listFonts, uploadFont, uploadTrueType } from './device.js'
-import { convert, downloadFamily, familyName, googleFonts, localFamily, trueTypeFiles } from './fonts/google.js'
-import { cpfontFamilies, crossPointFonts, downloadPrebuilt, forgetFont, isPrebuilt, readFont, saveFont, savedFonts } from './fonts/saved.js'
+import { convert, downloadFamily, familyName, googleFonts, groupFontEntries, localFamily, trueTypeFiles } from './fonts/google.js'
+import { addFont, cpfontFamilies, crossPointFonts, downloadPrebuilt, forgetFont, isPrebuilt, readFont, saveFont, savedFonts } from './fonts/saved.js'
 import ImportedAssets from './ImportedAssets.jsx'
-import { groupFontEntries, sendImportedFonts } from './fonts/sendImported.js'
 import { ActionSheet, EmptyState, filesOnly, notify, Toggle } from './ui.jsx'
 
 // X3/X4 (ESP32-C3, no external RAM) need .cpfont; ESP32-S3 readers load TrueType directly.
@@ -100,27 +99,50 @@ export default function ReaderFonts({ base, device }) {
     }
   }
 
-  // source: a Google Fonts entry, or font files picked on this device.
   // Picked .cpfont files are already converted, so they're saved and sent as they are.
+  const saveCpfonts = async (files) => {
+    const families = Object.entries(await cpfontFamilies(files))
+    try {
+      for (const [family, fonts] of families) await addFont(familyName(family) || 'CustomFont', fonts)
+    } finally {
+      await reloadSaved()
+    }
+    notify({ title: `Saved ${families.map(([f]) => f).join(', ')}`, detail: base ? 'Ready to send to your reader' : 'Send it when your reader is connected' })
+  }
   const addCpfonts = (files) =>
     run(LOCAL, async (set) => {
       set('Reading files…')
-      const families = Object.entries(await cpfontFamilies(files))
-      for (const [family, fonts] of families) await saveFont(familyName(family) || 'CustomFont', fonts)
-      await reloadSaved()
-      notify({ title: `Saved ${families.map(([f]) => f).join(', ')}`, detail: base ? 'Ready to send to your reader' : 'Send it when your reader is connected' })
+      await saveCpfonts(files)
     }, "Couldn't add those .cpfont files")
 
+  const savedTrueType = async (family) => {
+    await reloadSaved()
+    notify({ title: `Saved ${family}`, detail: 'Pick it in a book under Appearance' })
+  }
+  const saveFiles = async (files) => {
+    const { family: name, styles } = await localFamily(files)
+    const family = familyName(name) || 'CustomFont'
+    await addFont(family, trueTypeFiles(family, styles))
+    await savedTrueType(family)
+  }
+  // Shared files. An error goes on to their list, which then keeps them.
+  const saveShared = async (files) => {
+    setJob({ family: LOCAL, label: 'Saving…' })
+    try {
+      await (/\.cpfont$/i.test(files[0].name) ? saveCpfonts : saveFiles)(files)
+    } finally {
+      setJob(null)
+    }
+  }
+
+  // source: a Google Fonts entry, or font files picked on this device.
   const get = (source) =>
     run(source.family ?? LOCAL, async (set) => {
       set(source.files ? 'Reading files…' : 'Downloading…')
-      const picked = source.files && (await localFamily(source.files))
-      const styles = picked?.styles ?? (await downloadFamily(source))
-      if (!styles.regular) throw new Error('Choose .ttf, .otf or .cpfont files')
-      const family = familyName(picked?.family ?? source.family) || 'CustomFont'
-      await saveFont(family, trueTypeFiles(family, styles))
-      await reloadSaved()
-      notify({ title: `Saved ${family}`, detail: base ? 'Ready to send to your reader' : 'Send it when your reader is connected' })
+      if (source.files) return saveFiles(source.files)
+      const family = familyName(source.family) || 'CustomFont'
+      await saveFont(family, trueTypeFiles(family, await downloadFamily(source)))
+      await savedTrueType(family)
     }, `Couldn't get ${source.family ?? 'those fonts'}`)
 
   const getPrebuilt = (font) =>
@@ -138,7 +160,9 @@ export default function ReaderFonts({ base, device }) {
       let files = await readFont(font)
       if (!isPrebuilt(font) && !trueType) {
         set('Converting…')
-        files = await convert(family, (await asStyles(files)).styles)
+        const { styles } = await asStyles(files)
+        if (!styles.regular) throw new Error('Add its regular style first. A .cpfont needs it.')
+        files = await convert(family, styles)
       }
       for (const [i, file] of files.entries()) {
         set(`Sending ${i + 1} of ${files.length}…`)
@@ -148,20 +172,11 @@ export default function ReaderFonts({ base, device }) {
       setTick((t) => t + 1)
     }, `Couldn't send ${font.family}`)
 
-  const sendShared = async (file, _entry, files) => {
-    try {
-      setJob({ family: file.name, label: 'Sending…' })
-      await sendImportedFonts(files, { base, trueType, progress: label => setJob({ family: file.name, label }) })
-      setTick(t => t + 1)
-      notify({ title: `Sent ${file.name}`, detail: 'Pick it in Settings › Reader › Font Family' })
-    } finally { setJob(null) }
-  }
-
   const status = (family, fallback) => (job?.family === family ? job.label : fallback)
 
   return (
     <section className="mt-5">
-      <ImportedAssets groupEntries={groupFontEntries} kind="fonts" actionLabel="Send" onAction={sendShared} actionDisabled={!base || !!job} />
+      <ImportedAssets groupEntries={groupFontEntries} kind="fonts" title="Waiting to Save" actionLabel="Save" onAction={(_file, _entry, files) => saveShared(files)} actionDisabled={!!job} />
       <div className="flex items-center gap-2">
         <input
           ref={picker}
@@ -273,7 +288,7 @@ export default function ReaderFonts({ base, device }) {
               <div key={f.family} className="flex items-center gap-3 py-2.5">
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium text-stone-900">{f.family}</span>
-                  <span className="block text-xs text-stone-500">{status(f.family, `${isPrebuilt(f) ? `.cpfont · ${f.files.length} sizes` : `TrueType · ${f.files.length} style${f.files.length === 1 ? '' : 's'}`}${onReader.has(f.family) ? ' · on your reader' : ''}`)}</span>
+                  <span className="block text-xs text-stone-500">{status(f.family, `${isPrebuilt(f) ? `For e-readers only · .cpfont · ${f.files.length} size${f.files.length === 1 ? '' : 's'}` : `TrueType · ${f.files.length} style${f.files.length === 1 ? '' : 's'}`}${onReader.has(f.family) ? ' · on your reader' : ''}`)}</span>
                 </span>
                 {job?.family === f.family ? (
                   <Loader2 className="size-5 animate-spin text-brand-500" />

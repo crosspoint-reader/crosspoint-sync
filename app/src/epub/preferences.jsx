@@ -140,6 +140,8 @@ function Choices({ label, options, value, set, row = false }) {
   </div>
 }
 
+// Your own fonts first: at the end they are off the screen of a phone, and nothing shows that there is more.
+const families = fonts => [...new Set(fonts.concat(settings.find(s => s[0] === 'family')[2]))]
 const fontNames = { 'Noto Serif': 'Serif', 'Noto Sans': 'Sans', OpenDyslexic: 'Dyslexic', 'Inter Variable': 'Inter' }
 
 // The Appearance sheet: font, size and alignment, then every other setting under More options.
@@ -148,7 +150,6 @@ export function Preferences({ prefs, fonts, change, duo = false, more = false, s
   const set = (key, next) => change({ ...prefs, [key]: next })
   const setting = key => settings.find(s => s[0] === key)
   const [min, max, step] = setting('size')[2]
-  const families = [...new Set(setting('family')[2].concat(fonts))]
   if (more) {
     // One row per setting: the name on the left, its control on the right.
     const line = (name, control) => <div className="flex min-h-12 items-center gap-3 text-sm"><span className="flex-1">{name}</span>{control}</div>
@@ -197,7 +198,7 @@ export function Preferences({ prefs, fonts, change, duo = false, more = false, s
   const sizeButton = 'grid h-12 flex-1 place-items-center rounded-2xl bg-stone-200/70 font-semibold text-stone-800 active:bg-stone-300/70 disabled:opacity-40'
   return <>
     <div role="radiogroup" aria-label="Font" className="-mx-5 flex gap-2 overflow-x-auto px-5 py-1 [scrollbar-width:none]">
-      {families.map(family => <button key={family} type="button" role="radio" aria-checked={prefs.family === family} onClick={() => set('family', family)}
+      {families(fonts).map(family => <button key={family} type="button" role="radio" aria-checked={prefs.family === family} onClick={() => set('family', family)}
         className={`h-11 shrink-0 rounded-2xl bg-surface px-4 text-base text-stone-800 ${prefs.family === family ? 'ring-2 ring-brand-500' : 'ring-1 ring-stone-950/10'}`} style={{ fontFamily: `"${family}", serif` }}>
         {fontNames[family] || family}
       </button>)}
@@ -221,25 +222,39 @@ export function Preferences({ prefs, fonts, change, duo = false, more = false, s
   </>
 }
 
-// Each font's name drawn in that font at 3x, for the native sheet's font tiles.
-export async function fontLabels(fonts) {
+// Each font's name drawn in that font at 3x, for the native sheet's font tiles. Drawn once, as an imported font is read for it.
+// show: gets the labels so far after each one, imported fonts last.
+const drawn = {}
+export async function fontLabels(fonts, show) {
   const canvas = document.createElement('canvas')
   const context = canvas.getContext('2d')
   const labels = {}
-  if (!context || !document.fonts) return labels
-  for (const family of new Set(settings.find(s => s[0] === 'family')[2].concat(fonts))) {
-    const font = `48px "${family}", serif`
+  if (!context || !document.fonts) return
+  const own = await savedFonts().catch(() => [])
+  for (const family of families(fonts).reverse()) {
+    const saved = own.find(f => f.family === family && !isPrebuilt(f))
+    const key = [family, ...saved?.files ?? []].join('/')
+    drawn[key] ??= await draw(family, saved)
+    labels[family] = drawn[key]
+    show({ ...labels })
+  }
+  async function draw(family, saved) {
+    // The page only loads the imported font it shows.
+    const name = saved && (saved.files.find(file => /Regular\./.test(file)) ?? saved.files[0])
+    const face = saved && await readFont({ family, files: [name] }).then(([{ data }]) => new FontFace('Label ' + family, data).load()).catch(() => {})
+    if (face) document.fonts.add(face)
+    const font = `48px "${face ? 'Label ' + family : family}", serif`
     await document.fonts.load(font).catch(() => {})
-    const name = fontNames[family] || family
+    const label = fontNames[family] || family
     context.font = font
-    canvas.width = Math.ceil(context.measureText(name).width) + 2
+    canvas.width = Math.ceil(context.measureText(label).width) + 2
     canvas.height = 66
     context.font = font
     context.textBaseline = 'middle'
-    context.fillText(name, 1, 33)
-    labels[family] = canvas.toDataURL()
+    context.fillText(label, 1, 33)
+    if (face) document.fonts.delete(face)
+    return canvas.toDataURL()
   }
-  return labels
 }
 
 // The same settings as rows of the native iPhone sheet. labels: from fontLabels, once ready.
@@ -275,7 +290,7 @@ export function preferenceRows(prefs, fonts, duo, labels = {}) {
   const symbols = { Justify: 'text.justify', Left: 'text.alignleft', Center: 'text.aligncenter', Right: 'text.alignright' }
   return [
     { id: 'family', kind: 'segmented', button: true, label: 'Font', value: prefs.family,
-      options: [...new Set(setting('family')[2].concat(fonts))].map(f => ({ value: f, label: fontNames[f] || f, image: labels[f] })) },
+      options: families(fonts).map(f => ({ value: f, label: fontNames[f] || f, image: labels[f] })) },
     { id: 'size', kind: 'stepper', label: 'Font size', value: String(prefs.size), min, max, step, options: [{ value: '-', label: 'A' }, { value: '+', label: 'A' }] },
     { id: 'align', kind: 'segmented', button: true, label: 'Alignment', value: prefs.align, options: tiles.align.map(([v, name]) => ({ value: v, label: name, sfSymbol: symbols[v] })) },
     // The sheet opens this tall; pulling it up shows the rest.

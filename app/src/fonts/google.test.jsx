@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
-import { localFamily, pickFaces, trueTypeFiles } from './google.js'
+import { groupFontEntries, localFamily, pickFaces, trueTypeFiles } from './google.js'
 import { loadsTrueType } from '../ReaderFonts.jsx'
 
 const file = (name, bytes = [0, 1, 0, 0]) => ({ name, arrayBuffer: async () => new Uint8Array(bytes).buffer })
@@ -45,4 +45,12 @@ it('groups picked .cpfont files by family and rejects other files', async () => 
   const families = await cpfontFamilies([cp('Literata_12.cpfont'), cp('Literata_14.cpfont'), cp('Bitter_12.cpfont')])
   expect(Object.fromEntries(Object.entries(families).map(([f, files]) => [f, files.map((x) => x.name)]))).toEqual({ Literata: ['Literata_12.cpfont', 'Literata_14.cpfont'], Bitter: ['Bitter_12.cpfont'] })
   await expect(cpfontFamilies([file('Fake_12.cpfont')])).rejects.toThrow("isn't a .cpfont file")
+})
+
+it('groups available faces and sizes without consuming duplicate styles or other families',()=>{
+ const entries=[{id:'r',name:'Reader-Regular.ttf'},{id:'b',name:'Reader-Bold.ttf'},{id:'dup',name:'Reader-Regular.ttf'},{id:'other',name:'Other-Regular.ttf'},{id:'cpf',name:'Reader_12.cpfont'}]
+ expect(groupFontEntries(entries[0],entries).map(e=>e.id)).toEqual(['r','b'])
+ expect(groupFontEntries(entries[2],entries).map(e=>e.id)).toEqual(['dup','b'])
+ const kindle=[{id:'r',name:'Bookerly-Regular.ttf'},{id:'i',name:'Bookerly-RegularItalic.ttf'}]
+ expect(groupFontEntries(kindle[1],kindle).map(e=>e.id)).toEqual(['i','r'])
 })

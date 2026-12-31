@@ -85,7 +85,9 @@ it('sets size, font and page layout, with the rest under More options', () => {
   render(<Typography />)
   fireEvent.click(screen.getByRole('radio', { name: 'Lora' }))
   expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ family: 'Lora' }))
-  expect(screen.getByRole('radio', { name: 'My Font' })).toBeTruthy()
+  // Your own font comes first, or it would be off the screen.
+  expect(screen.getAllByRole('radio').map(button => button.textContent)).toEqual(['My Font', 'Serif', 'Sans', 'Dyslexic', 'Lora', 'Inter'])
+  expect(preferenceRows(prefs, ['My Font'])[0].options[0]).toMatchObject({ value: 'My Font' })
   fireEvent.click(screen.getByRole('button', { name: /^Larger text/ }))
   expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ size: prefs.size + 2 }))
   fireEvent.change(screen.getByRole('combobox', { name: 'Font size' }), { target: { value: '30' } })

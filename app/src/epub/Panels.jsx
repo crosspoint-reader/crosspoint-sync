@@ -54,7 +54,7 @@ export default function Panels({ panel, close, book, entry: current, links, go, 
   const [labels, setLabels] = useState()
   const fontKey = fonts.join('\n')
   // eslint-disable-next-line react-hooks/exhaustive-deps -- fonts is a new array on every render
-  useEffect(() => { if (nativeSheets() && panel === 'Appearance') fontLabels(fonts).then(setLabels) }, [panel, fontKey])
+  useEffect(() => { if (nativeSheets() && panel === 'Appearance') fontLabels(fonts, setLabels) }, [panel, fontKey])
   // Native only: a link's preview { link, text }, or a bookmark { mark, name } with rename and remove.
   const [page, setPage] = useState(null)
   const goPercent = text => {

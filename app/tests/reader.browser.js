@@ -1954,6 +1954,24 @@ for (const move of ['turn', 'scroll']) {
   })
 }
 
+test('draws the name of an imported font in that font, also when the page shows another', async ({ page }) => {
+  await importFont(page, 'geist-mono')
+  await openReader(page)
+  await page.evaluate(() => window.fontArrives())
+  const [drawn, fallback, left] = await page.evaluate(async () => {
+    const { fontLabels } = await import('/src/epub/preferences.jsx')
+    let labels
+    await fontLabels(['Imported'], next => { labels = next })
+    const drawn = labels.Imported
+    window.importedFont.list = []
+    await fontLabels(['Imported'], next => { labels = next })
+    return [drawn, labels.Imported, [...document.fonts].some(face => face.family.includes('Label'))]
+  })
+  expect(drawn).toMatch(/^data:image/)
+  expect(drawn).not.toBe(fallback)
+  expect(left).toBe(false)
+})
+
 // One wider than the font shown first, and one narrower: then the chapter gets too short for the old offset.
 for (const [font, part] of [['geist-mono', .5], ['caveat', 1]]) {
   test(`keeps the place when the imported font ${font} arrives ${part < 1 ? 'before the scrolling pauses' : 'near the end of a chapter'}`, async ({ page }) => {

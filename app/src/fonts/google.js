@@ -86,13 +86,26 @@ export function convert(family, styles) {
 const STYLE = [
   ['bolditalic', /[-_ ]?bold[-_ ]?(italic|oblique)$/i],
   ['bold', /[-_ ]?bold$/i],
-  ['italic', /[-_ ]?(italic|oblique)$/i],
+  ['italic', /[-_ ]?(regular)?[-_ ]?(italic|oblique)$/i],
   ['regular', /[-_ ]?(regular|normal|book|roman)$/i],
 ]
 export function localFontIdentity(name) {
   const stem = name.replace(/\.(ttf|otf)$/i, '')
   const [style, re] = STYLE.find(([, re]) => re.test(stem)) ?? ['regular', /$^/]
   return { style, family: stem.replace(re, '') }
+}
+// The shared files that belong to one family with the selected one, each style once.
+export function groupFontEntries(selected, entries) {
+  const identity = entry => /\.cpfont$/i.test(entry.name)
+    ? { family: entry.name.replace(/(_\d+)?\.cpfont$/i, ''), style: entry.name.toLowerCase(), prebuilt: true }
+    : { ...localFontIdentity(entry.name), prebuilt: false }
+  const target = identity(selected), styles = new Set()
+  return [selected, ...entries.filter(e => e.id !== selected.id)].filter(entry => {
+    const value = identity(entry)
+    if (familyName(value.family).toLowerCase() !== familyName(target.family).toLowerCase() || value.prebuilt !== target.prebuilt || styles.has(value.style)) return false
+    styles.add(value.style)
+    return true
+  })
 }
 export async function localFamily(files) {
   const styles = {}
@@ -102,7 +115,6 @@ export async function localFamily(files) {
     styles[style] ??= new Uint8Array(await file.arrayBuffer())
     if (style === 'regular' || !family) family = name
   }
-  styles.regular ??= styles.bold ?? styles.italic ?? styles.bolditalic
   return { family, styles }
 }
 
