@@ -4,6 +4,7 @@ import { connect, joinPath, readBytes } from './device.js'
 import { api, ipcBytes } from './api.js'
 import { lostConnection } from './connection.js'
 import { destinationKey, forgetImport, fulfillAcsm, previousJob, readerKey } from './protectedContent.js'
+import { documentId } from './epub/documentId.js'
 import { optimizeEpub } from './epub/optimize.js'
 import { repairEpub } from './epub/repair.js'
 import { bookSyncReaderId, forgetSentBookEverywhere, rememberSentBook } from './bookSync.js'
@@ -400,13 +401,15 @@ export async function sendDownload(name, prefs, progress = () => {}, recordHisto
 async function sendConnectedFile(file, prefs, { base, status }, progress) {
   let repaired = false
   if (shouldOptimize(file.name, prefs)) {
+    // Hash the book as it arrives: the repair changes it, and the user's library holds this one.
+    const originalId = await documentId(file)
     // Repair first, so the optimizer fits the new cover to the reader's screen.
     const fixed = prefs.fixMetadata && (await repairEpub(file, progress))
     if (fixed) {
       file = fixed
       repaired = true
     }
-    file = await optimizeEpub(file, { device: status.device, quality: prefs.quality, onProgress: progress })
+    file = await optimizeEpub(file, { device: status.device, quality: prefs.quality, onProgress: progress, originalId })
   }
   const headers = { 'x-name': encodeURIComponent(file.name), 'x-base': encodeURIComponent(base), 'x-folder': encodeURIComponent(prefs.folder) }
   // A repaired book has a trustworthy title and author, so it is named after them.
