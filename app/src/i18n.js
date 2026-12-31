@@ -33,7 +33,7 @@ export const language = pick()
 if (globalThis.document) {
   document.documentElement.lang = language
   // Not while something is being written: the text would be lost.
-  window.addEventListener('languagechange', () => { if (pick() !== language && !document.querySelector('textarea')) location.reload() })
+  window.addEventListener('languagechange', () => { if (pick() !== language && !document.querySelector('textarea, input:focus')) location.reload() })
 }
 
 i18next.use(initReactI18next).init({
