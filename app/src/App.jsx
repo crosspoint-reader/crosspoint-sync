@@ -451,8 +451,7 @@ function useIncomingFiles(onRead) {
       notify({ error: true, title: "Couldn't import files", detail })
     }
     const stop = watchImports(entries => {
-      const to = importRoute(entries)
-      if (location.hash !== `${to}/edit`) location.hash = to // an open sleep-screen editor stays open
+      location.hash = importRoute(entries)
       const epub = newEpub(entries)
       if (epub) readImport(epub).then(file => read.current({ id: epub.id, file }), report)
     }, report)

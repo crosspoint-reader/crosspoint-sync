@@ -129,3 +129,12 @@ it('moves the crop after a hold and leaves a swipe to the page',async()=>{
  finger('pointerup',100)
  expect(scrolls()).toBe(true)
 })
+
+it('shows the list when the editor opens without an image',async()=>{
+ vi.stubGlobal('matchMedia',()=>({matches:false,addEventListener(){},removeEventListener(){}}))
+ vi.spyOn(window,'scrollTo').mockImplementation(()=>{})
+ location.hash='#/send/wallpaper/edit'
+ render(<Page/>)
+ await waitFor(()=>expect(location.hash).toBe('#/send/wallpaper'))
+ await screen.findByRole('searchbox')
+})

@@ -241,7 +241,9 @@ export default function Wallpaper({ editing }) {
   const pendingImport = useRef(null)
   useEffect(() => () => { imageRequest.current += 1 }, [])
   useEffect(() => {
-    if (editing || img) return
+    if (img) return
+    if (editing && !status) location.replace('#/send/wallpaper') // reloaded: the image is gone
+    if (editing) return
     imageRequest.current += 1 // left before the image arrived
     setStatus(null)
   }, [editing])
@@ -415,10 +417,10 @@ export default function Wallpaper({ editing }) {
 
   return (
     <div className="mt-5">
-      <ImportedAssets kind="wallpaper" actionLabel="Edit sleep screen" onAction={open} removeAfter={false} onRemoved={entry => {
+      <div hidden={!!shown}><ImportedAssets kind="wallpaper" actionLabel="Edit sleep screen" onAction={open} removeAfter={false} onRemoved={entry => {
         if (pendingImport.current === entry.id) { imageRequest.current += 1; pendingImport.current = null }
         setImg(current => current?.importId === entry.id ? { ...current, importId: null } : current)
-      }} actionDisabled={!!status?.busy} removalDisabled={!!status?.busy} />
+      }} actionDisabled={!!status?.busy} removalDisabled={!!status?.busy} /></div>
 
       <input
         ref={input}
