@@ -74,6 +74,8 @@ private struct Row: Decodable, Identifiable {
     var sfSymbol, image: String?
     /// A sample of a book page: "Aa" in these colors.
     var page, ink: Hex?
+    /// Not a choice: a tap sends `onRow` with its value.
+    var action, disabled: Bool?
   }
   struct Item: Decodable, Identifiable { let id, image: String; let label: String? }
 
@@ -827,7 +829,7 @@ private struct LiveRow: View {
     let chosen = value == option.value
     let icon = option.sfSymbol != nil || option.page != nil || small
     let shape = RoundedRectangle(cornerRadius: small ? 20 : 24)
-    return Button { value = option.value } label: {
+    return Button { if option.action == true { model.send("onRow", option.value, nil) } else { value = option.value } } label: {
       Group {
         if let image = Pictures.image(option.image, scale: 3) {
           Image(uiImage: image).renderingMode(.template)
@@ -837,8 +839,8 @@ private struct LiveRow: View {
           Text(option.page == nil ? option.label : "Aa").font(SheetFont.of(16)).lineLimit(1).minimumScaleFactor(0.4)
         }
       }
-      .foregroundStyle(option.ink != nil ? AnyShapeStyle(option.ink!) : chosen && small ? AnyShapeStyle(look.tint) : chosen || !icon ? AnyShapeStyle(look.text) : AnyShapeStyle(look.secondary.opacity(0.6)))
-      .padding(.horizontal, small ? 0 : icon ? 4 : 16)
+      .foregroundStyle(option.ink != nil ? AnyShapeStyle(option.ink!) : chosen && small ? AnyShapeStyle(look.tint) : chosen || !icon || option.action == true ? AnyShapeStyle(look.text) : AnyShapeStyle(look.secondary.opacity(0.6)))
+      .padding(.horizontal, small ? 0 : icon && option.action != true ? 4 : 16)
       .frame(minWidth: 40, maxWidth: icon && !small ? .infinity : nil, minHeight: small ? 40 : 44)
       .background(small ? AnyShapeStyle(look.tint.opacity(chosen ? 0.08 : 0)) : AnyShapeStyle(option.page ?? look.box), in: shape)
       .overlay {
@@ -848,7 +850,7 @@ private struct LiveRow: View {
       }
       .contentShape(shape)
     }
-    .buttonStyle(.plain)
+    .buttonStyle(.plain).disabled(option.disabled == true)
     .accessibilityLabel(option.label).accessibilityAddTraits(chosen ? .isSelected : [])
   }
 

@@ -121,7 +121,7 @@ function Pages({ book, close, setPaper }) {
   const { place, fraction, status, conflict, resolve, sync, save } = usePosition(book, setTarget, warn)
   // An imported font can arrive after the page was placed. It moves the text, so the page is placed again at once,
   // before a scroll can note a place in the moved text.
-  const fonts = useFonts(prefs.family, warn, show => {
+  const [fonts, saveFonts] = useFonts(prefs.family, warn, show => {
     scrolling.current?.finish()
     show()
     relayout()
@@ -570,7 +570,7 @@ function Pages({ book, close, setPaper }) {
     if (noting) closeNote()
     else if (tapped) setOpenClip(null)
     else if (menu) setMenu(false)
-    else if (panel) setPanel('')
+    else if (panel) closePanel()
     else if (history.current.length) go(history.current.pop(), false)
     else close()
   }
@@ -634,6 +634,8 @@ function Pages({ book, close, setPaper }) {
   function change(next) {
     scrolling.current?.finish()
     deselect() // its bar would stay where the text was
+    if (next.family !== prefs.family) showAdded.current = false
+    if (added.error) setAdded({})
     const saved = savePreferences(prefs, next, state.key)
     setPaper(saved.paper)
     // Focus Reading splits the text. Most other settings are only styles, so the chapter stays, with its pictures.
@@ -643,6 +645,36 @@ function Pages({ book, close, setPaper }) {
     }
     flushSync(() => { setPrefs(saved); warn('') })
     relayout()
+  }
+
+  // Reading goes on while the files are picked and saved. A font chosen meanwhile stays.
+  const chooseFont = useRef()
+  const showAdded = useRef(false)
+  // For the Appearance sheet, which can be closed and opened again meanwhile: { adding, error }.
+  const [added, setAdded] = useState({})
+  useEffect(() => {
+    chooseFont.current = family => change({ ...prefs, family })
+    return () => { chooseFont.current = null }
+  })
+  function closePanel() {
+    setPanel('')
+    if (added.error) setAdded({})
+  }
+  const open = useRef()
+  open.current = panel
+  // What went wrong is told in the sheet, or on the page once the sheet is closed.
+  async function addFonts(files) {
+    let problem = ''
+    showAdded.current = true
+    setAdded({ adding: true })
+    if (!files.every(file => /\.(ttf|otf)$/i.test(file.name))) problem = 'Choose .ttf or .otf files.'
+    else try {
+      const family = await saveFonts(files)
+      if (showAdded.current) chooseFont.current?.(family)
+    } catch (e) { problem = e?.message || String(e) }
+    const inSheet = open.current === 'Appearance'
+    setAdded(inSheet ? { error: problem } : {})
+    if (problem && !inSheet) warn(problem)
   }
 
   async function manual() {
@@ -872,8 +904,8 @@ function Pages({ book, close, setPaper }) {
     ]} />}
     {tapped && <ClippingMenu box={openClip.box} onClose={() => setOpenClip(null)} entries={clipActions(tapped)} />}
     {noting && <NoteSheet clip={noting} saving={saving} onSave={confirmNote} onClose={closeNote} />}
-    {panel && <Panels key={panel} panel={panel} close={() => setPanel('')} entry={entry} links={current.current?.links ?? []}
-      book={book} go={go} prefs={prefs} fonts={fonts} change={change} bookmarks={bookmarks} edit={edit} duo={duo}
+    {panel && <Panels key={panel} panel={panel} close={closePanel} entry={entry} links={current.current?.links ?? []}
+      book={book} go={go} prefs={prefs} fonts={fonts} added={added} addFonts={addFonts} change={change} bookmarks={bookmarks} edit={edit} duo={duo}
       />}
   </>
 }
