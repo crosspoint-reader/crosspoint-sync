@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { groupFontEntries, localFamily, pickFaces, trueTypeFiles } from './google.js'
 import { loadsTrueType } from '../ReaderFonts.jsx'
+import { emptyCpfont } from './cpfont.testing.js'
 
 const file = (name, bytes = [0, 1, 0, 0]) => ({ name, arrayBuffer: async () => new Uint8Array(bytes).buffer })
 
@@ -41,10 +42,16 @@ it('turns saved TrueType files back into styles for conversion', async () => {
 
 it('groups picked .cpfont files by family and rejects other files', async () => {
   const { cpfontFamilies } = await import('./saved.js')
-  const cp = (name) => file(name, [...'CPFONT'].map((c) => c.charCodeAt(0)).concat([0, 0]))
-  const families = await cpfontFamilies([cp('Literata_12.cpfont'), cp('Literata_14.cpfont'), cp('Bitter_12.cpfont')])
-  expect(Object.fromEntries(Object.entries(families).map(([f, files]) => [f, files.map((x) => x.name)]))).toEqual({ Literata: ['Literata_12.cpfont', 'Literata_14.cpfont'], Bitter: ['Bitter_12.cpfont'] })
-  await expect(cpfontFamilies([file('Fake_12.cpfont')])).rejects.toThrow("isn't a .cpfont file")
+  const cp = (name, bytes = emptyCpfont) => file(name, bytes)
+  const families = await cpfontFamilies([cp('Literata_12.cpfont'), cp('Literata_14.cpfont'), cp('Bitter_12.cpfont'), cp('bitter_14.CPFONT')])
+  expect(Object.fromEntries(Object.entries(families).map(([f, files]) => [f, files.map((x) => x.name)]))).toEqual({ Literata: ['Literata_12.cpfont', 'Literata_14.cpfont'], Bitter: ['Bitter_12.cpfont', 'bitter_14.cpfont'] })
+  await expect(cpfontFamilies([file('Fake_12.cpfont')])).rejects.toThrow("isn't a complete .cpfont file")
+  // Cut off after the first letters, and with a letter whose picture is missing.
+  const cut = [...emptyCpfont, ...Array(16).fill(0)]
+  cut[32 + 8] = 1
+  cut[64 + 8] = 1
+  await cpfontFamilies([cp('Whole_12.cpfont', [...cut, 0])])
+  for (const bytes of [cut, emptyCpfont.slice(0, 40), emptyCpfont.slice(0, 6)]) await expect(cpfontFamilies([cp('Cut_12.cpfont', bytes)])).rejects.toThrow('complete')
 })
 
 it('groups available faces and sizes without consuming duplicate styles or other families',()=>{

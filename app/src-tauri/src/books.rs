@@ -5,7 +5,7 @@ use crate::opds::{self, feed::Feed, Auth};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::ipc::{Channel, InvokeBody, Request};
 use tauri::{AppHandle, Manager};
@@ -554,6 +554,50 @@ mod tests {
   }
 
   #[test]
+  fn a_family_of_fonts_is_replaced_whole_or_not_at_all() {
+    let dir = std::env::temp_dir().join(format!("crosspoint-fonts-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let files = || {
+      let mut all: Vec<_> = fs::read_dir(&dir).unwrap().flatten().map(|f| (f.file_name().into_string().unwrap(), fs::read(f.path()).unwrap_or_default())).collect();
+      all.sort();
+      all
+    };
+    let file = |name: &str, bytes: &[u8]| (name.to_string(), bytes.to_vec());
+    let old = [file("Bold.ttf", b"old"), file("Regular.ttf", b"old")];
+    stage_font(&dir, "Regular.ttf", b"old", true, false).unwrap();
+    stage_font(&dir, "Bold.ttf", b"old", false, true).unwrap();
+    assert_eq!(files(), old);
+    // A name in a folder that isn't there fails as a full disk does.
+    stage_font(&dir, "Regular.ttf", b"new", true, false).unwrap();
+    assert!(stage_font(&dir, "missing/Bold.ttf", b"new", false, true).is_err());
+    assert_eq!(files(), old);
+    // The app was closed after the first file, so the next save starts over.
+    stage_font(&dir, "Regular.ttf", b"new", true, false).unwrap();
+    stage_font(&dir, "Bold.ttf", b"new", true, true).unwrap();
+    assert_eq!(files(), [file("Bold.ttf", b"new"), file("Regular.ttf", b"old")]);
+    // Closed while they were put in place.
+    fs::create_dir(dir.join(".ready")).unwrap();
+    fs::write(dir.join(".ready/Regular.ttf"), b"new").unwrap();
+    finish_font(&dir).unwrap();
+    assert_eq!(files(), [file("Bold.ttf", b"new"), file("Regular.ttf", b"new")]);
+    fs::remove_dir_all(&dir).unwrap();
+  }
+
+  #[test]
+  fn a_font_save_cut_short_leaves_nothing_behind() {
+    let fonts = std::env::temp_dir().join(format!("crosspoint-unfinished-{}", std::process::id()));
+    for file in ["New/.new/Regular.ttf", "Saved/.new/Bold.ttf", "Saved/Regular.ttf", "Ready/.ready/Regular.ttf"] {
+      let path = fonts.join(file);
+      fs::create_dir_all(path.parent().unwrap()).unwrap();
+      fs::write(path, b"font").unwrap();
+    }
+    drop_unfinished(&fonts);
+    let left = ["New", "Saved/.new", "Saved/Regular.ttf", "Ready/.ready/Regular.ttf"].map(|f| fonts.join(f).exists());
+    fs::remove_dir_all(&fonts).unwrap();
+    assert_eq!(left, [false, false, true, true]);
+  }
+
+  #[test]
   fn keeping_a_downloaded_file_again_keeps_its_cover_and_source() {
     let mut index = HashMap::new();
     index.insert("Dune.epub".to_string(), BookMeta { title: "Dune".into(), cover: Some("c".into()), source: Some("s".into()), ..BookMeta::default() });
@@ -613,6 +657,7 @@ pub fn list_saved_fonts(app: AppHandle) -> Res<Vec<SavedFont>> {
     if !entry.path().is_dir() {
       continue;
     }
+    let _ = finish_font(&entry.path());
     let mut files: Vec<String> = fs::read_dir(entry.path())
       .map_err(err)?
       .flatten()
@@ -628,17 +673,65 @@ pub fn list_saved_fonts(app: AppHandle) -> Res<Vec<SavedFont>> {
   Ok(out)
 }
 
+// Returns the name it is saved under.
 #[tauri::command]
-pub async fn save_font_file(app: AppHandle, request: Request<'_>) -> Res<()> {
+pub async fn save_font_file(app: AppHandle, request: Request<'_>) -> Res<String> {
   let header = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).and_then(urlencoding_decode).ok_or("missing header");
   let dir = fonts_dir(&app, Some(&header("x-family")?))?;
-  let file = dir.join(safe_name(&header("x-name")?)?);
-  // A font that doesn't fit leaves the older copy as it was.
-  let part = dir.join(".part");
-  fs::write(&part, body_bytes(&request)?).and_then(|_| fs::rename(&part, file)).map_err(|e| {
-    let _ = fs::remove_file(&part);
-    err(e)
-  })
+  let name = safe_name(&header("x-name")?)?;
+  // "2/4": the second of the four files saved together.
+  let file = header("x-file")?;
+  let (number, count) = file.split_once('/').ok_or("invalid header")?;
+  stage_font(&dir, &name, &body_bytes(&request)?, number == "1", number == count).map_err(err)?;
+  Ok(name)
+}
+
+/// Keeps the files of a family aside in `.new` until the last one is there, so one that doesn't fit leaves all older ones as they were.
+/// Then they are `.ready`, which is finished later if the app is closed meanwhile. Fonts are saved one family at a time (saved.js).
+fn stage_font(dir: &Path, name: &str, bytes: &[u8], first: bool, last: bool) -> std::io::Result<()> {
+  let new = dir.join(".new");
+  if first {
+    finish_font(dir)?;
+    let _ = fs::remove_dir_all(&new); // from a save that was cut short
+  }
+  let stage = || {
+    fs::create_dir_all(&new)?;
+    fs::write(new.join(name), bytes)?;
+    if last { fs::rename(&new, dir.join(".ready")) } else { Ok(()) }
+  };
+  stage().inspect_err(|_| {
+    let _ = fs::remove_dir_all(&new);
+  })?;
+  if last { finish_font(dir) } else { Ok(()) }
+}
+
+/// Removes what a save left behind when the app was closed in the middle of it. Only for startup, when nothing is being saved.
+pub fn drop_unfinished_fonts(app: &AppHandle) {
+  if let Ok(dir) = fonts_dir(app, None) {
+    drop_unfinished(&dir);
+  }
+}
+
+fn drop_unfinished(fonts: &Path) {
+  for family in fs::read_dir(fonts).into_iter().flatten().flatten() {
+    let _ = fs::remove_dir_all(family.path().join(".new"));
+    let _ = fs::remove_dir(family.path()); // fails, as it should, when there are files in it
+  }
+}
+
+/// Puts the files that are ready in place of the older ones.
+fn finish_font(dir: &Path) -> std::io::Result<()> {
+  let ready = dir.join(".ready");
+  // Two calls at once can each move some of them.
+  let gone = |e: std::io::Error| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) };
+  let files = match fs::read_dir(&ready) {
+    Ok(files) => files.collect::<Result<Vec<_>, _>>()?,
+    Err(e) => return gone(e),
+  };
+  for file in files {
+    fs::rename(file.path(), dir.join(file.file_name())).or_else(gone)?;
+  }
+  fs::remove_dir(&ready).or_else(gone)
 }
 
 #[tauri::command]

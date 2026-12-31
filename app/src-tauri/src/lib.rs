@@ -25,13 +25,14 @@ pub fn run() {
     .plugin(tauri_plugin_haptics::init())
     // Native UITabBar over the webview on iPhone (Liquid Glass on iOS 26).
     .plugin(tauri_plugin_system_components::init())
-    .setup(|_app| {
+    .setup(|app| {
+      books::drop_unfinished_fonts(app.handle());
       #[cfg(target_os = "ios")]
-      native_scroll(_app)?;
+      native_scroll(app)?;
       #[cfg(target_os = "ios")]
-      show_splash(_app)?;
+      show_splash(app)?;
       #[cfg(target_os = "ios")]
-      refresh::install(_app)?;
+      refresh::install(app)?;
       Ok(())
     })
     .invoke_handler(tauri::generate_handler![

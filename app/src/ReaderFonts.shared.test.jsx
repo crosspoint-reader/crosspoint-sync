@@ -9,13 +9,19 @@ import { invoke } from '@tauri-apps/api/core'
 import { http } from './api.js'
 import { notify } from './ui.jsx'
 import ReaderFonts from './ReaderFonts.jsx'
+import { emptyCpfont } from './fonts/cpfont.testing.js'
+import { forgetFont, saveFont } from './fonts/saved.js'
 
-let shared, saved, full
+let shared, saved, full, staged
 afterEach(cleanup)
 beforeEach(() => {
   shared = []
   saved = {}
-  full = false
+  full = false // or the number of the file that doesn't fit
+  vi.stubGlobal('FontFace', class {
+    constructor(_family, data) { this.data = data }
+    async load() { if (!new Uint8Array(this.data)[0]) throw new Error('not a font') }
+  })
   invoke.mockImplementation(async (command, args, options) => {
     if (command === 'list_imports') return shared.map(([id, name]) => ({ id, name }))
     if (command === 'read_import') return shared.find(([id]) => id === args.id)[2]
@@ -27,9 +33,14 @@ beforeEach(() => {
       else delete saved[args.family]
     }
     if (command === 'save_font_file') {
-      if (full) throw new Error('Storage full')
-      const { 'x-family': family, 'x-name': name } = options.headers
-      ;(saved[family] ??= {})[name] = [...args]
+      const { 'x-family': family, 'x-name': name, 'x-file': file } = options.headers
+      const [number, count] = file.split('/').map(Number)
+      if (full === true || full === number) throw 'Storage full' // the app's commands fail with text
+      const clean = decodeURIComponent(name).replace(':', '')
+      if (number === 1) staged = {}
+      staged[clean] = [...args]
+      if (number === count) Object.assign(saved[decodeURIComponent(family)] ??= {}, staged)
+      return clean
     }
   })
 })
@@ -47,20 +58,23 @@ it('saves shared fonts on this phone without a reader, and adds styles shared la
   fireEvent.click(await screen.findByRole('button', { name: 'Save' }))
   await waitFor(() => expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ error: true })))
   expect(shared).toHaveLength(1)
+  full = 2
+  await expect(saveFont('Bookerly', ['Regular', 'Bold'].map(style => ({ name: `Bookerly-${style}.ttf`, data: new Uint8Array([9]) })))).rejects.toBe('Storage full')
+  expect(saved).toEqual({ Bookerly: { 'Bookerly-Regular.ttf': [1], 'Bookerly-Italic.ttf': [2] } })
   full = false
   fireEvent.click(await screen.findByRole('button', { name: 'Save' }))
   await waitFor(() => expect(shared).toEqual([]))
   expect(saved.Bookerly).toEqual({ 'Bookerly-Regular.ttf': [1], 'Bookerly-Italic.ttf': [2], 'Bookerly-Bold.ttf': [3] })
 })
 
-const cpfont = (...rest) => [...new TextEncoder().encode('CPFONT'), ...rest]
+const cpfont = (...rest) => [...emptyCpfont, ...rest]
 async function share(...files) {
   shared = files
   window.dispatchEvent(new Event('crosspoint-imports-changed'))
   notify.mockClear()
   await screen.findByText(files[0][1])
   fireEvent.click(await waitFor(() => {
-    const button = screen.getByRole('button', { name: 'Save' })
+    const [button] = screen.getAllByRole('button', { name: 'Save' })
     expect(button.disabled).toBe(false)
     return button
   }))
@@ -93,11 +107,68 @@ it('adds sizes to a .cpfont family, and mixes it with a TrueType one in neither 
   expect(Object.keys(saved.Literata)).toEqual(['Literata_12.cpfont', 'Literata_14.cpfont'])
 })
 
+it.each([false, true])('replaces a size saved with another spelling of its name (names ignore case: %s)', async (ignoresCase) => {
+  saved = { Literata: { 'Literata_12.CPFONT': cpfont(1), 'Literata_14.cpfont': cpfont(2) } }
+  const mocked = invoke.getMockImplementation()
+  invoke.mockImplementation(async (command, args, options) => {
+    if (!ignoresCase || command !== 'save_font_file') return mocked(command, args, options)
+    const { 'x-family': family, 'x-name': name } = options.headers
+    const there = Object.keys(saved[family]).find(n => n.toLowerCase() === name.toLowerCase())
+    saved[family][there ?? name] = [...args]
+    return name
+  })
+  render(<ReaderFonts />)
+  await share(['a', 'Literata_12.CPFONT', cpfont(3)])
+  expect(saved.Literata).toEqual({ [ignoresCase ? 'Literata_12.CPFONT' : 'Literata_12.cpfont']: cpfont(3), 'Literata_14.cpfont': cpfont(2) })
+})
+
+it('puts files of one family together, however its name is spelled', async () => {
+  saved = { Lora: { 'Lora-Regular.ttf': [1] } }
+  render(<ReaderFonts />)
+  await share(['a', 'lora-Bold.ttf', [2]])
+  await share(['b', 'Literata_12.cpfont', cpfont(1)], ['c', 'literata_14.cpfont', cpfont(2)])
+  await share(['d', 'literata_12.cpfont', cpfont(3)])
+  expect(saved).toEqual({
+    Lora: { 'Lora-Regular.ttf': [1], 'Lora-Bold.ttf': [2] },
+    Literata: { 'literata_14.cpfont': cpfont(2), 'literata_12.cpfont': cpfont(3) },
+  })
+})
+
 it('does not put fonts without a usable name together', async () => {
   saved = { CustomFont: { 'CustomFont-Bold.ttf': [1] } }
   render(<ReaderFonts />)
-  await share(['a', '明朝.ttf', [2]])
+  await share(['a', '....ttf', [2]])
   expect(saved.CustomFont).toEqual({ 'CustomFont-Regular.ttf': [2] })
+})
+
+it('keeps fonts without Latin letters in their name apart, also with a character the phone leaves out', async () => {
+  render(<ReaderFonts />)
+  await share(['a', '明:朝_12.cpfont', cpfont(1)], ['b', '黒体_12.cpfont', cpfont(2)])
+  expect(shared.map(([id]) => id)).toEqual(['b'])
+  notify.mockClear()
+  fireEvent.change(document.querySelector('input[type=file]'), { target: { files: ['宋体 A_12.cpfont', '黒体 A_12.cpfont'].map(name => new File([new Uint8Array(cpfont(3))], name)) } })
+  await waitFor(() => expect(notify).toHaveBeenCalled())
+  expect(saved).toEqual({ 明朝: { '明朝_12.cpfont': cpfont(1) }, '宋体 A': { '宋体 A_12.cpfont': cpfont(3) }, '黒体 A': { '黒体 A_12.cpfont': cpfont(3) } })
+})
+
+it('finds a font again whose long name does not fit in a file name', async () => {
+  const family = '明'.repeat(83)
+  render(<ReaderFonts />)
+  await share(['a', family + '.ttf', [1]])
+  const [[name, files]] = Object.entries(saved)
+  expect(name).toBe('明'.repeat(60))
+  expect(new TextEncoder().encode(Object.keys(files)[0]).length).toBeLessThan(255)
+  await share(['b', family + '-Bold.ttf', [2]])
+  expect(saved).toEqual({ [name]: { [name + '-Regular.ttf']: [1], [name + '-Bold.ttf']: [2] } })
+})
+
+it('keeps the style it has when a shared file is not a font, and says why', async () => {
+  saved = { Lora: { 'Lora-Regular.ttf': [1] } }
+  render(<ReaderFonts />)
+  await share(['a', 'Lora-Regular.ttf', [0]])
+  expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ error: true, detail: expect.stringContaining('Lora-Regular.ttf is not a font that a book can use.') }))
+  expect(saved).toEqual({ Lora: { 'Lora-Regular.ttf': [1] } })
+  expect(shared).toHaveLength(1)
 })
 
 it('holds back the other font buttons while shared files are saved', async () => {
@@ -158,4 +229,135 @@ it('converts a whole family and sends the result', async () => {
   })
   expect(await send('X4')).toEqual([['/api/fonts/upload', 'Lora_12.cpfont']])
   vi.unstubAllGlobals()
+})
+
+it.each([['Literata', 'Literata-Regular.ttf', 'CrossPoint'], ['Lora', 'Lora_12.cpfont', 'Google']])('keeps a saved %s (%s) when the same name is picked from the %s fonts', async (family, name, list) => {
+  saved = { [family]: { [name]: [1] } }
+  const requests = []
+  http.mockImplementation(async url => {
+    requests.push(url)
+    return { ok: true, json: async () => /fontsource/.test(url)
+      ? [{ family: 'Lora', weights: [400], styles: ['normal'], category: 'serif' }]
+      : { baseUrl: 'http://fonts/', families: [{ name: 'Literata', description: '', files: [{ name: 'Literata_12.cpfont', size: 7 }] }] } }
+  })
+  render(<ReaderFonts />)
+  notify.mockClear()
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: family } })
+  const button = await screen.findByRole('button', { name: 'Get' })
+  requests.length = 0
+  fireEvent.click(button)
+  await waitFor(() => expect(notify).toHaveBeenCalledWith(expect.objectContaining({ error: true, detail: expect.stringContaining('Remove it there first') })))
+  expect(saved).toEqual({ [family]: { [name]: [1] } })
+  expect(requests).toEqual([])
+})
+
+it.each([true, false])('saves and sends a shared font with one tap when a reader is connected (sent: %s)', async (sent) => {
+  const uploads = []
+  http.mockImplementation(async (url, options) => {
+    if (options.body instanceof FormData) uploads.push(options.body.get('file').name)
+    return { ok: sent || !options.body, json: async () => ({ families: [] }), text: async () => 'Reader storage full' }
+  })
+  shared = [['a', 'Lora-Regular.ttf', [1]], ['b', 'Lora-Bold.ttf', [2]]]
+  render(<ReaderFonts base="http://reader" device="M5PaperS3" />)
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Send' }))[0])
+  await waitFor(() => expect(notify).toHaveBeenLastCalledWith(expect.objectContaining(sent ? { title: 'Sent Lora' } : { error: true, title: "Couldn't send Lora" })))
+  expect(uploads).toEqual(sent ? ['Lora-Regular.ttf', 'Lora-Bold.ttf'] : ['Lora-Regular.ttf'])
+  expect(saved).toEqual({ Lora: { 'Lora-Regular.ttf': [1], 'Lora-Bold.ttf': [2] } })
+  await waitFor(() => expect(shared).toEqual([]))
+})
+
+// installed: the families that the reader has, in these sizes (0: TrueType).
+const shareToReader = async (installed, sizes, device, ...files) => {
+  const uploads = []
+  http.mockImplementation(async (url, options) => {
+    if (options?.body instanceof FormData) uploads.push(options.body.get('file').name)
+    return { ok: true, json: async () => /\/api\/fonts$/.test(url) ? { families: installed.map(name => ({ name, sizes, styles: [] })) } : [] }
+  })
+  shared = files
+  render(<ReaderFonts base="http://reader" device={device} />)
+  if (installed.length) await screen.findByText(/on your reader/)
+  notify.mockClear()
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Send' }))[0])
+  await waitFor(() => expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ title: expect.stringMatching(/^(Sent|Couldn)/) })))
+  return uploads
+}
+
+it.each([[['Lora'], [0], ['Lora-Bold.ttf']], [['Lora'], [12], ['Lora-Regular.ttf', 'Lora-Bold.ttf']], [[], [], ['Lora-Regular.ttf', 'Lora-Bold.ttf']], [['lora'], [0], ['Lora-Bold.ttf']]])('sends the other styles only to a reader without the family in TrueType (on the reader: %s, sizes %s)', async (installed, sizes, sent) => {
+  saved = { Lora: { 'Lora-Regular.ttf': [1] } }
+  expect(await shareToReader(installed, sizes, 'M5PaperS3', ['b', 'Lora-Bold.ttf', [2]])).toEqual(sent)
+  expect(Object.keys(saved.Lora)).toEqual(['Lora-Regular.ttf', 'Lora-Bold.ttf'])
+})
+
+it.each([
+  [{ 'Lora-Regular.ttf': [1] }, 'X4', 'Lora_12.cpfont', cpfont(1)],
+  [{ 'Lora_12.cpfont': cpfont(1) }, 'M5PaperS3', 'Lora-Regular.ttf', [1]],
+])('sends a font without saving it when this phone has the family in the other format (%o)', async (files, device, name, data) => {
+  saved = { Lora: { ...files } }
+  expect(await shareToReader([], [], device, ['a', name, data])).toEqual([name])
+  expect(saved).toEqual({ Lora: files })
+  await waitFor(() => expect(shared).toEqual([]))
+})
+
+it('sends all sizes of a family, however each name is spelled', async () => {
+  const files = [['a', 'Literata_12.cpfont', cpfont(1)], ['b', 'literata_14.cpfont', cpfont(2)]], sent = files.map(([, name]) => name)
+  saved = { Literata: { 'Literata-Regular.ttf': [1] } }
+  expect(await shareToReader([], [], 'X4', ...files)).toEqual(sent)
+  cleanup()
+  saved = { Literata: { 'Literata_10.cpfont': cpfont(3) } }
+  expect(await shareToReader(['Literata'], [0, 12], 'X4', ...files)).toEqual(sent)
+  expect(notify).toHaveBeenCalledWith(expect.objectContaining({ title: 'Saved Literata' }))
+  expect(Object.keys(saved.Literata)).toEqual(['Literata_10.cpfont', ...sent])
+})
+
+it.each([['has the family', { families: [{ name: 'Lora', sizes: [0], styles: [] }] }], ['cannot say', null]])("does not replace the reader's own styles when its list comes late and it %s", async (_, answer) => {
+  saved = { Lora: { 'Lora-Regular.ttf': [1] } }
+  shared = [['b', 'Lora-Bold.ttf', [2]]]
+  const uploads = []
+  let list, lists = 0
+  http.mockImplementation(async (url, options) => {
+    if (options?.body instanceof FormData) uploads.push(options.body.get('file').name)
+    if (/\/api\/fonts$/.test(url) && ++lists < 3) await new Promise(resolve => { const before = list; list = () => { before?.(); resolve() } })
+    return { ok: !/\/api\/fonts$/.test(url) || !!answer, json: async () => answer ?? [] }
+  })
+  render(<ReaderFonts base="http://reader" device="M5PaperS3" />)
+  notify.mockClear()
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Send' }))[0])
+  await waitFor(() => expect(lists).toBe(2))
+  expect(uploads).toEqual([])
+  list()
+  await waitFor(() => expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Sent Lora' })))
+  expect(uploads).toEqual(['Lora-Bold.ttf'])
+})
+
+it('keeps fonts without Latin letters apart on the reader too', async () => {
+  const names = []
+  for (const family of ['明朝', '黒体', 'Lora']) {
+    saved = { [family]: { [family + '-Regular.ttf']: [1] } }
+    names.push(...(await send('M5PaperS3')).map(([, name]) => name))
+    cleanup()
+  }
+  expect(names[0]).toMatch(/^CustomFont-[0-9a-f]+-Regular\.ttf$/)
+  expect(names[1]).toMatch(/^CustomFont-[0-9a-f]+-Regular\.ttf$/)
+  expect(names[0]).not.toBe(names[1])
+  expect(names[2]).toBe('Lora-Regular.ttf')
+})
+
+it('knows a saved Google font however its name is spelled', async () => {
+  saved = { lora: { 'lora-Regular.ttf': [1] } }
+  http.mockImplementation(async url => ({ ok: true, json: async () => /fontsource/.test(url) ? [{ family: 'Lora', weights: [400], styles: ['normal'], category: 'serif' }] : { families: [] } }))
+  render(<ReaderFonts />)
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Lora' } })
+  expect(await screen.findByRole('button', { name: 'Saved' })).toBeTruthy()
+})
+
+it('keeps the last of two saves of a family that overlap', async () => {
+  saved = { Lora: { 'Lora-Regular.ttf': [1] } }
+  await Promise.all(['otf', 'ttf'].map((type, i) => saveFont('Lora', [{ name: 'Lora-Regular.' + type, data: new Uint8Array([i + 2]) }])))
+  expect(saved).toEqual({ Lora: { 'Lora-Regular.ttf': [3] } })
+})
+
+it('removes a font after a save that is still going on, not halfway through it', async () => {
+  const files = ['Regular', 'Bold'].map(style => ({ name: `Lora-${style}.ttf`, data: new Uint8Array([1]) }))
+  await Promise.all([saveFont('Lora', files), forgetFont('Lora')])
+  expect(saved).toEqual({})
 })

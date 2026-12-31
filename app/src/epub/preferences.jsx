@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronRight, TextAlignCenter, TextAlignEnd, TextAlignJustify, TextAlignStart } from 'lucide-react'
 import { Card, Toggle } from '../ui.jsx'
-import { isPrebuilt, readFont, savedFonts } from '../fonts/saved.js'
+import { isPrebuilt, readFont, savedFonts, saves } from '../fonts/saved.js'
 import { android, orientations } from './platform.js'
 
 const iPhone = () => /iPhone/.test(navigator.userAgent)
@@ -142,7 +142,7 @@ function Choices({ label, options, value, set, row = false }) {
 
 // Your own fonts first: at the end they are off the screen of a phone, and nothing shows that there is more.
 const families = fonts => [...new Set(fonts.concat(settings.find(s => s[0] === 'family')[2]))]
-const fontNames = { 'Noto Serif': 'Serif', 'Noto Sans': 'Sans', OpenDyslexic: 'Dyslexic', 'Inter Variable': 'Inter' }
+const fontNames = { __proto__: null, 'Noto Serif': 'Serif', 'Noto Sans': 'Sans', OpenDyslexic: 'Dyslexic', 'Inter Variable': 'Inter' }
 
 // The Appearance sheet: font, size and alignment, then every other setting under More options.
 // more, setMore: whether it shows that second page; the sheet draws the way back.
@@ -223,22 +223,26 @@ export function Preferences({ prefs, fonts, change, duo = false, more = false, s
 }
 
 // Each font's name drawn in that font at 3x, for the native sheet's font tiles. Drawn once, as an imported font is read for it.
-// show: gets the labels so far after each one, imported fonts last.
-const drawn = {}
-export async function fontLabels(fonts, show) {
+// show: gets the labels so far, imported fonts last. Not after each one, as the whole sheet is sent with them. wanted: whether the sheet still needs them.
+const drawn = { __proto__: null } // family -> { time, image }
+export async function fontLabels(fonts, show, wanted = () => true) {
   const canvas = document.createElement('canvas')
   const context = canvas.getContext('2d')
   const labels = {}
   if (!context || !document.fonts) return
   const own = await savedFonts().catch(() => [])
+  let shown = performance.now()
   for (const family of families(fonts).reverse()) {
+    if (!wanted()) return
     const saved = own.find(f => f.family === family && !isPrebuilt(f))
-    const key = [family, ...saved?.files ?? []].join('/')
-    drawn[key] ??= await draw(family, saved)
-    labels[family] = drawn[key]
-    show({ ...labels })
+    const time = saved ? saves[family] ?? 0 : -1
+    labels[family] = drawn[family]?.time === time ? drawn[family].image : await draw(family, saved, time)
+    if (performance.now() - shown < 200) continue
+    shown = performance.now()
+    if (wanted()) show({ ...labels })
   }
-  async function draw(family, saved) {
+  if (wanted()) show({ ...labels })
+  async function draw(family, saved, time) {
     // The page only loads the imported font it shows.
     const name = saved && (saved.files.find(file => /Regular\./.test(file)) ?? saved.files[0])
     const face = saved && await readFont({ family, files: [name] }).then(([{ data }]) => new FontFace('Label ' + family, data).load()).catch(() => {})
@@ -253,7 +257,10 @@ export async function fontLabels(fonts, show) {
     context.textBaseline = 'middle'
     context.fillText(label, 1, 33)
     if (face) document.fonts.delete(face)
-    return canvas.toDataURL()
+    const image = canvas.toDataURL()
+    // An imported font that could not be read is tried again when the sheet opens next.
+    if (face || !saved) drawn[family] = { time, image }
+    return image
   }
 }
 

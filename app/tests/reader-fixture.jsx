@@ -159,7 +159,7 @@ const channels = []
 window.__TAURI_INTERNALS__ = {
   transformCallback: callback => channels.push(callback),
   unregisterCallback() {},
-  invoke: async (cmd, args) => {
+  invoke: async (cmd, args, options) => {
     if (cmd === 'plugin:app|register_listener') {
       let index = 0
       window.pressBack = () => channels[args.handler.id - 1]({ index: index++, message: {} })
@@ -169,6 +169,7 @@ window.__TAURI_INTERNALS__ = {
     // A test can set window.importedFont to { list, read }.
     if (cmd === 'list_saved_fonts') return window.importedFont?.list ?? []
     if (cmd === 'read_font_file') return window.importedFont.read()
+    if (cmd === 'save_font_file') return options.headers['x-name']
     if (cmd === 'reader_is_duo') return location.search === '?duo'
     return -1
   },

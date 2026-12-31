@@ -69,7 +69,10 @@ For fonts, share Regular, Bold and Italic from the same family and save one
 row without a reader: the available distinct styles are saved together, and can
 be picked in a book under Appearance. Duplicate files of a style stay
 independent. A style saved later joins its family. Then send the family from On
-This Phone. Check raw mode uses `/fonts/<family>/` uploads, and conversion uses
+This Phone. With a reader connected, one tap on Send saves and sends; if sending
+fails the family stays on the phone. A style shared later is sent alone when the
+reader has the family, and a font this phone has in the other format is sent
+without saving it. A file that is not a font is refused and replaces nothing. Check raw mode uses `/fonts/<family>/` uploads, and conversion uses
 `/api/fonts/upload`; prebuilt CPFONT bypasses conversion. A standalone raw Bold
 must not overwrite Regular. Conversion without a regular style must fail with an
 explanation.
