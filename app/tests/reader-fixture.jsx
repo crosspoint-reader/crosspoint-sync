@@ -101,8 +101,8 @@ if (location.search === '?fonts') { // 18 MB of them in the second chapter
 }
 if (location.search === '?drawing') {
   zip.file('OPS/fonts/book.otf', await (await fetch(new URL('../src/epub/fonts/open_dyslexic_bold.otf', import.meta.url))).arrayBuffer())
-  zip.file('OPS/text/cover.xhtml', `<html xmlns="http://www.w3.org/1999/xhtml"><head><style>@font-face { font-family: Book; src: url(../fonts/book.otf) } .map .sea { fill: rgb(0, 0, 255) } .wave { width: 50px } svg p::first-letter { font-weight: normal }</style></head><body><p>Before</p>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100" onload="window.leaked = true"><title>Tide chart</title>
+  zip.file('OPS/text/cover.xhtml', `<html xmlns="http://www.w3.org/1999/xhtml"><head><style>@font-face { font-family: Book; src: url(../fonts/book.otf) } .map { font-weight: bold } .map .sea { fill: rgb(0, 0, 255) } .wave { width: 50px } svg p::first-letter { font-weight: normal }</style></head><body><p>Before</p>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100" style="font-weight: inherit" onload="window.leaked = true"><title>Tide chart</title>
 <style>@import url(https://invalid.example/style.css); path { fill: rgb(0, 128, 0) }</style><script>window.leaked = true</script>
 <path d="M0 0H200V100H0z"/><use href="https://invalid.example/shape.svg#a"/><image href="https://invalid.example/scan.png" width="9" height="9"/>
 <image href="../images/cover.png" width="20" height="20"/><a href="page.xhtml"><text x="60" y="60" font-size="30" font-family="Book">Harbor</text></a></svg>

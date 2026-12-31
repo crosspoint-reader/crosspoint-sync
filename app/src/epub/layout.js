@@ -48,6 +48,16 @@ const words = new RegExp(`${letter}(?:['’]?${letter})*`, 'gu')
 // and whether extra spaces collapse there.
 const drawn = new WeakMap()
 export const pieces = node => drawn.get(node)?.pieces ?? [[0, node]]
+
+// The letters of a drawing have their places already, so they keep the weight they have without the reader's bold text.
+export function keepDrawings(box) {
+  const { className } = box
+  box.classList.remove('reader-bold')
+  const drawings = [...box.querySelectorAll('svg:not(svg *)')].map(svg => [svg, getComputedStyle(svg).fontWeight])
+  box.className = className
+  for (const [svg, weight] of drawings) svg.style.fontWeight = weight
+}
+
 // Every word adds a few nodes. A longer chapter, such as a whole book in one file, stays plain so it still opens.
 const maxLength = 500_000
 
