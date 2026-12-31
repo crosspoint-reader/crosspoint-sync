@@ -11,6 +11,7 @@ import type { HttpTransport } from './connectors/types.js';
  * a way to reach its own network, so every address a host resolves to is
  * checked inside the socket's lookup: the address validated is the address
  * connected to (no DNS-rebinding gap), and each redirect hop is checked again.
+ * Only hosts the server's owner listed may be private.
  */
 
 const blocked = new net.BlockList();
@@ -26,23 +27,28 @@ for (const [addr, bits] of [['::', 127], ['64:ff9b::', 96], ['fc00::', 7], ['fe8
 export const isPublicAddress = (address: string): boolean =>
   net.isIP(address) !== 0 && !blocked.check(address, net.isIPv6(address) ? 'ipv6' : 'ipv4');
 
-const safeLookup: net.LookupFunction = (hostname, options, callback) =>
+const notAllowed = () => Object.assign(new Error('Address not allowed'), { code: 'EBLOCKED' });
+
+const lookupIf = (allowed: (address: string) => boolean): net.LookupFunction => (hostname, options, callback) =>
   dns.lookup(hostname, options, (err, address, family) => {
     const all = Array.isArray(address) ? address.map((a) => a.address) : [address];
-    if (!err && !all.every(isPublicAddress)) err = Object.assign(new Error('Address not allowed'), { code: 'EBLOCKED' });
+    if (!err && !all.every(allowed)) err = notAllowed();
     (callback as (...args: unknown[]) => void)(err, address, family);
   });
+const safeLookup = lookupIf(isPublicAddress);
 
 const MAX_BYTES = 3 * 1024 * 1024;
 const TIMEOUT_MS = 10_000;
 
-function once(url: URL, signal: AbortSignal): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer }> {
+function once(url: URL, signal: AbortSignal, privateHosts: string[]): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer }> {
   return new Promise((resolve, reject) => {
     const host = url.hostname.replace(/^\[|\]$/g, '');
+    const allowed = (address: string) => isPublicAddress(address) || privateHosts.includes(host) || privateHosts.includes(address);
     // An IP literal never reaches lookup, so check it here.
-    if (net.isIP(host) && !isPublicAddress(host)) return reject(new Error('Address not allowed'));
+    if (net.isIP(host) && !allowed(host)) return reject(notAllowed());
     const req = (url.protocol === 'https:' ? https : http).get(url, {
-      lookup: safeLookup,
+      lookup: lookupIf(allowed),
+      agent: false, // a kept connection would skip the lookup
       signal,
       headers: {
         'user-agent': 'Mozilla/5.0 (compatible; CrossPointSync)',
@@ -107,12 +113,12 @@ function decode(body: Buffer, contentType = ''): string {
   try { return new TextDecoder(charset).decode(body); } catch { return body.toString('utf8'); }
 }
 
-export const safeFetch: HttpTransport = async (target) => {
+export const safeFetch = (privateHosts: string[] = []): HttpTransport => async (target) => {
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   let url = new URL(target);
   for (let hop = 0; hop < 6; hop++) {
     if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('Only http and https URLs are supported');
-    const res = await once(url, signal);
+    const res = await once(url, signal, privateHosts);
     const location = res.headers.location;
     if (res.status >= 300 && res.status < 400 && location) { url = new URL(location, url); continue; }
     const text = decode(res.body, res.headers['content-type']);

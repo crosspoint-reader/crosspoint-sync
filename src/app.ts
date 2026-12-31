@@ -139,7 +139,7 @@ export function createApp(db: DB, config: Config, opts: AppOptions = {}): Hono<A
   v1.route('/', connectorRoutes(db, opts.connectorTransport, config.trustProxy, basePath, config.allowHttpLocalhost));
   v1.route('/', meRoutes(db, config.basePath));
   v1.route('/', profileSettingsRoutes(db));
-  v1.route('/', newspaperRoutes(db, opts.connectorTransport ?? safeFetch, opts.connectorTransport ?? fetch));
+  v1.route('/', newspaperRoutes(db, opts.connectorTransport ?? safeFetch(config.crosspaperPrivateHosts), opts.connectorTransport ?? fetch));
   // The user's OPDS catalogs, served as one at /opds.
   const opds = opdsRoutes(db, config, opts.connectorTransport ?? streamingGet(!!config.opdsAllowPrivate));
   v1.route('/', opds.api);

@@ -1,7 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import dns from 'node:dns';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { describe, expect, it, vi } from 'vitest';
 import jpeg from 'jpeg-js';
 import yauzl from 'yauzl';
 import { inflateSync } from 'node:zlib';
+import { fromEnv } from '../src/config.js';
 import type { HttpTransport } from '../src/connectors/types.js';
 import { buildEpub, extractArticle } from '../src/models/newspaper.js';
 import { renderCover } from '../src/render/crosspaper-cover.js';
@@ -397,8 +401,43 @@ describe('newspaper', () => {
   it('never fetches private or loopback addresses', async () => {
     for (const a of ['127.0.0.1', '10.1.2.3', '192.168.1.1', '169.254.169.254', '::1', '::ffff:127.0.0.1', 'fd00::1']) expect(isPublicAddress(a)).toBe(false);
     for (const a of ['93.184.216.34', '2606:2800:220:1:248:1893:25c8:1946']) expect(isPublicAddress(a)).toBe(true);
-    await expect(safeFetch('http://127.0.0.1:1/', { method: 'GET' })).rejects.toThrow('Address not allowed');
-    await expect(safeFetch('http://[::1]:1/', { method: 'GET' })).rejects.toThrow('Address not allowed');
-    await expect(safeFetch('http://localhost:1/', { method: 'GET' })).rejects.toThrow('Address not allowed');
+    await expect(safeFetch()('http://127.0.0.1:1/', { method: 'GET' })).rejects.toThrow('Address not allowed');
+    await expect(safeFetch()('http://[::1]:1/', { method: 'GET' })).rejects.toThrow('Address not allowed');
+    await expect(safeFetch()('http://localhost:1/', { method: 'GET' })).rejects.toThrow('Address not allowed');
+  });
+
+  it('opens only the private hosts the server lists', async () => {
+    expect(fromEnv({}).crosspaperPrivateHosts).toEqual([]);
+    expect(fromEnv({ CROSSPAPER_PRIVATE_HOSTS: ' 127.0.0.1, FreshRSS ,' }).crosspaperPrivateHosts).toEqual(['127.0.0.1', 'freshrss']);
+
+    const server = http.createServer((req, res) => {
+      if (req.url === '/away') return res.writeHead(302, { location: 'http://10.0.0.1/' }).end();
+      res.end(req.url === '/feed' ? rss(['1']) : articlePage('At Home'));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    // Every name is on this computer, like a local DNS server's.
+    const lookup = vi.spyOn(dns, 'lookup').mockImplementation(((_name: string, options: dns.LookupOptions, done: (...args: unknown[]) => void) =>
+      options.all ? done(null, [{ address: '127.0.0.1', family: 4 }]) : done(null, '127.0.0.1', 4)) as never);
+    try {
+      const get = (hosts: string[], url: string) => safeFetch(hosts)(url, { method: 'GET' }).then((res) => res.status);
+      expect(await get(['127.0.0.1'], `http://127.0.0.1:${port}/`)).toBe(200);
+      expect(await get(['127.0.0.1'], `http://rss.home.test:${port}/`)).toBe(200); // a name for a listed address
+      expect(await get(['freshrss'], `http://FreshRSS:${port}/`)).toBe(200);
+      await expect(get([], `http://freshrss:${port}/`)).rejects.toThrow('Address not allowed'); // not over the open connection
+      await expect(get(['freshrss'], `http://router:${port}/`)).rejects.toThrow('Address not allowed');
+      await expect(get(['freshrss'], `http://127.0.0.1:${port}/`)).rejects.toThrow('Address not allowed');
+      await expect(get(['127.0.0.1'], `http://127.0.0.1:${port}/away`)).rejects.toThrow('Address not allowed');
+
+      const open = makeTestApp({ crosspaperPrivateHosts: ['freshrss'] }).app;
+      const { headers } = await registerUser(open);
+      expect((await open.request('/api/v1/newspaper/feeds', post(headers, `http://freshrss:${port}/feed`))).status).toBe(200);
+      const refused = await open.request('/api/v1/newspaper/articles', post(headers, `http://router:${port}/`));
+      expect(refused.status).toBe(422);
+      expect(await refused.json()).toEqual({ message: "That address is on a private network, which this server doesn't allow." });
+    } finally {
+      lookup.mockRestore();
+      server.close();
+    }
   });
 });

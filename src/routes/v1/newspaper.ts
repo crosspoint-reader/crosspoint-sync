@@ -49,7 +49,10 @@ export function newspaperRoutes(db: DB, http: HttpTransport, kagiHttp = http): H
   const attempt = async <T>(c: Context, work: () => Promise<T>) => {
     try { return c.json(await work() as object); }
     catch (error) {
-      return c.json({ message: error instanceof NewspaperError ? error.message : "Couldn't reach that site." }, 422);
+      const message = error instanceof NewspaperError ? error.message
+        : (error as { code?: string }).code === 'EBLOCKED' ? "That address is on a private network, which this server doesn't allow."
+        : "Couldn't reach that site.";
+      return c.json({ message }, 422);
     }
   };
 

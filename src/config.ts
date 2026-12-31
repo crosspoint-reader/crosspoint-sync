@@ -27,6 +27,8 @@ export interface Config {
    * register can read HTTP services on the server's own network through /opds.
    */
   opdsAllowPrivate?: boolean;
+  /** Private host names and addresses CrossPaper may open; every other private address stays blocked. */
+  crosspaperPrivateHosts?: string[];
 }
 
 export function fromEnv(env: NodeJS.ProcessEnv = process.env): Config {
@@ -53,6 +55,7 @@ export function fromEnv(env: NodeJS.ProcessEnv = process.env): Config {
     opdsAllowPrivate: env.OPDS_ALLOW_PRIVATE
       ? env.OPDS_ALLOW_PRIVATE === 'true' || env.OPDS_ALLOW_PRIVATE === '1'
       : !env.RAILWAY_ENVIRONMENT,
+    crosspaperPrivateHosts: (env.CROSSPAPER_PRIVATE_HOSTS ?? '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean),
   };
 }
 
