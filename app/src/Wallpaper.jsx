@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Download, ImagePlus, Loader2, RotateCcw, RotateCw, Search, Send as SendIcon } from 'lucide-react'
+import { Download, ImagePlus, Loader2, RotateCcw, RotateCw, Search, Send as SendIcon, Undo2 } from 'lucide-react'
 import ImportedAssets, { runImportedAsset } from './ImportedAssets.jsx'
 import { isApp } from './api.js'
 import { reader, sendFile } from './catalogs.js'
@@ -357,6 +357,13 @@ export default function Wallpaper({ editing }) {
     setMoving(false)
   }
 
+  // Every option but the device, as when the image opened.
+  const startOver = () => {
+    const fresh = { ...DEFAULTS, device: s.device }
+    set({ ...fresh, ...autoLevels(img.el, fresh), gammaValue: 1 })
+    setAuto(true)
+  }
+
   const fileName = () => `${baseName(img.name)}-${s.device}-${Date.now().toString(36).slice(-4)}.bmp`
 
   async function send() {
@@ -512,8 +519,8 @@ export default function Wallpaper({ editing }) {
               <button onClick={save} disabled={status?.busy} className={`${actionBase} bg-surface text-stone-800 ring-1 ring-stone-950/10`}>
                 <Download className="size-4" /> Save image
               </button>
-              <button onClick={() => history.back()} className={`${actionBase} bg-surface text-stone-800 ring-1 ring-stone-950/10`}>
-                <ImagePlus className="size-4" /> Start over
+              <button onClick={startOver} disabled={status?.busy} className={`${actionBase} bg-surface text-stone-800 ring-1 ring-stone-950/10`}>
+                <Undo2 className="size-4" /> Start over
               </button>
             </div>
             {status?.text && <p className={`mt-3 text-sm ${status.error ? 'text-red-700' : 'text-stone-600'}`}>{status.text}</p>}
