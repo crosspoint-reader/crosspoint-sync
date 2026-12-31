@@ -100,3 +100,32 @@ it('stays on the list when you go back before the wallpaper arrives',async()=>{
  expect(screen.queryByText('Loading wallpaper…')).toBeNull()
  expect(window.scrollY).toBe(900)
 })
+
+it('moves the crop after a hold and leaves a swipe to the page',async()=>{
+ vi.stubGlobal('matchMedia',()=>({matches:false,addEventListener(){},removeEventListener(){}}))
+ vi.stubGlobal('requestAnimationFrame',()=>1)
+ vi.stubGlobal('cancelAnimationFrame',()=>{})
+ vi.stubGlobal('Image',class { naturalWidth=480;naturalHeight=1600;set src(value){queueMicrotask(()=>this.onload?.())} })
+ vi.spyOn(window,'scrollTo').mockImplementation(()=>{})
+ location.hash='#/send/wallpaper'
+ const {container}=render(<Page/>)
+ fireEvent.click(await screen.findByText('Any 1-3'))
+ await screen.findByRole('button',{name:/Start over/})
+ const canvas=container.querySelector('canvas')
+ const finger=(type,clientY)=>{
+  const event=new MouseEvent(type,{bubbles:true,clientX:50,clientY})
+  Object.defineProperty(event,'pointerType',{value:'touch'})
+  fireEvent(canvas,event)
+ }
+ const scrolls=()=>fireEvent.touchMove(canvas) // false once the page is held
+ finger('pointerdown',100)
+ finger('pointermove',130)
+ await new Promise(resolve=>setTimeout(resolve,350))
+ expect(scrolls()).toBe(true)
+ finger('pointerup',130)
+ finger('pointerdown',100)
+ await waitFor(()=>expect(canvas.className).toContain('ring-brand-500'))
+ expect(scrolls()).toBe(false)
+ finger('pointerup',100)
+ expect(scrolls()).toBe(true)
+})

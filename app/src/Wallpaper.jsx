@@ -312,15 +312,36 @@ export default function Wallpaper({ editing }) {
     return () => cancelAnimationFrame(id)
   }, [loaded, s])
 
-  // Drag the preview to move the crop.
+  // Drag the preview to move the crop. A finger holds first, so a swipe still scrolls the page.
+  const [moving, setMoving] = useState(false)
+  const holding = useRef(null) // { x, y, timer }
   const onPointerDown = (e) => {
     if (s.mode !== 'fill') return
-    e.currentTarget.setPointerCapture(e.pointerId)
-    drag.current = { x: e.clientX, y: e.clientY, cx: s.cx, cy: s.cy }
+    const { clientX: x, clientY: y } = e
+    const start = () => {
+      drag.current = { x, y, cx: s.cx, cy: s.cy }
+      setMoving(true)
+    }
+    if (e.pointerType !== 'mouse') holding.current = { x, y, timer: setTimeout(start, 300) }
+    else {
+      e.currentTarget.setPointerCapture(e.pointerId)
+      start()
+    }
   }
+  useEffect(() => {
+    if (!loaded) return
+    const el = canvas.current
+    const keepPage = (e) => { if (drag.current) e.preventDefault() } // React's own touchmove can't stop a scroll
+    el.addEventListener('touchmove', keepPage, { passive: false })
+    return () => el.removeEventListener('touchmove', keepPage)
+  }, [loaded])
   const onPointerMove = (e) => {
     const d = drag.current
-    if (!d) return
+    if (!d) {
+      const h = holding.current
+      if (h && Math.hypot(e.clientX - h.x, e.clientY - h.y) > 10) clearTimeout(h.timer)
+      return
+    }
     const p = placement(img.el, s)
     const perScreenPx = p.w / e.currentTarget.getBoundingClientRect().width // device px per CSS px
     const clamp = (v) => Math.min(1, Math.max(0, v))
@@ -336,6 +357,8 @@ export default function Wallpaper({ editing }) {
       set({ cx: (p.w / 2 - p.dx) / p.scale / p.sw, cy: (p.h / 2 - p.dy) / p.scale / p.sh })
     }
     drag.current = null
+    clearTimeout(holding.current?.timer)
+    setMoving(false)
   }
 
   const fileName = () => `${baseName(img.name)}-${s.device}-${Date.now().toString(36).slice(-4)}.bmp`
@@ -434,13 +457,13 @@ export default function Wallpaper({ editing }) {
               onPointerUp={endDrag}
               onPointerCancel={endDrag}
               style={{ imageRendering: 'pixelated' }}
-              className={`mx-auto block h-auto max-h-[60vh] w-auto max-w-full rounded-xl bg-surface ring-1 ring-stone-950/10 ${
-                s.mode === 'fill' ? 'cursor-grab touch-none active:cursor-grabbing' : ''
+              className={`mx-auto block h-auto max-h-[60vh] w-auto max-w-full rounded-xl bg-surface ${moving ? 'ring-2 ring-brand-500/60' : 'ring-1 ring-stone-950/10'} ${
+                s.mode === 'fill' ? 'cursor-grab touch-pan-y active:cursor-grabbing' : ''
               }`}
             />
             <p className="mt-2 text-center font-mono text-[0.65rem] text-stone-400">
               {w}×{h}
-              {s.mode === 'fill' && ' · drag to move the crop'}
+              {s.mode === 'fill' && ' · hold and drag to move the crop'}
             </p>
           </div>
 
