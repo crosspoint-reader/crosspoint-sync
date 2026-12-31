@@ -6,13 +6,13 @@ vi.mock('./api.js',()=>({isApp:true}))
 vi.mock('./catalogs.js',()=>({reader:async()=> 'http://reader',sendFile:vi.fn(async()=>{})}))
 vi.mock('./device.js',async original=>({...await original(),connect:async()=>({status:{}}),folders:async()=>[],loadDevicePrefs:()=>({host:'reader',folder:'/'} )}))
 vi.mock('./readers.js',async original=>{const real=await original();return {...real,refreshReaders:async()=>real.readers}})
-vi.mock('./wallpaper/community.js',()=>({CATEGORIES:[],canFilter:true,communityPage:vi.fn(async({q,page})=>({items:Array.from({length:32},(_,i)=>({id:`${page}-${i}`,title:`${q||'Any'} ${page}-${i}`,thumb:''})),total:64})),fullImage:async w=>w.title}))
+vi.mock('./wallpaper/community.js',()=>({CATEGORIES:[],canFilter:true,communityPage:vi.fn(async({q,page})=>({items:Array.from({length:32},(_,i)=>({id:`${page}-${i}`,title:`${q||'Any'} ${page}-${i}`,thumb:''})),total:64})),fullImage:vi.fn(async w=>w.title)}))
 vi.mock('./wallpaper/render.js',async original=>({...await original(),autoLevels:()=>({}),renderWallpaper:(image,settings)=>({name:image.src,rotation:settings.rotation}),toBmp:result=>new Blob([result?.name??'STALE'])}))
 const store=vi.hoisted(()=>({entries:[{id:'old',name:'Old.png',size:1},{id:'new',name:'New.png',size:1}]}))
 vi.mock('./importQueue.js',()=>({listImports:async()=>store.entries.map(e=>({...e})),readImport:async entry=>new File(['image'],entry.name),removeImport:async id=>{store.entries=store.entries.filter(e=>e.id!==id)}}))
 import Wallpaper from './Wallpaper.jsx'
 import {sendFile} from './catalogs.js'
-import {communityPage} from './wallpaper/community.js'
+import {communityPage,fullImage} from './wallpaper/community.js'
 // Like the app: a new address shows its page from the top.
 function Page(){
  const [hash,setHash]=useState(location.hash)
@@ -60,8 +60,15 @@ it('goes back to the community list as it was left',async()=>{
  const last=await screen.findByText('cat 2-30')
  const asked=communityPage.mock.calls.length
  window.scrollY=900
+ let arrive
+ fullImage.mockReturnValueOnce(new Promise(resolve=>{arrive=resolve}))
  fireEvent.click(last)
+ await screen.findByText('Loading wallpaper…')
+ expect(location.hash).toBe('#/send/wallpaper/edit')
+ expect(screen.queryByRole('searchbox')).toBeNull()
+ arrive('cat')
  await screen.findByRole('button',{name:/Start over/})
+ expect(screen.queryByText('Loading wallpaper…')).toBeNull()
  expect(screen.queryByRole('searchbox')).toBeNull()
  expect(window.scrollY).toBe(0)
  history.back()
@@ -70,4 +77,26 @@ it('goes back to the community list as it was left',async()=>{
  expect(screen.getByRole('searchbox').value).toBe('cat')
  expect(screen.getByText('cat 2-30')).toBe(last)
  expect(communityPage).toHaveBeenCalledTimes(asked)
+})
+
+it('stays on the list when you go back before the wallpaper arrives',async()=>{
+ vi.stubGlobal('matchMedia',()=>({matches:false,addEventListener(){},removeEventListener(){}}))
+ vi.stubGlobal('Image',class { set src(value){queueMicrotask(()=>this.onload?.())} })
+ vi.spyOn(window,'scrollTo').mockImplementation(async(x,y)=>{window.scrollY=y})
+ let arrive
+ fullImage.mockReturnValueOnce(new Promise(resolve=>{arrive=resolve}))
+ location.hash='#/send/wallpaper'
+ render(<Page/>)
+ const item=await screen.findByText('Any 1-3')
+ window.scrollY=900
+ fireEvent.click(item)
+ await screen.findByText('Loading wallpaper…')
+ history.back()
+ await screen.findByRole('searchbox')
+ arrive('cat')
+ await new Promise(resolve=>setTimeout(resolve,50))
+ expect(location.hash).toBe('#/send/wallpaper')
+ expect(screen.getByRole('searchbox')).toBeTruthy()
+ expect(screen.queryByText('Loading wallpaper…')).toBeNull()
+ expect(window.scrollY).toBe(900)
 })

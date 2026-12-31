@@ -6,7 +6,7 @@ import { reader, sendFile } from './catalogs.js'
 import { connect, folders, loadDevicePrefs, makeFolder } from './device.js'
 import { findReader, readerFor, readers, refreshReaders } from './readers.js'
 import { isIosApp, saveImage, savedMessage } from './shareCard.js'
-import { EmptyState, notify } from './ui.jsx'
+import { EmptyState, notify, Spinner } from './ui.jsx'
 import { EReader } from './navIcons.js'
 import { CATEGORIES, canFilter, communityPage, fullImage } from './wallpaper/community.js'
 import { DEFAULTS, DITHERS, autoLevels, placement, renderWallpaper, toBmp } from './wallpaper/render.js'
@@ -188,9 +188,13 @@ function Community({ onPick }) {
 
 const baseName = (name) => name.replace(/\.[^.]+$/, '').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'wallpaper'
 
+const EDITOR = '#/send/wallpaper/edit'
+
 export default function Wallpaper({ editing }) {
   const [img, setImg] = useState(null) // { el, name }
-  const shown = editing && img
+  const [status, setStatus] = useState(null) // { busy, text, error }
+  const loaded = editing && img
+  const shown = loaded || (editing && status) // loading, or it failed
   // The list stays while an image is open, so going back shows it as it was left.
   const listTop = useRef(0)
   useLayoutEffect(() => { window.scrollTo(0, shown ? 0 : listTop.current) }, [!shown])
@@ -210,7 +214,6 @@ export default function Wallpaper({ editing }) {
       .catch(() => {})
   }, [])
   const [auto, setAuto] = useState(false)
-  const [status, setStatus] = useState(null) // { busy, text, error }
   const canvas = useRef(null)
   const result = useRef(null)
   const input = useRef(null)
@@ -226,7 +229,7 @@ export default function Wallpaper({ editing }) {
       }
       return next
     })
-    setStatus(null)
+    setStatus((cur) => (cur?.busy ? cur : null)) // the reader can turn up while an image loads
   }
   // Manual tone changes drop the auto-levels lock, like the web converter.
   const tone = (patch) => {
@@ -237,6 +240,11 @@ export default function Wallpaper({ editing }) {
   const imageRequest = useRef(0)
   const pendingImport = useRef(null)
   useEffect(() => () => { imageRequest.current += 1 }, [])
+  useEffect(() => {
+    if (editing || img) return
+    imageRequest.current += 1 // left before the image arrived
+    setStatus(null)
+  }, [editing])
 
   function load(src, name, failure, importId = null, objectURL = false) {
     const request = ++imageRequest.current
@@ -247,10 +255,11 @@ export default function Wallpaper({ editing }) {
       if (objectURL) URL.revokeObjectURL(src)
       if (request !== imageRequest.current) return
       pendingImport.current = null
-      if (shown) window.scrollTo(0, 0)
+      if (location.hash === EDITOR) window.scrollTo(0, 0)
       else listTop.current = window.scrollY
       setImg({ el, name, importId })
-      location.hash = '#/send/wallpaper/edit'
+      setStatus(null)
+      location.hash = EDITOR
       set({ zoom: 1, cx: 0.5, cy: 0.5, rotation: 0 })
       setAuto(true)
     }
@@ -258,14 +267,20 @@ export default function Wallpaper({ editing }) {
       if (objectURL) URL.revokeObjectURL(src)
       if (request === imageRequest.current) setStatus({ error: true, text: failure })
     }
-    setStatus(null)
     el.src = src
   }
-  const open = (file, entry) => file && load(URL.createObjectURL(file), file.name, "That file isn't an image this device can open.", entry?.id, true)
+  const open = (file, entry) => {
+    if (!file) return
+    setStatus(null)
+    return load(URL.createObjectURL(file), file.name, "That file isn't an image this device can open.", entry?.id, true)
+  }
   const pick = async (w) => {
     const failed = "Couldn't download that wallpaper. Check your connection and try again."
     const request = ++imageRequest.current
+    listTop.current = window.scrollY
+    setImg(null)
     setStatus({ busy: true, text: 'Loading wallpaper…' })
+    location.hash = EDITOR
     try {
       const src = await fullImage(w)
       if (request === imageRequest.current) load(src, w.title, failed)
@@ -284,7 +299,7 @@ export default function Wallpaper({ editing }) {
 
   // Render on the next frame so slider drags stay smooth.
   useEffect(() => {
-    if (!shown) return
+    if (!loaded) return
     const id = requestAnimationFrame(() => {
       const r = renderWallpaper(img.el, s)
       result.current = r
@@ -295,7 +310,7 @@ export default function Wallpaper({ editing }) {
       c.getContext('2d').putImageData(r.preview, 0, 0)
     })
     return () => cancelAnimationFrame(id)
-  }, [shown, s])
+  }, [loaded, s])
 
   // Drag the preview to move the crop.
   const onPointerDown = (e) => {
@@ -405,9 +420,9 @@ export default function Wallpaper({ editing }) {
           </span>
         </button>
       ) : null}
-      {!shown && status?.text && <p className={`mt-3 text-sm ${status.error ? 'text-red-700' : 'text-stone-600'}`}>{status.text}</p>}
+      {!img && status?.busy ? <Spinner>{status.text}</Spinner> : !loaded && status?.text && <p className={`mt-3 text-sm ${status.error ? 'text-red-700' : 'text-stone-600'}`}>{status.text}</p>}
       <div hidden={!!shown}><Community onPick={pick} /></div>
-      {!shown ? null : (
+      {loaded && (
         <div className="md:grid md:grid-cols-[minmax(0,22rem)_1fr] md:items-start md:gap-8">
           <div className="md:sticky md:top-6">
             <canvas
