@@ -1,13 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Download, ImagePlus, Loader2, RotateCcw, RotateCw, Search, Send as SendIcon, Sparkles, Wand2 } from 'lucide-react'
+import { Download, ImagePlus, Loader2, RotateCcw, RotateCw, Search, Send as SendIcon } from 'lucide-react'
 import ImportedAssets, { runImportedAsset } from './ImportedAssets.jsx'
 import { isApp } from './api.js'
 import { reader, sendFile } from './catalogs.js'
 import { connect, folders, loadDevicePrefs, makeFolder } from './device.js'
 import { findReader, readerFor, readers, refreshReaders } from './readers.js'
 import { isIosApp, saveImage, savedMessage } from './shareCard.js'
-import { EmptyState, notify, Spinner } from './ui.jsx'
-import { EReader } from './navIcons.js'
+import { Card, EmptyState, notify, Spinner, Toggle } from './ui.jsx'
 import { CATEGORIES, canFilter, communityPage, fullImage } from './wallpaper/community.js'
 import { DEFAULTS, DITHERS, autoLevels, placement, renderWallpaper, toBmp } from './wallpaper/render.js'
 
@@ -23,31 +22,26 @@ function loadPrefs() {
   }
 }
 
-function Segmented({ value, options, onChange }) {
-  return (
-    <div className="grid gap-1 rounded-xl bg-stone-200/60 p-1" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
-      {options.map(([v, label]) => (
-        <button
-          key={v}
-          type="button"
-          onClick={() => onChange(v)}
-          className={`h-9 rounded-lg px-2 text-sm font-semibold whitespace-nowrap transition ${
-            value === v ? 'bg-raised text-stone-900 shadow-sm' : 'text-stone-500 active:bg-stone-200'
-          }`}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
-  )
-}
+const section = 'font-display text-xl text-stone-900'
+const row = 'flex min-h-13 items-center gap-3 px-5 text-base text-stone-900'
 
 function Slider({ label, value, min, max, step, onChange, format = (v) => v }) {
   return (
-    <label className="flex items-center gap-3 text-sm text-stone-600">
+    <label className={row}>
       <span className="w-20 shrink-0">{label}</span>
       <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} className="min-w-0 flex-1 accent-brand-500" />
-      <span className="w-10 text-right font-mono text-xs text-stone-700">{format(value)}</span>
+      <span className="w-11 text-right text-sm tabular-nums text-stone-500">{format(value)}</span>
+    </label>
+  )
+}
+
+function Choice({ label, value, options, onChange }) {
+  return (
+    <label className={row}>
+      <span className="shrink-0">{label}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)} className="h-11 min-w-0 flex-1 truncate bg-transparent text-right text-stone-500 outline-none">
+        {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </select>
     </label>
   )
 }
@@ -469,105 +463,47 @@ export default function Wallpaper({ editing }) {
             </p>
           </div>
 
-          <div className="mt-4 space-y-5 md:mt-0">
-            <div className="space-y-4">
-              <label className="block text-xs font-medium text-stone-500">
-                Device
-                <div className="mt-1 flex h-11 items-center gap-2 rounded-xl bg-surface px-3 ring-1 ring-stone-950/10">
-                  <EReader className="size-4 text-stone-400" />
-                  <select value={s.device} onChange={(e) => set({ device: e.target.value })} className="h-full min-w-0 flex-1 bg-transparent text-sm text-stone-900 outline-none">
-                    {devices.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name} ({d.width}×{d.height})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </label>
-              <Segmented
-                value={s.mode}
-                options={[
-                  ['fill', 'Fill screen'],
-                  ['fit', 'Fit whole photo'],
-                ]}
-                onChange={(mode) => set({ mode })}
-              />
+          <div className="mt-6 md:mt-0">
+            <h2 className={section}>Layout</h2>
+            <Card className="mt-3 divide-y divide-stone-100">
+              <Choice label="Device" value={s.device} options={devices.map((d) => [d.id, `${d.name} (${d.width}×${d.height})`])} onChange={(device) => set({ device })} />
+              <Choice label="Size" value={s.mode} options={[['fill', 'Fill screen'], ['fit', 'Fit whole photo']]} onChange={(mode) => set({ mode })} />
               {s.mode === 'fill' ? (
                 <Slider label="Zoom" value={s.zoom} min={1} max={4} step={0.05} onChange={(zoom) => set({ zoom })} format={(v) => `${v.toFixed(1)}×`} />
               ) : (
-                <Segmented
-                  value={s.background}
-                  options={[
-                    ['white', 'White edges'],
-                    ['black', 'Black edges'],
-                  ]}
-                  onChange={(background) => set({ background })}
-                />
+                <Choice label="Edges" value={s.background} options={[['white', 'White'], ['black', 'Black']]} onChange={(background) => set({ background })} />
               )}
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => set({ rotation: (s.rotation + 270) % 360 })}
-                  className="flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-stone-100 text-sm font-medium text-stone-700 active:bg-stone-200"
-                >
-                  <RotateCcw className="size-4" /> Rotate left
-                </button>
-                <button
-                  type="button"
-                  onClick={() => set({ rotation: (s.rotation + 90) % 360 })}
-                  className="flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-stone-100 text-sm font-medium text-stone-700 active:bg-stone-200"
-                >
-                  <RotateCw className="size-4" /> Rotate right
-                </button>
+              <div className={row}>
+                <span className="flex-1">Rotate</span>
+                {[['Rotate left', RotateCcw, 270], ['Rotate right', RotateCw, 90]].map(([label, Icon, by]) => (
+                  <button key={label} type="button" aria-label={label} onClick={() => set({ rotation: (s.rotation + by) % 360 })} className="-mr-3 grid size-11 place-items-center rounded-full text-stone-600 active:bg-stone-100">
+                    <Icon className="size-5" />
+                  </button>
+                ))}
               </div>
-            </div>
+            </Card>
 
-            <div className="space-y-4 border-y border-stone-200 py-5">
-              <div className="flex items-center justify-between">
-                <h2 className="font-display text-xl text-stone-900">Tone</h2>
-                <button
-                  type="button"
-                  onClick={() => setAuto(true)}
-                  className={`flex h-9 items-center gap-1.5 rounded-full px-3 text-sm font-semibold transition ${
-                    auto ? 'bg-brand-50 text-brand-600 ring-1 ring-brand-200' : 'text-stone-600 active:bg-stone-100'
-                  }`}
-                >
-                  <Wand2 className="size-4" /> Auto
-                </button>
-              </div>
+            <div className="mt-6 flex items-center justify-between">
+              <h2 className={section}>Tone</h2>
+              <button
+                type="button"
+                onClick={() => tone({ blackPoint: 0, whitePoint: 255, gammaValue: 1, contrastValue: 0, invert: false })}
+                className="-my-2 h-11 px-2 text-sm font-semibold text-brand-600"
+              >
+                Reset
+              </button>
+            </div>
+            <Card className="mt-3 divide-y divide-stone-100">
+              <label className={row}><span className="flex-1">Automatic</span><Toggle checked={auto} label="Automatic" onChange={setAuto} /></label>
               <Slider label="Blacks" value={s.blackPoint} min={0} max={254} step={1} onChange={(v) => tone({ blackPoint: Math.min(v, s.whitePoint - 1) })} />
               <Slider label="Whites" value={s.whitePoint} min={1} max={255} step={1} onChange={(v) => tone({ whitePoint: Math.max(v, s.blackPoint + 1) })} />
               <Slider label="Gamma" value={s.gammaValue} min={0.3} max={3} step={0.05} onChange={(gammaValue) => tone({ gammaValue })} format={(v) => v.toFixed(2)} />
               <Slider label="Contrast" value={s.contrastValue} min={-100} max={100} step={1} onChange={(contrastValue) => tone({ contrastValue })} />
-              <div className="flex items-center justify-between gap-3">
-                <label className="flex items-center gap-2 text-sm text-stone-600">
-                  <input type="checkbox" checked={s.invert} onChange={(e) => tone({ invert: e.target.checked })} className="size-4 accent-brand-500" />
-                  Invert
-                </label>
-                <button
-                  type="button"
-                  onClick={() => tone({ blackPoint: 0, whitePoint: 255, gammaValue: 1, contrastValue: 0, invert: false })}
-                  className="text-sm font-medium text-stone-500 active:text-stone-800"
-                >
-                  Reset
-                </button>
-              </div>
-              <label className="block text-xs font-medium text-stone-500">
-                Dithering
-                <div className="mt-1 flex h-11 items-center gap-2 rounded-xl bg-surface px-3 ring-1 ring-stone-950/10">
-                  <Sparkles className="size-4 text-stone-400" />
-                  <select value={s.dither} onChange={(e) => set({ dither: e.target.value })} className="h-full min-w-0 flex-1 bg-transparent text-sm text-stone-900 outline-none">
-                    {DITHERS.map(([v, l]) => (
-                      <option key={v} value={v}>
-                        {l}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </label>
-            </div>
+              <label className={row}><span className="flex-1">Invert</span><Toggle checked={s.invert} label="Invert" onChange={(invert) => tone({ invert })} /></label>
+              <Choice label="Dithering" value={s.dither} options={DITHERS} onChange={(dither) => set({ dither })} />
+            </Card>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="mt-6 grid grid-cols-2 gap-2">
               {isApp && (
                 <button onClick={send} disabled={status?.busy} className={`${actionBase} col-span-2 bg-brand-500 text-white md:hover:bg-brand-600`}>
                   {status?.busy ? <Loader2 className="size-5 animate-spin" /> : <SendIcon className="size-5" />} Send to reader
@@ -580,8 +516,8 @@ export default function Wallpaper({ editing }) {
                 <ImagePlus className="size-4" /> Start over
               </button>
             </div>
-            {status?.text && <p className={`text-sm ${status.error ? 'text-red-700' : 'text-stone-600'}`}>{status.text}</p>}
-            <p className="text-xs/5 text-stone-500">
+            {status?.text && <p className={`mt-3 text-sm ${status.error ? 'text-red-700' : 'text-stone-600'}`}>{status.text}</p>}
+            <p className="mt-3 text-xs/5 text-stone-500">
               On your reader, set Sleep Screen Cover Filter to No Filter to keep all four shades. A /sleep.bmp in the SD Card Root overrides
               the rotating sleep screens.
             </p>
