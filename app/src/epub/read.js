@@ -86,6 +86,9 @@ const replaced = ({ own = [], gap }, prop, tag) => (prop === 'letter-spacing' &&
   || (tag === 'p' && ((prop === 'text-indent' && own.includes('indent'))
     || (own.includes('gap') && (/^margin-(bottom|block-end)$/.test(prop) || (!gap && /^margin-(top|block-start)$/.test(prop))))))
 
+// Whether chapter() makes the same page with both preferences. The others are styles around the text.
+export const sameChapter = (a, b) => ['publisher', 'own', 'gap', 'continuous'].every(key => String(a[key]) === String(b[key]))
+
 let styleId = 0
 
 // Drawings in the page are rebuilt from these parts, so nothing in them can run or load anything.
