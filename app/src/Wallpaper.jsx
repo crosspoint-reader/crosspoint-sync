@@ -250,6 +250,7 @@ export default function Wallpaper({ editing }) {
     el.onload = () => {
       if (objectURL) URL.revokeObjectURL(src)
       if (request !== imageRequest.current) return
+      if (!objectURL && location.hash !== EDITOR) return // left the community image just now
       pendingImport.current = null
       if (location.hash === EDITOR) window.scrollTo(0, 0)
       else listTop.current = window.scrollY

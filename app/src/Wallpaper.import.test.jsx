@@ -92,9 +92,12 @@ it('stays on the list when you go back before the wallpaper arrives',async()=>{
  window.scrollY=900
  fireEvent.click(item)
  await screen.findByText('Loading wallpaper…')
- history.back()
- await screen.findByRole('searchbox')
+ history.replaceState(null,'','#/send/wallpaper') // back, before the app has heard of it
  arrive('cat')
+ await new Promise(resolve=>setTimeout(resolve,50))
+ expect(location.hash).toBe('#/send/wallpaper')
+ window.dispatchEvent(new Event('hashchange'))
+ await screen.findByRole('searchbox')
  await new Promise(resolve=>setTimeout(resolve,50))
  expect(location.hash).toBe('#/send/wallpaper')
  expect(screen.getByRole('searchbox')).toBeTruthy()
