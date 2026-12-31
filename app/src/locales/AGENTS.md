@@ -142,4 +142,5 @@ there. A message with a changing name or number in it can't be translated this w
   - The shelf is "Auf dem Handy": it has room for about 13 letters.
   - With a number: "3 angefangen" for books you are reading, "3 Tage am Stück" for a
     streak, not "in Folge".
-  - "Bildschirmschoner", but keep the reader's own names ("Standby-Coverfilter").
+  - "das Wallpaper, die Wallpaper", without an "s". Keep the reader's own names
+    ("Standby-Coverfilter").

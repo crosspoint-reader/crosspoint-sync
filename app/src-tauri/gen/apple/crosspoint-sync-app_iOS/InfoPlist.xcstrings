@@ -75,7 +75,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "CrossPoint Sync nutzt die Kamera, wenn du ein Foto für einen Bildschirmschoner aufnimmst."
+            "value": "CrossPoint Sync nutzt die Kamera, wenn du ein Foto für ein Wallpaper aufnimmst."
           }
         },
         "en": {
@@ -109,7 +109,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "CrossPoint Sync speichert die Bilder, die du erstellst, in deinen Fotos, zum Beispiel Bildschirmschoner."
+            "value": "CrossPoint Sync speichert die Bilder, die du erstellst, in deinen Fotos, zum Beispiel Wallpaper."
           }
         },
         "en": {
@@ -126,7 +126,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bücher, Schriftarten und Bildschirmschoner"
+            "value": "Bücher, Schriftarten und Wallpaper"
           }
         },
         "en": {

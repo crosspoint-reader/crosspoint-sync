@@ -26,7 +26,7 @@ word in a cell. When to use which word is in the rules of the language in `AGENT
 | Reading streak | Streak |
 | Reading session | Session, Lese-Session |
 | Longest streak | Längster Streak |
-| Sleep screen, wallpaper | Bildschirmschoner |
+| Sleep screen, wallpaper | Wallpaper |
 | Retry (button) | Erneut versuchen |
 | Retry (searching for a reader) | Neu suchen |
 | Catalog | Katalog |

@@ -805,7 +805,7 @@
     "forgot": "Passwort vergessen?",
     "recover": "Konto wiederherstellen",
     "skip": "Erst mal ohne Konto",
-    "skipHint": "Du kannst auch ohne Konto in Katalogen stöbern und Bücher, Schriftarten, Bildschirmschoner und Plugins senden. Ein Konto brauchst du nur, um deinen Fortschritt zu synchronisieren. Du kannst dich später in den Einstellungen anmelden."
+    "skipHint": "Du kannst auch ohne Konto in Katalogen stöbern und Bücher, Schriftarten, Wallpaper und Plugins senden. Ein Konto brauchst du nur, um deinen Fortschritt zu synchronisieren. Du kannst dich später in den Einstellungen anmelden."
   },
   "moods": {
     "adventurous": "abenteuerlich",
@@ -938,7 +938,7 @@
         "getThisBook": "${book} laden"
       },
       "share": {
-        "unsupported": "Wähle Bücher, Schriftarten (TTF/OTF/CPFONT) oder Bildschirmschoner (PNG/JPG/WebP/GIF/BMP).",
+        "unsupported": "Wähle Bücher, Schriftarten (TTF/OTF/CPFONT) oder Wallpaper (PNG/JPG/WebP/GIF/BMP).",
         "noStorage": "Das konnte nicht gespeichert werden.",
         "unreadable": "Die geteilte Datei konnte nicht gelesen werden.",
         "done": "Fertig",
@@ -965,7 +965,7 @@
       "import_record_link": "Der Link konnte nicht hinzugefügt werden",
       "import_record_file": "Die Datei konnte nicht hinzugefügt werden",
       "import_no_name": "Der Dateiname fehlt",
-      "import_unsupported": "Wähle Bücher, Schriftarten (TTF/OTF/CPFONT) oder Bildschirmschoner (PNG/JPG/WebP/GIF/BMP): {{name}}",
+      "import_unsupported": "Wähle Bücher, Schriftarten (TTF/OTF/CPFONT) oder Wallpaper (PNG/JPG/WebP/GIF/BMP): {{name}}",
       "import_read": "{{name}} konnte nicht gelesen werden",
       "import_save": "{{name}} konnte nicht gespeichert werden",
       "import_failed": "Die Datei konnte nicht importiert werden",
@@ -979,10 +979,10 @@
       "CrossPoint prebuilt font": "CrossPoint-Schriftart",
       "EPUB book": "EPUB-Buch",
       "Markdown document": "Markdown-Dokument",
-      "NSCameraUsageDescription": "CrossPoint Sync nutzt die Kamera, wenn du ein Foto für einen Bildschirmschoner aufnimmst.",
+      "NSCameraUsageDescription": "CrossPoint Sync nutzt die Kamera, wenn du ein Foto für ein Wallpaper aufnimmst.",
       "NSLocalNetworkUsageDescription": "CrossPoint Sync sendet Bücher über dein WLAN an deinen CrossPoint-Reader.",
-      "NSPhotoLibraryAddUsageDescription": "CrossPoint Sync speichert die Bilder, die du erstellst, in deinen Fotos, zum Beispiel Bildschirmschoner.",
-      "Reader books, fonts and sleep screens": "Bücher, Schriftarten und Bildschirmschoner"
+      "NSPhotoLibraryAddUsageDescription": "CrossPoint Sync speichert die Bilder, die du erstellst, in deinen Fotos, zum Beispiel Wallpaper.",
+      "Reader books, fonts and sleep screens": "Bücher, Schriftarten und Wallpaper"
     }
   },
   "plugins": {
@@ -1309,7 +1309,7 @@
     "tabs": {
       "books": "Bücher",
       "fonts": "Schriftarten",
-      "wallpaper": "Bildschirmschoner",
+      "wallpaper": "Wallpaper",
       "plugins": "Plugins"
     },
     "crossPaperFailed": "Die Ausgabe konnte nicht erstellt werden",
@@ -1926,7 +1926,7 @@
     "savedFiles": "In „Dateien“ gespeichert",
     "savedDownloads": "In deinen Downloads gespeichert",
     "downloaded": "Heruntergeladen",
-    "edit": "Bildschirmschoner bearbeiten",
+    "edit": "Wallpaper bearbeiten",
     "choosePhoto": "Foto auswählen",
     "choosePhotoHint": "Das Foto wird in die vier Graustufen deines Readers umgewandelt",
     "dragHint": "zum Verschieben ziehen",
@@ -2054,7 +2054,7 @@
     "Choose a year from 2000–9999.": "Wähle ein Jahr von 2000 bis 9999.",
     "Choose an available Micro.blog blog": "Wähle einen verfügbaren Blog auf Micro.blog",
     "Choose an available clippings blog in Micro.blog settings before recreating this post.": "Wähle zuerst in den Micro.blog-Einstellungen einen Blog aus.",
-    "Choose books, TTF/OTF/CPFONT fonts, or PNG/JPG/WebP/GIF/BMP sleep screens": "Wähle Bücher, Schriftarten (TTF/OTF/CPFONT) oder Bildschirmschoner (PNG/JPG/WebP/GIF/BMP)",
+    "Choose books, TTF/OTF/CPFONT fonts, or PNG/JPG/WebP/GIF/BMP sleep screens": "Wähle Bücher, Schriftarten (TTF/OTF/CPFONT) oder Wallpaper (PNG/JPG/WebP/GIF/BMP)",
     "Choose the previous or current clippings blog": "Wähle den bisherigen oder den aktuellen Blog",
     "Choose up to five distinct Kagi News categories.": "Wähle bis zu fünf verschiedene Kategorien von Kagi News.",
     "Clipping changed. Reload it and try again.": "Das Clipping wurde geändert. Lade es neu und versuch es nochmal.",

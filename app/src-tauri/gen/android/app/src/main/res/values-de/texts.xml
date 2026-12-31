@@ -38,7 +38,7 @@
     <string name="import_record_link">Der Link konnte nicht hinzugefügt werden</string>
     <string name="import_record_file">Die Datei konnte nicht hinzugefügt werden</string>
     <string name="import_no_name">Der Dateiname fehlt</string>
-    <string name="import_unsupported">Wähle Bücher, Schriftarten (TTF/OTF/CPFONT) oder Bildschirmschoner (PNG/JPG/WebP/GIF/BMP): %s</string>
+    <string name="import_unsupported">Wähle Bücher, Schriftarten (TTF/OTF/CPFONT) oder Wallpaper (PNG/JPG/WebP/GIF/BMP): %s</string>
     <string name="import_read">%s konnte nicht gelesen werden</string>
     <string name="import_save">%s konnte nicht gespeichert werden</string>
     <string name="import_failed">Die Datei konnte nicht importiert werden</string>
