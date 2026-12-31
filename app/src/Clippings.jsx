@@ -7,7 +7,7 @@ import { ClipMenu, ClipShare, dateInput, DeleteClip, field, hold, textWidth } fr
 import ClippingNoteEditor, { AddNote, SavedNote } from './ClippingNoteEditor.jsx'
 import { useNativeSheet } from './nativeSheet.js'
 import { useNativeButton } from './tabbar.js'
-import { ActionSheet, Chip, Cover, EmptyState, ErrorNote, MenuList, OfflineNote, SearchField, SearchToggle, ShareIcon, Sheet, Spinner, useLoad } from './ui.jsx'
+import { ActionSheet, Chip, Cover, EmptyState, ErrorNote, MenuList, OfflineNote, PageSearch, ShareIcon, Sheet, Spinner, useLoad } from './ui.jsx'
 
 const date = (unix) => unix && new Date(unix * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 
@@ -328,18 +328,16 @@ export default function Clippings({ session, books }) {
       <h1 className="font-display text-[2.125rem]/11 font-semibold text-title md:flex md:h-11 md:items-center md:text-4xl">Clippings</h1>
       <OfflineNote error={!items && error} />
       {all.length > 0 && (
-        <div className="absolute top-4 right-3 z-20 flex flex-row-reverse md:top-6 md:right-8 lg:right-12">
+        <div className="search-hides absolute top-4 right-3 z-20 flex flex-row-reverse md:top-6 md:right-8 lg:right-12">
           <MoreButton entries={[
             { id: 'copy', title: 'Copy Markdown', Icon: Copy, sfSymbol: 'doc.on.doc', run: () => exportMd(false) },
             { id: 'save', title: 'Save .md', Icon: FileDown, sfSymbol: 'arrow.down.doc', run: () => exportMd(true) },
           ]} />
           <FilterButton on={filtered} onClick={() => setFiltering({ picked, when, range, pickedChapter })} />
-          {/* The key adds it again after the filter button, which iOS adds again when its icon changes. */}
-          <SearchToggle key={filtered} open={searching} onToggle={toggleSearch} className="static!" />
         </div>
       )}
+      {all.length > 0 && <PageSearch open={searching} onToggle={toggleSearch} value={query} onChange={setQuery} label="Search clippings" className={searching ? '' : 'right-25 md:right-30! lg:right-34!'} />}
       {filtering && <FilterSheet fields={fields} count={matches.length} filtered={filtered} onChange={setFilter} onClear={clearFilters} onCancel={cancelFilters} onClose={() => setFiltering(null)} />}
-      {all.length > 0 && searching && <SearchField value={query} onChange={setQuery} label="Search clippings" />}
       {sendError && <p role="alert" className="mt-3 text-sm text-red-600">{sendError}</p>}
       {postError && microblog && <p role="alert" className="mt-3 text-sm text-red-600">Could not load Micro.blog post status: {postError.message}</p>}
       {note && <p role="status" className="mt-2 text-sm text-stone-600">{note}</p>}

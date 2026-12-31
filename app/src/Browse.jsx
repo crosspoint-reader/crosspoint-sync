@@ -10,7 +10,7 @@ import ConversionLog from './ConversionLog.jsx'
 import { useNativeButton } from './tabbar.js'
 import { transferProgress } from './epub/log.js'
 import { uuid } from './ids.js'
-import { BackBar, Card, ConnectionLine, EmptyAction, EmptyState, lostConnection, OfflineNote, plainError, SearchField, SearchToggle, Sheet, Spinner, notify, segment, segments } from './ui.jsx'
+import { BackBar, Card, ConnectionLine, EmptyAction, EmptyState, lostConnection, OfflineNote, plainError, PageSearch, Sheet, Spinner, notify, segment, segments } from './ui.jsx'
 import { useNativeSheet } from './nativeSheet.js'
 import { ReaderSheet, localEpubs, preloadReader } from './ReadBook.jsx'
 
@@ -528,27 +528,12 @@ function CatalogBlock({ cat }) {
   )
 }
 
-// The search icon at the top right, and the field it opens under the title.
 // noMatches: starts open, so the words can be changed right away.
-function SearchBox({ value = '', onSubmit, label, noMatches = false, className = 'top-6! right-3' }) {
+function SearchBox({ value = '', noMatches = false, className = 'top-6! right-3', ...props }) {
   const [toggled, setOpen] = useState(null)
   const open = toggled ?? noMatches
   const [q, setQ] = useState(value)
-  return (
-    <>
-      <SearchToggle open={open} onToggle={() => setOpen(!open)} className={className} />
-      {open && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (q.trim()) onSubmit(q.trim())
-          }}
-        >
-          <SearchField value={q} onChange={setQ} label={label} autoFocus={!!toggled} />
-        </form>
-      )}
-    </>
-  )
+  return <PageSearch open={open} onToggle={() => setOpen(!open)} value={q} onChange={setQ} autoFocus={!!toggled} className={className} {...props} />
 }
 
 const searchAll = (q) => (location.hash = `#/browse/search/${encodeURIComponent(q)}`)
