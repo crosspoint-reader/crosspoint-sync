@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 vi.hoisted(() => { window.scrollTo = vi.fn(); window.matchMedia = vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) })
 vi.mock('./api.js', async (original) => ({ ...await original(), isApp: false, cached: { clippings: () => null }, api: { allClippings: vi.fn(), clippings: vi.fn(), connectors: vi.fn(), addMicroblogClipping: vi.fn(), microblogClippingPosts: vi.fn(), recreateMicroblogPost: vi.fn(), microblogDestinations: vi.fn(), saveClippingNote: vi.fn() } }))
 vi.mock('@tauri-apps/api/core', async () => ({ invoke: (await import('./nativeSheet.testing.js')).invoke }))
-vi.mock('./tabbar.js', () => ({ useSheet() {}, useNativeBack() {}, useNativeButton() {} }))
+vi.mock('./tabbar.js', () => ({ useSheet() {}, useNativeBack() {}, useNativeButton() {}, useNativeSearch() {} }))
 vi.mock('./ui.jsx', async (original) => ({ ...await original(), Cover: () => null }))
 import Clippings from './Clippings.jsx'
 import { api } from './api.js'

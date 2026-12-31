@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useId, useRef } from 'react'
 import {
   configureTabBar,
   createComponent,
@@ -62,6 +62,7 @@ function syncButtons() {
       inOrder(() => removeComponent(id))
     }
   }
+  syncSearch()
 }
 
 // `menu`: [{ id, title, sfSymbol?, subtitle?, destructive? }] makes a tap open the
@@ -87,6 +88,7 @@ export function useNativeButton(id, { sfSymbol, anchor, label = id, menu, level 
     return () => {
       if (buttons.get(id)?.shown) inOrder(() => removeComponent(id))
       buttons.delete(id)
+      syncSearch()
     }
     // The menu is updated in place below, not by recreating the button.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -98,6 +100,35 @@ export function useNativeButton(id, { sfSymbol, anchor, label = id, menu, level 
     // An empty list clears the menu so taps click again.
     if (b.shown) inOrder(() => updateComponent(id, { menu: b.menu }))
   }, [id, menuKey])
+}
+
+// The page's search, which iOS grows from a button into a field (PageSearch.swift).
+let search // { id, props, on }, the last two as refs
+const syncSearch = () => {
+  if (!ready) return
+  // Read when its turn comes: a page that is going away must not open its search in the next tab.
+  inOrder(() => search && invoke('page_search', { search: sheets > 0 ? null : JSON.stringify({ id: search.id, ...search.props.current }) }))
+}
+window.addEventListener('crosspoint-search', ({ detail: { on, value } }) => search?.on.current[on]?.(value))
+
+// on: { open, close, change(text), submit }
+export function useNativeSearch(props, on) {
+  const id = useId()
+  const latest = useRef(on)
+  latest.current = on
+  const shown = useRef(props)
+  shown.current = props
+  useEffect(() => {
+    if (!nativeTabBar) return
+    search = { id, props: shown, on: latest }
+    syncSearch()
+    // Not for each letter: the open field keeps its own text.
+  }, [id, props.open, props.placeholder])
+  useEffect(() => () => {
+    if (search?.id !== id) return
+    search = undefined
+    inOrder(() => invoke('page_search', { search: null }))
+  }, [id])
 }
 
 // to: a hash, or a function (e.g. history.back).
@@ -134,7 +165,7 @@ export function mountTabBar(items, selectedId) {
     sync()
   }).catch(() => {})
   // replace, not push: switching tabs isn't a step the back swipe should undo.
-  onTabSelected(({ id }) => location.replace(id)).then((l) => (live ? (listener = l) : l.unregister()), () => {})
+  onTabSelected(({ id }) => (location.hash === id ? syncSearch() : location.replace(id))).then((l) => (live ? (listener = l) : l.unregister()), () => {})
   return () => {
     live = false
     listener?.unregister()
@@ -147,7 +178,7 @@ export function mountTabBar(items, selectedId) {
   }
 }
 
-export const selectNativeTab = (id) => selectTab(id).catch(() => {})
+export const selectNativeTab = (id) => selectTab(id).then(syncSearch).catch(() => {})
 
 // Call in any full-screen sheet: the native bar and buttons step aside, and
 // pull-to-refresh pauses.
