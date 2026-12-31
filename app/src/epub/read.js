@@ -261,6 +261,7 @@ async function styles(zip, doc, source, prefs, fonts, copies, ids, job, room) {
           const css = generated.sheet
           const index = css.insertRule('.reader-text .' + token + pseudo + '{}', css.cssRules.length)
           apply(style, css.cssRules[index].style, pseudo)
+          if (css.cssRules[index].style.fontWeight) css.insertRule('.reader-bold .' + token + ':not(svg *)' + pseudo + '{ font-weight: bold !important }', css.cssRules.length)
         }
         child.classList.add(token)
         if (pseudo === '::first-letter' && (style.cssFloat === 'left' || style.getPropertyValue(initial))) openings.add(child)
@@ -275,6 +276,8 @@ async function styles(zip, doc, source, prefs, fonts, copies, ids, job, room) {
       inline.style.cssText = normalize(el.getAttribute('style'))
       apply(inline.style, child.style, el.localName, child.namespaceURI === SVG)
     }
+    // Not !important: the reader's bold text goes over it.
+    if (child.style.fontWeight) child.style.setProperty('font-weight', child.style.fontWeight)
     // Negative indents need space inside a column, even if a later margin reset removed it.
     const { textIndent, paddingLeft, marginLeft } = child.style
     if (el.localName === 'p' && textIndent.startsWith('-') && !parseFloat(paddingLeft) && !parseFloat(marginLeft)) {

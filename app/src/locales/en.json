@@ -1191,6 +1191,7 @@
       "paragraphSpacing": "Extra paragraph spacing",
       "indent": "First-line indent",
       "text": "Text",
+      "boldText": "Bold text",
       "hyphenation": "Hyphenation",
       "focusReading": "Focus Reading",
       "publisherFonts": "Publisher fonts",

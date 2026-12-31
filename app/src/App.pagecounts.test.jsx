@@ -13,7 +13,7 @@ vi.mock('./api.js', () => ({
 }))
 vi.mock('./theme.js', () => ({ useTheme: () => ['system', vi.fn()] }))
 vi.mock('./widget.js', () => ({ clearWidget: vi.fn(), updateWidget: vi.fn() }))
-vi.mock('./tabbar.js', () => ({ nativeTabBar: false, mountTabBar: vi.fn(), selectNativeTab: vi.fn(), useNativeButton: vi.fn(), useNativeBack: vi.fn(), useSheet: vi.fn() }))
+vi.mock('./tabbar.js', () => ({ nativeTabBar: false, mountTabBar: vi.fn(), selectNativeTab: vi.fn(), useNativeButton: vi.fn(), useNativeSearch: vi.fn(), useNativeBack: vi.fn(), useSheet: vi.fn() }))
 vi.mock('./Settings.jsx', () => ({ SETTINGS_PAGES: [], default: () => null, Matches: () => null }))
 vi.mock('./Library.jsx', () => ({ default: ({ books }) => <div data-testid="books">{books?.map((b) => `${b.document}:${b.percentage}`).join(',')}</div> }))
 vi.mock('./Book.jsx', () => ({ default: ({ onChange }) => <button onClick={onChange}>Update book</button> }))

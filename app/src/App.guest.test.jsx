@@ -23,7 +23,7 @@ vi.mock('./ReadBook.jsx', async () => {
 })
 vi.mock('./theme.js', () => ({ useTheme: () => ['system', vi.fn()] }))
 vi.mock('./widget.js', () => ({ clearWidget: vi.fn(), updateWidget: vi.fn() }))
-vi.mock('./tabbar.js', () => ({ nativeTabBar: false, mountTabBar: vi.fn(), selectNativeTab: vi.fn(), useNativeButton: vi.fn(), useNativeBack: vi.fn(), useSheet: vi.fn() }))
+vi.mock('./tabbar.js', () => ({ nativeTabBar: false, mountTabBar: vi.fn(), selectNativeTab: vi.fn(), useNativeButton: vi.fn(), useNativeSearch: vi.fn(), useNativeBack: vi.fn(), useSheet: vi.fn() }))
 vi.mock('./Settings.jsx', () => ({ SETTINGS_PAGES: [], default: ({ session, onSignIn }) => (session ? null : <button onClick={onSignIn}>Guest settings</button>), Matches: () => null }))
 vi.mock('./Browse.jsx', () => ({ default: () => <p>Browse page</p> }))
 vi.mock('./Send.jsx', () => ({ default: () => <p>Send page</p> }))

@@ -10,11 +10,11 @@ import { t, translateError } from '../i18n.js'
 import { openEpub, sameChapter, spine } from './read.js'
 import { readerState, savedPlace } from './position.js'
 import { usePosition } from './usePosition.js'
-import { aimAnchors, boldWordStarts, hideBefore, metrics, pageBox, restore, startShows, visiblePlace } from './layout.js'
+import { aimAnchors, boldWordStarts, hideBefore, keepDrawings, metrics, pageBox, restore, startShows, visiblePlace } from './layout.js'
 import { covers, onPage, pageEdge, paint, passageBox, passageRange, selectedClip, selectedPassage, wholeSelection } from './clippings.js'
 import { ClippingMenu, NoteSheet, changedNote } from './ClippingMenu.jsx'
 import { itemId, bookmarkSummary, editMark, marks, syncMarks, syncTime } from './annotations.js'
-import { preferences, savePreferences, twoPageSupported, typography, useFonts } from './preferences.jsx'
+import { boldText, preferences, savePreferences, twoPageSupported, typography, useFonts } from './preferences.jsx'
 import { android, useBack, useDisplay, useReadingTime } from './platform.js'
 import Panels, { panelTitles } from './Panels.jsx'
 import './reader.css'
@@ -259,6 +259,7 @@ function Pages({ book, close }) {
       const flicked = prefs.continuous && (android || isIos())
       if (flicked) box.style.overflow = 'hidden'
       box.replaceChildren(chapter.content)
+      keepDrawings(box)
       const readable = chapter.nodes.filter(entry => !entry.node.parentElement.closest('[style*="display: none"]'))
       if (prefs.focus) boldWordStarts(readable)
       aimAnchors(box, chapter)
@@ -852,7 +853,7 @@ function Pages({ book, close }) {
             }
             scrolling.current = { finish, timer: setTimeout(finish, 200), place }
           }}
-          className={`reader-text min-w-0 flex-1 ${prefs.continuous ? 'overflow-y-auto' : 'paged'}`} />
+          className={`reader-text min-w-0 flex-1 ${prefs.continuous ? 'overflow-y-auto' : 'paged'} ${boldText(prefs) ? 'reader-bold' : ''}`} />
         {android && <button className="sr-only" onClick={() => turnTo(1)}>{t('reading.nextPage')}</button>}
       </div>
     </div>

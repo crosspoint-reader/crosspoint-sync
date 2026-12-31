@@ -70,6 +70,7 @@ pub fn run() {
       set_page_scroll,
       present_sheet,
       dismiss_sheet,
+      page_search,
       refresh::end_refresh,
     ])
     .build(tauri::generate_context!())
@@ -181,6 +182,24 @@ fn dismiss_sheet(window: tauri::WebviewWindow, id: String) -> Result<(), String>
   }
   #[cfg(not(target_os = "ios"))]
   let _ = (window, id);
+  Ok(())
+}
+
+// The search in the top bar on iOS (see PageSearch.swift); None takes it away.
+#[tauri::command]
+fn page_search(window: tauri::WebviewWindow, search: Option<String>) -> Result<(), String> {
+  #[cfg(target_os = "ios")]
+  {
+    extern "C" { fn crosspoint_page_search(webview: *const std::ffi::c_void, json: *const std::ffi::c_char); }
+    let json = search.map(std::ffi::CString::new).transpose().map_err(|e| e.to_string())?;
+    window
+      .with_webview(move |webview| unsafe {
+        crosspoint_page_search(webview.inner() as _, json.as_ref().map_or(std::ptr::null(), |j| j.as_ptr()))
+      })
+      .map_err(|e| e.to_string())?;
+  }
+  #[cfg(not(target_os = "ios"))]
+  let _ = (window, search);
   Ok(())
 }
 

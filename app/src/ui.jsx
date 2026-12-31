@@ -1,10 +1,10 @@
-import { createContext, useContext, useEffect, useId, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, BookOpen, ChevronLeft, CircleAlert, CircleCheck, CircleX, CloudOff, Copy, Pause, Search, Share, Share2, X } from 'lucide-react'
 import { api, isApp } from './api.js'
 import { lostConnection, plainError } from './connection.js'
 import { coverBlob } from './coverCache.js'
 import { t, locale, translateError } from './i18n.js'
-import { useNativeBack, useNativeButton, useSheet } from './tabbar.js'
+import { useNativeBack, useNativeButton, useNativeSearch, useSheet } from './tabbar.js'
 import { plainText, useNativeSheet } from './nativeSheet.js'
 
 // Pins the page while any sheet is open: focusing a field in a sheet would otherwise scroll the page behind it.
@@ -890,35 +890,41 @@ export function Chip({ name, onRemove }) {
   )
 }
 
-// A page's search: an icon at the top right (a system button on iOS) that opens a field under the title.
-export function SearchToggle({ open, onToggle, className = 'right-3' }) {
-  const label = open ? t('ui.closeSearch') : t('common.search')
+// A page's search: an icon at the top right that grows into a field over the title, with an X next to it.
+// The page's other top buttons have the class `search-hides`. onSubmit(text): for a search that needs Return.
+export function PageSearch({ open, onToggle, value, onChange, onSubmit, label, placeholder = label, autoFocus = true, className = 'right-3' }) {
+  const input = useRef(null)
+  const button = open ? t('ui.closeSearch') : t('common.search')
   const Icon = open ? X : Search
-  useNativeButton('search', { sfSymbol: open ? 'xmark' : 'magnifyingglass', anchor: 'topTrailing', label }, onToggle)
+  const submit = () => onSubmit && value.trim() && onSubmit(value.trim())
+  useNativeSearch({ open, value, placeholder }, { open: () => open || onToggle(), close: () => open && onToggle(), change: onChange, submit })
+  useLayoutEffect(() => { if (open && autoFocus) input.current?.focus() }, [open, autoFocus])
   return (
-    <button type="button" onClick={onToggle} aria-label={label} className={`native-hide absolute top-4 ${className} z-20 grid size-11 place-items-center rounded-full text-stone-600 active:bg-stone-200/70 md:top-6 md:right-8 lg:right-12`}>
-      <Icon className="size-6" strokeWidth={1.75} />
-    </button>
-  )
-}
-
-export function SearchField({ value, onChange, label, placeholder = label, autoFocus = true }) {
-  return (
-    <div className="relative mt-4 md:max-w-md">
-      <Search className="pointer-events-none absolute top-3.5 left-4 size-5 text-stone-400" />
-      <input
-        type="search"
-        autoFocus={autoFocus}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        aria-label={label}
-        placeholder={placeholder}
-        autoCapitalize="none"
-        autoCorrect="off"
-        enterKeyHint="search"
-        // The margin stops the opening keyboard from scrolling the field up under the status bar.
-        className="h-12 w-full scroll-mt-50 rounded-xl bg-surface pr-4 pl-12 text-base text-stone-900 ring-1 ring-stone-950/10 outline-none placeholder:text-stone-500 focus:ring-2 focus:ring-brand-500/60"
-      />
-    </div>
+    <form
+      role="search"
+      data-open={open || undefined}
+      onSubmit={(e) => { e.preventDefault(); submit() }}
+      className={`page-search native-hide absolute top-4 ${className} z-20 flex h-11 items-center justify-end md:top-6 md:right-8 lg:right-12`}
+    >
+      <div aria-hidden={!open} className="page-search-field relative h-full overflow-hidden">
+        <Search className="pointer-events-none absolute top-3 left-3 size-5 text-stone-500" />
+        <input
+          ref={input}
+          type="search"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          aria-label={label}
+          placeholder={placeholder}
+          autoCapitalize="none"
+          autoCorrect="off"
+          enterKeyHint="search"
+          // The margin stops the opening keyboard from scrolling the field up under the status bar.
+          className="size-full scroll-mt-50 rounded-full bg-surface pr-4 pl-11 text-base text-stone-900 ring-1 ring-stone-950/10 outline-none ring-inset placeholder:text-stone-500 focus:ring-2 focus:ring-brand-500/60"
+        />
+      </div>
+      <button type="button" onClick={onToggle} aria-label={button} className="grid size-11 shrink-0 place-items-center rounded-full text-stone-600 active:bg-stone-200/70">
+        <Icon className="size-6" strokeWidth={1.75} />
+      </button>
+    </form>
   )
 }

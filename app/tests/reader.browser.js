@@ -2096,6 +2096,35 @@ test('shows a loading state and lets the reader close an unreadable file', async
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
 
+test('makes all text bold, also what the publisher has in regular letters', async ({ page }) => {
+  const book = await openReader(page, { query: '?typography', prefs: { publisher: 'All text' } })
+  const regular = book.getByText('Home at last.')
+  await expect(regular).toHaveCSS('font-weight', '400')
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  await page.getByRole('button', { name: 'More options' }).click()
+  await page.getByRole('switch', { name: 'Bold text' }).click()
+  await expect(regular).toHaveCSS('font-weight', '700')
+  await expect(book.locator('p').first()).toHaveCSS('font-weight', '700')
+  await expect(book.locator('p').last()).toHaveCSS('font-weight', '700')
+  expect(await book.getByText('Across the bay').evaluate(p => getComputedStyle(p, '::first-letter').fontWeight)).toBe('700')
+})
+
+test('leaves the letters of a drawing as they are in bold text', async ({ page }) => {
+  const book = await openReader(page, { query: '?drawing', prefs: { bold: true } })
+  const letters = () => book.evaluate(el => [
+    ...[...el.querySelectorAll('svg :is(text, p)')].map(text => [text.textContent.trim().split(' ')[0], getComputedStyle(text).fontWeight]),
+    ['first letter', getComputedStyle(el.querySelector('svg p'), '::first-letter').fontWeight],
+  ])
+  const weights = [['Harbor', '400'], ['Depth', '700'], ['High', '700'], ['Anchorage', '700'], ['first letter', '400']]
+  await expect(book.getByText('Before')).toHaveCSS('font-weight', '700')
+  expect(await letters()).toEqual(weights)
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  await page.getByRole('button', { name: 'More options' }).click()
+  await page.getByRole('switch', { name: 'Bold text' }).click()
+  await expect(book.getByText('Before')).toHaveCSS('font-weight', '400')
+  expect(await letters()).toEqual(weights)
+})
+
 test('renders publisher initials, first lines and emphasis without changing the book text', async ({ page }) => {
   const external = []
   page.on('request', r => { if (r.url().includes('invalid.example')) external.push(r.url()) })

@@ -155,3 +155,52 @@ it('creates native buttons one at a time, so their order in the bar is fixed', a
   hook.unmount()
   unmount()
 })
+
+it('keeps the native search in step with the page', async () => {
+  vi.resetModules()
+  env.isApp = true
+  invoke.mockResolvedValue(true)
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('iPhone')
+  for (const name of ['configureTabBar', 'showTabBar', 'hideTabBar', 'removeTabBar', 'createComponent', 'removeComponent']) native[name].mockResolvedValue()
+  native.onTabSelected.mockResolvedValue({ unregister: vi.fn() })
+  native.onTabBarLayoutChanged.mockResolvedValue({ unregister: vi.fn() })
+  native.onComponentEvent.mockResolvedValue({ unregister: vi.fn() })
+  const nav = await import('./tabbar.js')
+  await nav.initializeNavigation()
+  location.hash = '#/'
+  const sent = () => invoke.mock.calls.filter(([name]) => name === 'page_search').map(([, { search }]) => JSON.parse(search))
+  const on = { open: vi.fn(), change: vi.fn() }
+  const hook = renderHook((props) => nav.useNativeSearch({ placeholder: 'Search books', ...props }, on), { initialProps: { open: false, value: '' } })
+  const unmount = nav.mountTabBar([{ id: '#/', title: 'Library', sfSymbol: 'books.vertical' }], '#/')
+  await vi.waitFor(() => expect(sent().at(-1)).toMatchObject({ placeholder: 'Search books', value: '', open: false }))
+  window.dispatchEvent(new CustomEvent('crosspoint-search', { detail: { on: 'change', value: 'Emma' } }))
+  expect(on.change).toHaveBeenCalledWith('Emma')
+  hook.rerender({ open: true, value: 'Emma' })
+  await vi.waitFor(() => expect(sent().at(-1)).toMatchObject({ value: 'Emma', open: true }))
+
+  // An HTML sheet takes it away and brings it back as it was.
+  const sheet = renderHook(() => nav.useSheet())
+  await vi.waitFor(() => expect(sent().at(-1)).toBeNull())
+  sheet.unmount()
+  await vi.waitFor(() => expect(sent().at(-1)).toMatchObject({ value: 'Emma', open: true }))
+
+  // The page's own tab puts it back; another tab must not get this page's search.
+  const select = native.onTabSelected.mock.calls[0][0]
+  const count = sent().length
+  select({ id: '#/' })
+  await vi.waitFor(() => expect(sent()).toHaveLength(count + 1))
+  select({ id: '#/clippings' })
+  await new Promise((resolve) => setTimeout(resolve))
+  expect(sent()).toHaveLength(count + 1)
+
+  // Leaving the page: its other buttons go first and must not send the search once more.
+  const button = renderHook(() => nav.useNativeButton('settings', { sfSymbol: 'gearshape', anchor: 'topTrailing' }, vi.fn()))
+  await vi.waitFor(() => expect(native.createComponent).toHaveBeenCalled())
+  await new Promise((resolve) => setTimeout(resolve))
+  const before = sent().length
+  button.unmount()
+  hook.unmount()
+  await vi.waitFor(() => expect(sent().slice(before)).toEqual([null]))
+  unmount()
+  location.hash = ''
+})

@@ -8,7 +8,7 @@ import { loadCatalogs } from './catalogs.js'
 import { useShowCrossPaper } from './CrossPaper.jsx'
 import { RATING_WORDS, StarRating, firstDuplicate, norm, useRating } from './Book.jsx'
 import { nativeSheets, useNativeSheet } from './nativeSheet.js'
-import { BackBar, Card, FadeIn, SHELVES, STATUS, OfflineNote, Sheet, Cover, EmptyAction, EmptyState, ProgressBar, SearchField, SearchToggle, ago, arrowButton, pct } from './ui.jsx'
+import { BackBar, Card, FadeIn, SHELVES, STATUS, OfflineNote, Sheet, Cover, EmptyAction, EmptyState, ProgressBar, PageSearch, ago, arrowButton, pct } from './ui.jsx'
 
 const h1 = 'pr-24 font-display text-[2.125rem]/11 font-semibold text-title'
 const h2 = 'font-display text-xl font-semibold text-stone-900'
@@ -419,14 +419,13 @@ export default function Library({ session, books, activity, tab, onChange }) {
   return (
     <div className="px-4 pt-4 pb-4 md:px-8 md:pt-6 lg:px-12">
       {reading && <ReaderSheet session={session} file={reading} onClose={() => setReading(null)} />}
-      {shelf && !searching && <BackBar back="#/" label={t('library.title')} />}
+      {shelf && <BackBar back="#/" label={t('library.title')} />}
       <h1 className={h1}>{!shelf || searching ? t('library.title') : tab === 'reading' ? t('library.currentlyReading') : shelf.label}</h1>
       <OfflineNote />
-      <SearchToggle open={searching} onToggle={toggleSearch} className={shelf ? 'right-3' : 'right-14'} />
-      {searching && <SearchField value={query} onChange={setQuery} label={t('library.search.label')} placeholder={t('library.search.placeholder')} />}
+      <PageSearch open={searching} onToggle={toggleSearch} value={query} onChange={setQuery} label={t('library.search.label')} placeholder={t('library.search.placeholder')} className={shelf ? 'right-3' : 'right-14'} />
       {q ? (
         <>
-          <p role="status" className="mt-2 text-sm text-stone-500">{t('library.search.found', { count: shown.length })}</p>
+          <p role="status" className="mt-4 text-sm text-stone-500">{t('library.search.found', { count: shown.length })}</p>
           {rows || <EmptyState compact icon={Search} title={t('library.search.none')}>{t('library.search.noneHint')}</EmptyState>}
           {isApp && (
             <Card className="mt-5"><a href={catalogSearchHref(query.trim())} className="flex min-h-13 items-center gap-3 px-5 py-3 text-base text-stone-900 active:bg-stone-100">

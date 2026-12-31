@@ -385,7 +385,7 @@ function SettingsLink() {
     <a
       href="#/settings"
       aria-label={t('common.settings')}
-      className="native-hide absolute top-4 right-3 z-20 grid size-11 place-items-center rounded-full text-stone-600 active:bg-stone-200/70 md:hidden"
+      className="search-hides native-hide absolute top-4 right-3 z-20 grid size-11 place-items-center rounded-full text-stone-600 active:bg-stone-200/70 md:hidden"
     >
       <SettingsIcon className="size-6" strokeWidth={1.75} />
     </a>
