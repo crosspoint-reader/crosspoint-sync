@@ -301,9 +301,9 @@ const leftPage = book => book.evaluate(el => {
 })
 
 // The page being read opens on the right, so page 4 leaves the two pages between two whole spreads.
-for (const [height, last] of [[600, 10], [669, 9]]) for (const [start, first] of [[3, 2], [4, 3]]) {
+for (const [height, last] of [[618, 10], [687, 9]]) for (const [start, first] of [[3, 2], [4, 3]]) {
   test(`turns to the next two pages after a Duo is unfolded on page ${start} of ${last}`, async ({ browser }) => {
-    const { context, page, book } = await openDuo(browser)
+    const { context, page, book } = await openDuo(browser, undefined, { width: 390, height: 862 })
     await openChapter(page)
     for (let i = 1; i < start; i++) await tap(book)
     await resize(page, { width: 941, height })
@@ -486,21 +486,26 @@ test('uses the full width of a closed Duo, and keeps the side free on its open s
     document.documentElement.style.setProperty('--native-inset-right', '84px')
   })
   const dialog = page.getByRole('dialog', { name: 'EPUB reader' })
+  // The native buttons are at the top. The text starts at the same place below them, whatever safe area iOS reports.
+  const belowButtons = async () => {
+    for (const top of ['0px', '84px']) {
+      await page.evaluate(top => document.documentElement.style.setProperty('--safe-top', top), top)
+      await expect(dialog).toHaveCSS('padding-top', '28px')
+      await expect(dialog.locator('.reader-duo')).toHaveCSS('padding-top', '56px')
+    }
+  }
   await page.setViewportSize({ width: 951, height: 669 })
   await expect(dialog).toHaveCSS('padding-right', '84px')
+  await belowButtons()
   // Turned to portrait: the web view's safe area is gone, the hidden tab bar still reports the old one.
   await page.evaluate(() => document.documentElement.style.setProperty('--safe-right', '0px'))
   await page.setViewportSize({ width: 669, height: 951 })
   await expect(dialog).toHaveCSS('padding-right', '0px')
+  await belowButtons()
   await page.evaluate(() => document.documentElement.style.setProperty('--safe-right', '84px'))
   await page.setViewportSize({ width: 466, height: 678 })
   await expect(dialog).toHaveCSS('padding-right', '0px')
-  // The native buttons are at the top. The text starts at the same place below them, whatever safe area iOS reports.
-  for (const top of ['0px', '84px']) {
-    await page.evaluate(top => document.documentElement.style.setProperty('--safe-top', top), top)
-    await expect(dialog).toHaveCSS('padding-top', '28px')
-    await expect(dialog.locator('.reader-duo')).toHaveCSS('padding-top', '56px')
-  }
+  await belowButtons()
   // Turned right, the camera is at the bottom: the text ends above it.
   await page.evaluate(() => document.documentElement.style.setProperty('--safe-bottom', '84px'))
   await page.setViewportSize({ width: 678, height: 466 })
