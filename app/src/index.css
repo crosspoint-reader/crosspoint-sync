@@ -146,6 +146,47 @@ option { background-color: var(--color-surface); color: var(--color-stone-900); 
   --color-red-600: #f87171;
   --color-red-700: #fca5a5;
 }
+/* The paper a book is read on, chosen under Appearance: the colors of the page (paperColors in theme.js) and of its sample
+   there. Slate and Black come on top of the dark colors above, the others also have to look the same in dark mode. */
+:is([data-paper="White"], [data-paper="Cream"], [data-paper="Sand"]) {
+  color-scheme: light;
+  --color-stone-300: #d1d1d6;
+  --color-stone-500: #66666b;
+  --color-brand-700: #21402f;
+  --color-red-700: #c10007;
+}
+[data-paper="White"] {
+  --color-stone-50: #ffffff;
+  --color-stone-900: #000000;
+}
+[data-paper="Cream"] {
+  --color-stone-50: #faf4e6;
+  --color-stone-300: #d5cab2;
+  --color-stone-500: #6b6356;
+  --color-stone-900: #2f281e;
+}
+[data-paper="Sand"] {
+  --color-stone-50: #ebdfc6;
+  --color-stone-300: #c5b592;
+  --color-stone-500: #62574a;
+  --color-stone-900: #33291a;
+}
+[data-paper="Slate"] {
+  --color-stone-50: #2e3136;
+  --color-stone-300: #5d616b;
+  --color-stone-500: #b4b7be;
+  --color-stone-900: #d9dadd;
+}
+[data-paper="Black"] {
+  --color-stone-50: #000000;
+  --color-stone-900: #c4c4c8;
+}
+/* The clippings on each. Also for the whole page (theme.js): WebViews before Chrome 126 take a highlight's colors from there. */
+:is([data-page="White"], [data-paper="White"]) { --color-highlight: #fbf6b6; --color-highlight-note: #c77800; }
+:is([data-page="Cream"], [data-paper="Cream"]) { --color-highlight: #f7e38c; --color-highlight-note: #a86300; }
+:is([data-page="Sand"], [data-paper="Sand"]) { --color-highlight: #f5d063; --color-highlight-note: #8a4f00; }
+:is([data-page="Slate"], [data-paper="Slate"]) { --color-highlight: #55552f; --color-highlight-note: #edb64a; }
+:is([data-page="Black"], [data-paper="Black"]) { --color-highlight: #4c4c2b; --color-highlight-note: #edb64a; }
 /* No drop shadows in dark mode; rings (also box-shadow) stay for definition. */
 [data-theme="dark"] [class*="shadow"] { --tw-shadow: 0 0 #0000 !important; }
 
