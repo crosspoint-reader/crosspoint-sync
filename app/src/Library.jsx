@@ -417,7 +417,7 @@ export default function Library({ session, books, activity, tab, onChange }) {
       <PageSearch open={searching} onToggle={toggleSearch} value={query} onChange={setQuery} label="Search books" placeholder="Search title or author" className={shelf ? 'right-3' : 'right-14'} />
       {q ? (
         <>
-          <p role="status" className="mt-2 text-sm text-stone-500">{shown.length} book{shown.length === 1 ? '' : 's'} found</p>
+          <p role="status" className="mt-4 text-sm text-stone-500">{shown.length} book{shown.length === 1 ? '' : 's'} found</p>
           {rows || <EmptyState compact icon={Search} title="No books match">Try another title or author.</EmptyState>}
           {isApp && (
             <Card className="mt-5"><a href={catalogSearchHref(query.trim())} className="flex min-h-13 items-center gap-3 px-5 py-3 text-base text-stone-900 active:bg-stone-100">

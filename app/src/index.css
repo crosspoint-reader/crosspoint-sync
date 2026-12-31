@@ -297,7 +297,8 @@ body::before {
   .page-search[data-open] { right: 0.75rem; }
   .page-search[data-open] .page-search-field { width: min(100vw - 4.5rem, 28rem); }
   .app-main:has(.page-search[data-open]) .back-bar > a { opacity: 0; visibility: hidden; }
-  .app-main:has(.page-search[data-open]) h1:not(.back-bar + h1) { opacity: 0; }
+  .app-main:has(.page-search[data-open]) h1:not(.back-bar + h1),
+  .native-rail .app-main:has(.page-search[data-open]) h1 { opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .page-search, .page-search-field, .search-hides { transition: none; } }
 
