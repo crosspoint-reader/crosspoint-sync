@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Download, ImagePlus, Loader2, RotateCcw, RotateCw, Search, Send as SendIcon, Sparkles, Wand2 } from 'lucide-react'
 import ImportedAssets, { runImportedAsset } from './ImportedAssets.jsx'
 import { isApp } from './api.js'
@@ -188,8 +188,12 @@ function Community({ onPick }) {
 
 const baseName = (name) => name.replace(/\.[^.]+$/, '').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'wallpaper'
 
-export default function Wallpaper() {
+export default function Wallpaper({ editing }) {
   const [img, setImg] = useState(null) // { el, name }
+  const shown = editing && img
+  // The list stays while an image is open, so going back shows it as it was left.
+  const listTop = useRef(0)
+  useLayoutEffect(() => { window.scrollTo(0, shown ? 0 : listTop.current) }, [!shown])
   const [s, setS] = useState(loadPrefs)
   const [devices, setDevices] = useState(readers)
   // Pick the connected reader's model when it's reachable; otherwise keep the saved choice.
@@ -243,10 +247,12 @@ export default function Wallpaper() {
       if (objectURL) URL.revokeObjectURL(src)
       if (request !== imageRequest.current) return
       pendingImport.current = null
+      if (shown) window.scrollTo(0, 0)
+      else listTop.current = window.scrollY
       setImg({ el, name, importId })
+      location.hash = '#/send/wallpaper/edit'
       set({ zoom: 1, cx: 0.5, cy: 0.5, rotation: 0 })
       setAuto(true)
-      window.scrollTo(0, 0)
     }
     el.onerror = () => {
       if (objectURL) URL.revokeObjectURL(src)
@@ -258,11 +264,13 @@ export default function Wallpaper() {
   const open = (file, entry) => file && load(URL.createObjectURL(file), file.name, "That file isn't an image this device can open.", entry?.id, true)
   const pick = async (w) => {
     const failed = "Couldn't download that wallpaper. Check your connection and try again."
+    const request = ++imageRequest.current
     setStatus({ busy: true, text: 'Loading wallpaper…' })
     try {
-      load(await fullImage(w), w.title, failed)
+      const src = await fullImage(w)
+      if (request === imageRequest.current) load(src, w.title, failed)
     } catch {
-      setStatus({ error: true, text: failed })
+      if (request === imageRequest.current) setStatus({ error: true, text: failed })
     }
   }
 
@@ -276,7 +284,7 @@ export default function Wallpaper() {
 
   // Render on the next frame so slider drags stay smooth.
   useEffect(() => {
-    if (!img) return
+    if (!shown) return
     const id = requestAnimationFrame(() => {
       const r = renderWallpaper(img.el, s)
       result.current = r
@@ -287,7 +295,7 @@ export default function Wallpaper() {
       c.getContext('2d').putImageData(r.preview, 0, 0)
     })
     return () => cancelAnimationFrame(id)
-  }, [img, s])
+  }, [shown, s])
 
   // Drag the preview to move the crop.
   const onPointerDown = (e) => {
@@ -385,7 +393,7 @@ export default function Wallpaper() {
         }}
       />
 
-      {!img ? (
+      {!shown ? (
         <button
           onClick={() => input.current?.click()}
           className="flex w-full max-w-xl items-center gap-3 rounded-xl border border-dashed border-stone-300 p-4 text-left transition active:scale-[0.99] md:hover:border-stone-400"
@@ -397,9 +405,9 @@ export default function Wallpaper() {
           </span>
         </button>
       ) : null}
-      {!img && status?.text && <p className={`mt-3 text-sm ${status.error ? 'text-red-700' : 'text-stone-600'}`}>{status.text}</p>}
-      {!img && <Community onPick={pick} />}
-      {!img ? null : (
+      {!shown && status?.text && <p className={`mt-3 text-sm ${status.error ? 'text-red-700' : 'text-stone-600'}`}>{status.text}</p>}
+      <div hidden={!!shown}><Community onPick={pick} /></div>
+      {!shown ? null : (
         <div className="md:grid md:grid-cols-[minmax(0,22rem)_1fr] md:items-start md:gap-8">
           <div className="md:sticky md:top-6">
             <canvas
@@ -528,7 +536,7 @@ export default function Wallpaper() {
               <button onClick={save} disabled={status?.busy} className={`${actionBase} bg-surface text-stone-800 ring-1 ring-stone-950/10`}>
                 <Download className="size-4" /> Save image
               </button>
-              <button onClick={() => setImg(null)} className={`${actionBase} bg-surface text-stone-800 ring-1 ring-stone-950/10`}>
+              <button onClick={() => history.back()} className={`${actionBase} bg-surface text-stone-800 ring-1 ring-stone-950/10`}>
                 <ImagePlus className="size-4" /> Start over
               </button>
             </div>
