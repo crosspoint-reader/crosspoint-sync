@@ -716,7 +716,10 @@ private struct LiveRow: View {
   let look: Look
   @Binding var value: String
   @Environment(SheetModel.self) private var model
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @FocusState private var writing: Bool
+  /// A row of tiles was scrolled or tapped, so it stays where it is.
+  @State private var moved = false
 
   var body: some View {
     switch row.kind {
@@ -778,8 +781,19 @@ private struct LiveRow: View {
       if row.options?.allSatisfy({ $0.sfSymbol != nil || $0.page != nil }) == true {
         HStack(spacing: 8) { ForEach(row.options ?? [], id: \.self) { tile($0) } }
       } else {
-        ScrollView(.horizontal) { HStack(spacing: 8) { ForEach(row.options ?? [], id: \.self) { tile($0) } }.padding(.vertical, 2) }
-          .scrollIndicators(.hidden).scrollClipDisabled()
+        ScrollViewReader { reader in
+          ScrollView(.horizontal) { HStack(spacing: 8) { ForEach(row.options ?? [], id: \.value) { tile($0) } }.padding(.vertical, 2) }
+            .scrollIndicators(.hidden).scrollClipDisabled()
+            .onScrollPhaseChange { _, phase in if phase == .interacting { moved = true } }
+            // The chosen one can be past the end, also when the page chooses another.
+            .onChange(of: row.options?.map(\.value), initial: true) { reader.scrollTo(row.value ?? value, anchor: .center) }
+            // The drawn names come later, a few at a time, and are wider or narrower.
+            .onChange(of: row.options?.map(\.image)) { if !moved { reader.scrollTo(value, anchor: .center) } }
+            .onChange(of: value) {
+              moved = true
+              withAnimation(reduceMotion ? nil : .default) { reader.scrollTo(value) }
+            }
+        }
       }
     case .stepper: stepper
     case .rating: rating

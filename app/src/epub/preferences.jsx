@@ -4,6 +4,7 @@ import { Card, Toggle } from '../ui.jsx'
 import { hasWeights, savedStyle, saveFontFiles } from '../fonts/google.js'
 import { isPrebuilt, readFont, savedFonts, saves } from '../fonts/saved.js'
 import { hex } from '../nativeSheet.js'
+import { isIos } from '../shareCard.js'
 import { papers } from '../theme.js'
 import { android, orientations } from './platform.js'
 
@@ -94,6 +95,9 @@ export function useFonts(family, warn, loaded = show => show()) {
   return [files.map(f => f.family), add]
 }
 
+// WebKit only knows Apple's New York by the name for the system's serif.
+const cssFont = (family, fallback = 'serif') => `${family === 'New York' ? 'ui-serif' : `"${family}"`}, ${fallback}`
+
 // Browsers hyphenate the rest of a word with a bold start as if it were a word of its own, in the wrong places.
 const hyphenates = p => p.hyphens && !p.focus
 
@@ -102,7 +106,7 @@ export const boldText = p => p.bold && !p.focus
 
 export function typography(p) {
   return {
-    fontFamily: '"' + p.family + '", serif', fontSize: p.size, '--size': p.size + 'px', lineHeight: 1.15 + p.line / 100,
+    fontFamily: cssFont(p.family), fontSize: p.size, '--size': p.size + 'px', lineHeight: 1.15 + p.line / 100,
     wordSpacing: ((p.word - 100) / 400) + 'em', letterSpacing: p.letter,
     textAlign: p.align.toLowerCase(),
     hyphens: hyphenates(p) ? 'auto' : 'manual', WebkitHyphens: hyphenates(p) ? 'auto' : 'manual',
@@ -153,8 +157,19 @@ function Choices({ label, options, value, set, row = false }) {
   </div>
 }
 
+// Fonts that come with iOS. Only those this version has: a missing one would look like Serif.
+let installed
+function iosFonts() {
+  if (!isIos()) return []
+  if (installed) return installed
+  const context = document.createElement('canvas').getContext('2d')
+  if (!context) return []
+  const width = font => { context.font = '48px ' + font; return context.measureText('Will this font show?').width }
+  return installed = ['Athelas', 'Charter', 'Georgia', 'Iowan Old Style', 'New York', 'Palatino', 'Seravek'].filter(family => width(cssFont(family, 'monospace')) !== width('monospace'))
+}
+
 // Your own fonts first: at the end they are off the screen of a phone, and nothing shows that there is more.
-const families = fonts => [...new Set(fonts.concat(settings.find(s => s[0] === 'family')[2]))]
+const families = fonts => [...new Set(fonts.concat(settings.find(s => s[0] === 'family')[2], iosFonts()))]
 const fontNames = { __proto__: null, 'Noto Serif': 'Serif', 'Noto Sans': 'Sans', OpenDyslexic: 'Dyslexic', 'Inter Variable': 'Inter' }
 
 // The Appearance sheet: font, size and alignment, then every other setting under More options.
@@ -164,6 +179,10 @@ export function Preferences({ prefs, fonts, addFont, adding, error, change, duo 
   const setting = key => settings.find(s => s[0] === key)
   const [min, max, step] = setting('size')[2]
   const alert = error && <p role="alert" className="text-center text-sm text-red-600">{error}</p>
+  // The font in use can be past the end of its row.
+  const row = useRef(null)
+  useEffect(() => { row.current?.querySelector('[aria-checked=true]')?.scrollIntoView?.({ block: 'nearest', inline: 'center' }) }, [more, fonts.length])
+  useEffect(() => { row.current?.querySelector('[aria-checked=true]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }) }, [prefs.family])
   if (more) {
     // One row per setting: the name on the left, its control on the right.
     const line = (name, control) => <div className="flex min-h-12 items-center gap-3 text-sm"><span className="flex-1">{name}</span>{control}</div>
@@ -212,10 +231,10 @@ export function Preferences({ prefs, fonts, addFont, adding, error, change, duo 
   }
   const sizeButton = 'grid h-12 flex-1 place-items-center rounded-2xl bg-stone-200/70 font-semibold text-stone-800 active:bg-stone-300/70 disabled:opacity-40'
   return <>
-    <div className="-mx-5 flex gap-2 overflow-x-auto px-5 py-1 [scrollbar-width:none]">
+    <div ref={row} className="-mx-5 flex scroll-px-5 gap-2 overflow-x-auto px-5 py-1 [scrollbar-width:none]">
       <div role="radiogroup" aria-label="Font" className="contents">
         {families(fonts).map(family => <button key={family} type="button" role="radio" aria-checked={prefs.family === family} onClick={() => set('family', family)}
-          className={`h-11 shrink-0 rounded-2xl bg-surface px-4 text-base text-stone-800 ${prefs.family === family ? 'ring-2 ring-brand-500' : 'ring-1 ring-stone-950/10'}`} style={{ fontFamily: `"${family}", serif` }}>
+          className={`h-11 shrink-0 rounded-2xl bg-surface px-4 text-base text-stone-800 ${prefs.family === family ? 'ring-2 ring-brand-500' : 'ring-1 ring-stone-950/10'}`} style={{ fontFamily: cssFont(family) }}>
           {fontNames[family] || family}
         </button>)}
       </div>
@@ -276,7 +295,7 @@ export async function fontLabels(fonts, show, wanted = () => true) {
     const name = saved && (saved.files.find(file => /Regular\./.test(file)) ?? saved.files[0])
     const face = saved && await readFont({ family, files: [name] }).then(([{ data }]) => new FontFace('Label ' + family, data).load()).catch(() => {})
     if (face) document.fonts.add(face)
-    const font = `48px "${face ? 'Label ' + family : family}", serif`
+    const font = '48px ' + cssFont(face ? 'Label ' + family : family)
     await document.fonts.load(font).catch(() => {})
     const label = fontNames[family] || family
     context.font = font

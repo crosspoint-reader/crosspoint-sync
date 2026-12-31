@@ -19,7 +19,7 @@ vi.mock('../fonts/saved.js', () => ({
   }),
 }))
 
-afterEach(() => { cleanup(); localStorage.clear(); delete navigator.maxTouchPoints; vi.restoreAllMocks(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); localStorage.clear(); delete navigator.maxTouchPoints; delete navigator.platform; vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)'
 const IPAD = 'Mozilla/5.0 (iPad; CPU OS 26_0 like Mac OS X)'
@@ -121,6 +121,28 @@ it('sets size, font and page layout, with the rest under More options', () => {
   expect(screen.getByRole('combobox', { name: 'Publisher fonts' }).selectedOptions[0].textContent).toBe('Headings only')
   expect(screen.getByRole('heading', { name: 'Page' })).toBeTruthy()
   expect(screen.getByRole('switch', { name: 'Continuous scroll' })).toBeTruthy()
+})
+
+it('offers the fonts that come with iOS, only on iOS and only those that are there', () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    measureText() { return { width: /monospace$/.test(this.font) && !/Georgia|ui-serif/.test(this.font) ? 100 : 80 } },
+  })
+  const offered = () => {
+    cleanup()
+    show({ more: false })
+    return screen.getAllByRole('radio').map(button => button.textContent).slice(5)
+  }
+  device(IPHONE)
+  expect(offered()).toEqual(['Georgia', 'New York'])
+  expect(typography({ ...preferences(), family: 'New York' }).fontFamily).toBe('ui-serif, serif')
+  device(ANDROID)
+  expect(offered()).toEqual([])
+  // An iPad that asks for desktop websites, and a Mac.
+  device(MAC)
+  Object.defineProperty(navigator, 'platform', { configurable: true, value: 'MacIntel' })
+  expect(offered()).toEqual([])
+  Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 5 })
+  expect(offered()).toEqual(['Georgia', 'New York'])
 })
 
 it('turns hyphenation and bold text off while Focus Reading splits words, and keeps the choice', () => {
