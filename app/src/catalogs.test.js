@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest'
 import { download, feed, getDownloadGeneration, image, moveCatalog, needsAuthedImage, plannedDownloadName, readable, rememberReaderConnection, removeDownload, search, sendBook, sendDownload, sendFile, storedCover } from './catalogs.js'
+import SparkMD5 from 'spark-md5'
 import { invoke } from '@tauri-apps/api/core'
 import { connect, readBytes as residentBytes } from './device.js'
 import { forgetImport, fulfillAcsm, previousJob } from './protectedContent.js'
@@ -12,7 +13,7 @@ vi.mock('./device.js', async original => ({ ...await original(), connect: vi.fn(
 vi.mock('./protectedContent.js', async original => ({ ...await original(), previousJob: vi.fn(), forgetImport: vi.fn(), fulfillAcsm: vi.fn() }))
 vi.mock('./epub/optimize.js', () => ({ optimizeEpub: vi.fn(), DEFAULT_QUALITY: 85 }))
 vi.mock('./epub/repair.js', () => ({ repairEpub: vi.fn() }))
-vi.mock('./api.js', () => ({ ipcBytes: async (file) => new Uint8Array(await readBytes(file)) }))
+vi.mock('./api.js', () => ({ fileBytes: async (file) => new Uint8Array(await readBytes(file)), ipcBytes: async (file) => new Uint8Array(await readBytes(file)) }))
 
 function readBytes(file) {
   return new Promise((resolve, reject) => {
@@ -49,7 +50,7 @@ it('optimizes a picked EPUB using the detected screen, then uploads only the res
   const file = new File(['original'], 'Book.EPUB')
   const progress = vi.fn()
   expect(await sendFile(file, prefs, progress)).toBe('Title - Author.epub')
-  expect(optimizeEpub).toHaveBeenCalledWith(file, { device: 'X3', quality: 85, onProgress: progress })
+  expect(optimizeEpub).toHaveBeenCalledWith(file, { device: 'X3', quality: 85, onProgress: progress, originalId: SparkMD5.hash('original') })
   const [command, bytes, options] = invoke.mock.calls[0]
   expect(command).toBe('send_bytes')
   expect(new TextDecoder().decode(bytes)).toBe('optimized')
@@ -315,6 +316,8 @@ it('repairs before optimizing when asked, and names a repaired book from its met
   repairEpub.mockResolvedValue(fixed)
   await sendFile(new File(['original'], 'book.epub'), { ...prefs, fixMetadata: true, renameFromMetadata: false })
   expect(optimizeEpub.mock.calls[0][0]).toBe(fixed)
+  // The ID is of the book the user has in their library, not of the repaired copy.
+  expect(optimizeEpub.mock.calls[0][1].originalId).toBe(SparkMD5.hash('original'))
   expect(invoke.mock.calls[0][2].headers['x-rename']).toBe('1')
   expect(JSON.parse(localStorage.getItem(`crosspoint-book-sync:${prefs.host}`))?.['manual:book.epub']).toBeUndefined()
 })
