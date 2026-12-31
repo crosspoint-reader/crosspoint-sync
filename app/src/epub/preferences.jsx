@@ -20,6 +20,7 @@ const settings = [
   ['align', 'Justify', ['Justify', 'Left', 'Center', 'Right']],
   ['gap', true],
   ['indent', 2, [0, 5, 1]],
+  ['bold', false],
   ['hyphens', true],
   ['focus', false],
   ['publisher', 'Ignore body font', ['Off', 'Ignore body font', 'All text']],
@@ -82,6 +83,9 @@ export function useFonts(family, warn, loaded = show => show()) {
 
 // Browsers hyphenate the rest of a word with a bold start as if it were a word of its own, in the wrong places.
 const hyphenates = p => p.hyphens && !p.focus
+
+// Focus Reading marks the start of each word in bold, which would not show in bold text.
+export const boldText = p => p.bold && !p.focus
 
 export function typography(p) {
   return {
@@ -174,6 +178,7 @@ export function Preferences({ prefs, fonts, change, duo = false, more = false, s
         {menu('First-line indent', 'indent')}
       </>)}
       {group('Text', <>
+        {toggle('Bold text', boldText(prefs), v => set('bold', v), prefs.focus)}
         {toggle('Hyphenation', hyphenates(prefs), v => set('hyphens', v), prefs.focus)}
         {toggle('Focus Reading', prefs.focus, v => set('focus', v))}
         {menu('Publisher fonts', 'publisher', formats.publisher)}
@@ -258,6 +263,7 @@ export function preferenceRows(prefs, fonts, duo, labels = {}) {
     toggle('gap', 'Extra paragraph spacing'),
     select('indent', 'First-line indent'),
     section('Text'),
+    { ...toggle('bold', 'Bold text'), on: boldText(prefs), disabled: prefs.focus },
     { ...toggle('hyphens', 'Hyphenation'), on: hyphenates(prefs), disabled: prefs.focus },
     toggle('focus', 'Focus Reading'),
     select('publisher', 'Publisher fonts', formats.publisher),
