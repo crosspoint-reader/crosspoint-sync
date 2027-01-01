@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ChevronRight, Loader2, Plus, SunMoon, TextAlignCenter, TextAlignEnd, TextAlignJustify, TextAlignStart } from 'lucide-react'
 import { Card, Toggle } from '../ui.jsx'
 import { hasWeights, savedStyle, saveFontFiles } from '../fonts/google.js'
-import { isPrebuilt, readFont, savedFonts, saves } from '../fonts/saved.js'
+import { forgetFont, isPrebuilt, readFont, savedFonts, saves } from '../fonts/saved.js'
 import { hex } from '../nativeSheet.js'
 import { isIos } from '../shareCard.js'
 import { papers } from '../theme.js'
@@ -55,6 +55,13 @@ export function savePreferences(before, next, book) {
   if (!changed.length) return next
   localStorage.setItem(book + ':spacing', JSON.stringify([...own, ...changed]))
   return { ...next, own: [...own, ...changed] }
+}
+
+// Books in a deleted font use the standard one, which the Appearance sheet then shows as chosen.
+export async function deleteSavedFont(family) {
+  await forgetFont(family)
+  const { family: chosen, ...others } = stored(preferenceKey, {})
+  if (chosen === family && !families([]).includes(family)) localStorage.setItem(preferenceKey, JSON.stringify(others))
 }
 
 // The families of your own fonts, and a function that saves more from files and returns the first one's family.
