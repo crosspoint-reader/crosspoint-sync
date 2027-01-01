@@ -393,9 +393,9 @@ it('keeps a light weight when only the bold of its family is picked with it, and
 })
 
 it('keeps families whose name ends like a weight, and reads the list of saved fonts once for all files', async () => {
-  const names = ['Archivo-Regular.ttf', 'ArchivoBlack-Regular.ttf', 'Moon.ttf', 'Moonlight.ttf']
+  const names = ['Archivo-Regular.ttf', 'ArchivoBlack-Regular.ttf', 'Jost-Regular.ttf', 'Jost Black.ttf', 'Moon.ttf', 'Moonlight.ttf']
   await pick(names)
-  expect(Object.keys(saved)).toEqual(['Archivo', 'ArchivoBlack', 'Moon', 'Moonlight'])
+  expect(Object.keys(saved)).toEqual(['Archivo', 'ArchivoBlack', 'Jost', 'JostBlack', 'Moon', 'Moonlight'])
   const lists = () => invoke.mock.calls.filter(([command]) => command === 'list_saved_fonts').length
   invoke.mockClear()
   await saveFontFiles([new File(['1'], 'Inter-Regular.ttf')])

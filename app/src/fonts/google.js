@@ -158,7 +158,7 @@ function groupFamilies(files, fonts) {
   }
   const regular = (name) => families[name].some((f) => localFontIdentity(f.name).style === 'regular')
   // Not "Archivo Black" or "Moonlight", which are no weights of Archivo and Moon.
-  const weight = (name) => families[name].every((f) => /^[-_ ]/.test(fontWeight(f.name) ?? ''))
+  const weight = (name) => families[name].every((f) => /^[-_]/.test(fontWeight(f.name) ?? ''))
   const names = Object.keys(families).filter((name) => {
     const base = find(name.replace(WEIGHT, ''))
     // The same one when a long name was cut off before the weight.
