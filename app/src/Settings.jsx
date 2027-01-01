@@ -13,7 +13,7 @@ import { api, isApp, setShowUntitled, showUntitled } from './api.js'
 import { pullCatalogs } from './catalogs.js'
 import { setShowCrossPaper, showCrossPaper } from './CrossPaper.jsx'
 import { setIncludeCrossPaperInFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
-import { ActionSheet, Bone, Card, copyText, EmptyState, ErrorNote, notify, OfflineNote, reason, SaveRecoveryToken, segment, segments, Tabs, Toggle, useLoad } from './ui.jsx'
+import { ActionSheet, BackBar, Bone, Card, copyText, EmptyState, ErrorNote, notify, OfflineNote, reason, SaveRecoveryToken, segment, segments, Tabs, Toggle, useLoad } from './ui.jsx'
 import { saveFile, savedMessage } from './shareCard.js'
 import { SendingOptions } from './Send.jsx'
 import { useNativeBack } from './tabbar.js'
@@ -1321,7 +1321,13 @@ function AccountPage({ session, onSession, onLogout }) {
 
 export default function Settings({ session, theme, onSession, onLogout, onSignIn, page, focusGoals = false }) {
   useEffect(() => { if (focusGoals) document.getElementById('reading-goals')?.scrollIntoView?.({ block: 'start' }) }, [focusGoals])
-  if (page === 'fonts' && isApp) return <Page title="Fonts" back="#/settings" label="Settings"><ManageFonts /></Page>
+  if (page === 'fonts' && isApp) return (
+    <div className="max-w-2xl px-4 pt-4 pb-8 md:px-8 md:pt-6 lg:px-12">
+      <BackBar back="#/settings" label="Settings" />
+      <h1 className="font-display text-[2.125rem]/11 font-semibold text-title">Fonts</h1>
+      <ManageFonts />
+    </div>
+  )
   if (!session) return <GuestSettings theme={theme} onSignIn={onSignIn} />
   if (page === 'account') return <AccountPage session={session} onSession={onSession} onLogout={onLogout} />
   if (page === 'services') return <ServicesPage session={session} />
