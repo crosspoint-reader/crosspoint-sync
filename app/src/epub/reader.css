@@ -67,9 +67,13 @@
 /* Clippings. A note adds a wavy line, so it does not show by color alone. */
 ::highlight(clippings), ::highlight(clipping-notes) { background-color: var(--color-highlight); }
 ::highlight(clipping-notes) { text-decoration: underline wavy 1.5px var(--color-highlight-note); }
+/* What a search went to. */
+::highlight(found) { background-color: var(--color-brand-500); color: #fff; }
 /* The softer text of the dark papers would be hard to read on it. */
 :is([data-paper="Slate"], [data-paper="Black"], [data-paper="Slate"] *, [data-paper="Black"] *):not(svg *)::highlight(clippings), :is([data-paper="Slate"], [data-paper="Black"], [data-paper="Slate"] *, [data-paper="Black"] *):not(svg *)::highlight(clipping-notes) { color: #fff; }
 .reader-text svg text::highlight(clippings), .reader-text svg text::highlight(clipping-notes) { background-color: transparent; text-decoration: none; }
+.reader-text svg text::highlight(found) { background-color: transparent; color: currentColor; }
+.reader-found { fill: var(--color-brand-500); opacity: .35; pointer-events: none; }
 .reader-mark { fill: var(--color-highlight); mix-blend-mode: multiply; pointer-events: none; }
 .reader-mark-note { stroke: var(--color-highlight-note); stroke-dasharray: 3 2; vector-effect: non-scaling-stroke; }
 .reader-text a { text-decoration: underline; color: var(--color-brand-700); }

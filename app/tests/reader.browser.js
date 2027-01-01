@@ -1269,6 +1269,191 @@ test('saves a clipping under the chapter it is in, not the one that starts below
   expect(await clippings(page)).toMatchObject([{ text: 'Words to read', spine: 2, chapter: 'Chapter one' }, { text: 'Words', spine: 2, chapter: 'Chapter two' }])
 })
 
+for (const focus of [false, true]) test(`searches the book and goes to a result${focus ? ' with Focus Reading' : ''}`, async ({ page }) => {
+  const book = await openReader(page, { query: '?duo', prefs: { focus } })
+  const reader = page.getByRole('dialog', { name: 'EPUB reader' })
+  await expect(book.locator('div').first()).toBeAttached()
+  await expect(page.getByText('Loading chapter…')).toBeHidden()
+  await page.keyboard.press('ControlOrMeta+f')
+  const field = page.getByRole('searchbox', { name: 'Search this book' })
+  await expect(field).toBeFocused()
+  await field.fill('PASSAGE 4')
+  await expect(page.getByText('11 results')).toBeVisible()
+  await page.getByRole('button', { name: /^.*Passage 40\. Words to read.*Chapter one · \d+%$/ }).click()
+  await expect(field).toBeHidden()
+  const found = () => page.evaluate(() => {
+    const [range] = CSS.highlights?.get('found') ?? []
+    if (!range) return null
+    const { left, right } = range.getBoundingClientRect(), box = document.querySelector('article').getBoundingClientRect()
+    return [range.toString(), left >= box.left && right <= box.right]
+  })
+  await expect.poll(found).toEqual(['Passage 4', true])
+  await expect.poll(async () => (await guestPlace(page))?.progress).toMatch(/\/p\[[34]\d\]\//)
+  // The results are still there for the next one, and the mark goes with the page.
+  await page.keyboard.press('ControlOrMeta+f')
+  await expect(field).toHaveValue('PASSAGE 4')
+  await expect(page.getByText('11 results')).toBeVisible()
+  await reader.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect.poll(found).toEqual(['Passage 4', true])
+  await tap(book)
+  await expect.poll(found).toBeNull()
+  // Nor does it come back with the page after that.
+  await page.keyboard.press('ControlOrMeta+f')
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(200)
+  expect(await found()).toBeNull()
+})
+
+const searchField = page => page.getByRole('searchbox', { name: 'Search this book' })
+const foundWords = page => page.evaluate(() => [...CSS.highlights?.get('found') ?? []].map(String))
+async function openSearch(page) {
+  await page.getByRole('button', { name: 'Reading tools' }).click()
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
+}
+
+test('goes to a search result in another chapter and back, and opens the list there again', async ({ page }) => {
+  const book = await openReader(page, { query: '?late-entries' })
+  await goToPercentage(page, '5')
+  await loaded(page, book)
+  await openSearch(page)
+  await expect(searchField(page)).toBeFocused()
+  await searchField(page).fill('words')
+  await expect(page.getByText('121 results')).toBeVisible()
+  const result = page.getByRole('button', { name: /Chapter two · \d+%$/ }).nth(20)
+  await result.click()
+  await expect(chapterTitle(page)).toHaveText('Chapter two')
+  await expect.poll(() => foundWords(page)).toEqual(['Words'])
+  // From the menu, a phone's keyboard stays away from the results.
+  await openSearch(page)
+  await expect(result).toBeFocused()
+  await expect(result).toBeInViewport()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Back to passage' }).click()
+  await expect(chapterTitle(page)).toHaveText('Chapter 2')
+  await expect.poll(() => foundWords(page)).toEqual([])
+})
+
+test('opens the search with the keyboard ready to type other words, but not over a name that is typed', async ({ page }) => {
+  const book = await openReader(page)
+  await openChapter(page)
+  const selected = () => searchField(page).evaluate(el => [document.activeElement === el, el.value.slice(el.selectionStart, el.selectionEnd)])
+  await page.keyboard.press('ControlOrMeta+f')
+  await searchField(page).fill('words')
+  await page.keyboard.press('Escape')
+  await selectWords(book, 'Words to read')
+  await expect(page.getByRole('toolbar', { name: 'Clipping' })).toBeVisible()
+  await page.keyboard.press('ControlOrMeta+f')
+  expect(await selected()).toEqual([true, 'words'])
+  await expect(page.getByRole('toolbar', { name: 'Clipping' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Close', exact: true }).focus()
+  await page.keyboard.press('ControlOrMeta+f')
+  expect(await selected()).toEqual([true, 'words'])
+  await page.keyboard.press('Escape')
+
+  await page.getByRole('button', { name: 'Add bookmark' }).click()
+  await page.getByRole('button', { name: 'Reading tools' }).click()
+  await page.getByRole('button', { name: 'Bookmarks' }).click()
+  await page.getByRole('button', { name: /^Rename/ }).click()
+  const name = page.getByRole('textbox')
+  await name.fill('Half a na')
+  await name.press('ControlOrMeta+f')
+  await expect(name).toHaveValue('Half a na')
+})
+
+test('keeps the mark of a search result when a setting builds the page again', async ({ page }) => {
+  await openReader(page, { query: '?duo' })
+  await openChapter(page)
+  await openSearch(page)
+  await searchField(page).fill('passage 40')
+  await page.getByRole('button', { name: /Passage 40\. Words/ }).click()
+  await expect.poll(() => foundWords(page)).toEqual(['Passage 40'])
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  await page.getByRole('button', { name: 'More options' }).click()
+  await page.getByRole('switch', { name: 'Focus Reading' }).click()
+  await expect(page.locator('.word-start').first()).toBeAttached()
+  await page.keyboard.press('Escape')
+  await expect.poll(() => foundWords(page)).toEqual(['Passage 40'])
+})
+
+test('marks a search result in a drawing, beside a clipping there', async ({ page }) => {
+  const book = await openReader(page, { query: '?drawing' })
+  await expect(book.locator('svg').first()).toBeAttached()
+  await selectWords(book, 'tide')
+  await page.getByRole('button', { name: 'Add clipping' }).click()
+  await expect(book.locator('.reader-mark')).toHaveCount(1)
+  await openSearch(page)
+  await searchField(page).fill('arbo')
+  await page.getByRole('button', { name: /Harbor.* · \d+%$/ }).first().click()
+  await expect(book.locator('.reader-found')).toHaveCount(1)
+  const [words, mark] = await book.evaluate(el => ['svg text', '.reader-found'].map(part => {
+    const { x, y, width, height } = el.querySelector(part).getBoundingClientRect()
+    return [x, y, x + width, y + height]
+  }))
+  expect(mark[0]).toBeGreaterThan(words[0] + 5) // not the H
+  expect(mark[2]).toBeLessThan(words[2] - 2)
+  expect(mark[1]).toBeGreaterThan(words[1] - 2)
+  expect(mark[3]).toBeLessThan(words[3] + 2)
+  await expect(book.locator('.reader-mark')).toHaveCount(1)
+  await tap(book)
+  await expect(book.locator('.reader-found')).toHaveCount(0)
+})
+
+test('keeps the page size on Android while the keyboard is open for a search', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (Linux; Android 16)' })
+    window.CrossPointReader = { configure() {} }
+  })
+  const book = await openReader(page, { query: '?late-entries' })
+  await goToPercentage(page, '5')
+  await loaded(page, book)
+  const height = await book.evaluate(el => el.clientHeight)
+  await openSearch(page)
+  await page.setViewportSize({ width: 390, height: 500 })
+  await searchField(page).fill('words')
+  await expect(page.getByText('121 results')).toBeVisible()
+  expect(await book.evaluate(el => el.clientHeight)).toBe(height)
+  await page.getByRole('button', { name: /Chapter two · \d+%$/ }).nth(8).click()
+  await expect.poll(() => foundWords(page)).toEqual(['Words'])
+  expect(await book.evaluate(el => el.clientHeight)).toBe(height)
+  const saved = (await guestPlace(page)).progress
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect.poll(() => book.evaluate(el => el.style.minHeight)).toBe('')
+  await page.waitForTimeout(300)
+  expect((await guestPlace(page)).progress).toBe(saved)
+  expect(saved.endsWith(await firstVisible(book))).toBe(true)
+})
+
+test('takes the mark of a search result away when the page changes its size right after a scroll', async ({ page }) => {
+  const book = await openReader(page, { query: '?duo', prefs: { continuous: true } })
+  await openChapter(page)
+  await openSearch(page)
+  await searchField(page).fill('passage 40')
+  await page.getByRole('button', { name: /Passage 40\. Words/ }).click()
+  await expect.poll(() => foundWords(page)).toEqual(['Passage 40'])
+  await page.waitForTimeout(400)
+  await book.evaluate(async el => {
+    el.scrollBy(0, 400)
+    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame)
+    el.closest('.reader-page-holder').style.maxWidth = '80%'
+  })
+  await expect.poll(() => foundWords(page)).toEqual([])
+})
+
+test('marks a search result in Continuous scroll until the text is scrolled', async ({ page }) => {
+  const book = await openReader(page, { query: '?duo', prefs: { continuous: true } })
+  await expect(book.locator('div').first()).toBeAttached()
+  await expect(page.getByText('Loading chapter…')).toBeHidden()
+  await page.keyboard.press('ControlOrMeta+f')
+  await page.getByRole('searchbox', { name: 'Search this book' }).fill('passage 40')
+  await page.getByRole('button', { name: /Passage 40\. Words/ }).click()
+  const found = () => page.evaluate(() => [...CSS.highlights?.get('found') ?? []][0]?.toString())
+  await expect.poll(found).toBe('Passage 40')
+  await page.waitForTimeout(500)
+  expect(await found()).toBe('Passage 40')
+  await book.evaluate(el => el.scrollBy(0, 400))
+  await expect.poll(found).toBeUndefined()
+})
+
 for (const focus of [false, true]) test(`opens a link to an empty anchor at the text or picture after it${focus ? ' with Focus Reading' : ''}`, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   const book = await openReader(page, { query: '?anchors', prefs: { focus } })
@@ -2284,20 +2469,25 @@ for (const [font, part] of [['geist-mono', .5], ['caveat', 1]]) {
   })
 }
 
-test('moves the mark of a clipping in a drawing with its words when an imported font arrives', async ({ page }) => {
+test('moves the marks of a clipping and a search result in a drawing with their words when an imported font arrives', async ({ page }) => {
   await importFont(page, 'geist-mono')
   const book = await openReader(page, { query: '?drawing', prefs: { family: 'Imported' } })
+  await openSearch(page)
+  await searchField(page).fill('harbor')
+  await page.getByRole('button', { name: /Harbor.* · \d+%$/ }).click()
+  await expect(book.locator('.reader-found')).toHaveCount(1)
   // The drawing's text names no font of its own.
   await book.evaluate(el => el.querySelectorAll('svg text').forEach(text => { text.style.fontFamily = 'inherit' }))
   await selectWords(book, 'Harbor')
   await page.getByRole('button', { name: 'Add clipping' }).click()
   await expect(book.locator('.reader-mark')).toHaveCount(1)
-  const widths = () => book.evaluate(el => ['svg text', '.reader-mark'].map(part => el.querySelector(part).getBoundingClientRect().width))
+  const widths = () => book.evaluate(el => ['svg text', '.reader-mark', '.reader-found'].map(part => el.querySelector(part).getBoundingClientRect().width))
   const [before] = await widths()
   await page.evaluate(() => window.fontArrives())
   await expect.poll(async () => Math.abs((await widths())[0] - before)).toBeGreaterThan(4)
-  const [words, mark] = await widths()
-  expect(Math.abs(words - mark)).toBeLessThan(2)
+  const [words, clip, found] = await widths()
+  expect(Math.abs(words - clip)).toBeLessThan(2)
+  expect(Math.abs(words - found)).toBeLessThan(2)
 })
 
 test('keeps the place when the reader has another size for one frame', async ({ page }) => {
