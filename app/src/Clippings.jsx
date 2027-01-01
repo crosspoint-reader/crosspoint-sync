@@ -153,7 +153,7 @@ function Clip({ session, clip, book, onShare, onDelete, onSaved, showBook, onMic
       <div className="-mt-3 -mr-3 flex items-center justify-between gap-2 text-left">
         <p className="min-w-0 py-3 text-xs text-pretty text-stone-500">{[clip.source ? crossPaperCredit(clip.source) : clip.chapter, date(clip.created_at)].filter(Boolean).join(' · ')}</p>
         <div className="flex shrink-0 items-center">
-          <ClipMenu onDelete={() => onDelete(clip)} />
+          <ClipMenu clip={clip} onDelete={() => onDelete(clip)} />
           <button onClick={() => onShare(clip)} aria-label="Share" title="Share" className="grid size-11 place-items-center rounded-full text-brand-600 active:bg-stone-100">
             <ShareIcon className="size-4.5" />
           </button>

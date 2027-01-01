@@ -164,6 +164,11 @@ it('opens a menu while a clipping is held that copies only its text, shares it o
     choose('Delete')
     expect(screen.getByRole('dialog', { name: 'Delete this clip?' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    // The ⋯ button on a computer.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Clip actions' })[0])
+    expect(screen.getAllByRole('menuitem').map(item => item.textContent.trim())).toEqual(['Copy', 'Delete clip'])
+    choose('Copy')
+    expect(writeText.mock.calls).toEqual([['A passage'], ['A passage']])
     await hold(600)
     choose('Share')
     expect(await screen.findByText('Share clipping')).toBeTruthy()

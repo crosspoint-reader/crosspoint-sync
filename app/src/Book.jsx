@@ -333,6 +333,8 @@ function ProgressShare({ session, book, activity, onClose }) {
   )
 }
 
+const copyEntry = (clip) => ({ id: 'copy', title: 'Copy', Icon: Copy, sfSymbol: 'doc.on.doc', run: () => copyText(clip.text, 'Clipping copied') })
+
 // Touch: press and hold a clipping for its menu (desktop uses ClipMenu). One press at a time, so one timer.
 let holdTimer
 export function ClipCard({ clip, onShare, onDelete, children }) {
@@ -341,7 +343,7 @@ export function ClipCard({ clip, onShare, onDelete, children }) {
   const close = () => setMenu(null)
   const stop = () => { clearTimeout(holdTimer); setHeld(false) }
   const entries = [
-    { id: 'copy', title: 'Copy', Icon: Copy, sfSymbol: 'doc.on.doc', run: () => copyText(clip.text, 'Clipping copied') },
+    copyEntry(clip),
     { id: 'share', title: 'Share', Icon: ShareIcon, sfSymbol: 'square.and.arrow.up', run: () => onShare(clip) },
     { id: 'delete', title: 'Delete', Icon: Trash2, sfSymbol: 'trash', destructive: true, run: () => onDelete(clip) },
   ]
@@ -377,7 +379,7 @@ export function ClipCard({ clip, onShare, onDelete, children }) {
 }
 
 // Desktop: a ⋯ button on hover with the clip's actions.
-export function ClipMenu({ onDelete }) {
+export function ClipMenu({ clip, onDelete }) {
   const [open, setOpen] = useState(false)
   return (
     <div className={`relative hidden md:block ${open ? '' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'}`}>
@@ -391,24 +393,7 @@ export function ClipMenu({ onDelete }) {
       >
         <MoreHorizontal className="size-5" />
       </button>
-      {open && (
-        <>
-          <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
-          <div role="menu" className="absolute top-9 right-0 z-30 w-44 overflow-hidden rounded-xl bg-surface shadow-lg ring-1 ring-stone-950/10">
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false)
-                onDelete()
-              }}
-              className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-medium text-red-600 hover:bg-stone-50"
-            >
-              <Trash2 className="size-4" /> Delete clip
-            </button>
-          </div>
-        </>
-      )}
+      {open && <MenuList entries={[copyEntry(clip), { id: 'delete', title: 'Delete clip', Icon: Trash2, destructive: true, run: onDelete }]} onClose={() => setOpen(false)} width="w-44" place="top-9" />}
     </div>
   )
 }
@@ -502,7 +487,7 @@ function Clippings({ session, book, revision = 0 }) {
                 <div className="-mt-3 -mr-3 flex items-center justify-between gap-2">
                   <p className="min-w-0 py-3 text-xs text-pretty text-stone-500">{[c.source && crossPaperCredit(c.source), date(c.created_at)].filter(Boolean).join(' · ')}</p>
                   <div className="flex shrink-0 items-center">
-                    <ClipMenu onDelete={() => setDeleting(c)} />
+                    <ClipMenu clip={c} onDelete={() => setDeleting(c)} />
                     <button onClick={() => setSharing(c)} className="grid size-11 place-items-center rounded-full text-brand-600 active:bg-stone-100" aria-label="Share clipping" title="Share clipping">
                       <ShareIcon className="size-4.5" />
                     </button>
