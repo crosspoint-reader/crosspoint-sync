@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { BookOpen, FolderOpen, Plus, Search } from 'lucide-react'
-import { MenuList, filesOnly, notify } from './ui.jsx'
+import { BookOpen, FolderOpen, Search } from 'lucide-react'
+import { AddButton, MenuList, filesOnly, notify } from './ui.jsx'
 import { isApp } from './api.js'
 import { downloads, epubCover, keepBook, removeDownload } from './catalogs.js'
 import { listImports, removeImport } from './importQueue.js'
@@ -57,10 +57,7 @@ export function OpenEpub({ session }) {
     <input ref={input} type="file" className="hidden" accept={filesOnly('.epub')} aria-label="Choose an EPUB" onChange={pickEpub(selected => {
       setOpen(selected)
     })} />
-    <button type="button" onClick={() => input.current.click()} className="mt-3 flex min-h-13 w-full items-center gap-3 rounded-xl bg-surface px-5 py-3 text-left text-base text-brand-600 active:bg-stone-100">
-      <span className="flex-1">Open an EPUB</span>
-      <Plus className="size-4" />
-    </button>
+    <AddButton onClick={() => input.current.click()}>Open an EPUB</AddButton>
     {/* A copy kept with the book it opened as lets that book's page find it again; reading works without one. */}
     {open && <ReaderSheet session={session} file={open} onClose={() => setOpen(null)} onOpen={book => keepBook(open, book).catch(() => {})} />}
   </>

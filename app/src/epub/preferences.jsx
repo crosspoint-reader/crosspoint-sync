@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronRight, SunMoon, TextAlignCenter, TextAlignEnd, TextAlignJustify, TextAlignStart } from 'lucide-react'
+import { ChevronRight, Loader2, Plus, SunMoon, TextAlignCenter, TextAlignEnd, TextAlignJustify, TextAlignStart } from 'lucide-react'
 import { Card, Toggle } from '../ui.jsx'
+import { hasWeights, savedStyle, saveFontFiles } from '../fonts/google.js'
 import { isPrebuilt, readFont, savedFonts, saves } from '../fonts/saved.js'
 import { hex } from '../nativeSheet.js'
 import { papers } from '../theme.js'
 import { android, orientations } from './platform.js'
 
 const iPhone = () => /iPhone/.test(navigator.userAgent)
-const macApp = () => '__TAURI_INTERNALS__' in window && /Macintosh/.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1)
+const app = () => '__TAURI_INTERNALS__' in window
+const macApp = () => app() && /Macintosh/.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1)
 // Only phones and tablets can lock the orientation.
 const desktop = () => macApp() || /Windows|X11/.test(navigator.userAgent)
 export const twoPageSupported = (duo = false) => duo || macApp() || /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
@@ -54,23 +56,27 @@ export function savePreferences(before, next, book) {
   return { ...next, own: [...own, ...changed] }
 }
 
+// The families of your own fonts, and a function that saves more from files and returns the first one's family.
 // loaded: called with a function that puts an imported family's faces in use, all at once, so the page can be placed again around it.
 export function useFonts(family, warn, loaded = show => show()) {
   const [files, setFiles] = useState([])
   const onLoaded = useRef(loaded)
   onLoaded.current = loaded
-  useEffect(() => { savedFonts().then(list => setFiles(list.filter(f => !isPrebuilt(f))), () => {}) }, [])
+  const reload = () => savedFonts().then(list => setFiles(list.filter(f => !isPrebuilt(f))))
+  useEffect(() => { reload().catch(() => {}) }, [])
+  const font = files.find(f => f.family === family)
+  // Other fonts can come and go without taking this one out of the page.
+  const version = font && [saves[family], ...font.files].join('/')
   useEffect(() => {
-    const font = files.find(f => f.family === family)
     if (!font) return
     let live = true
     let faces = []
     // Each on its own, so one that cannot be read leaves the others in use.
     Promise.allSettled(font.files.map(async name => {
       const [{ data }] = await readFont({ family, files: [name] })
-      const face = new FontFace(family, data, {
-        weight: /bold/i.test(name) ? '700' : '400', style: /italic|oblique/i.test(name) ? 'italic' : 'normal',
-      })
+      const style = savedStyle(name)
+      // A variable font draws its own bold.
+      const face = new FontFace(family, data, { weight: style.startsWith('bold') ? '700' : hasWeights(data) ? '100 900' : '400', style: style.endsWith('italic') ? 'italic' : 'normal' })
       await face.load()
       return face
     })).then(loads => {
@@ -80,8 +86,12 @@ export function useFonts(family, warn, loaded = show => show()) {
       if (faces.length < font.files.length) warn('Could not load this font.')
     })
     return () => { live = false; faces.forEach(f => document.fonts.delete(f)) }
-  }, [family, files])
-  return files.map(f => f.family)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- font is a new object after each reload
+  }, [family, version])
+  const add = async picked => {
+    try { return (await saveFontFiles(picked))[0].family } finally { await reload() }
+  }
+  return [files.map(f => f.family), add]
 }
 
 // Browsers hyphenate the rest of a word with a bold start as if it were a word of its own, in the wrong places.
@@ -149,10 +159,11 @@ const fontNames = { __proto__: null, 'Noto Serif': 'Serif', 'Noto Sans': 'Sans',
 
 // The Appearance sheet: font, size and alignment, then every other setting under More options.
 // more, setMore: whether it shows that second page; the sheet draws the way back.
-export function Preferences({ prefs, fonts, change, duo = false, more = false, setMore = () => {} }) {
+export function Preferences({ prefs, fonts, addFont, adding, error, change, duo = false, more = false, setMore = () => {} }) {
   const set = (key, next) => change({ ...prefs, [key]: next })
   const setting = key => settings.find(s => s[0] === key)
   const [min, max, step] = setting('size')[2]
+  const alert = error && <p role="alert" className="text-center text-sm text-red-600">{error}</p>
   if (more) {
     // One row per setting: the name on the left, its control on the right.
     const line = (name, control) => <div className="flex min-h-12 items-center gap-3 text-sm"><span className="flex-1">{name}</span>{control}</div>
@@ -171,6 +182,7 @@ export function Preferences({ prefs, fonts, change, duo = false, more = false, s
       <Card className="divide-y divide-stone-100 px-4">{rows}</Card>
     </section>
     return <>
+      {alert}
       {group('Spacing', <>
         {line('Line spacing', <Choices row label="Line spacing" options={tiles.line} value={prefs.line} set={v => set('line', v)} />)}
         {menu('Margins', 'margin', formats.margin)}
@@ -200,13 +212,21 @@ export function Preferences({ prefs, fonts, change, duo = false, more = false, s
   }
   const sizeButton = 'grid h-12 flex-1 place-items-center rounded-2xl bg-stone-200/70 font-semibold text-stone-800 active:bg-stone-300/70 disabled:opacity-40'
   return <>
-    <div role="radiogroup" aria-label="Font" className="-mx-5 flex gap-2 overflow-x-auto px-5 py-1 [scrollbar-width:none]">
-      {families(fonts).map(family => <button key={family} type="button" role="radio" aria-checked={prefs.family === family} onClick={() => set('family', family)}
-        className={`h-11 shrink-0 rounded-2xl bg-surface px-4 text-base text-stone-800 ${prefs.family === family ? 'ring-2 ring-brand-500' : 'ring-1 ring-stone-950/10'}`} style={{ fontFamily: `"${family}", serif` }}>
-        {fontNames[family] || family}
-      </button>)}
+    <div className="-mx-5 flex gap-2 overflow-x-auto px-5 py-1 [scrollbar-width:none]">
+      <div role="radiogroup" aria-label="Font" className="contents">
+        {families(fonts).map(family => <button key={family} type="button" role="radio" aria-checked={prefs.family === family} onClick={() => set('family', family)}
+          className={`h-11 shrink-0 rounded-2xl bg-surface px-4 text-base text-stone-800 ${prefs.family === family ? 'ring-2 ring-brand-500' : 'ring-1 ring-stone-950/10'}`} style={{ fontFamily: `"${family}", serif` }}>
+          {fontNames[family] || family}
+        </button>)}
+      </div>
+      {/* A browser has nowhere to keep a font. */}
+      {app() && <button type="button" aria-label="Add your own font" aria-busy={adding} disabled={adding} onClick={addFont} className="grid h-11 shrink-0 place-items-center rounded-2xl bg-surface px-4 text-stone-800 ring-1 ring-stone-950/10">
+        {adding ? <Loader2 className="size-5 motion-safe:animate-spin" /> : <Plus className="size-5" />}
+      </button>}
     </div>
-    <div className="mt-3 flex gap-2">
+    <p role="status" className="sr-only">{adding && 'Adding your font'}</p>
+    {alert}
+    <div className="mt-1 flex gap-2">
       <button type="button" aria-label={`Smaller text, now ${prefs.size}`} disabled={prefs.size <= min} onClick={() => set('size', Math.max(min, prefs.size - step))} className={`${sizeButton} text-sm`}>A</button>
       {/* The number opens the system picker, for a size several steps away. */}
       <select aria-label="Font size" value={prefs.size} onChange={e => set('size', +e.target.value)}
@@ -237,7 +257,7 @@ const drawn = { __proto__: null } // family -> { time, image }
 export async function fontLabels(fonts, show, wanted = () => true) {
   const canvas = document.createElement('canvas')
   const context = canvas.getContext('2d')
-  const labels = {}
+  const labels = { __proto__: null }
   if (!context || !document.fonts) return
   const own = await savedFonts().catch(() => [])
   let shown = performance.now()
@@ -248,9 +268,9 @@ export async function fontLabels(fonts, show, wanted = () => true) {
     labels[family] = drawn[family]?.time === time ? drawn[family].image : await draw(family, saved, time)
     if (performance.now() - shown < 200) continue
     shown = performance.now()
-    if (wanted()) show({ ...labels })
+    if (wanted()) show({ __proto__: null, ...labels })
   }
-  if (wanted()) show({ ...labels })
+  if (wanted()) show({ __proto__: null, ...labels })
   async function draw(family, saved, time) {
     // The page only loads the imported font it shows.
     const name = saved && (saved.files.find(file => /Regular\./.test(file)) ?? saved.files[0])
@@ -284,8 +304,8 @@ const paperSamples = () => samples ??= papers.map(name => {
   return { value: name, label: name, ...colors }
 })
 
-// The same settings as rows of the native iPhone sheet. labels: from fontLabels, once ready.
-export function preferenceRows(prefs, fonts, duo, labels = {}) {
+// The same settings as rows of the native iPhone sheet. labels: from fontLabels, once ready. adding: a font is being saved.
+export function preferenceRows(prefs, fonts, duo, labels = { __proto__: null }, { adding, error } = {}) {
   const setting = key => settings.find(s => s[0] === key)
   const values = key => { const [, , c] = setting(key); return typeof c[0] === 'number' && c.length === 3 ? range(c) : c }
   const select = (id, label, format = String, skip = []) => ({ id, kind: 'select', label, value: String(prefs[id]),
@@ -317,14 +337,15 @@ export function preferenceRows(prefs, fonts, duo, labels = {}) {
   const symbols = { Justify: 'text.justify', Left: 'text.alignleft', Center: 'text.aligncenter', Right: 'text.alignright' }
   return [
     { id: 'family', kind: 'segmented', button: true, label: 'Font', value: prefs.family,
-      options: families(fonts).map(f => ({ value: f, label: fontNames[f] || f, image: labels[f] })) },
+      options: [...families(fonts).map(f => ({ value: f, label: fontNames[f] || f, image: labels[f] })), { value: '/add-font', label: adding ? 'Adding your font' : 'Add your own font', sfSymbol: adding ? 'hourglass' : 'plus', action: true, disabled: !!adding }] },
+    error && { id: 'error', kind: 'text', label: error, destructive: true },
     { id: 'size', kind: 'stepper', label: 'Font size', value: String(prefs.size), min, max, step, options: [{ value: '-', label: 'A' }, { value: '+', label: 'A' }] },
     { id: 'align', kind: 'segmented', button: true, label: 'Alignment', value: prefs.align, options: tiles.align.map(([v, name]) => ({ value: v, label: name, sfSymbol: symbols[v] })) },
     { id: 'paper', kind: 'segmented', button: true, label: 'Paper', value: prefs.paper, options: paperSamples() },
     // The sheet opens this tall; pulling it up shows the rest.
     { id: 'more', label: 'More options', fold: true },
     ...more,
-  ]
+  ].filter(Boolean)
 }
 
 // A native field's text as the setting's own type.

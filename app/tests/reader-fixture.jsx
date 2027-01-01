@@ -156,6 +156,7 @@ if (location.search === '?typography') {
 const data = await zip.generateAsync({ type: 'arraybuffer' })
 // Channels of plugin listeners; window.pressBack() sends Tauri's Android back event.
 const channels = []
+const savedFiles = {}
 window.__TAURI_INTERNALS__ = {
   transformCallback: callback => channels.push(callback),
   unregisterCallback() {},
@@ -166,10 +167,17 @@ window.__TAURI_INTERNALS__ = {
       return
     }
     if (cmd === 'read_import' || cmd === 'read_download') return data
-    // A test can set window.importedFont to { list, read }.
+    // A test can set window.importedFont to { list, read }. Saved fonts join them.
+    if (cmd === 'save_font_file') {
+      const { 'x-family': family, 'x-name': name } = options.headers
+      const fonts = window.importedFont ??= { list: [] }
+      const files = fonts.list.find(f => f.family === family)?.files ?? []
+      fonts.list = [...fonts.list.filter(f => f.family !== family), { family, files: [...new Set([...files, name])] }]
+      savedFiles[family + '/' + name] = new Uint8Array(args).buffer
+      return name
+    }
     if (cmd === 'list_saved_fonts') return window.importedFont?.list ?? []
-    if (cmd === 'read_font_file') return window.importedFont.read()
-    if (cmd === 'save_font_file') return options.headers['x-name']
+    if (cmd === 'read_font_file') return savedFiles[args.family + '/' + args.name] ?? window.importedFont.read()
     if (cmd === 'reader_is_duo') return location.search === '?duo'
     return -1
   },

@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 
-vi.mock('../ui.jsx', () => ({ Sheet: ({ children }) => <div>{children}</div> }))
+vi.mock('../ui.jsx', () => ({ filesOnly: () => undefined, Sheet: ({ children }) => <div>{children}</div> }))
 import Panels from './Panels.jsx'
 
 afterEach(cleanup)

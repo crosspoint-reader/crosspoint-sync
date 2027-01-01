@@ -8,15 +8,17 @@ vi.mock('./ui.jsx', async (original) => ({ ...(await original()), notify: vi.fn(
 import { invoke } from '@tauri-apps/api/core'
 import { http } from './api.js'
 import { notify } from './ui.jsx'
+import ManageFonts from './ManageFonts.jsx'
 import ReaderFonts from './ReaderFonts.jsx'
 import { emptyCpfont } from './fonts/cpfont.testing.js'
+import { saveFontFiles } from './fonts/google.js'
 import { forgetFont, saveFont } from './fonts/saved.js'
 
 let shared, saved, full, staged
 afterEach(cleanup)
 beforeEach(() => {
   shared = []
-  saved = {}
+  saved = { __proto__: null }
   full = false // or the number of the file that doesn't fit
   vi.stubGlobal('FontFace', class {
     constructor(_family, data) { this.data = data }
@@ -146,9 +148,9 @@ it('keeps fonts without Latin letters in their name apart, also with a character
   await share(['a', '明:朝_12.cpfont', cpfont(1)], ['b', '黒体_12.cpfont', cpfont(2)])
   expect(shared.map(([id]) => id)).toEqual(['b'])
   notify.mockClear()
-  fireEvent.change(document.querySelector('input[type=file]'), { target: { files: ['宋体 A_12.cpfont', '黒体 A_12.cpfont'].map(name => new File([new Uint8Array(cpfont(3))], name)) } })
-  await waitFor(() => expect(notify).toHaveBeenCalled())
-  expect(saved).toEqual({ 明朝: { '明朝_12.cpfont': cpfont(1) }, '宋体 A': { '宋体 A_12.cpfont': cpfont(3) }, '黒体 A': { '黒体 A_12.cpfont': cpfont(3) } })
+  fireEvent.change(document.querySelector('input[type=file]'), { target: { files: ['宋体 A_12.cpfont', '黒体 A_12.cpfont', '宋体-Bold.ttf', '黒体-Bold.ttf'].map(name => new File([new Uint8Array(cpfont(3))], name)) } })
+  await waitFor(() => expect(notify).toHaveBeenCalledTimes(2))
+  expect(saved).toEqual({ 明朝: { '明朝_12.cpfont': cpfont(1) }, '宋体 A': { '宋体 A_12.cpfont': cpfont(3) }, '黒体 A': { '黒体 A_12.cpfont': cpfont(3) }, 宋体: { '宋体-Bold.ttf': cpfont(3) }, 黒体: { '黒体-Bold.ttf': cpfont(3) } })
 })
 
 it('finds a font again whose long name does not fit in a file name', async () => {
@@ -360,4 +362,87 @@ it('removes a font after a save that is still going on, not halfway through it',
   const files = ['Regular', 'Bold'].map(style => ({ name: `Lora-${style}.ttf`, data: new Uint8Array([1]) }))
   await Promise.all([saveFont('Lora', files), forgetFont('Lora')])
   expect(saved).toEqual({})
+})
+
+const pick = async names => {
+  render(<ReaderFonts />)
+  notify.mockClear()
+  fireEvent.change(document.querySelector('input[type=file]'), { target: { files: names.map((name, i) => new File([String(i)], name)) } })
+  await waitFor(() => expect(notify).toHaveBeenCalled())
+  return Object.fromEntries(Object.entries(saved).map(([family, files]) => [family, Object.entries(files).map(([name, [byte]]) => name + ' ' + (byte - 48))]))
+}
+
+it('keeps picked families apart, and picks regular and bold out of all the weights', async () => {
+  expect(await pick(['Inter-Black.ttf', 'Inter-Bold.ttf', 'Lora-Regular.ttf', 'Inter-Light.ttf', 'Inter-Regular.ttf', 'Inter-SemiBold.ttf', 'Inter-LightItalic.ttf'])).toEqual({
+    Inter: ['Inter-Bold.ttf 1', 'Inter-Regular.ttf 4'], Lora: ['Lora-Regular.ttf 2'],
+  })
+})
+
+it('keeps picked styles together, however the family name is spelled', async () => {
+  saved = { Lora: { 'Lora-Italic.ttf': [48] } }
+  expect(await pick(['lora-Bold.ttf', 'LORA-Regular.ttf', 'inter-Regular.ttf', 'Inter-Light.ttf'])).toEqual({
+    Lora: ['Lora-Italic.ttf 0', 'Lora-Bold.ttf 0', 'Lora-Regular.ttf 1'], inter: ['inter-Regular.ttf 2'],
+  })
+})
+
+it('keeps a light weight when only the bold of its family is picked with it, and names it first', async () => {
+  expect(Object.entries(await pick(['Inter-Bold.ttf', 'Inter-Light.ttf']))).toEqual([['Inter-Light', ['Inter-Light-Regular.ttf 1']], ['Inter', ['Inter-Bold.ttf 0']]])
+})
+
+it('keeps families whose name ends like a weight, and reads the list of saved fonts once for all files', async () => {
+  const names = ['Archivo-Regular.ttf', 'ArchivoBlack-Regular.ttf', 'Moon.ttf', 'Moonlight.ttf']
+  await pick(names)
+  expect(Object.keys(saved)).toEqual(['Archivo', 'ArchivoBlack', 'Moon', 'Moonlight'])
+  const lists = () => invoke.mock.calls.filter(([command]) => command === 'list_saved_fonts').length
+  invoke.mockClear()
+  await saveFontFiles([new File(['1'], 'Inter-Regular.ttf')])
+  const one = lists()
+  invoke.mockClear()
+  await saveFontFiles(['Regular', 'Bold', 'Light', 'Medium', 'Italic'].map(style => new File(['1'], `Inter-${style}.ttf`)))
+  expect(lists()).toBe(one)
+})
+
+it('saves fonts with the names of JavaScript properties', async () => {
+  expect(Object.keys(await pick(['constructor.ttf', 'toString-Bold.ttf']))).toEqual(['constructor', 'toString'])
+})
+
+it('keeps a weight picked with only the italic of its family', async () => {
+  expect(Object.keys(await pick(['Inter-Italic.ttf', 'Inter-Light.ttf']))).toEqual(['Inter-Light', 'Inter'])
+})
+
+it('saves a single weight as a family of its own', async () => {
+  saved = { Inter: { 'Inter-Regular.ttf': [48] } }
+  expect(await pick(['Inter-Light.ttf'])).toEqual({ Inter: ['Inter-Regular.ttf 0'], 'Inter-Light': ['Inter-Light-Regular.ttf 0'] })
+})
+
+it('adds font files in the settings and deletes a family after asking', async () => {
+  render(<ManageFonts />)
+  await screen.findByText('No fonts yet')
+  const pick = (...files) => fireEvent.change(screen.getByLabelText('Choose font files'), { target: { files: files.map(([name, ...data]) => new File([new Uint8Array(data)], name)) } })
+  pick(['Lora-Regular.ttf', 1], ['Lora-Bold.ttf', 2], ['Inter-Regular.ttf', 3])
+  expect(screen.getByRole('status').textContent).toBe('Adding…')
+  await screen.findByText('Lora')
+  await waitFor(() => expect(screen.getByRole('status').textContent).toBe(''))
+  expect(screen.getByText('TrueType · 2 styles')).toBeTruthy()
+  // A file that is no font, and one that only e-readers can use, change nothing.
+  for (const [name, detail] of [['Lora-Regular.ttf', 'Lora-Regular.ttf is not a font that a book can use.'], ['Lora_12.cpfont', 'Choose .ttf or .otf files.']]) {
+    pick([name, 0])
+    await waitFor(() => expect(notify).toHaveBeenLastCalledWith({ error: true, title: "Couldn't add those fonts", detail }))
+    await screen.findByRole('button', { name: 'Add font files' })
+  }
+  expect(saved.Lora).toEqual({ 'Lora-Regular.ttf': [1], 'Lora-Bold.ttf': [2] })
+
+  fireEvent.click(screen.getByRole('button', { name: 'Delete Lora' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+  expect(Object.keys(saved)).toEqual(['Lora', 'Inter'])
+  fireEvent.click(screen.getByRole('button', { name: 'Delete Lora' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+  await waitFor(() => expect(screen.queryByText('Lora')).toBeNull())
+  expect(saved).toEqual({ Inter: { 'Inter-Regular.ttf': [3] } })
+})
+
+it('says so in the settings when the fonts cannot be listed', async () => {
+  invoke.mockRejectedValue('Storage is not available')
+  render(<ManageFonts />)
+  expect((await screen.findByRole('alert')).textContent).toContain('Storage is not available')
 })

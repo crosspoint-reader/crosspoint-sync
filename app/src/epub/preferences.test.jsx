@@ -1,13 +1,20 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { Preferences, preferenceKey, preferenceRows, preferences, savePreferences, typography, useFonts } from './preferences.jsx'
+import { hasWeights } from '../fonts/google.js'
+import { addFont, savedFonts } from '../fonts/saved.js'
+vi.mock('../fonts/google.js', async original => ({ ...await original(), hasWeights: vi.fn(() => false) }))
 vi.mock('../fonts/saved.js', () => ({
   isPrebuilt: () => false,
-  savedFonts: async () => [{ family: 'My Font', files: ['Regular', 'Missing', 'Broken', 'Bold'] }],
+  saves: {},
+  phoneName: name => name,
+  findFont: (fonts, family) => fonts.find(f => f.family === family),
+  savedFonts: vi.fn(async () => [{ family: 'My Font', files: ['Regular.ttf', 'Missing.ttf', 'Broken.ttf', 'Bold.ttf'] }]),
+  addFont: vi.fn(async family => ({ family })),
   readFont: async ({ files }) => files.map(name => {
-    if (name === 'Missing') throw Error('Missing file')
+    if (name === 'Missing.ttf') throw Error('Missing file')
     return { name, data: name }
   }),
 }))
@@ -133,7 +140,7 @@ it('puts all files of an imported font that can be read in use at once, when the
   const added = [], warn = vi.fn()
   vi.stubGlobal('FontFace', class {
     constructor(family, data, { weight }) { Object.assign(this, { family, data, weight }) }
-    async load() { if (this.data === 'Broken') throw Error('Broken file') }
+    async load() { if (this.data === 'Broken.ttf') throw Error('Broken file') }
   })
   Object.defineProperty(document, 'fonts', { configurable: true, value: { add: face => added.push(face), delete() {} } })
   const loaded = vi.fn()
@@ -145,10 +152,57 @@ it('puts all files of an imported font that can be read in use at once, when the
   await waitFor(() => expect(warn).toHaveBeenCalledWith('Could not load this font.'))
 })
 
+it('uses the bold of a variable font', async () => {
+  hasWeights.mockReturnValueOnce(true)
+  const weights = []
+  vi.stubGlobal('FontFace', class {
+    constructor(_family, _data, { weight }) { weights.push(weight) }
+    async load() {}
+  })
+  Object.defineProperty(document, 'fonts', { configurable: true, value: { add() {}, delete() {} } })
+  renderHook(() => useFonts('My Font', vi.fn()))
+  await waitFor(() => expect(weights.sort()).toContain('100 900'))
+})
+
+it('saves only files the page can read as fonts, and says when they cannot be used', async () => {
+  vi.stubGlobal('FontFace', class {
+    constructor(family, data) { this.data = data }
+    async load() { if (new TextDecoder().decode(this.data) !== 'font') throw Error('Broken file') }
+  })
+  const { result } = renderHook(() => useFonts('Lora', vi.fn()))
+  const add = (...files) => result.current[1](files.map(([name, text]) => new File([text], name)))
+  await expect(add(['Good.ttf', 'font'], ['Bad.ttf', 'text'])).rejects.toThrow('Bad.ttf is not a font')
+  expect(addFont).not.toHaveBeenCalled()
+  await act(async () => expect(await add(['Good.ttf', 'font'], ['Other.ttf', 'font'])).toBe('Good'))
+  expect(addFont.mock.calls.map(([family]) => family)).toEqual(['Good', 'Other'])
+  savedFonts.mockRejectedValueOnce('No list')
+  await expect(add(['Good.ttf', 'font'])).rejects.toBe('No list')
+})
+
+it('shows an error in the sheet, under the font row', () => {
+  show({ more: false, error: 'Could not save this font.' })
+  show({ error: 'Could not save this font.' }) // under More options
+  expect(screen.getAllByRole('alert').map(alert => alert.textContent)).toEqual(['Could not save this font.', 'Could not save this font.'])
+  const rows = preferenceRows(preferences(), [], false, {}, { error: 'Could not save this font.' }).map(row => row.id)
+  expect(rows.slice(0, 2)).toEqual(['family', 'error'])
+  expect(preferenceRows(preferences(), []).map(row => row.id)).not.toContain('error')
+  // iOS shows no sheet at all if an image is not a text.
+  expect(preferenceRows(preferences(), ['__proto__'])[0].options[0]).toEqual({ value: '__proto__', label: '__proto__' })
+})
+
 it("shares spacing changes with all books, but replaces the publisher's only in the book they were made in", () => {
   const before = preferences('one')
   const saved = savePreferences(before, { ...before, indent: 0, size: 30 }, 'one')
   expect(saved).toMatchObject({ size: 30, indent: 0, own: ['indent'] })
   expect(preferences('one')).toEqual(saved)
   expect(preferences('two')).toEqual({ ...saved, own: [] })
+})
+
+it('offers to add a font in the app only, as a browser cannot save it', () => {
+  show({ more: false })
+  expect(screen.queryByRole('button', { name: 'Add your own font' })).toBeNull()
+  cleanup()
+  device(IPHONE, true)
+  show({ more: false })
+  expect(screen.getByRole('button', { name: 'Add your own font' })).toBeTruthy()
 })
