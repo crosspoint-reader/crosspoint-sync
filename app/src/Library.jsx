@@ -334,7 +334,7 @@ function ShelfPreview({ session, shelf, count, tile, line, onClose }) {
       // Lifting the finger that opened it is no tap. Enter on the card has no pointer.
       onClickCapture={(e) => { if (!pressed.current && e.detail) { e.preventDefault(); e.stopPropagation() } }}
     >
-      <div onClick={close} className={`absolute inset-0 bg-black/20 backdrop-blur-md transition-opacity duration-200 starting:opacity-0 ${closing ? 'opacity-0' : ''}`} />
+      <div onClick={close} className={`absolute inset-0 bg-black/20 transition-opacity duration-200 starting:opacity-0 ${closing ? 'opacity-0' : ''}`} />
       <div role="dialog" aria-modal="true" aria-label={`${shelf.label}, ${count}`}>
         <a
           ref={card}
