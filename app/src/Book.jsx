@@ -335,13 +335,34 @@ function ProgressShare({ session, book, activity, onClose }) {
 
 const copyEntry = (clip) => ({ id: 'copy', title: 'Copy', Icon: Copy, sfSymbol: 'doc.on.doc', run: () => copyText(clip.text, 'Clipping copied') })
 
-// Touch: press and hold a clipping for its menu (desktop uses ClipMenu). One press at a time, so one timer.
+// Touch: press and hold. fn gets where the finger is, pressing whether one is down. One press at a time, so one timer.
 let holdTimer
+export function hold(fn, pressing) {
+  const stop = () => { clearTimeout(holdTimer); pressing?.(false) }
+  return {
+    onPointerDown: ({ pointerType, clientX: x, clientY: y, currentTarget: target }) => {
+      stop()
+      if (pointerType === 'mouse') return
+      pressing?.(true)
+      holdTimer = setTimeout(() => { pressing?.(false); fn({ x, y, target }) }, 500)
+    },
+    onPointerUp: stop,
+    onPointerLeave: stop,
+    onPointerCancel: stop, // fires when a touch turns into a scroll
+  }
+}
+
+// Touch: hold a clipping for its menu (desktop uses ClipMenu).
 export function ClipCard({ clip, onShare, onDelete, children }) {
   const [menu, setMenu] = useState(null) // where the finger is while open, from the corner of the card too
   const [held, setHeld] = useState(false)
   const close = () => setMenu(null)
-  const stop = () => { clearTimeout(holdTimer); setHeld(false) }
+  const open = ({ x, y, target }) => {
+    const card = target.getBoundingClientRect()
+    haptic(() => impactFeedback('medium'))
+    // Centered under the finger, as far as the card goes.
+    setMenu({ x, y, top: y - card.top, right: Math.max(0, Math.min(card.width - 176, card.right - x - 88)) })
+  }
   const entries = [
     copyEntry(clip),
     { id: 'share', title: 'Share', Icon: ShareIcon, sfSymbol: 'square.and.arrow.up', run: () => onShare(clip) },
@@ -352,21 +373,7 @@ export function ClipCard({ clip, onShare, onDelete, children }) {
     <article
       // Shrinks while held and springs back as the menu opens. The delay leaves out taps and scrolls.
       className={`group relative flex flex-col rounded-xl bg-surface motion-safe:transition-[scale] pointer-coarse:select-none [-webkit-touch-callout:none] ${menu ? 'z-10' : ''} ${held ? 'motion-safe:scale-[0.96] delay-150 duration-350 ease-out' : 'duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]'}`}
-      onPointerDown={({ pointerType, clientX: x, clientY: y, currentTarget }) => {
-        stop()
-        if (pointerType === 'mouse' || menu) return
-        const card = currentTarget.getBoundingClientRect()
-        setHeld(true)
-        holdTimer = setTimeout(() => {
-          setHeld(false)
-          haptic(() => impactFeedback('medium'))
-          // Centered under the finger, as far as the card goes.
-          setMenu({ x, y, top: y - card.top, right: Math.max(0, Math.min(card.width - 176, card.right - x - 88)) })
-        }, 500)
-      }}
-      onPointerUp={stop}
-      onPointerLeave={stop}
-      onPointerCancel={stop} // fires when a touch turns into a scroll
+      {...(!menu && hold(open, setHeld))}
     >
       {children}
       {menu && !native && (
