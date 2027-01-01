@@ -3,7 +3,7 @@ import { ChevronsUpDown, Copy, FileDown, ListFilter, MessageSquareQuote, MoreHor
 import { api, cached, sortClippings } from './api.js'
 import { savedMessage, saveFile } from './shareCard.js'
 import { crossPaperCredit } from './crossPaperAttribution.js'
-import { ClipMenu, ClipShare, dateInput, DeleteClip, field, hold, textWidth } from './Book.jsx'
+import { ClipCard, ClipMenu, ClipShare, dateInput, DeleteClip, field, textWidth } from './Book.jsx'
 import ClippingNoteEditor, { AddNote, SavedNote } from './ClippingNoteEditor.jsx'
 import { useNativeSheet } from './nativeSheet.js'
 import { useNativeButton } from './tabbar.js'
@@ -148,7 +148,7 @@ function FilterSheet({ fields, count, filtered, onChange, onClear, onCancel, onC
 function Clip({ session, clip, book, onShare, onDelete, onSaved, showBook, onMicroblog, sending }) {
   const [editing, setEditing] = useState(null)
   return (
-    <article className="group relative flex flex-col rounded-xl bg-surface pointer-coarse:select-none [-webkit-touch-callout:none]" {...hold(() => onDelete(clip))}>
+    <ClipCard clip={clip} onShare={onShare} onDelete={onDelete}>
       <div className="p-5">
       <div className="-mt-3 -mr-3 flex items-center justify-between gap-2 text-left">
         <p className="min-w-0 py-3 text-xs text-pretty text-stone-500">{[clip.source ? crossPaperCredit(clip.source) : clip.chapter, date(clip.created_at)].filter(Boolean).join(' · ')}</p>
@@ -183,7 +183,7 @@ function Clip({ session, clip, book, onShare, onDelete, onSaved, showBook, onMic
       }} />
           : clip.note && <SavedNote note={clip.note} onEdit={() => setEditing({})} />}
       </div>
-    </article>
+    </ClipCard>
   )
 }
 

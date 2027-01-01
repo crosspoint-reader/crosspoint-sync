@@ -136,6 +136,40 @@ it('does not treat a long press inside the note field as a clipping deletion', a
   }
 })
 
+it('opens a menu while a clipping is held that copies only its text, shares it or asks to delete it', async () => {
+  const writeText = vi.fn().mockResolvedValue()
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  api.allClippings.mockResolvedValue([{ id: 'one', document: 'book', text: 'A passage', chapter: 'One', note: 'My note', revision: 1, created_at: 1 }])
+  render(<Clippings session={session} books={books} />)
+  const text = (await screen.findAllByText('A passage')).at(-1)
+  const hold = async (ms, pointerType = 'touch') => {
+    vi.useFakeTimers()
+    fireEvent.pointerDown(text, { pointerType, clientX: 100, clientY: 100 })
+    await act(async () => vi.advanceTimersByTime(ms))
+    fireEvent.pointerUp(text, { pointerType })
+    await act(async () => vi.advanceTimersByTime(600))
+    vi.useRealTimers()
+  }
+  const choose = name => fireEvent.click(screen.getByRole('menuitem', { name }))
+  try {
+    await hold(300)
+    await hold(600, 'mouse')
+    expect(screen.queryByRole('menu')).toBeNull()
+    await hold(600)
+    expect(screen.getAllByRole('menuitem').map(item => item.textContent.trim())).toEqual(['Copy', 'Share', 'Delete'])
+    choose('Copy')
+    expect(writeText.mock.calls).toEqual([['A passage']])
+    expect(screen.queryByRole('menu')).toBeNull()
+    await hold(600)
+    choose('Delete')
+    expect(screen.getByRole('dialog', { name: 'Delete this clip?' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await hold(600)
+    choose('Share')
+    expect(await screen.findByText('Share clipping')).toBeTruthy()
+  } finally { vi.useRealTimers(); delete navigator.clipboard }
+})
+
 it('edits and clears an existing note without losing text after a failed save', async () => {
   api.allClippings.mockResolvedValue([{ id: 'one', document: 'book', text: 'A passage', note: 'Old note', revision: 1, created_at: 1 }])
   api.saveClippingNote.mockRejectedValueOnce(new Error('Connection lost')).mockResolvedValue({ note: null, revision: 2 })

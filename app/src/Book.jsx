@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { ArrowLeft, CalendarDays, ChevronRight, ChevronsUpDown, MoreHorizontal, PenLine, Split, Trash2, Image as ImageIcon, Laptop, Loader2, Merge, Quote, Search, Smartphone, Star } from 'lucide-react'
+import { impactFeedback } from '@tauri-apps/plugin-haptics'
+import { ArrowLeft, CalendarDays, ChevronRight, ChevronsUpDown, Copy, MoreHorizontal, PenLine, Split, Trash2, Image as ImageIcon, Laptop, Loader2, Merge, Quote, Search, Smartphone, Star } from 'lucide-react'
 import { api, isApp, readerKey, untitled } from './api.js'
 import { isIosApp, renderCard, renderProgressCard } from './shareCard.js'
 import { android } from './navIcons.js'
@@ -8,13 +9,13 @@ import { isPace, moodEmoji } from './moods.js'
 import ShareSheet from './ShareSheet.jsx'
 import ClippingNoteEditor, { AddNote, SavedNote } from './ClippingNoteEditor.jsx'
 import { useNativeBack, useNativeButton } from './tabbar.js'
-import { nativeSheets, useDataUrls, useNativeSheet } from './nativeSheet.js'
+import { nativeSheets, useDataUrls, useNativeMenu, useNativeSheet } from './nativeSheet.js'
 import { ReadButton, ReaderSheet, TopRead, bookFiles, catalogSearchHref, fileBook, isCopyOf, rememberCover, removeFiles, useLocalEpub, useNewFile, usePhoneFiles } from './ReadBook.jsx'
 import { savedPlace } from './epub/position.js'
 import SpotifyCard from './SpotifyCard.jsx'
 import AbsCard from './AbsCard.jsx'
 import { isOff, Picker, useMatchPicker } from './Settings.jsx'
-import { STATUS, ActionSheet, Card, Chip, Cover, EmptyState, ErrorNote, MenuList, OfflineNote, ProgressBar, ShareIcon, Sheet, Spinner, ViaHardcover, ago, duration, notify, pct, useLoad } from './ui.jsx'
+import { STATUS, ActionSheet, Card, Chip, Cover, EmptyState, ErrorNote, MenuList, OfflineNote, ProgressBar, ShareIcon, Sheet, Spinner, ViaHardcover, ago, copyText, duration, haptic, notify, pct, useLoad } from './ui.jsx'
 
 const date = (unix, opts) =>
   unix ? new Date(unix * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric', ...opts }) : null
@@ -332,19 +333,43 @@ function ProgressShare({ session, book, activity, onClose }) {
   )
 }
 
-// Touch: press and hold a clipping to delete it (desktop uses ClipMenu). One press at a time, so one timer.
+// Touch: press and hold a clipping for its menu (desktop uses ClipMenu). One press at a time, so one timer.
 let holdTimer
-export function hold(fn) {
+export function ClipCard({ clip, onShare, onDelete, children }) {
+  const [menu, setMenu] = useState(null) // where the finger is while open, from the corner of the card too
+  const close = () => setMenu(null)
   const stop = () => clearTimeout(holdTimer)
-  return {
-    onPointerDown: (e) => {
-      stop()
-      if (e.pointerType !== 'mouse') holdTimer = setTimeout(fn, 500)
-    },
-    onPointerUp: stop,
-    onPointerLeave: stop,
-    onPointerCancel: stop, // fires when a touch turns into a scroll
-  }
+  const entries = [
+    { id: 'copy', title: 'Copy', Icon: Copy, sfSymbol: 'doc.on.doc', run: () => copyText(clip.text, 'Clipping copied') },
+    { id: 'share', title: 'Share', Icon: ShareIcon, sfSymbol: 'square.and.arrow.up', run: () => onShare(clip) },
+    { id: 'delete', title: 'Delete', Icon: Trash2, sfSymbol: 'trash', destructive: true, run: () => onDelete(clip) },
+  ]
+  const native = useNativeMenu(menu && { x: menu.x, y: menu.y, width: 1, height: 1 }, entries, close)
+  return (
+    <article
+      className="group relative flex flex-col rounded-xl bg-surface pointer-coarse:select-none [-webkit-touch-callout:none]"
+      onPointerDown={({ pointerType, clientX: x, clientY: y, currentTarget }) => {
+        stop()
+        if (pointerType === 'mouse' || menu) return
+        const card = currentTarget.getBoundingClientRect()
+        holdTimer = setTimeout(() => {
+          haptic(() => impactFeedback('medium'))
+          // Centered under the finger, as far as the card goes.
+          setMenu({ x, y, top: y - card.top, right: Math.max(0, Math.min(card.width - 176, card.right - x - 88)) })
+        }, 500)
+      }}
+      onPointerUp={stop}
+      onPointerLeave={stop}
+      onPointerCancel={stop} // fires when a touch turns into a scroll
+    >
+      {children}
+      {menu && !native && (
+        <div className="absolute" style={{ top: menu.top, right: menu.right }}>
+          <MenuList entries={entries} onClose={close} width="w-44" place={menu.y > window.innerHeight / 2 ? 'bottom-4' : 'top-4'} />
+        </div>
+      )}
+    </article>
+  )
 }
 
 // Desktop: a ⋯ button on hover with the clip's actions.
@@ -468,7 +493,7 @@ function Clippings({ session, book, revision = 0 }) {
           {chapter && <p className="mt-5 mb-2 text-sm font-medium text-stone-500">{chapter}</p>}
           <div className="grid gap-4 md:grid-cols-2 md:gap-5">
             {clips.map((c) => (
-              <article key={c.id} className="group relative flex flex-col rounded-xl bg-surface pointer-coarse:select-none [-webkit-touch-callout:none]" {...hold(() => setDeleting(c))}>
+              <ClipCard key={c.id} clip={c} onShare={setSharing} onDelete={setDeleting}>
                 <div className="p-5">
                 <div className="-mt-3 -mr-3 flex items-center justify-between gap-2">
                   <p className="min-w-0 py-3 text-xs text-pretty text-stone-500">{[c.source && crossPaperCredit(c.source), date(c.created_at)].filter(Boolean).join(' · ')}</p>
@@ -488,7 +513,7 @@ function Clippings({ session, book, revision = 0 }) {
                   {editing?.id === c.id && editing.document === book.document ? <ClippingNoteEditor key={editing.instance} session={session} clip={editing} onClose={() => setEditing((current) => current?.instance === editing.instance ? null : current)} onDone={(saved) => savedNote(saved, editing)} />
                     : c.note && <SavedNote note={c.note} onEdit={() => openNoteEditor(c)} />}
                 </div>
-              </article>
+              </ClipCard>
             ))}
           </div>
         </div>

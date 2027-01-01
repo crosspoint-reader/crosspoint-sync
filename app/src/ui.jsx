@@ -109,6 +109,9 @@ export function Sheet({ title, onClose, onBack, children }) {
   )
 }
 
+// Haptics need the app (iOS/Android); elsewhere the call just fails quietly.
+export const haptic = (fn) => isApp && fn().catch(() => {})
+
 /** True when the text reached the clipboard. */
 export async function writeClipboard(text) {
   try {
