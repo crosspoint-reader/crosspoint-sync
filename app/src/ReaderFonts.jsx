@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, FileUp, Loader2, Search, Trash2, Type } from 'lucide-react'
 import { deleteFont, listFonts, uploadFont, uploadTrueType } from './device.js'
+import { deleteSavedFont } from './epub/preferences.jsx'
 import { checkFonts, convert, downloadFamily, fileFamily, googleFonts, groupFontEntries, localFamily, savedStyle, saveFontFiles, trueTypeFiles } from './fonts/google.js'
-import { addFont, checkKind, cpfontFamilies, crossPointFonts, downloadPrebuilt, familyName, findFont, fontDetails, forgetFont, isPrebuilt, readFont, saveFont, savedFonts } from './fonts/saved.js'
+import { addFont, checkKind, cpfontFamilies, crossPointFonts, downloadPrebuilt, familyName, findFont, fontDetails, isPrebuilt, readFont, saveFont, savedFonts } from './fonts/saved.js'
 import ImportedAssets from './ImportedAssets.jsx'
 import { ActionSheet, EmptyState, filesOnly, notify, Toggle } from './ui.jsx'
 
@@ -326,7 +327,7 @@ export default function ReaderFonts({ base, device }) {
                     <button disabled={!!job || !base} onClick={() => send(f)} className={rowButton}>
                       Send
                     </button>
-                    <button disabled={!!job} onClick={() => forgetFont(f.family).then(reloadSaved)} className={iconButton} aria-label={`Remove ${f.family} from this phone`}>
+                    <button disabled={!!job} onClick={() => deleteSavedFont(f.family).then(reloadSaved)} className={iconButton} aria-label={`Remove ${f.family} from this phone`}>
                       <Trash2 className="size-4" />
                     </button>
                   </>
