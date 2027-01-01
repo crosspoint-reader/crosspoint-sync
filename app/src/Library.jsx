@@ -1,10 +1,15 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { impactFeedback } from '@tauri-apps/plugin-haptics'
 import { BookOpen, ChevronLeft, ChevronRight, Merge, Plus, Search, Smartphone, Star } from 'lucide-react'
 import { OpenEpub, ReadBook, ReaderSheet, catalogSearchHref, fileBook, libraryBook, libraryMatchKey, localEpubs, usePhoneFiles } from './ReadBook.jsx'
 import { isApp } from './api.js'
 import { loadCatalogs } from './catalogs.js'
 import { useShowCrossPaper } from './CrossPaper.jsx'
-import { RATING_WORDS, StarRating, firstDuplicate, norm, useRating } from './Book.jsx'
+import { RATING_WORDS, StarRating, firstDuplicate, hold, norm, useRating } from './Book.jsx'
+import { android } from './navIcons.js'
+import { isIosApp } from './shareCard.js'
+import { useSheet } from './tabbar.js'
 import { nativeSheets, useNativeSheet } from './nativeSheet.js'
 import { BackBar, Card, FadeIn, SHELVES, STATUS, OfflineNote, Sheet, Cover, EmptyAction, EmptyState, ProgressBar, PageSearch, ago, arrowButton, pct } from './ui.jsx'
 
@@ -285,7 +290,84 @@ function ShelfCovers({ session, books }) {
   )
 }
 
-// A tile for the books on this phone and for each shelf; nothing for an empty one.
+// How many books you finished this year, and how you rated all of them.
+function finishedLine(books, activity) {
+  const finishedAt = new Map(activity?.books?.map((b) => [b.document, b.finished_at]))
+  const year = new Date().getFullYear()
+  const thisYear = books.filter((b) => finishedAt.get(b.document) && new Date(finishedAt.get(b.document) * 1000).getFullYear() === year).length
+  const ratings = books.map((b) => b.user_rating).filter(Boolean)
+  return [
+    thisYear > 0 && `${thisYear} this year`,
+    ratings.length > 0 && `${(ratings.reduce((sum, r) => sum + r, 0) / ratings.length).toFixed(1)} stars on average`,
+  ].filter(Boolean).join(' · ')
+}
+
+// The latest books of a shelf, in a card that grows out of its tile while that is held. tile: its DOMRect.
+function ShelfPreview({ session, shelf, count, tile, line, onClose }) {
+  const [closing, setClosing] = useState(false)
+  const card = useRef(null)
+  const pressed = useRef(false) // since it opened
+  const close = () => setClosing(true)
+  useSheet(!closing)
+  useLayoutEffect(() => {
+    const el = card.current
+    const from = document.activeElement
+    const x = tile.left + tile.width / 2
+    const y = tile.top + tile.height / 2
+    // Over the tile, as far as the screen goes.
+    el.style.left = `clamp(1rem, ${x - el.offsetWidth / 2}px, calc(100vw - 1rem - ${el.offsetWidth}px))`
+    el.style.top = `clamp(calc(var(--safe-top) + 1rem), ${y - el.offsetHeight / 2}px, calc(100dvh - var(--safe-bottom) - 1rem - ${el.offsetHeight}px))`
+    el.style.transformOrigin = `${x - el.offsetLeft}px ${y - el.offsetTop}px`
+    el.focus({ preventScroll: true })
+    return () => from?.focus?.({ preventScroll: true })
+  }, [tile])
+  useEffect(() => {
+    if (!closing) return
+    const timer = setTimeout(onClose, 180)
+    return () => clearTimeout(timer)
+  }, [closing, onClose])
+  return createPortal(
+    <div
+      className="fixed inset-0 z-40 touch-none"
+      onKeyDown={(e) => { if (e.key === 'Escape') close(); if (e.key === 'Tab') e.preventDefault() }}
+      onPointerDownCapture={() => { pressed.current = true }}
+      // Lifting the finger that opened it is no tap. Enter on the card has no pointer.
+      onClickCapture={(e) => { if (!pressed.current && e.detail) { e.preventDefault(); e.stopPropagation() } }}
+    >
+      <div onClick={close} className={`absolute inset-0 bg-black/20 transition-opacity duration-200 starting:opacity-0 ${closing ? 'opacity-0' : ''}`} />
+      <div role="dialog" aria-modal="true" aria-label={`${shelf.label}, ${count}`}>
+        <a
+          ref={card}
+          href={`#/library/${shelf.id}`}
+          className={`fixed w-[min(20rem,calc(100vw-2rem))] rounded-3xl bg-stone-50 p-5 shadow-2xl outline-none [-webkit-touch-callout:none] motion-safe:starting:scale-50 starting:opacity-0 ${closing ? 'opacity-0 transition duration-150 ease-in motion-safe:scale-75' : 'transition duration-300 ease-[cubic-bezier(0.34,1.4,0.64,1)]'}`}
+        >
+          <span className="flex items-baseline gap-2">
+            <span className="min-w-0 flex-1 truncate font-display text-xl font-semibold text-stone-900">{shelf.label}</span>
+            <span className="text-sm text-stone-500 tabular-nums">{count}</span>
+          </span>
+          {line && <span className="mt-0.5 block text-sm text-stone-500">{line}</span>}
+          {shelf.books.slice(0, 4).map((b, i) => (
+            <span key={`${b.document} ${i}`} className={`mt-3.5 flex items-center gap-3 ${i > 1 ? '[@media(max-height:460px)]:hidden' : ''}`}>
+              <Cover session={session} book={b} tiny className="w-9 shrink-0" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold text-stone-900">{b.title || b.filename || 'Untitled book'}</span>
+                {b.author && <span className="block truncate text-xs text-stone-500">{b.author}</span>}
+                {shelf.id === 'finished' ? b.user_rating && <MiniStars value={b.user_rating} />
+                  : b.percentage !== undefined && !b.history_only && (
+                    <span className="mt-1.5 flex items-center gap-2">
+                      <ProgressBar value={b.percentage} className="flex-1" />
+                      <span className="font-mono text-[0.7rem] text-stone-500">{pct(b.percentage)}</span>
+                    </span>
+                  )}
+              </span>
+            </span>
+          ))}
+        </a>
+      </div>
+    </div>, document.body)
+}
+
+// A tile for the books on this phone and for each shelf; nothing for an empty one. Holding a tile shows its latest books.
 function Shelves({ session, books, activity }) {
   const files = usePhoneFiles()
   const onPhone = useRemembered('crosspoint-library-phone', files ? files.length > 0 : undefined)
@@ -295,6 +377,10 @@ function Shelves({ session, books, activity }) {
   ]
   // On This Phone can come in late, in front: the row, which snaps to its tiles, would stay on the one after it.
   const row = useRef(null)
+  const [held, setHeld] = useState(null) // { id, tile } of the shelf in the preview
+  const closePreview = useCallback(() => setHeld(null), [])
+  const preview = held && shelves.find((s) => s.id === held.id && s.books?.length)
+  const counted = (s) => `${s.books.length} ${s.books.length === 1 ? 'book' : 'books'}`
   const first = shelves[0]?.id
   useLayoutEffect(() => { if (row.current) row.current.scrollLeft = 0 }, [first])
   return shelves.length > 0 && (
@@ -303,10 +389,22 @@ function Shelves({ session, books, activity }) {
       {/* Three fit on a phone, and the edge of a fourth shows that the row scrolls. */}
       <ul ref={row} className="-mx-4 mt-2 flex snap-x scroll-px-4 gap-3 overflow-x-auto px-4 py-1 [scrollbar-width:none] md:-mx-8 md:scroll-px-8 md:gap-6 md:px-8 lg:-mx-12 lg:scroll-px-12 lg:px-12">
         {shelves.map((s) => {
-          const count = s.books && `${s.books.length} ${s.books.length === 1 ? 'book' : 'books'}`
+          const count = s.books && counted(s)
+          const show = () => {
+            if (!s.books?.length) return
+            if (isIosApp() || android) impactFeedback('medium').catch(() => {})
+            setHeld({ id: s.id, tile: row.current.querySelector(`[href="#/library/${s.id}"]`).firstChild.getBoundingClientRect() })
+          }
           return (
             <li key={s.id} className="w-[29%] shrink-0 snap-start md:w-44">
-              <a href={`#/library/${s.id}`} aria-label={count ? `${s.label}, ${count}` : s.label} className="group block rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+              <a
+                href={`#/library/${s.id}`}
+                aria-label={count ? `${s.label}, ${count}` : s.label}
+                className="group block rounded-2xl outline-none select-none focus-visible:ring-2 focus-visible:ring-brand-500 [-webkit-touch-callout:none]"
+                {...hold(show)}
+                onClick={(e) => preview && e.preventDefault()} // the finger that held it lifts
+                onContextMenu={(e) => e.nativeEvent.pointerType === 'touch' && e.preventDefault()} // Android's own menu for a held link
+              >
                 <ShelfCovers session={session} books={s.books ?? []} />
                 <span aria-hidden="true" className="mt-2 block truncate text-sm font-semibold text-stone-900">{s.label}</span>
                 <span aria-hidden="true" className="block text-xs text-stone-500 tabular-nums">{count ?? '\u00a0'}</span>
@@ -315,6 +413,7 @@ function Shelves({ session, books, activity }) {
           )
         })}
       </ul>
+      {preview && <ShelfPreview session={session} shelf={preview} count={counted(preview)} tile={held.tile} line={preview.id === 'finished' && finishedLine(preview.books, activity)} onClose={closePreview} />}
     </nav>
   )
 }
