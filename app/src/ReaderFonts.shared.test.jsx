@@ -8,6 +8,7 @@ vi.mock('./ui.jsx', async (original) => ({ ...(await original()), notify: vi.fn(
 import { invoke } from '@tauri-apps/api/core'
 import { http } from './api.js'
 import { notify } from './ui.jsx'
+import ManageFonts from './ManageFonts.jsx'
 import ReaderFonts from './ReaderFonts.jsx'
 import { emptyCpfont } from './fonts/cpfont.testing.js'
 import { saveFontFiles } from './fonts/google.js'
@@ -412,4 +413,36 @@ it('keeps a weight picked with only the italic of its family', async () => {
 it('saves a single weight as a family of its own', async () => {
   saved = { Inter: { 'Inter-Regular.ttf': [48] } }
   expect(await pick(['Inter-Light.ttf'])).toEqual({ Inter: ['Inter-Regular.ttf 0'], 'Inter-Light': ['Inter-Light-Regular.ttf 0'] })
+})
+
+it('adds font files in the settings and deletes a family after asking', async () => {
+  render(<ManageFonts />)
+  await screen.findByText('No fonts yet')
+  const pick = (...files) => fireEvent.change(screen.getByLabelText('Choose font files'), { target: { files: files.map(([name, ...data]) => new File([new Uint8Array(data)], name)) } })
+  pick(['Lora-Regular.ttf', 1], ['Lora-Bold.ttf', 2], ['Inter-Regular.ttf', 3])
+  expect(screen.getByRole('status').textContent).toBe('Adding…')
+  await screen.findByText('Lora')
+  await waitFor(() => expect(screen.getByRole('status').textContent).toBe(''))
+  expect(screen.getByText('TrueType · 2 styles')).toBeTruthy()
+  // A file that is no font, and one that only e-readers can use, change nothing.
+  for (const [name, detail] of [['Lora-Regular.ttf', 'Lora-Regular.ttf is not a font that a book can use.'], ['Lora_12.cpfont', 'Choose .ttf or .otf files.']]) {
+    pick([name, 0])
+    await waitFor(() => expect(notify).toHaveBeenLastCalledWith({ error: true, title: "Couldn't add those fonts", detail }))
+    await screen.findByRole('button', { name: 'Add font files' })
+  }
+  expect(saved.Lora).toEqual({ 'Lora-Regular.ttf': [1], 'Lora-Bold.ttf': [2] })
+
+  fireEvent.click(screen.getByRole('button', { name: 'Delete Lora' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+  expect(Object.keys(saved)).toEqual(['Lora', 'Inter'])
+  fireEvent.click(screen.getByRole('button', { name: 'Delete Lora' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+  await waitFor(() => expect(screen.queryByText('Lora')).toBeNull())
+  expect(saved).toEqual({ Inter: { 'Inter-Regular.ttf': [3] } })
+})
+
+it('says so in the settings when the fonts cannot be listed', async () => {
+  invoke.mockRejectedValue('Storage is not available')
+  render(<ManageFonts />)
+  expect((await screen.findByRole('alert')).textContent).toContain('Storage is not available')
 })

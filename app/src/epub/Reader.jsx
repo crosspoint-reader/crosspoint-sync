@@ -667,8 +667,7 @@ function Pages({ book, close, setPaper }) {
     let problem = ''
     showAdded.current = true
     setAdded({ adding: true })
-    if (!files.every(file => /\.(ttf|otf)$/i.test(file.name))) problem = 'Choose .ttf or .otf files.'
-    else try {
+    try {
       const family = await saveFonts(files)
       if (showAdded.current) chooseFont.current?.(family)
     } catch (e) { problem = e?.message || String(e) }

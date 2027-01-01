@@ -21,7 +21,7 @@ describe('fonts', () => {
     ['Inter-SemiBold.ttf', 'Inter-SemiBold', 'regular'], ['Inter-ExtraBoldItalic.otf', 'Inter-ExtraBold', 'italic'],
     ['Inter-LightItalic.ttf', 'Inter-Light', 'italic'], ['Avenir-Book.ttf', 'Avenir', 'regular'], ['Avenir-BookOblique.ttf', 'Avenir', 'italic'],
     ['Times New Roman.ttf', 'Times New Roman', 'regular'], ['Times New Roman Bold Italic.ttf', 'Times New Roman', 'bolditalic'], ['Palatino-Roman.ttf', 'Palatino', 'regular'],
-    ['Century Schoolbook.ttf', 'Century Schoolbook', 'regular'], ['Inter-Bold.ttf', 'Inter', 'bold'],
+    ['Century Schoolbook.ttf', 'Century Schoolbook', 'regular'], ['Inter-Bold.ttf', 'Inter', 'bold'], ['Inter-NormalItalic.ttf', 'Inter', 'italic'],
   ])('reads the family and style of %s', (name, family, style) => {
     expect(localFontIdentity(name)).toEqual({ family, style })
   })

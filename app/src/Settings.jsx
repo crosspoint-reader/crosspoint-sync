@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import HistoryImport from './HistoryImport.jsx'
+import ManageFonts from './ManageFonts.jsx'
 import ReaderStats from './ReaderStats.jsx'
 import MicroblogPosting from './MicroblogPosting.jsx'
 import ReadingGoals from './ReadingGoals.jsx'
@@ -18,7 +19,7 @@ import { SendingOptions } from './Send.jsx'
 import { useNativeBack } from './tabbar.js'
 
 // Settings opens on the list; these open as pages from it. 'goals' is the list, scrolled to the goal.
-export const SETTINGS_PAGES = ['goals', 'account', 'services']
+export const SETTINGS_PAGES = ['goals', 'account', 'services', 'fonts']
 
 const section = 'mt-8 font-display text-xl font-semibold text-stone-900'
 const row = 'flex min-h-13 w-full items-center gap-3 px-5 py-3 text-left text-base text-stone-900'
@@ -1320,6 +1321,7 @@ function AccountPage({ session, onSession, onLogout }) {
 
 export default function Settings({ session, theme, onSession, onLogout, onSignIn, page, focusGoals = false }) {
   useEffect(() => { if (focusGoals) document.getElementById('reading-goals')?.scrollIntoView?.({ block: 'start' }) }, [focusGoals])
+  if (page === 'fonts' && isApp) return <Page title="Manage Fonts" back="#/settings" label="Settings"><ManageFonts /></Page>
   if (!session) return <GuestSettings theme={theme} onSignIn={onSignIn} />
   if (page === 'account') return <AccountPage session={session} onSession={onSession} onLogout={onLogout} />
   if (page === 'services') return <ServicesPage session={session} />
@@ -1343,6 +1345,7 @@ export default function Settings({ session, theme, onSession, onLogout, onSignIn
       <Card className="mt-3 divide-y divide-stone-100">
         <UntitledBooks />
         {isApp && <LinkRow href="#/browse/manage">Catalogs</LinkRow>}
+        {isApp && <LinkRow href="#/settings/fonts">Manage fonts</LinkRow>}
       </Card>
       <AutoPause session={session} />
       <p className={note}>Books with no progress for this long are marked Paused.</p>
@@ -1481,6 +1484,7 @@ function GuestSettings({ theme, onSignIn }) {
       {isApp && <Card className="mt-4 divide-y divide-stone-100">
         <LinkRow href="#/reader/settings">E-reader settings</LinkRow>
         <LinkRow href="#/browse/manage">Catalogs</LinkRow>
+        <LinkRow href="#/settings/fonts">Manage fonts</LinkRow>
       </Card>}
 
       <h2 className={section}>Appearance</h2>

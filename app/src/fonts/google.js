@@ -85,7 +85,7 @@ export function convert(family, styles) {
 const STYLE = [
   ['bolditalic', /[-_ ]?bold[-_ ]?(italic|oblique)$/i],
   ['bold', /[-_ ]?bold$/i],
-  ['italic', /([-_ ]?regular|[-_ ]book)?[-_ ]?(italic|oblique)$/i],
+  ['italic', /([-_ ]?(regular|normal)|[-_ ]book)?[-_ ]?(italic|oblique)$/i],
   // Not the end of a name, as in "Century Schoolbook" and "Times New Roman".
   ['regular', /([-_ ]?(regular|normal)|[-_ ]book|[-_]roman)$/i],
 ]
@@ -149,6 +149,7 @@ export const trueTypeFiles = (family, styles) =>
 // Saves font files and returns { family, files } for each family they belong to. Styles added later join the ones already saved.
 // Light, Medium and such are left out when the family's regular is picked too, as a book only uses regular and bold.
 export async function saveFontFiles(files) {
+  if (!files.every((file) => /\.(ttf|otf)$/i.test(file.name))) throw new Error('Choose .ttf or .otf files.')
   await checkFonts(files)
   const families = { __proto__: null }, fonts = await savedFonts()
   const find = (name) => Object.keys(families).find((n) => n.toLowerCase() === name.toLowerCase())

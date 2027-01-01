@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, FileUp, Loader2, Search, Trash2, Type } from 'lucide-react'
 import { deleteFont, listFonts, uploadFont, uploadTrueType } from './device.js'
 import { checkFonts, convert, downloadFamily, fileFamily, googleFonts, groupFontEntries, localFamily, savedStyle, saveFontFiles, trueTypeFiles } from './fonts/google.js'
-import { addFont, checkKind, cpfontFamilies, crossPointFonts, downloadPrebuilt, familyName, findFont, forgetFont, isPrebuilt, readFont, saveFont, savedFonts } from './fonts/saved.js'
+import { addFont, checkKind, cpfontFamilies, crossPointFonts, downloadPrebuilt, familyName, findFont, fontDetails, forgetFont, isPrebuilt, readFont, saveFont, savedFonts } from './fonts/saved.js'
 import ImportedAssets from './ImportedAssets.jsx'
 import { ActionSheet, EmptyState, filesOnly, notify, Toggle } from './ui.jsx'
 
@@ -317,7 +317,7 @@ export default function ReaderFonts({ base, device }) {
               <div key={f.family} className="flex items-center gap-3 py-2.5">
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium text-stone-900">{f.family}</span>
-                  <span className="block text-xs text-stone-500">{status(f.family, `${isPrebuilt(f) ? `For e-readers only · .cpfont · ${f.files.length} size${f.files.length === 1 ? '' : 's'}` : `TrueType · ${f.files.length} style${f.files.length === 1 ? '' : 's'}`}${onReader.has(readerName(f.family).toLowerCase()) ? ' · on your reader' : ''}`)}</span>
+                  <span className="block text-xs text-stone-500">{status(f.family, `${fontDetails(f)}${onReader.has(readerName(f.family).toLowerCase()) ? ' · on your reader' : ''}`)}</span>
                 </span>
                 {job?.family === f.family ? (
                   <Loader2 className="size-5 animate-spin text-brand-500" />
