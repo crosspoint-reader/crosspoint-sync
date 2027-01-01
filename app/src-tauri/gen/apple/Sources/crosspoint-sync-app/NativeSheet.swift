@@ -54,7 +54,7 @@ private struct Look: Decodable {
 }
 
 /// A colour as #rrggbb.
-private struct Hex: Decodable, ShapeStyle {
+private struct Hex: Decodable, Hashable, ShapeStyle {
   let color: Color
   init(from decoder: Decoder) throws {
     let n = Int(try decoder.singleValueContainer().decode(String.self).dropFirst(), radix: 16) ?? 0
@@ -69,7 +69,12 @@ private struct Row: Decodable, Identifiable {
     /// info: a heading with its `detail` below, in a card.
     case chips, image, grid, buttons, submit, section, info
   }
-  struct Option: Decodable, Hashable { let value, label: String; let sfSymbol, image: String? }
+  struct Option: Decodable, Hashable {
+    let value, label: String
+    var sfSymbol, image: String?
+    /// A sample of a book page: "Aa" in these colors.
+    var page, ink: Hex?
+  }
   struct Item: Decodable, Identifiable { let id, image: String; let label: String? }
 
   let id: String
@@ -768,7 +773,7 @@ private struct LiveRow: View {
       }
       .cardRow(padding: 2)
     case .segmented:
-      if row.options?.allSatisfy({ $0.sfSymbol != nil }) == true {
+      if row.options?.allSatisfy({ $0.sfSymbol != nil || $0.page != nil }) == true {
         HStack(spacing: 8) { ForEach(row.options ?? [], id: \.self) { tile($0) } }
       } else {
         ScrollView(.horizontal) { HStack(spacing: 8) { ForEach(row.options ?? [], id: \.self) { tile($0) } }.padding(.vertical, 2) }
@@ -820,7 +825,7 @@ private struct LiveRow: View {
   /// `small`: inside a list row, tinted when chosen.
   private func tile(_ option: Row.Option, small: Bool = false) -> some View {
     let chosen = value == option.value
-    let icon = option.sfSymbol != nil || small
+    let icon = option.sfSymbol != nil || option.page != nil || small
     let shape = RoundedRectangle(cornerRadius: small ? 20 : 24)
     return Button { value = option.value } label: {
       Group {
@@ -829,14 +834,18 @@ private struct LiveRow: View {
         } else if let symbol = option.sfSymbol {
           Image(systemName: symbol)
         } else {
-          Text(option.label).font(SheetFont.of(16))
+          Text(option.page == nil ? option.label : "Aa").font(SheetFont.of(16)).lineLimit(1).minimumScaleFactor(0.4)
         }
       }
-      .foregroundStyle(chosen && small ? AnyShapeStyle(look.tint) : chosen || !icon ? AnyShapeStyle(look.text) : AnyShapeStyle(look.secondary.opacity(0.6)))
-      .padding(.horizontal, small ? 0 : 16)
+      .foregroundStyle(option.ink != nil ? AnyShapeStyle(option.ink!) : chosen && small ? AnyShapeStyle(look.tint) : chosen || !icon ? AnyShapeStyle(look.text) : AnyShapeStyle(look.secondary.opacity(0.6)))
+      .padding(.horizontal, small ? 0 : icon ? 4 : 16)
       .frame(minWidth: 40, maxWidth: icon && !small ? .infinity : nil, minHeight: small ? 40 : 44)
-      .background(small ? AnyShapeStyle(look.tint.opacity(chosen ? 0.08 : 0)) : AnyShapeStyle(look.box), in: shape)
-      .overlay { if chosen { shape.strokeBorder(look.tint, lineWidth: small ? 1 : 2) } }
+      .background(small ? AnyShapeStyle(look.tint.opacity(chosen ? 0.08 : 0)) : AnyShapeStyle(option.page ?? look.box), in: shape)
+      .overlay {
+        // Around a sample, where its colors cannot hide it.
+        if chosen { shape.strokeBorder(look.tint, lineWidth: small ? 1 : 2).padding(option.page == nil ? 0 : -3) }
+        else if option.page != nil { shape.strokeBorder(look.border) }
+      }
       .contentShape(shape)
     }
     .buttonStyle(.plain)

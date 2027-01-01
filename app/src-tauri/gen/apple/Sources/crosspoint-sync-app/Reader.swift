@@ -139,6 +139,27 @@ public func readerSelection(_ clipping: Int32) -> Bool {
   return UIAccessibility.isVoiceOverRunning
 }
 
+// A book's paper sets the brightness the page sees (set_appearance). The window keeps the system's, for the sheets.
+// This unseen view in the window tells the page when that changes, also before iOS 17, which has no call for it.
+private final class AppearanceView: UIView {
+  weak var page: WKWebView?
+  override func traitCollectionDidChange(_ before: UITraitCollection?) {
+    super.traitCollectionDidChange(before)
+    guard let before, before.userInterfaceStyle != traitCollection.userInterfaceStyle else { return }
+    page?.evaluateJavaScript("dispatchEvent(new CustomEvent('crosspoint-appearance',{detail:\(traitCollection.userInterfaceStyle == .dark)}))")
+  }
+}
+
+@_cdecl("crosspoint_follow_appearance")
+public func followAppearance(_ webview: UnsafeRawPointer) {
+  let page = Unmanaged<WKWebView>.fromOpaque(webview).takeUnretainedValue()
+  guard let window = page.window, !window.subviews.contains(where: { $0 is AppearanceView }) else { return }
+  let view = AppearanceView()
+  view.isHidden = true
+  view.page = page
+  window.insertSubview(view, at: 0)
+}
+
 @_cdecl("crosspoint_reader")
 public func readerDisplay(_ open: Bool, _ orientation: Int32) {
   func update() {

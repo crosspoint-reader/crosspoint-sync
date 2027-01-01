@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronRight, TextAlignCenter, TextAlignEnd, TextAlignJustify, TextAlignStart } from 'lucide-react'
+import { ChevronRight, SunMoon, TextAlignCenter, TextAlignEnd, TextAlignJustify, TextAlignStart } from 'lucide-react'
 import { Card, Toggle } from '../ui.jsx'
-import { isPrebuilt, readFont, savedFonts } from '../fonts/saved.js'
+import { isPrebuilt, readFont, savedFonts, saves } from '../fonts/saved.js'
+import { hex } from '../nativeSheet.js'
+import { papers } from '../theme.js'
 import { android, orientations } from './platform.js'
 import { t } from '../i18n.js'
 
@@ -14,6 +16,7 @@ export const twoPageSupported = (duo = false) => duo || macApp() || /iPad/.test(
 const settings = [
   ['family', 'Noto Serif', ['Noto Serif', 'Noto Sans', 'OpenDyslexic', 'Lora', 'Inter Variable']],
   ['size', 20, [12, 40, 2]],
+  ['paper', papers[0], papers],
   ['line', 20, [0, 10, 20, 30, 45, 60, 75]],
   ['word', 100, [50, 200, 25]],
   ['letter', 0, [-2, 2, 1]],
@@ -106,6 +109,7 @@ const names = {
   Off: t('common.off'), 'Ignore body font': t('reading.settings.headingsOnly'), 'All text': t('reading.settings.allText'),
   Device: t('reading.settings.device'), Portrait: t('reading.settings.portrait'), Landscape: t('reading.settings.landscape'), 'Inverted portrait': t('reading.settings.invertedPortrait'), 'Reversed landscape': t('reading.settings.reversedLandscape'),
   'Previous / Next': t('reading.settings.previousNext'), 'Next / Previous': t('reading.settings.nextPrevious'), Disabled: t('reading.settings.disabled'), 'Next / Next': t('reading.settings.nextNext'), 'Previous / Previous': t('reading.settings.previousPrevious'),
+  Automatic: t('reading.settings.automatic'), White: t('reading.settings.white'), Cream: t('reading.settings.cream'), Sand: t('reading.settings.sand'), Slate: t('reading.settings.slate'), Black: t('reading.settings.black'),
 }
 const named = v => names[v] ?? String(v)
 const formats = { margin: v => v + ' px', word: v => t('reading.percent', { value: v }), letter: v => (v > 0 ? '+' : '') + v }
@@ -147,7 +151,9 @@ function Choices({ label, options, value, set, row = false }) {
   </div>
 }
 
-const fontNames = { 'Noto Serif': 'Serif', 'Noto Sans': 'Sans', OpenDyslexic: 'Dyslexic', 'Inter Variable': 'Inter' }
+// Your own fonts first: at the end they are off the screen of a phone, and nothing shows that there is more.
+const families = fonts => [...new Set(fonts.concat(settings.find(s => s[0] === 'family')[2]))]
+const fontNames = { __proto__: null, 'Noto Serif': 'Serif', 'Noto Sans': 'Sans', OpenDyslexic: 'Dyslexic', 'Inter Variable': 'Inter' }
 
 // The Appearance sheet: font, size and alignment, then every other setting under More options.
 // more, setMore: whether it shows that second page; the sheet draws the way back.
@@ -155,7 +161,6 @@ export function Preferences({ prefs, fonts, change, duo = false, more = false, s
   const set = (key, next) => change({ ...prefs, [key]: next })
   const setting = key => settings.find(s => s[0] === key)
   const [min, max, step] = setting('size')[2]
-  const families = [...new Set(setting('family')[2].concat(fonts))]
   if (more) {
     // One row per setting: the name on the left, its control on the right.
     const line = (name, control) => <div className="flex min-h-12 items-center gap-3 text-sm"><span className="flex-1">{name}</span>{control}</div>
@@ -204,7 +209,7 @@ export function Preferences({ prefs, fonts, change, duo = false, more = false, s
   const sizeButton = 'grid h-12 flex-1 place-items-center rounded-2xl bg-stone-200/70 font-semibold text-stone-800 active:bg-stone-300/70 disabled:opacity-40'
   return <>
     <div role="radiogroup" aria-label={t('reading.settings.font')} className="-mx-5 flex gap-2 overflow-x-auto px-5 py-1 [scrollbar-width:none]">
-      {families.map(family => <button key={family} type="button" role="radio" aria-checked={prefs.family === family} onClick={() => set('family', family)}
+      {families(fonts).map(family => <button key={family} type="button" role="radio" aria-checked={prefs.family === family} onClick={() => set('family', family)}
         className={`h-11 shrink-0 rounded-2xl bg-surface px-4 text-base text-stone-800 ${prefs.family === family ? 'ring-2 ring-brand-500' : 'ring-1 ring-stone-950/10'}`} style={{ fontFamily: `"${family}", serif` }}>
         {fontNames[family] || family}
       </button>)}
@@ -219,6 +224,12 @@ export function Preferences({ prefs, fonts, change, duo = false, more = false, s
       <button type="button" aria-label={t('reading.settings.larger', { size: prefs.size })} disabled={prefs.size >= max} onClick={() => set('size', Math.min(max, prefs.size + step))} className={`${sizeButton} text-2xl`}>A</button>
     </div>
     <Choices label={t('reading.settings.alignment')} options={tiles.align} value={prefs.align} set={v => set('align', v)} />
+    <div role="group" aria-label={t('reading.settings.paper')} className="mt-7 flex gap-2">
+      {papers.map(name => <button key={name} type="button" data-paper={name} aria-label={named(name)} aria-pressed={prefs.paper === name} onClick={() => set('paper', name)}
+        className={`grid h-11 flex-1 place-items-center rounded-2xl bg-stone-50 text-stone-900 ${prefs.paper === name ? 'ring-2 ring-brand-500' : 'ring-1 ring-stone-950/10'}`}>
+        {name === papers[0] ? <SunMoon className="size-5" /> : 'Aa'}
+      </button>)}
+    </div>
     <Card className="mt-7">
       <button type="button" onClick={() => setMore(true)} className="flex min-h-12 w-full items-center px-4 text-sm">
         <span className="flex-1 text-left">{t('reading.settings.moreOptions')}</span>
@@ -228,26 +239,58 @@ export function Preferences({ prefs, fonts, change, duo = false, more = false, s
   </>
 }
 
-// Each font's name drawn in that font at 3x, for the native sheet's font tiles.
-export async function fontLabels(fonts) {
+// Each font's name drawn in that font at 3x, for the native sheet's font tiles. Drawn once, as an imported font is read for it.
+// show: gets the labels so far, imported fonts last. Not after each one, as the whole sheet is sent with them. wanted: whether the sheet still needs them.
+const drawn = { __proto__: null } // family -> { time, image }
+export async function fontLabels(fonts, show, wanted = () => true) {
   const canvas = document.createElement('canvas')
   const context = canvas.getContext('2d')
   const labels = {}
-  if (!context || !document.fonts) return labels
-  for (const family of new Set(settings.find(s => s[0] === 'family')[2].concat(fonts))) {
-    const font = `48px "${family}", serif`
+  if (!context || !document.fonts) return
+  const own = await savedFonts().catch(() => [])
+  let shown = performance.now()
+  for (const family of families(fonts).reverse()) {
+    if (!wanted()) return
+    const saved = own.find(f => f.family === family && !isPrebuilt(f))
+    const time = saved ? saves[family] ?? 0 : -1
+    labels[family] = drawn[family]?.time === time ? drawn[family].image : await draw(family, saved, time)
+    if (performance.now() - shown < 200) continue
+    shown = performance.now()
+    if (wanted()) show({ ...labels })
+  }
+  if (wanted()) show({ ...labels })
+  async function draw(family, saved, time) {
+    // The page only loads the imported font it shows.
+    const name = saved && (saved.files.find(file => /Regular\./.test(file)) ?? saved.files[0])
+    const face = saved && await readFont({ family, files: [name] }).then(([{ data }]) => new FontFace('Label ' + family, data).load()).catch(() => {})
+    if (face) document.fonts.add(face)
+    const font = `48px "${face ? 'Label ' + family : family}", serif`
     await document.fonts.load(font).catch(() => {})
-    const name = fontNames[family] || family
+    const label = fontNames[family] || family
     context.font = font
-    canvas.width = Math.ceil(context.measureText(name).width) + 2
+    canvas.width = Math.ceil(context.measureText(label).width) + 2
     canvas.height = 66
     context.font = font
     context.textBaseline = 'middle'
-    context.fillText(name, 1, 33)
-    labels[family] = canvas.toDataURL()
+    context.fillText(label, 1, 33)
+    if (face) document.fonts.delete(face)
+    const image = canvas.toDataURL()
+    // An imported font that could not be read is tried again when the sheet opens next.
+    if (face || !saved) drawn[family] = { time, image }
+    return image
   }
-  return labels
 }
+
+// The papers with their page and text colors, for the native sheet.
+let samples
+const paperSamples = () => samples ??= papers.map(name => {
+  if (name === papers[0]) return { value: name, label: named(name), sfSymbol: 'circle.lefthalf.filled' }
+  const element = document.body.appendChild(document.createElement('i'))
+  element.dataset.paper = name
+  const colors = { page: hex('stone-50', element), ink: hex('stone-900', element) }
+  element.remove()
+  return { value: name, label: named(name), ...colors }
+})
 
 // The same settings as rows of the native iPhone sheet. labels: from fontLabels, once ready.
 export function preferenceRows(prefs, fonts, duo, labels = {}) {
@@ -282,9 +325,10 @@ export function preferenceRows(prefs, fonts, duo, labels = {}) {
   const symbols = { Justify: 'text.justify', Left: 'text.alignleft', Center: 'text.aligncenter', Right: 'text.alignright' }
   return [
     { id: 'family', kind: 'segmented', button: true, label: t('reading.settings.font'), value: prefs.family,
-      options: [...new Set(setting('family')[2].concat(fonts))].map(f => ({ value: f, label: fontNames[f] || f, image: labels[f] })) },
+      options: families(fonts).map(f => ({ value: f, label: fontNames[f] || f, image: labels[f] })) },
     { id: 'size', kind: 'stepper', label: t('reading.settings.fontSize'), value: String(prefs.size), min, max, step, options: [{ value: '-', label: 'A' }, { value: '+', label: 'A' }] },
     { id: 'align', kind: 'segmented', button: true, label: t('reading.settings.alignment'), value: prefs.align, options: tiles.align.map(([v, name]) => ({ value: v, label: name, sfSymbol: symbols[v] })) },
+    { id: 'paper', kind: 'segmented', button: true, label: t('reading.settings.paper'), value: prefs.paper, options: paperSamples() },
     // The sheet opens this tall; pulling it up shows the rest.
     { id: 'more', label: t('reading.settings.moreOptions'), fold: true },
     ...more,

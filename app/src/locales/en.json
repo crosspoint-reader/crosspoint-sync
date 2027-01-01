@@ -597,7 +597,7 @@
     "crossPoint": "CrossPoint fonts",
     "crossPointNote": "Ready-made .cpfont families, the same list as Manage Fonts on your reader.",
     "onThisPhone": "On This Phone",
-    "sizes_one": ".cpfont · {{count, number}} sizes",
+    "sizes_one": ".cpfont · {{count, number}} size",
     "sizes_other": ".cpfont · {{count, number}} sizes",
     "styles_one": "TrueType · {{count, number}} style",
     "styles_other": "TrueType · {{count, number}} styles",
@@ -617,10 +617,13 @@
     "conversionFailed": "Font conversion failed",
     "crossPointListFailed": "CrossPoint font list failed ({{status}})",
     "downloadingOf": "Downloading {{number}} of {{total}}…",
-    "notCpfont": "{{name}} isn't a .cpfont file",
-    "needsRegular": "Include the regular font style before converting this family to .cpfont",
-    "sendingFont": "Sending font…",
-    "convertingFont": "Converting font…"
+    "pickInBook": "Pick it in a book under Appearance",
+    "regularFirst": "Add its regular style first. A .cpfont needs it.",
+    "notSavedHere": "Not saved here: this phone has it in another format",
+    "readersOnly": "For e-readers only",
+    "incomplete": "{{name}} isn't a complete .cpfont file",
+    "otherFormat": "{{name}} is already on this phone as {{format}}. Remove it there first.",
+    "unusable": "{{name}} is not a font that a book can use."
   },
   "goals": {
     "title": "Your {{year}} reading goal",
@@ -707,8 +710,9 @@
     "processFailed": "Couldn't process {{name}}",
     "processing": "Processing…",
     "removeFailed": "Couldn't remove {{name}}",
-    "sameFamily": "Styles from the same family send together.",
-    "waiting": "Waiting to Send"
+    "waiting": "Waiting to Send",
+    "savedTogether": "Styles from the same family are saved together.",
+    "waitingToSave": "Waiting to Save"
   },
   "library": {
     "title": "Library",
@@ -1214,7 +1218,14 @@
       "disabled": "Disabled",
       "nextNext": "Next / Next",
       "previousPrevious": "Previous / Previous",
-      "fontFailed": "Could not load this font."
+      "fontFailed": "Could not load this font.",
+      "paper": "Paper",
+      "automatic": "Automatic",
+      "white": "White",
+      "cream": "Cream",
+      "sand": "Sand",
+      "slate": "Slate",
+      "black": "Black"
     }
   },
   "send": {

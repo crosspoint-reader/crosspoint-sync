@@ -617,10 +617,13 @@
     "conversionFailed": "Die Schriftart konnte nicht konvertiert werden",
     "crossPointListFailed": "Die CrossPoint-Schriftarten konnten nicht geladen werden ({{status}})",
     "downloadingOf": "{{number}} von {{total}} wird geladen…",
-    "notCpfont": "{{name}} ist keine .cpfont-Datei",
-    "needsRegular": "Für die Umwandlung in .cpfont wird auch der normale Schnitt (Regular) gebraucht",
-    "sendingFont": "Schriftart wird gesendet…",
-    "convertingFont": "Schriftart wird konvertiert…"
+    "pickInBook": "Du kannst sie in einem Buch unter „Darstellung“ auswählen",
+    "regularFirst": "Füge zuerst den normalen Schnitt (Regular) hinzu. Er wird für .cpfont gebraucht.",
+    "notSavedHere": "Auf diesem Handy gibt es sie schon in einem anderen Format. Sie wurde hier nicht gespeichert.",
+    "readersOnly": "Nur für E-Reader",
+    "incomplete": "{{name}} ist keine vollständige .cpfont-Datei",
+    "otherFormat": "{{name}} ist auf diesem Handy schon als {{format}} gespeichert. Entferne die Schriftart zuerst vom Handy.",
+    "unusable": "{{name}} kann in Büchern nicht verwendet werden."
   },
   "goals": {
     "title": "Dein Leseziel {{year}}",
@@ -707,8 +710,9 @@
     "processFailed": "{{name}} konnte nicht verarbeitet werden",
     "processing": "Einen Moment…",
     "removeFailed": "{{name}} konnte nicht entfernt werden",
-    "sameFamily": "Alle Schnitte einer Schriftart werden zusammen gesendet.",
-    "waiting": "Noch nicht gesendet"
+    "waiting": "Noch nicht gesendet",
+    "savedTogether": "Alle Schnitte einer Schriftart werden zusammen gespeichert.",
+    "waitingToSave": "Noch nicht gespeichert"
   },
   "library": {
     "title": "Bibliothek",
@@ -1214,7 +1218,14 @@
       "disabled": "Aus",
       "nextNext": "Weiter / Weiter",
       "previousPrevious": "Zurück / Zurück",
-      "fontFailed": "Die Schriftart konnte nicht geladen werden."
+      "fontFailed": "Die Schriftart konnte nicht geladen werden.",
+      "paper": "Papier",
+      "automatic": "Automatisch",
+      "white": "Weiß",
+      "cream": "Creme",
+      "sand": "Sand",
+      "slate": "Schiefer",
+      "black": "Schwarz"
     }
   },
   "send": {

@@ -29,7 +29,12 @@ import { documentMeta } from './store.js';
  */
 
 /** device_id on everything we push, so a pull can tell our own echo apart. */
-const MIRROR_DEVICE_ID = 'crosspoint-sync-mirror';
+export const MIRROR_DEVICE_ID = 'crosspoint-sync-mirror';
+
+// One per running server, so an account with the same id on another instance never matches.
+const INSTANCE = crypto.randomUUID();
+/** Sent with a push: tells this server when the push lands on the account it came from. */
+export const mirrorOrigin = (userId: number): string => `${INSTANCE}:${userId}`;
 
 interface KosyncCred extends Credential {
   server: string;
@@ -140,7 +145,7 @@ async function push(
   try {
     const res = await http(`${baseUrl(c.server)}/syncs/progress`, {
       method: 'PUT',
-      headers: authHeaders(c),
+      headers: { ...authHeaders(c), ...(ctx && { 'x-crosspoint-origin': mirrorOrigin(ctx.userId) }) },
       body: JSON.stringify(body),
     });
     if (res.status === 200 || res.status === 202) return { ok: true };

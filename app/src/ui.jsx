@@ -4,6 +4,7 @@ import { api, isApp } from './api.js'
 import { lostConnection, plainError } from './connection.js'
 import { coverBlob } from './coverCache.js'
 import { t, locale, translateError } from './i18n.js'
+import { hidePage } from './theme.js'
 import { useNativeBack, useNativeButton, useNativeSearch, useSheet } from './tabbar.js'
 import { plainText, useNativeSheet } from './nativeSheet.js'
 
@@ -53,8 +54,8 @@ export function Sheet({ title, onClose, onBack, children }) {
   // are drawn. Hiding the page there leaves the plain background, the sheet's own colour.
   useEffect(() => {
     if (!keyboard) return
-    document.documentElement.classList.add('sheet-typing')
-    return () => document.documentElement.classList.remove('sheet-typing')
+    hidePage(true)
+    return () => hidePage(false)
   }, [keyboard])
   useEffect(() => {
     const dialog = dialogRef.current

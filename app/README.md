@@ -122,12 +122,14 @@ different account and verify a previously selected book cannot resolve to it.
 Share or open books (`.epub`, `.md`, `.txt`), fonts (`.ttf`, `.otf`,
 `.cpfont`), and sleep-screen images (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`,
 `.bmp`) in CrossPoint Sync to queue them in **Send to your reader**. Imports are copied into app-owned storage and
-survive tab changes, restarts, and an unavailable reader. Tap Send when ready;
-a successful send deletes its queued copy. Failed sends stay queued, and Remove
+survive tab changes, restarts, and an unavailable reader. Tap Send when ready
+(Save for a font without a reader); success deletes the queued copy. Failures stay queued (a font only until it is saved), and Remove
 deletes only the app's copy. Files with identical names remain separate entries.
 Book file-picker imports use the same persistent queue. Shared font styles from
-one family are sent together through the existing font APIs; duplicate copies
-of one style remain separate. Raw bold/italic uploads do not replace regular.
+one family are saved on the phone together, without a reader, and join the styles
+already there. With a reader connected they are sent too, along with the saved styles
+if the reader doesn't have the family; **On This Phone** sends it later, also after a failed send. Books can use `.ttf` and `.otf` fonts, `.cpfont` is for e-readers
+only. Raw bold/italic uploads do not replace regular.
 Converting a family to `.cpfont` requires its regular style. Shared images open
 in the sleep-screen editor for sizing/dithering and BMP conversion before send;
 editing or saving a preview leaves the original queued. Mixed batches show

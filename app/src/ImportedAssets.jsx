@@ -22,7 +22,7 @@ export async function runImportedAsset(id, action, removeAfter = true) {
   } finally { for (const id of ids) active.delete(id); changed() }
 }
 
-export default function ImportedAssets({ kind, actionLabel, onAction, actionDisabled = false, removalDisabled = false, removeAfter = true, groupEntries, onRemoved }) {
+export default function ImportedAssets({ kind, title = t('imports.waiting'), actionLabel, onAction, actionDisabled = false, removalDisabled = false, removeAfter = true, groupEntries, onRemoved }) {
   const [entries, setEntries] = useState([])
   const [jobs, setJobs] = useState(new Set())
   useEffect(() => {
@@ -55,8 +55,8 @@ export default function ImportedAssets({ kind, actionLabel, onAction, actionDisa
   if (!entries.length) return null
   return (
     <section className="mb-8">
-      <h3 className="font-display text-xl text-stone-900">{t('imports.waiting')}</h3>
-      {groupEntries && <p className="text-xs/5 text-stone-500">{t('imports.sameFamily')}</p>}
+      <h3 className="font-display text-xl text-stone-900">{title}</h3>
+      {groupEntries && <p className="text-xs/5 text-stone-500">{t('imports.savedTogether')}</p>}
       <div className="mt-1 divide-y divide-stone-200">
         {entries.map(entry => (
           <div key={entry.id} className="flex items-center gap-2 py-2">

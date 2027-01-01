@@ -1,5 +1,6 @@
 import { http } from '../api.js'
 import { t, translateError } from '../i18n.js'
+import { cpfontName, phoneName } from './saved.js'
 
 // Google Fonts catalog via Fontsource's keyless API; the TTFs come from Google's CSS2 API,
 // which serves full (unsubsetted) TrueType files to clients without a browser user agent.
@@ -13,8 +14,6 @@ export function googleFonts() {
     })
   return catalog
 }
-
-export const familyName = (family) => family.replace(/[^A-Za-z0-9_-]+/g, '')
 
 // The four styles the reader uses, as [ital, weight] pairs this font actually has.
 export function pickFaces({ weights, styles }) {
@@ -87,13 +86,34 @@ export function convert(family, styles) {
 const STYLE = [
   ['bolditalic', /[-_ ]?bold[-_ ]?(italic|oblique)$/i],
   ['bold', /[-_ ]?bold$/i],
-  ['italic', /[-_ ]?(italic|oblique)$/i],
+  ['italic', /[-_ ]?(regular)?[-_ ]?(italic|oblique)$/i],
   ['regular', /[-_ ]?(regular|normal|book|roman)$/i],
 ]
 export function localFontIdentity(name) {
   const stem = name.replace(/\.(ttf|otf)$/i, '')
   const [style, re] = STYLE.find(([, re]) => re.test(stem)) ?? ['regular', /$^/]
   return { style, family: stem.replace(re, '') }
+}
+// The family a file belongs to, as saved on this phone.
+export const fileFamily = (name) => phoneName(/\.cpfont$/i.test(name) ? cpfontName(name) : localFontIdentity(name).family)
+// The shared files that belong to one family with the selected one, each style once.
+export function groupFontEntries(selected, entries) {
+  const identity = entry => /\.cpfont$/i.test(entry.name)
+    ? { family: fileFamily(entry.name).toLowerCase(), style: entry.name.toLowerCase(), prebuilt: true }
+    : { family: fileFamily(entry.name).toLowerCase(), style: localFontIdentity(entry.name).style, prebuilt: false }
+  const target = identity(selected), styles = new Set()
+  return [selected, ...entries.filter(e => e.id !== selected.id)].filter(entry => {
+    const value = identity(entry)
+    if (value.family !== target.family || value.prebuilt !== target.prebuilt || styles.has(value.style)) return false
+    styles.add(value.style)
+    return true
+  })
+}
+// Before they are saved: a broken file would replace a style that works.
+export async function checkFonts(files) {
+  for (const file of files) {
+    try { await new FontFace('Picked', await file.arrayBuffer()).load() } catch { throw new Error(t('fonts.unusable', { name: file.name })) }
+  }
 }
 export async function localFamily(files) {
   const styles = {}
@@ -103,7 +123,6 @@ export async function localFamily(files) {
     styles[style] ??= new Uint8Array(await file.arrayBuffer())
     if (style === 'regular' || !family) family = name
   }
-  styles.regular ??= styles.bold ?? styles.italic ?? styles.bolditalic
   return { family, styles }
 }
 

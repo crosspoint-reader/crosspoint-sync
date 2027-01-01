@@ -25,13 +25,14 @@ pub fn run() {
     .plugin(tauri_plugin_haptics::init())
     // Native UITabBar over the webview on iPhone (Liquid Glass on iOS 26).
     .plugin(tauri_plugin_system_components::init())
-    .setup(|_app| {
+    .setup(|app| {
+      books::drop_unfinished_fonts(app.handle());
       #[cfg(target_os = "ios")]
-      native_scroll(_app)?;
+      native_scroll(app)?;
       #[cfg(target_os = "ios")]
-      show_splash(_app)?;
+      show_splash(app)?;
       #[cfg(target_os = "ios")]
-      refresh::install(_app)?;
+      refresh::install(app)?;
       Ok(())
     })
     .invoke_handler(tauri::generate_handler![
@@ -205,32 +206,39 @@ fn page_search(window: tauri::WebviewWindow, search: Option<String>) -> Result<(
 
 // The in-app Appearance choice for native UI on iOS: status bar text, the tab bar,
 // the keyboard. Tauri's setTheme doesn't reach iOS. "light" | "dark" | "system".
-// Also paints the native backdrop (window, webview, overscroll) in the page colour.
+// Also paints the native backdrop (window, webview, overscroll) in the page colour. paper: the brightness
+// of an open book's paper, only for the page itself: what opens over it, as the file picker, keeps the app's.
 #[tauri::command]
-fn set_appearance(window: tauri::WebviewWindow, pref: String, dark: bool) -> Result<(), String> {
+fn set_appearance(window: tauri::WebviewWindow, pref: String, paper: Option<String>, page: String) -> Result<(), String> {
+  #[cfg(target_os = "ios")]
+  extern "C" { fn crosspoint_follow_appearance(webview: *const std::ffi::c_void); } // Reader.swift
   #[cfg(target_os = "ios")]
   window
     .with_webview(move |webview| unsafe {
       use objc2::{class, msg_send, runtime::AnyObject};
       let view = &*(webview.inner() as *const AnyObject);
       let win: *mut AnyObject = msg_send![view, window];
-      // theme.js PAGE: #f6f6f8 light, #000000 dark.
-      let (r, g, b) = if dark { (0x00, 0x00, 0x00) } else { (0xf6, 0xf6, 0xf8) };
-      let page: *mut AnyObject = msg_send![class!(UIColor), colorWithRed: r as f64 / 255.0, green: g as f64 / 255.0, blue: b as f64 / 255.0, alpha: 1.0f64];
+      // #rrggbb
+      let rgb = u32::from_str_radix(page.trim_start_matches('#'), 16).unwrap_or(0);
+      let part = |shift: u32| (rgb >> shift & 0xff) as f64 / 255.0;
+      let page: *mut AnyObject = msg_send![class!(UIColor), colorWithRed: part(16), green: part(8), blue: part(0), alpha: 1.0f64];
       let _: () = msg_send![view, setBackgroundColor: page];
       let _: () = msg_send![view, setUnderPageBackgroundColor: page];
       let scroll: *mut AnyObject = msg_send![view, scrollView];
       let _: () = msg_send![scroll, setBackgroundColor: page];
       // UIUserInterfaceStyle: 0 unspecified (follow the system), 1 light, 2 dark.
-      let style: isize = match pref.as_str() { "light" => 1, "dark" => 2, _ => 0 };
+      let style = |name: &str| -> isize { match name { "light" => 1, "dark" => 2, _ => 0 } };
       if !win.is_null() {
-        let _: () = msg_send![win, setOverrideUserInterfaceStyle: style];
+        let _: () = msg_send![win, setOverrideUserInterfaceStyle: style(&pref)];
+        let root: *mut AnyObject = msg_send![win, rootViewController];
+        let _: () = msg_send![root, setOverrideUserInterfaceStyle: style(paper.as_deref().unwrap_or_default())];
         let _: () = msg_send![win, setBackgroundColor: page];
+        crosspoint_follow_appearance(webview.inner() as _);
       }
     })
     .map_err(|e| e.to_string())?;
   #[cfg(not(target_os = "ios"))]
-  let _ = (window, pref, dark);
+  let _ = (window, pref, paper, page);
   Ok(())
 }
 

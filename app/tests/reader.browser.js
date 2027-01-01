@@ -1954,6 +1954,60 @@ for (const move of ['turn', 'scroll']) {
   })
 }
 
+test('draws the name of an imported font in that font, also when the page shows another', async ({ page }) => {
+  await importFont(page, 'geist-mono')
+  await openReader(page)
+  await page.evaluate(() => window.fontArrives())
+  const [failed, drawn, replaced, fallback, left] = await page.evaluate(async () => {
+    const { fontLabels } = await import('/src/epub/preferences.jsx')
+    let labels
+    const { read } = window.importedFont
+    window.importedFont.read = () => Promise.reject(new Error('Not readable'))
+    await fontLabels(['Imported'], next => { labels = next })
+    const failed = labels.Imported
+    window.importedFont.read = read
+    await fontLabels(['Imported'], next => { labels = next })
+    const drawn = labels.Imported
+    // Another font saved under the same name.
+    const { saveFont } = await import('/src/fonts/saved.js')
+    window.importedFont.read = async () => (await fetch('/src/epub/fonts/open_dyslexic_regular.otf')).arrayBuffer()
+    await saveFont('Imported', [{ name: 'Regular.woff2', data: new Uint8Array(1) }], true)
+    await fontLabels(['Imported'], next => { labels = next })
+    const replaced = labels.Imported
+    window.importedFont.list = []
+    await fontLabels(['Imported'], next => { labels = next })
+    return [failed, drawn, replaced, labels.Imported, [...document.fonts].some(face => face.family.includes('Label'))]
+  })
+  expect(drawn).toMatch(/^data:image/)
+  expect(drawn).not.toBe(fallback)
+  expect([drawn, fallback]).not.toContain(replaced)
+  // Tried again after it could not be read.
+  expect(failed).toBe(fallback)
+  expect(left).toBe(false)
+})
+
+test('reads an imported font once for its name, and no more of them after the sheet is closed', async ({ page }) => {
+  await importFont(page, 'geist-mono')
+  await openReader(page)
+  await page.evaluate(() => window.fontArrives())
+  expect(await page.evaluate(async () => {
+    const { fontLabels } = await import('/src/epub/preferences.jsx')
+    const { saveFont } = await import('/src/fonts/saved.js')
+    const { list: [{ files }], read } = window.importedFont
+    window.importedFont.list = ['One', 'Two', 'Three'].map(family => ({ family, files }))
+    let reads = 0, shown = 0
+    window.importedFont.read = () => { reads++; return read() }
+    const steps = []
+    await fontLabels(['One', 'Two', 'Three'], () => { if (reads) shown++ }, () => !reads)
+    steps.push(reads, shown)
+    await fontLabels(['One', 'Two', 'Three'], () => {})
+    steps.push(reads)
+    await saveFont('Another', [{ name: 'Another-Regular.ttf', data: new Uint8Array(1) }])
+    await fontLabels(['One', 'Two', 'Three'], () => {})
+    return [...steps, reads]
+  })).toEqual([1, 0, 3, 3])
+})
+
 // One wider than the font shown first, and one narrower: then the chapter gets too short for the old offset.
 for (const [font, part] of [['geist-mono', .5], ['caveat', 1]]) {
   test(`keeps the place when the imported font ${font} arrives ${part < 1 ? 'before the scrolling pauses' : 'near the end of a chapter'}`, async ({ page }) => {
@@ -2123,6 +2177,97 @@ test('leaves the letters of a drawing as they are in bold text', async ({ page }
   await page.getByRole('switch', { name: 'Bold text' }).click()
   await expect(book.getByText('Before')).toHaveCSS('font-weight', '400')
   expect(await letters()).toEqual(weights)
+})
+
+for (const scheme of ['light', 'dark']) test(`reads on a paper of its own, with the sheets and menus in the app's ${scheme} colors`, async ({ page }) => {
+  await page.emulateMedia({ colorScheme: scheme })
+  const root = page.locator('html')
+  const colors = locator => locator.evaluate(el => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color])
+  const luminance = color => color.match(/[\d.]+/g).slice(0, 3).map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+    .reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0)
+  const contrast = (a, b) => { const [x, y] = [luminance(a), luminance(b)].sort((a, b) => b - a); return (x + .05) / (y + .05) }
+  const book = await openReader(page)
+  await page.evaluate(async () => (await import('/src/theme.js')).applyTheme('system')) // as App.jsx does
+  const reader = page.getByRole('dialog', { name: 'EPUB reader' })
+  const pageColors = async () => [(await colors(reader))[0], (await colors(book))[1]]
+  const own = await pageColors()
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Appearance' })
+  const app = async () => [await colors(sheet), await colors(sheet.locator('div').first()), await colors(page.locator('.reader-glass').first()), await root.getAttribute('data-theme')]
+  const before = await app()
+  for (const name of ['White', 'Cream', 'Sand', 'Slate', 'Black']) {
+    await sheet.getByRole('button', { name, exact: true }).click()
+    const [paper, ink] = await pageColors()
+    // The sample shows what the page gets.
+    expect(await colors(sheet.getByRole('button', { name, exact: true }))).toEqual([paper, ink])
+    expect(contrast(paper, ink)).toBeGreaterThan(7)
+    // Small text, links and warnings.
+    for (const text of await book.evaluate(el => ['stone-500', 'brand-700', 'red-700'].map(token => {
+      const text = el.appendChild(document.createElement('i'))
+      text.style.color = `var(--color-${token})`
+      const { color } = getComputedStyle(text)
+      text.remove()
+      return color
+    }))) expect(contrast(paper, text)).toBeGreaterThan(4.5)
+    // Clippings, with the line under a note.
+    const [marked, back, line, ...rooted] = await book.evaluate(el => {
+      const text = el.appendChild(document.createElement('p')), { color, backgroundColor, textDecorationColor } = getComputedStyle(text, '::highlight(clipping-notes)')
+      text.remove()
+      const token = (el, name) => getComputedStyle(el).getPropertyValue(`--color-highlight${name}`)
+      return [color, backgroundColor, textDecorationColor, ...[document.documentElement, el].map(el => token(el, '') + token(el, '-note'))]
+    })
+    expect(contrast(marked, back)).toBeGreaterThan(7)
+    expect(contrast(line, back)).toBeGreaterThan(3)
+    expect(rooted[0]).toBe(rooted[1])
+    // The status bar and the space around the page.
+    expect(await root.evaluate(el => el.style.background)).toBe(paper)
+    // Around the keyboard, a sheet has its own color.
+    expect(await root.evaluate(async el => {
+      const { hidePage } = await import('/src/theme.js')
+      hidePage(true)
+      const { backgroundColor } = getComputedStyle(el)
+      hidePage(false)
+      return backgroundColor
+    })).toBe(scheme === 'dark' ? 'rgb(0, 0, 0)' : 'rgb(246, 246, 248)')
+    expect(await app()).toEqual(before)
+  }
+  // The native sheet's samples.
+  const samples = await page.evaluate(async () => {
+    const { preferenceRows, preferences } = await import('/src/epub/preferences.jsx')
+    return preferenceRows(preferences(), []).find(row => row.id === 'paper').options.map(({ value, page, ink }) => [value, page, ink])
+  })
+  expect(samples[0]).toEqual(['Automatic', undefined, undefined])
+  expect(samples[4]).toEqual(['Slate', '#2e3136', '#d9dadd'])
+  // The next book opens on the same paper.
+  await page.reload()
+  await page.getByRole('button', { name: 'Read Book.epub' }).click()
+  await expect(book).toHaveAttribute('data-paper', 'Black')
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  await sheet.getByRole('button', { name: 'Automatic' }).click()
+  await expect(book).not.toHaveAttribute('data-paper')
+  expect(await pageColors()).toEqual(own)
+  // A paper that cannot be saved changes nothing, not only the space around the text.
+  await page.evaluate(() => { Storage.prototype.setItem = () => { throw new Error('Storage is full') } })
+  await sheet.getByRole('button', { name: scheme === 'dark' ? 'White' : 'Black', exact: true }).click()
+  expect(await pageColors()).toEqual(own)
+})
+
+test('opens a book on a paper chosen in another tab meanwhile', async ({ page }) => {
+  await page.goto('/tests/reader.html')
+  const read = page.getByRole('button', { name: 'Read Book.epub' })
+  await read.waitFor()
+  await page.evaluate(() => {
+    const { invoke } = window.__TAURI_INTERNALS__
+    window.__TAURI_INTERNALS__.invoke = async (cmd, ...rest) => {
+      if (cmd === 'read_import') await new Promise(resolve => { window.opened = resolve })
+      return invoke(cmd, ...rest)
+    }
+  })
+  await read.click()
+  await page.waitForFunction(() => window.opened)
+  await page.evaluate(() => { localStorage.setItem('crosspoint-reading-preferences', '{"paper":"Slate"}'); window.opened() })
+  await expect(page.getByLabel('Book text')).toHaveAttribute('data-paper', 'Slate')
+  await expect(page.getByRole('dialog', { name: 'EPUB reader' })).toHaveCSS('background-color', 'rgb(46, 49, 54)')
 })
 
 test('renders publisher initials, first lines and emphasis without changing the book text', async ({ page }) => {

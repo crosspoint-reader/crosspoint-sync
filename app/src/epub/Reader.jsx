@@ -4,6 +4,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { ArrowLeft, Bookmark, BookmarkCheck, CircleMinus, Link, List, MoreHorizontal, Pencil, Quote, RefreshCw, Type, X } from 'lucide-react'
 import { api, cached, fileBytes, isApp } from '../api.js'
 import { isIos, isIosApp } from '../shareCard.js'
+import { paperColors, paperPage, usePaper } from '../theme.js'
 import { nativeSheets } from '../nativeSheet.js'
 import { useNativeButton, useSheet } from '../tabbar.js'
 import { t, translateError } from '../i18n.js'
@@ -25,6 +26,8 @@ export default function Reader({ session, file, onClose, onOpen }) {
   const dialog = useRef(null)
   const [book, setBook] = useState(null)
   const [error, setError] = useState('')
+  const [paper, setPaper] = useState(() => preferences('').paper)
+  usePaper(paper)
   useBack(!book && onClose)
   useEffect(() => {
     let live = true
@@ -37,15 +40,16 @@ export default function Reader({ session, file, onClose, onOpen }) {
       const duo = await invoke('reader_is_duo').catch(() => false)
       const state = readerState(session, file.name, epub, session ? cached.books(session) ?? [] : [], file.document)
       if (!live) return
+      setPaper(preferences('').paper) // as Pages reads it now, in case it changed in another tab
       setBook({ ...epub, duo, title: epub.title || file.name, state, initial: savedPlace(state.key) ?? state.fallback })
       onOpen?.({ title: epub.title, author: epub.authors, document: state.metadata ? undefined : state.document })
     }
     open().catch(e => { if (live) setError(translateError(e.message || String(e))) })
     return () => { live = false; modal.close() }
   }, [file.id, file.name, file.document, session])
-  return <dialog ref={dialog} role="dialog" aria-label={t('reading.readerLabel')} onCancel={onClose} className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none bg-stone-50 reader-dialog text-stone-900 open:flex open:flex-col">
-    {!book && <button aria-label={t('reading.closeReader')} onClick={onClose} className="grid size-11 place-items-center self-start rounded-full text-stone-500 active:bg-stone-950/5"><X className="size-5" /></button>}
-    {error ? <p role="alert" className="p-5 text-red-700">{error}</p> : book ? <Pages book={book} close={onClose} /> : <p role="status" className="m-auto pb-11 text-sm text-stone-500">{t('reading.opening')}</p>}
+  return <dialog ref={dialog} role="dialog" aria-label={t('reading.readerLabel')} onCancel={onClose} style={{ background: paperPage(paper) }} className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none bg-stone-50 reader-dialog text-stone-900 open:flex open:flex-col">
+    {!book && <button {...paperColors(paper)} aria-label={t('reading.closeReader')} onClick={onClose} className="grid size-11 place-items-center self-start rounded-full text-stone-500 active:bg-stone-950/5"><X className="size-5" /></button>}
+    {error ? <p {...paperColors(paper)} role="alert" className="p-5 text-red-700">{error}</p> : book ? <Pages book={book} close={onClose} setPaper={setPaper} /> : <p {...paperColors(paper)} role="status" className="m-auto pb-11 text-sm text-stone-500">{t('reading.opening')}</p>}
   </dialog>
 }
 
@@ -63,7 +67,7 @@ const layout = box => {
   return [metrics(box).size, width, height].join()
 }
 
-function Pages({ book, close }) {
+function Pages({ book, close, setPaper }) {
   const { state, initial, chapters, ends, toc, duo } = book
   const total = chapters.length
   const view = useRef(null)
@@ -632,6 +636,7 @@ function Pages({ book, close }) {
     scrolling.current?.finish()
     deselect() // its bar would stay where the text was
     const saved = savePreferences(prefs, next, state.key)
+    setPaper(saved.paper)
     // Focus Reading splits the text. Most other settings are only styles, so the chapter stays, with its pictures.
     if (!sameChapter(saved, prefs) || saved.focus !== prefs.focus || (!loading && !current.current?.readable)) {
       setPrefs(saved)
@@ -810,8 +815,8 @@ function Pages({ book, close }) {
           </div>
         </div>
       </div>}
-      {error && <p role="alert" className="px-4 py-2 text-sm text-red-700">{error}</p>}
-      {loading && <p role="status" className="absolute top-1/2 self-center">{t('reading.loadingChapter')}</p>}
+      {error && <p {...paperColors(prefs.paper)} role="alert" className="px-4 py-2 text-sm text-red-700">{error}</p>}
+      {loading && <p {...paperColors(prefs.paper)} role="status" className="absolute top-1/2 self-center text-stone-900">{t('reading.loadingChapter')}</p>}
       {/* Taps and swipes count in the margins too; reader.css makes them reach the sides of a wide window. */}
       <div className="reader-page-holder flex min-h-0 flex-1" style={{ paddingInline: prefs.margin, paddingBottom: 4 }}
         onClick={tap}
@@ -822,7 +827,7 @@ function Pages({ book, close }) {
         }} onTouchEnd={swipe}>
         {/* Only for TalkBack, where a swipe goes to the next paragraph instead of turning the page. */}
         {android && <button className="sr-only" onClick={() => turnTo(-1)}>{t('reading.previousPage')}</button>}
-        <article ref={view} tabIndex={0} aria-label={t('reading.bookText')} lang={book.language || undefined} style={typography(prefs)}
+        <article ref={view} {...paperColors(prefs.paper)} tabIndex={0} aria-label={t('reading.bookText')} lang={book.language || undefined} style={typography(prefs)}
           onScroll={() => {
             const box = view.current
             // Text that gets shorter as a font arrives can scroll the page to its new end. That is no page turn either.
@@ -853,11 +858,11 @@ function Pages({ book, close }) {
             }
             scrolling.current = { finish, timer: setTimeout(finish, 200), place }
           }}
-          className={`reader-text min-w-0 flex-1 ${prefs.continuous ? 'overflow-y-auto' : 'paged'} ${boldText(prefs) ? 'reader-bold' : ''}`} />
+          className={`reader-text min-w-0 flex-1 text-stone-900 ${prefs.continuous ? 'overflow-y-auto' : 'paged'} ${boldText(prefs) ? 'reader-bold' : ''}`} />
         {android && <button className="sr-only" onClick={() => turnTo(1)}>{t('reading.nextPage')}</button>}
       </div>
     </div>
-    {controls && <div className={`reader-status reader-page-frame pointer-events-none select-none absolute inset-x-0 bottom-0 mx-auto flex items-start gap-3 text-xs text-stone-500 tabular-nums ${spread ? 'reader-spread' : ''}`} style={{ paddingInline: prefs.margin + 12 }}>
+    {controls && <div {...paperColors(prefs.paper)} className={`reader-status reader-page-frame pointer-events-none select-none absolute inset-x-0 bottom-0 mx-auto flex items-start gap-3 text-xs text-stone-500 tabular-nums ${spread ? 'reader-spread' : ''}`} style={{ paddingInline: prefs.margin + 12 }}>
       <span className="min-w-0 flex-1 truncate">{title}</span>
       <span className="shrink-0">{conflict ? t('reading.sync.paused') + ' · ' : ''}{page.page} / {page.pages} · {t('reading.percent', { value: Math.round(fraction * 100) })}</span>
     </div>}
