@@ -479,3 +479,39 @@ it("doesn't show a font of the phone as added when only e-readers can use the sa
   await waitFor(() => expect(notify).toHaveBeenLastCalledWith({ error: true, title: "Couldn't add those fonts", detail: 'Roboto is already on this phone as .cpfont. Remove it there first.' }))
   expect(Object.keys(saved.Roboto)).toEqual(['Roboto_12.cpfont'])
 })
+
+// A font with only a table of names: [id, language, text].
+const nameTable = (...names) => {
+  const texts = names.map(([, , text]) => [...text].flatMap(c => [c.charCodeAt(0) >> 8, c.charCodeAt(0) & 255]))
+  const two = n => [n >> 8, n & 255]
+  let at = 0
+  const records = names.flatMap(([id, language], i) => [3, 1, language, id, texts[i].length, (at += texts[i].length) - texts[i].length].flatMap(two))
+  return [0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, ...[...'name'].map(c => c.charCodeAt(0)), 0, 0, 0, 0, 0, 0, 0, 28, 0, 0, 0, 0, 0, 0, ...two(names.length), ...two(6 + records.length), ...records, ...texts.flat()]
+}
+const namedFont = (file, ...names) => new File([new Uint8Array([1, ...nameTable(...names).slice(1)])], file)
+
+it('saves fonts under the name they have inside', async () => {
+  const en = 0x409
+  await saveFontFiles([
+    namedFont('a.ttf', [1, en, 'Inter'], [2, en, 'Regular']),
+    namedFont('b.ttf', [1, en, 'Inter'], [2, en, 'Bold Italic']),
+    namedFont('Inter Light.ttf', [1, en, 'Inter Light'], [2, en, 'Regular'], [16, en, 'Inter'], [17, en, 'Light']),
+    namedFont('Archivo Black.ttf', [1, en, 'Archivo Black'], [2, en, 'Regular']),
+    namedFont('UDDigiKyokashoN-R-01.ttf', [1, en, 'UD Digi Kyokasho N-R'], [1, 0x411, 'UD デジタル 教科書体 N-R'], [2, en, 'Regular'], [2, 0x411, '標準']),
+  ])
+  expect(Object.fromEntries(Object.entries(saved).map(([family, files]) => [family, Object.keys(files)]))).toEqual({
+    Inter: ['Inter-Regular.ttf', 'Inter-BoldItalic.ttf'],
+    ArchivoBlack: ['ArchivoBlack-Regular.ttf'],
+    'UD デジタル 教科書体 N-R': ['UD デジタル 教科書体 N-R-Regular.ttf'],
+  })
+})
+
+it('goes by the file names when a family was saved under them, or when all fonts have the same name inside', async () => {
+  const regular = [[1, 0x409, 'Real Name'], [2, 0x409, 'Regular']]
+  saved = { Mine: { 'Mine-Regular.ttf': [1] } }
+  await saveFontFiles([namedFont('Mine-Bold.ttf', ...regular)])
+  expect(Object.keys(saved)).toEqual(['Mine'])
+  expect(Object.keys(saved.Mine)).toEqual(['Mine-Regular.ttf', 'Mine-Bold.ttf'])
+  await saveFontFiles([namedFont('Kit-Regular.ttf', ...regular), namedFont('Kit-Bold.ttf', ...regular)])
+  expect(Object.keys(saved.Kit)).toEqual(['Kit-Regular.ttf', 'Kit-Bold.ttf'])
+})

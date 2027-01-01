@@ -121,16 +121,52 @@ export async function checkFonts(files) {
     try { await new FontFace('Picked', await file.arrayBuffer()).load() } catch { throw new Error(`${file.name} is not a font that a book can use.`) }
   }
 }
+const list = (at, count, size) => Array.from({ length: count }, (_, i) => at + i * size)
+const tag = (data, at) => String.fromCharCode(...data.subarray(at, at + 4))
+const viewOf = (data) => new DataView(data.buffer, data.byteOffset, data.byteLength)
+// Where a table of the font starts.
+function tableAt(data, name) {
+  const view = viewOf(data), entry = list(12, view.getUint16(4), 16).find((at) => tag(data, at) === name)
+  return entry && view.getUint32(entry + 8)
+}
 // Whether the file is a variable font that holds every weight, as its axes ("fvar") tell.
 export function hasWeights(data) {
-  const list = (at, count, size) => Array.from({ length: count }, (_, i) => at + i * size)
-  const tag = (at) => String.fromCharCode(...data.subarray(at, at + 4))
   try {
-    const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
-    const table = list(12, view.getUint16(4), 16).find((at) => tag(at) === 'fvar')
-    const axes = table && view.getUint32(table + 8)
-    return !!axes && list(axes + view.getUint16(axes + 4), view.getUint16(axes + 8), view.getUint16(axes + 10)).some((at) => tag(at) === 'wght')
+    const view = viewOf(data), axes = tableAt(data, 'fvar')
+    return !!axes && list(axes + view.getUint16(axes + 4), view.getUint16(axes + 8), view.getUint16(axes + 10)).some((at) => tag(data, at) === 'wght')
   } catch { return false } // not laid out as a font
+}
+// What the font calls itself (its "name" table), written like a file name: "Archivo Black-Regular", "Inter-Light".
+function nameInside(data) {
+  try {
+    const view = viewOf(data), table = tableAt(data, 'name')
+    if (!table) return
+    const texts = table + view.getUint16(table + 4)
+    const names = list(table + 6, view.getUint16(table + 2), 12).map((at) => {
+      const [platform, , language, id, length, offset] = list(at, 6, 2).map((n) => view.getUint16(n))
+      return { platform, language: language & 0x3ff, id, text: () => new TextDecoder('utf-16be').decode(data.subarray(texts + offset, texts + offset + length)).trim() }
+    }).filter((n) => n.platform === 0 || n.platform === 3) // the others are not in Unicode
+    const english = (id) => names.find((n) => n.id === id && (n.platform === 0 || n.language === 9))?.text()
+    // Chinese, Japanese and Korean fonts also have a name in their own language.
+    const native = (id) => names.find((n) => n.id === id && n.platform === 3 && [0x04, 0x11, 0x12].includes(n.language))?.text()
+    // 16 and 17 are the family and style, only there when 1 and 2 say something else, such as "Inter Light" and "Regular".
+    const id = english(16) ? 16 : 1
+    const family = native(id) || english(id), style = english(id + 1)
+    if (!family || !style) return
+    // A variable font is named after one of its weights, but has them all.
+    return `${family}-${hasWeights(data) ? (/italic|oblique/i.test(style) ? 'Italic' : 'Regular') : style}`
+  } catch { /* not laid out as a font */ }
+}
+// The files under the names their fonts have inside. A family saved under its file name (fonts) keeps that, so styles added later still join it.
+export async function nameFiles(files, fonts) {
+  const named = []
+  for (const file of files) {
+    const name = !findFont(fonts, fileFamily(file.name)) && nameInside(new Uint8Array(await file.arrayBuffer()))
+    named.push(name ? new File([file], name + file.name.slice(-4)) : file)
+  }
+  // Fonts that were not named with care can all be "Regular": then the file names tell more.
+  const different = new Set(named.map(({ name }) => `${fileFamily(name)}/${localFontIdentity(name).style}`.toLowerCase()))
+  return different.size === files.length ? named : files
 }
 export async function localFamily(files) {
   const styles = {}
@@ -170,11 +206,12 @@ function groupFamilies(files, fonts) {
 }
 
 // Saves font files and returns { family, files } for each family they belong to. Styles added later join the ones already saved.
-export async function saveFontFiles(files) {
+// named: whether the files already have the names to save them by.
+export async function saveFontFiles(files, named = false) {
   if (!files.every((file) => /\.(ttf|otf)$/i.test(file.name))) throw new Error('Choose .ttf or .otf files.')
   await checkFonts(files)
-  const added = []
-  for (const [name, family] of groupFamilies(files, await savedFonts())) added.push(await addFont(name, trueTypeFiles(name, (await localFamily(family)).styles)))
+  const added = [], fonts = await savedFonts()
+  for (const [name, family] of groupFamilies(named ? files : await nameFiles(files, fonts), fonts)) added.push(await addFont(name, trueTypeFiles(name, (await localFamily(family)).styles)))
   return added
 }
 
@@ -182,4 +219,4 @@ export async function saveFontFiles(files) {
 export const systemFonts = async () => groupFamilies((await invoke('list_system_fonts')).map((name) => ({ name })), [])
   .map(([family, files]) => ({ family, files: files.map((f) => f.name) })).sort((a, b) => a.family.localeCompare(b.family))
 // They are saved like your own files, so a book can use them and a reader can get them.
-export const saveSystemFont = async ({ files }) => saveFontFiles(await Promise.all(files.map(async (name) => new File([new Uint8Array(await invoke('read_system_font', { name }))], name))))
+export const saveSystemFont = async ({ files }) => saveFontFiles(await Promise.all(files.map(async (name) => new File([new Uint8Array(await invoke('read_system_font', { name }))], name))), true)

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, FileUp, Loader2, Search, Trash2, Type } from 'lucide-react'
 import { deleteFont, listFonts, uploadFont, uploadTrueType } from './device.js'
-import { checkFonts, convert, downloadFamily, fileFamily, googleFonts, groupFontEntries, localFamily, savedStyle, saveFontFiles, trueTypeFiles } from './fonts/google.js'
+import { checkFonts, convert, downloadFamily, fileFamily, googleFonts, groupFontEntries, localFamily, nameFiles, savedStyle, saveFontFiles, trueTypeFiles } from './fonts/google.js'
 import { addFont, checkKind, cpfontFamilies, crossPointFonts, downloadPrebuilt, familyName, findFont, fontDetails, forgetFont, isPrebuilt, readFont, saveFont, savedFonts } from './fonts/saved.js'
 import ImportedAssets from './ImportedAssets.jsx'
 import { ActionSheet, EmptyState, filesOnly, notify, Toggle } from './ui.jsx'
@@ -141,11 +141,13 @@ export default function ReaderFonts({ base, device }) {
     setJob({ family: LOCAL, label: 'Saving…' })
     const prebuilt = /\.cpfont$/i.test(files[0].name)
     try {
-      const other = base && findFont(await savedFonts(), fileFamily(files[0].name))
+      const fonts = base ? await savedFonts() : []
+      const named = base && !prebuilt ? await nameFiles(files, fonts) : files
+      const other = findFont(fonts, fileFamily(named[0].name))
       if (other && isPrebuilt(other) !== prebuilt) {
         // A phone keeps a family in one format, so these only go to the reader.
         if (!prebuilt) await checkFonts(files)
-        const data = prebuilt ? Object.values(await cpfontFamilies(files))[0] : trueTypeFiles(other.family, (await localFamily(files)).styles)
+        const data = prebuilt ? Object.values(await cpfontFamilies(files))[0] : trueTypeFiles(other.family, (await localFamily(named)).styles)
         return await upload({ family: other.family, files: data.map((f) => f.name), data }, (label) => setJob({ family: LOCAL, label }))
       }
       const font = await (prebuilt ? saveCpfonts : saveFiles)(files)
