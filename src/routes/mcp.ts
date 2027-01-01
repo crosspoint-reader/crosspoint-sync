@@ -105,7 +105,7 @@ const TOOLS: Record<string, Tool> = {
   },
 
   get_book: {
-    description: 'One book with its details, progress and reading dates. Give a title, an author or a document id. When several books match, the candidates are returned instead.',
+    description: 'One book with its details, progress, reading dates and the user\'s own rating. Give a title, an author or a document id. When several books match, the candidates are returned instead.',
     inputSchema: {
       type: 'object',
       properties: { book: { type: 'string', description: 'Title, author or document id' } },
