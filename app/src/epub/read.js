@@ -64,7 +64,8 @@ async function contents(zip, opf, items, chapters) {
       const toc = entries.flatMap(node => {
         const places = !menu ? elements(node, 'content').slice(0, 1) : node.localName === 'span' ? elements(node.nextElementSibling, 'a') : [node]
         const label = (menu ? node : elements(node, 'text')[0])?.textContent.trim()
-        const target = places.map(el => linkTarget(chapters, path, el.getAttribute(menu ? 'href' : 'src'))).find(Boolean)
+        let target
+        for (const el of places) if ((target = linkTarget(chapters, path, el.getAttribute(menu ? 'href' : 'src')))) break
         if (!target || !label) return []
         const own = menu ? node.closest('li') : node
         let parent = own?.parentElement
