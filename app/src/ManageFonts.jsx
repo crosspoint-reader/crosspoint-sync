@@ -29,7 +29,7 @@ export default function ManageFonts() {
 
   return (
     <>
-      <p className="mt-3 text-sm/6 text-stone-500">Fonts saved on this phone, to read books in or send to your reader.</p>
+      <p className="mt-3 text-sm/6 text-stone-500">You can add .ttf and .otf fonts and use them in the app or on your e-reader.</p>
       <input ref={picker} type="file" multiple className="hidden" aria-label="Choose font files" accept={filesOnly('.ttf,.otf')} onChange={(e) => {
         const files = [...e.target.files]
         e.target.value = ''
@@ -38,7 +38,7 @@ export default function ManageFonts() {
       <Card className="mt-4 divide-y divide-stone-100">
         {error ? <p role="alert" className="px-5 py-4 text-sm text-red-600">Couldn&apos;t list your fonts: {error}</p>
           : !fonts ? <Loader2 aria-label="Loading" className="mx-auto my-6 size-5 motion-safe:animate-spin text-stone-400" />
-          : !fonts.length ? <EmptyState compact icon={Type} title="No fonts yet">Add .ttf or .otf files to read your books in them.</EmptyState>
+          : !fonts.length ? <EmptyState compact icon={Type} title="No fonts yet" />
           : fonts.map((font) => (
             <div key={font.family} className="flex min-h-13 items-center gap-3 py-2 pr-2 pl-5">
               <span className="min-w-0 flex-1">
