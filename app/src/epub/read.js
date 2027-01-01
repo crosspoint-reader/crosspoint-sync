@@ -58,12 +58,22 @@ async function contents(zip, opf, items, chapters) {
       const doc = await xml(zip, path)
       const list = elements(doc, 'nav')
       const menu = list.find(n => n.getAttribute('epub:type') === 'toc') || list[0]
-      const links = menu ? elements(menu, 'a') : elements(doc, 'navPoint')
-      const toc = links.flatMap(node => {
-        const href = menu ? node.getAttribute('href') : elements(node, 'content')[0]?.getAttribute('src')
+      // A part without a page of its own is a span before its list, and opens the first chapter in it.
+      const entries = menu ? [...menu.querySelectorAll('a, li > span')].filter(el => el.localName === 'a' || el.nextElementSibling?.localName === 'ol')
+        : elements(doc, 'navPoint')
+      const levels = new Map() // of each li or navPoint listed so far
+      const toc = entries.flatMap(node => {
+        const places = !menu ? elements(node, 'content').slice(0, 1) : node.localName === 'span' ? elements(node.nextElementSibling, 'a') : [node]
         const label = (menu ? node : elements(node, 'text')[0])?.textContent.trim()
-        const target = linkTarget(chapters, path, href)
-        return target && label ? [{ ...target, label }] : []
+        let target
+        for (const el of places) if ((target = linkTarget(chapters, path, el.getAttribute(menu ? 'href' : 'src')))) break
+        if (!target || !label) return []
+        const own = menu ? node.closest('li') : node
+        let parent = own?.parentElement
+        while (parent && !levels.has(parent)) parent = parent.parentElement
+        const level = levels.get(own) ?? (parent ? levels.get(parent) + 1 : 0)
+        levels.set(own, level)
+        return [{ ...target, label, level }]
       })
       if (toc.length) return toc
     } catch { /* A broken contents file does not make the spine unreadable. */ }

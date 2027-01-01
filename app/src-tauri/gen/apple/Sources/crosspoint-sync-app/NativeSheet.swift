@@ -89,6 +89,8 @@ private struct Row: Decodable, Identifiable {
   let options: [Option]?
   let items: [Item]?
   let min, max, step: Double?
+  /// How far a row to tap is moved in, under the one it belongs to.
+  let indent: CGFloat?
   /// `button`: drawn on the sheet itself, not as a list row. `link`: centred plain text.
   /// `on`: a toggle's state, or whether a row to tap is the chosen one.
   let on, disabled, destructive, button, link, check: Bool?
@@ -628,6 +630,7 @@ private struct RowView: View {
               .font(.system(size: 14, weight: .semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
           }
         }
+        .padding(.leading, row.indent ?? 0)
         .cardRow()
         .opacity(row.disabled == true ? 0.5 : 1)
       }
