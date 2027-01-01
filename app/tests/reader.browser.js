@@ -2019,6 +2019,26 @@ test('adds a font from a file in the Appearance sheet and shows the book in it',
   await expect.poll(() => page.evaluate(() => [...document.fonts].some(f => /^"?open_dyslexic"?$/.test(f.family) && f.status === 'loaded'))).toBe(true)
 })
 
+test('opens the font row at the font in use, and shows the whole name of the one chosen next', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.addInitScript(() => {
+    window.importedFont = { list: ['Imported one', 'Imported two', 'Imported three', 'Imported four'].map(family => ({ family, files: ['Regular.ttf'] })), read: () => new Promise(() => {}) }
+  })
+  await openReader(page, { prefs: { family: 'Inter Variable' } })
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  const font = name => page.getByRole('radio', { name, exact: true })
+  await expect(font('Inter')).toBeInViewport({ ratio: 1 })
+  await expect(font('Imported one')).not.toBeInViewport()
+  // Tapped where the row cuts it off.
+  await font('Imported two').evaluate(el => {
+    const row = el.parentElement.parentElement
+    row.scrollLeft += el.getBoundingClientRect().left + el.offsetWidth / 2
+  })
+  await expect(font('Imported two')).not.toBeInViewport({ ratio: .9 })
+  await font('Imported two').evaluate(el => el.click())
+  await expect(font('Imported two')).toBeInViewport({ ratio: 1 })
+})
+
 test('keeps the book open when no font is picked after all', async ({ page }) => {
   await openReader(page)
   await page.getByRole('button', { name: 'Appearance' }).click()

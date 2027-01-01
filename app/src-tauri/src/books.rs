@@ -584,6 +584,28 @@ mod tests {
   }
 
   #[test]
+  fn only_fonts_with_the_alphabet_are_for_books() {
+    let fonts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/epub/fonts");
+    for file in ["noto_serif_regular.ttf", "open_dyslexic_regular.otf"] {
+      assert_eq!(has_letters(&fs::read(fonts.join(file)).unwrap()), Some(true), "{file}");
+    }
+    // One table, with one map of one range of characters.
+    let font = |map: &[u8]| [b"\0\x01\0\0\0\x01\0\0\0\0\0\0cmap\0\0\0\0\0\0\0\x1c\0\0\0\0\0\0\0\x01\0\x03\0\x01\0\0\0\x0c", map].concat();
+    let range = |first: u8, last: u8| [b"\0\x0c\0\0\0\0\0\0\0\0\0\0\0\0\0\x01\0\0\0".as_slice(), &[first, 0, 0, 0, last, 0, 0, 0, 1]].concat();
+    assert_eq!(has_letters(&font(&range(b' ', b'~'))), Some(true));
+    assert_eq!(has_letters(&font(&range(b'0', b'9'))), Some(false)); // AndroidClock.ttf
+    // The other kind of map: one range from space to ~, with the glyph of each character in a list.
+    let listed = |has: fn(u8) -> bool| {
+      let glyphs: Vec<u8> = (b' '..=b'~').flat_map(|c| [0, has(c) as u8]).collect();
+      font(&[b"\0\x04\0\0\0\0\0\x02\0\0\0\0\0\0\0~\0\0\0 \0\0\0\x02".as_slice(), &glyphs].concat())
+    };
+    assert_eq!(has_letters(&listed(|_| true)), Some(true));
+    assert_eq!(has_letters(&listed(|c| c.is_ascii_digit())), Some(false));
+    assert_eq!(has_letters(&font(b"\0\x0c")), Some(false));
+    assert_eq!(has_letters(b"not a font"), None);
+  }
+
+  #[test]
   fn a_font_save_cut_short_leaves_nothing_behind() {
     let fonts = std::env::temp_dir().join(format!("crosspoint-unfinished-{}", std::process::id()));
     for file in ["New/.new/Regular.ttf", "Saved/.new/Bold.ttf", "Saved/Regular.ttf", "Ready/.ready/Regular.ttf"] {
@@ -732,6 +754,68 @@ fn finish_font(dir: &Path) -> std::io::Result<()> {
     fs::rename(file.path(), dir.join(file.file_name())).or_else(gone)?;
   }
   fs::remove_dir(&ready).or_else(gone)
+}
+
+// Where an Android phone keeps its own fonts. Other systems have none of these folders.
+const SYSTEM_FONTS: [&str; 5] = ["/system/fonts", "/product/fonts", "/system_ext/fonts", "/vendor/fonts", "/odm/fonts"];
+
+/// The files of the phone's own fonts that have letters to read a book in.
+#[tauri::command]
+pub async fn list_system_fonts() -> Vec<String> {
+  let mut names: Vec<String> = SYSTEM_FONTS.iter()
+    .flat_map(|dir| fs::read_dir(dir).into_iter().flatten().flatten())
+    // Not the links from an older name to another font.
+    .filter(|file| file.file_type().is_ok_and(|t| t.is_file()))
+    .filter_map(|file| Some((file.file_name().into_string().ok()?, file.path())))
+    // Noto Serif and Noto Sans are in the app, and the other 190 are for one script each, which Android uses by itself.
+    .filter(|(name, _)| !name.starts_with("Noto"))
+    .filter(|(name, path)| [".ttf", ".otf"].iter().any(|end| name.to_lowercase().ends_with(end)) && fs::read(path).is_ok_and(|font| has_letters(&font) == Some(true)))
+    .map(|(name, _)| name)
+    .collect();
+  names.sort();
+  names.dedup();
+  names
+}
+
+#[tauri::command]
+pub async fn read_system_font(name: String) -> Res<tauri::ipc::Response> {
+  let name = safe_name(&name)?;
+  let path = SYSTEM_FONTS.iter().map(|dir| Path::new(dir).join(&name)).find(|path| path.is_file()).ok_or("This font is not on this phone.")?;
+  fs::read(path).map(tauri::ipc::Response::new).map_err(err)
+}
+
+/// Whether a font has the Latin alphabet, as its table of characters ("cmap") tells. None: it is not laid out as a font.
+fn has_letters(font: &[u8]) -> Option<bool> {
+  let short = |at: usize| Some(u16::from_be_bytes(font.get(at..at + 2)?.try_into().ok()?) as usize);
+  let long = |at: usize| Some(u32::from_be_bytes(font.get(at..at + 4)?.try_into().ok()?) as usize);
+  let table = (0..short(4)?).map(|i| 12 + i * 16).find(|&at| font.get(at..at + 4) == Some(b"cmap".as_slice()))?;
+  let cmap = long(table + 8)?;
+  for i in 0..short(cmap + 2)? {
+    let map = cmap + long(cmap + 8 + i * 8)?;
+    // Each has ranges of characters. One in a range can still be without a glyph, which is glyph 0.
+    let format = short(map)?;
+    let glyph = |c: usize| match format {
+      4 => {
+        let size = short(map + 6)?;
+        let last = (map + 14..map + 14 + size).step_by(2).find(|&at| short(at).is_some_and(|last| last >= c))?;
+        let first = last + 2 + size;
+        let (delta, list) = (short(first + size)?, first + 2 * size);
+        let index = c.checked_sub(short(first)?)?;
+        match short(list)? {
+          0 => Some((c + delta) % 0x10000),
+          offset => short(list + offset + index * 2),
+        }
+      }
+      12 => (0..long(map + 12)?).map_while(|i| Some((long(map + 16 + i * 12)?, long(map + 20 + i * 12)?, long(map + 24 + i * 12)?)))
+        .find(|(first, last, _)| (first..=last).contains(&&c))
+        .map(|(first, _, glyph)| glyph + c - first),
+      _ => None,
+    };
+    if ('A'..='Z').chain('a'..='z').all(|c| glyph(c as usize).is_some_and(|glyph| glyph != 0)) {
+      return Some(true);
+    }
+  }
+  Some(false)
 }
 
 #[tauri::command]

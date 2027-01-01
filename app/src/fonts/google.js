@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core'
 import { http } from '../api.js'
 import { addFont, cpfontName, findFont, phoneName, savedFonts } from './saved.js'
 
@@ -146,24 +147,39 @@ export const savedStyle = (name) => /(bolditalic|bold|italic)\.\w+$/i.exec(name)
 export const trueTypeFiles = (family, styles) =>
   Object.entries(styles).map(([style, data]) => ({ name: `${family}-${{ regular: 'Regular', bold: 'Bold', italic: 'Italic', bolditalic: 'BoldItalic' }[style]}.${String.fromCharCode(...data.slice(0, 4)) === 'OTTO' ? 'otf' : 'ttf'}`, data }))
 
-// Saves font files and returns { family, files } for each family they belong to. Styles added later join the ones already saved.
-// Light, Medium and such are left out when the family's regular is picked too, as a book only uses regular and bold.
-export async function saveFontFiles(files) {
-  if (!files.every((file) => /\.(ttf|otf)$/i.test(file.name))) throw new Error('Choose .ttf or .otf files.')
-  await checkFonts(files)
-  const families = { __proto__: null }, fonts = await savedFonts()
+// Font files by family, as [name, files]: fonts are the saved ones, which keep their name.
+// Light, Medium and such are left out when the family's regular is there too, as a book only uses regular and bold.
+function groupFamilies(files, fonts) {
+  const families = { __proto__: null }
   const find = (name) => Object.keys(families).find((n) => n.toLowerCase() === name.toLowerCase())
   for (const file of files) {
     const family = fileFamily(file.name), name = findFont(fonts, family)?.family ?? family
     ;(families[find(name) ?? name] ??= []).push(file)
   }
-  const regular = (name) => !!families[name]?.some((f) => localFontIdentity(f.name).style === 'regular')
+  const regular = (name) => families[name].some((f) => localFontIdentity(f.name).style === 'regular')
   // Not "Archivo Black" or "Moonlight", which are no weights of Archivo and Moon.
-  const weight = (name) => families[name].every((f) => /^[-_ ]/.test(fontWeight(f.name) ?? ''))
-  const names = Object.keys(families).filter((name) => !weight(name) || !regular(find(name.replace(WEIGHT, ''))))
+  const weight = (name) => families[name].every((f) => /^[-_]/.test(fontWeight(f.name) ?? ''))
+  const names = Object.keys(families).filter((name) => {
+    const base = find(name.replace(WEIGHT, ''))
+    // The same one when a long name was cut off before the weight.
+    return !weight(name) || !base || base === name || !regular(base)
+  })
   // The first one is shown in the book, so not one with only a bold.
   names.sort((a, b) => regular(b) - regular(a))
+  return names.map((name) => [name, families[name]])
+}
+
+// Saves font files and returns { family, files } for each family they belong to. Styles added later join the ones already saved.
+export async function saveFontFiles(files) {
+  if (!files.every((file) => /\.(ttf|otf)$/i.test(file.name))) throw new Error('Choose .ttf or .otf files.')
+  await checkFonts(files)
   const added = []
-  for (const name of names) added.push(await addFont(name, trueTypeFiles(name, (await localFamily(families[name])).styles)))
+  for (const [name, family] of groupFamilies(files, await savedFonts())) added.push(await addFont(name, trueTypeFiles(name, (await localFamily(family)).styles)))
   return added
 }
+
+// An Android phone's own fonts as { family, files: [name] }. None elsewhere.
+export const systemFonts = async () => groupFamilies((await invoke('list_system_fonts')).map((name) => ({ name })), [])
+  .map(([family, files]) => ({ family, files: files.map((f) => f.name) })).sort((a, b) => a.family.localeCompare(b.family))
+// They are saved like your own files, so a book can use them and a reader can get them.
+export const saveSystemFont = async ({ files }) => saveFontFiles(await Promise.all(files.map(async (name) => new File([new Uint8Array(await invoke('read_system_font', { name }))], name))))

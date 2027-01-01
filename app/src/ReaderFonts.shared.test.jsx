@@ -14,11 +14,12 @@ import { emptyCpfont } from './fonts/cpfont.testing.js'
 import { saveFontFiles } from './fonts/google.js'
 import { forgetFont, saveFont } from './fonts/saved.js'
 
-let shared, saved, full, staged
+let shared, saved, system, full, staged
 afterEach(cleanup)
 beforeEach(() => {
   shared = []
   saved = { __proto__: null }
+  system = {}
   full = false // or the number of the file that doesn't fit
   vi.stubGlobal('FontFace', class {
     constructor(_family, data) { this.data = data }
@@ -28,6 +29,8 @@ beforeEach(() => {
     if (command === 'list_imports') return shared.map(([id, name]) => ({ id, name }))
     if (command === 'read_import') return shared.find(([id]) => id === args.id)[2]
     if (command === 'remove_import') shared = shared.filter(([id]) => id !== args.id)
+    if (command === 'list_system_fonts') return Object.keys(system)
+    if (command === 'read_system_font') return system[args.name] // a list of numbers, as Android can send it
     if (command === 'list_saved_fonts') return Object.entries(saved).map(([family, files]) => ({ family, files: Object.keys(files) }))
     if (command === 'read_font_file') return saved[args.family][args.name]
     if (command === 'delete_saved_font') {
@@ -390,9 +393,9 @@ it('keeps a light weight when only the bold of its family is picked with it, and
 })
 
 it('keeps families whose name ends like a weight, and reads the list of saved fonts once for all files', async () => {
-  const names = ['Archivo-Regular.ttf', 'ArchivoBlack-Regular.ttf', 'Moon.ttf', 'Moonlight.ttf']
+  const names = ['Archivo-Regular.ttf', 'ArchivoBlack-Regular.ttf', 'Jost-Regular.ttf', 'Jost Black.ttf', 'Moon.ttf', 'Moonlight.ttf']
   await pick(names)
-  expect(Object.keys(saved)).toEqual(['Archivo', 'ArchivoBlack', 'Moon', 'Moonlight'])
+  expect(Object.keys(saved)).toEqual(['Archivo', 'ArchivoBlack', 'Jost', 'JostBlack', 'Moon', 'Moonlight'])
   const lists = () => invoke.mock.calls.filter(([command]) => command === 'list_saved_fonts').length
   invoke.mockClear()
   await saveFontFiles([new File(['1'], 'Inter-Regular.ttf')])
@@ -400,6 +403,14 @@ it('keeps families whose name ends like a weight, and reads the list of saved fo
   invoke.mockClear()
   await saveFontFiles(['Regular', 'Bold', 'Light', 'Medium', 'Italic'].map(style => new File(['1'], `Inter-${style}.ttf`)))
   expect(lists()).toBe(one)
+})
+
+it('keeps a light weight picked with a font called "undefined"', async () => {
+  expect(Object.keys(await pick(['Inter-Light.ttf', 'undefined.ttf']))).toEqual(['Inter-Light', 'undefined'])
+})
+
+it('keeps a light weight whose name is too long to end with it', async () => {
+  expect(await pick(['明'.repeat(60) + '-Light.ttf'])).toEqual({ ['明'.repeat(60)]: [`${'明'.repeat(60)}-Regular.ttf 0`] })
 })
 
 it('saves fonts with the names of JavaScript properties', async () => {
@@ -445,4 +456,26 @@ it('says so in the settings when the fonts cannot be listed', async () => {
   invoke.mockRejectedValue('Storage is not available')
   render(<ManageFonts />)
   expect((await screen.findByRole('alert')).textContent).toContain('Storage is not available')
+})
+
+it("adds an Android phone's own fonts", async () => {
+  system = { 'Roboto-Regular.ttf': [1], 'SourceSansPro-Bold.ttf': [2], 'SourceSansPro-Regular.ttf': [3], 'SourceSansPro-SemiBold.ttf': [4], 'SourceSansPro-SemiBoldItalic.ttf': [5] }
+  saved = { roboto: { 'roboto-Regular.ttf': [9] } }
+  render(<ManageFonts />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Add SourceSansPro' }))
+  expect((await screen.findByRole('button', { name: 'Added SourceSansPro' })).disabled).toBe(true)
+  expect(saved.SourceSansPro).toEqual({ 'SourceSansPro-Regular.ttf': [3], 'SourceSansPro-Bold.ttf': [2] })
+  expect(screen.getAllByRole('button', { name: /^Added? / }).map(button => button.getAttribute('aria-label'))).toEqual(['Added Roboto', 'Added SourceSansPro'])
+  fireEvent.click(screen.getByRole('button', { name: 'Delete SourceSansPro' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+  await screen.findByRole('button', { name: 'Add SourceSansPro' })
+})
+
+it("doesn't show a font of the phone as added when only e-readers can use the saved one", async () => {
+  system = { 'Roboto-Regular.ttf': [1] }
+  saved = { Roboto: { 'Roboto_12.cpfont': cpfont() } }
+  render(<ManageFonts />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Add Roboto' }))
+  await waitFor(() => expect(notify).toHaveBeenLastCalledWith({ error: true, title: "Couldn't add those fonts", detail: 'Roboto is already on this phone as .cpfont. Remove it there first.' }))
+  expect(Object.keys(saved.Roboto)).toEqual(['Roboto_12.cpfont'])
 })
