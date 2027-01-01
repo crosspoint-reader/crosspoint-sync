@@ -498,11 +498,12 @@ it('saves fonts under the name they have inside', async () => {
     namedFont('Inter Light.ttf', [1, en, 'Inter Light'], [2, en, 'Regular'], [16, en, 'Inter'], [17, en, 'Light']),
     namedFont('Archivo Black.ttf', [1, en, 'Archivo Black'], [2, en, 'Regular']),
     namedFont('UDDigiKyokashoN-R-01.ttf', [1, en, 'UD Digi Kyokasho N-R'], [1, 0x411, 'UD デジタル 教科書体 N-R'], [2, en, 'Regular'], [2, 0x411, '標準']),
+    namedFont('UDDigiKyokashoN-B-01.ttf', [1, en, 'UD Digi Kyokasho N-B'], [1, 0x411, 'UD デジタル 教科書体 N-B'], [2, en, 'Bold']),
   ])
   expect(Object.fromEntries(Object.entries(saved).map(([family, files]) => [family, Object.keys(files)]))).toEqual({
     Inter: ['Inter-Regular.ttf', 'Inter-BoldItalic.ttf'],
     ArchivoBlack: ['ArchivoBlack-Regular.ttf'],
-    'UD デジタル 教科書体 N-R': ['UD デジタル 教科書体 N-R-Regular.ttf'],
+    'UD デジタル 教科書体 N': ['UD デジタル 教科書体 N-Regular.ttf', 'UD デジタル 教科書体 N-Bold.ttf'],
   })
 })
 

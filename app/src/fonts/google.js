@@ -151,7 +151,9 @@ function nameInside(data) {
     const native = (id) => names.find((n) => n.id === id && n.platform === 3 && [0x04, 0x11, 0x12].includes(n.language))?.text()
     // 16 and 17 are the family and style, only there when 1 and 2 say something else, such as "Inter Light" and "Regular".
     const id = english(16) ? 16 : 1
-    const family = native(id) || english(id), style = english(id + 1)
+    const style = english(id + 1)
+    // Some have a family for each style: "UD Digi Kyokasho N-R" and "N-B" are the regular and bold of one.
+    const family = (native(id) || english(id))?.replace({ Regular: /-R$/, Bold: /-B$/ }[style] ?? /$^/, '')
     if (!family || !style) return
     // A variable font is named after one of its weights, but has them all.
     return `${family}-${hasWeights(data) ? (/italic|oblique/i.test(style) ? 'Italic' : 'Regular') : style}`
