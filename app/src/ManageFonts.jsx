@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { FileUp, Loader2, Trash2, Type } from 'lucide-react'
+import { Loader2, Plus, Trash2, Type } from 'lucide-react'
 import { saveFontFiles } from './fonts/google.js'
 import { fontDetails, forgetFont, savedFonts } from './fonts/saved.js'
 import { ActionSheet, Card, EmptyState, filesOnly, notify } from './ui.jsx'
@@ -50,11 +50,11 @@ export default function ManageFonts() {
               </button>
             </div>
           ))}
-        <button type="button" disabled={adding} onClick={() => picker.current.click()} className="flex min-h-13 w-full items-center gap-3 px-5 py-3 text-left text-base font-medium text-brand-600 active:bg-stone-100 disabled:opacity-50">
-          {adding ? <Loader2 className="size-5 motion-safe:animate-spin" /> : <FileUp className="size-5" strokeWidth={1.75} />}
-          {adding ? 'Adding…' : 'Add font files'}
-        </button>
       </Card>
+      <button type="button" disabled={adding} onClick={() => picker.current.click()} className="mt-3 flex min-h-13 w-full items-center gap-3 rounded-xl bg-surface px-5 py-3 text-left text-base text-brand-600 active:bg-stone-100 disabled:opacity-50">
+        <span className="flex-1">{adding ? 'Adding…' : 'Add font files'}</span>
+        {adding ? <Loader2 className="size-4 motion-safe:animate-spin" /> : <Plus className="size-4" />}
+      </button>
       <p role="status" className="sr-only">{adding && 'Adding…'}</p>
       {deleting && (
         <ActionSheet title={`Delete ${deleting}?`} actionLabel="Delete" pendingLabel="Deleting…" danger onClose={() => setDeleting(null)} onConfirm={() => forgetFont(deleting).then(reload)}>
