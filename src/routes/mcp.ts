@@ -85,7 +85,7 @@ interface Tool {
 
 const TOOLS: Record<string, Tool> = {
   list_books: {
-    description: 'List the library with reading progress and the user\'s own rating (0.5 to 5, null if not rated), most recently read first. Filter by status ("reading" for current books, "dnf" for did not finish) or by text in the title or author.',
+    description: 'List the library with reading progress and the user\'s own rating (up to 5 stars, null if not rated), most recently read first. Filter by status ("reading" for current books, "dnf" for did not finish) or by text in the title or author.',
     inputSchema: {
       type: 'object',
       properties: { status: { type: 'string', enum: STATUSES }, query: { type: 'string' }, ...PAGING },
