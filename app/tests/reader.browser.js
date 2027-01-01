@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 
 test.use({ viewport: { width: 390, height: 844 } })
@@ -2008,15 +2009,22 @@ test('reads an imported font once for its name, and no more of them after the sh
   })).toEqual([1, 0, 3, 3, true])
 })
 
+// A font to add, called "MineDyslexic" inside: the app has OpenDyslexic itself.
+const ownFont = style => {
+  const wide = text => text.replace(/./g, '\0$&') // as the names are written in the file
+  const font = readFileSync(`src/epub/fonts/open_dyslexic_${style}.otf`, 'latin1').replaceAll(wide('OpenDys'), wide('MineDys'))
+  return { name: `file_${style}.otf`, mimeType: 'font/otf', buffer: Buffer.from(font, 'latin1') }
+}
+
 test('adds a font from a file in the Appearance sheet and shows the book in it', async ({ page }) => {
   const book = await openReader(page)
   await page.getByRole('button', { name: 'Appearance' }).click()
   const picker = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Add your own font' }).click()
-  await (await picker).setFiles('src/epub/fonts/open_dyslexic_regular.otf')
-  await expect(book).toHaveCSS('font-family', /^"?open_dyslexic"?/)
-  await expect(page.getByRole('radio').first()).toHaveText('open_dyslexic')
-  await expect.poll(() => page.evaluate(() => [...document.fonts].some(f => /^"?open_dyslexic"?$/.test(f.family) && f.status === 'loaded'))).toBe(true)
+  await (await picker).setFiles(ownFont('regular'))
+  await expect(book).toHaveCSS('font-family', /^"?MineDyslexic"?/)
+  await expect(page.getByRole('radio').first()).toHaveText('MineDyslexic')
+  await expect.poll(() => page.evaluate(() => [...document.fonts].some(f => /^"?MineDyslexic"?$/.test(f.family) && f.status === 'loaded'))).toBe(true)
 })
 
 test('opens the font row at the font in use, and shows the whole name of the one chosen next', async ({ page }) => {
@@ -2096,17 +2104,17 @@ test('keeps settings that change while a font is saved', async ({ page }) => {
     }
   })
   await page.getByRole('button', { name: 'Appearance' }).click()
-  await page.getByLabel('Choose font files').setInputFiles('src/epub/fonts/open_dyslexic_regular.otf')
+  await page.getByLabel('Choose font files').setInputFiles(ownFont('regular'))
   await page.waitForFunction(() => window.finishSaving)
   await expect(page.getByRole('button', { name: 'Add your own font' })).toBeDisabled()
   await page.getByRole('button', { name: /^Larger text/ }).click()
   await expect(book).toHaveCSS('font-size', '22px')
   await page.evaluate(() => window.finishSaving())
-  await expect(book).toHaveCSS('font-family', /^"?open_dyslexic"?/)
+  await expect(book).toHaveCSS('font-family', /^"?MineDyslexic"?/)
   await expect(book).toHaveCSS('font-size', '22px')
   // Another font chosen meanwhile stays.
   await page.evaluate(() => { window.finishSaving = null })
-  await page.getByLabel('Choose font files').setInputFiles('src/epub/fonts/open_dyslexic_bold.otf')
+  await page.getByLabel('Choose font files').setInputFiles(ownFont('bold'))
   await page.waitForFunction(() => window.finishSaving)
   await page.getByRole('radio', { name: 'Sans', exact: true }).click()
   // The sheet still knows it when it is opened again.
@@ -2120,7 +2128,7 @@ test('keeps settings that change while a font is saved', async ({ page }) => {
   await expect(book).toHaveCSS('font-family', /^"?Noto Sans"?/)
   // With the sheet closed, the page tells what went wrong.
   await page.evaluate(() => { window.finishSaving = null })
-  await page.getByLabel('Choose font files').setInputFiles('src/epub/fonts/open_dyslexic_bold.otf')
+  await page.getByLabel('Choose font files').setInputFiles(ownFont('bold'))
   await page.waitForFunction(() => window.finishSaving)
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog', { name: 'Appearance' })).toHaveCount(0)
