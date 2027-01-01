@@ -3,6 +3,8 @@ import { ArrowLeft, BookOpen, ChevronLeft, CircleAlert, CircleCheck, CircleX, Cl
 import { api, isApp } from './api.js'
 import { lostConnection, plainError } from './connection.js'
 import { coverBlob } from './coverCache.js'
+import { android } from './navIcons.js'
+import { isIosApp } from './shareCard.js'
 import { hidePage } from './theme.js'
 import { useNativeBack, useNativeButton, useNativeSearch, useSheet } from './tabbar.js'
 import { plainText, useNativeSheet } from './nativeSheet.js'
@@ -109,8 +111,8 @@ export function Sheet({ title, onClose, onBack, children }) {
   )
 }
 
-// Haptics need the app (iOS/Android); elsewhere the call just fails quietly.
-export const haptic = (fn) => isApp && fn().catch(() => {})
+// Only phones and tablets vibrate.
+export const haptic = (fn) => (isIosApp() || android) && fn().catch(() => {})
 
 /** True when the text reached the clipboard. */
 export async function writeClipboard(text) {
