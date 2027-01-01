@@ -1144,21 +1144,102 @@ test('names the contents entry of the page when a chapter file has several', asy
   }
 })
 
-test('names the chapter that goes on from the file before, not the one that comes later in the file', async ({ page }) => {
-  const book = await openReader(page, { query: '?late-entries' })
-  const title = page.locator('.reader-status > span').first()
+const chapterTitle = page => page.locator('.reader-status > span').first()
+async function openContents(page) {
   await page.getByRole('button', { name: 'Reading tools' }).click()
   await page.getByRole('button', { name: 'Contents' }).click()
-  await page.getByRole('spinbutton', { name: 'Book percentage' }).fill('55')
+}
+async function goToPercentage(page, percentage) {
+  await openContents(page)
+  await page.getByRole('spinbutton', { name: 'Book percentage' }).fill(percentage)
   await page.getByRole('button', { name: 'Go to %' }).click()
-  await expect(book.getByRole('heading', { name: 'Chapter two' })).toBeAttached()
-  await expect(book.getByRole('heading', { name: 'Chapter two' })).not.toBeInViewport()
+}
+
+for (const continuous of [false, true]) test(`names the chapter that goes on from the file before, not the one that comes later in the file${continuous ? ' with Continuous scroll' : ''}`, async ({ page }) => {
+  const book = await openReader(page, { query: '?late-entries', prefs: { continuous } })
+  const title = chapterTitle(page), heading = book.getByRole('heading', { name: 'Chapter two' })
+  await goToPercentage(page, '55')
+  await expect(heading).toBeAttached()
+  await expect(heading).not.toBeInViewport()
   await expect(title).toHaveText('Chapter one')
-  await page.getByRole('button', { name: 'Reading tools' }).click()
-  await page.getByRole('button', { name: 'Contents' }).click()
+  await openContents(page)
   await expect(page.getByRole('button', { name: 'Chapter one' })).toHaveAttribute('aria-current', 'true')
+  await expect(page.getByRole('button', { name: 'Chapter two' })).toHaveAttribute('aria-current', 'false')
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  // The name changes on the page with the heading, and back again.
+  await book.focus()
+  for (const [key, before, after] of [['PageDown', 'Chapter one', 'Chapter two'], ['PageUp', 'Chapter two', 'Chapter one']]) {
+    await expect(async () => {
+      await expect(title).toHaveText(before, { timeout: 100 })
+      await book.press(key)
+      await expect(title).toHaveText(after, { timeout: 500 })
+    }).toPass()
+    if (after === 'Chapter two') await expect(heading).toBeInViewport()
+    else await expect(heading).not.toBeInViewport()
+  }
+})
+
+test('names a chapter from the page with its heading when the text box has a fractional width', async ({ page }) => {
+  const book = await openReader(page, { query: '?late-entries' })
+  await book.evaluate(el => { el.parentElement.style.paddingRight = '20.2px' })
+  await goToPercentage(page, '55')
+  const title = chapterTitle(page), heading = book.getByRole('heading', { name: 'Chapter two' })
+  await expect(heading).toBeAttached()
+  await settled(page)
+  // How many pages the heading is away.
+  const away = () => heading.evaluate(el => {
+    const box = el.closest('article')
+    return Math.round((el.getBoundingClientRect().left - box.getBoundingClientRect().left) / parseFloat(getComputedStyle(box).width))
+  })
+  const pages = await away()
+  expect(pages).toBeGreaterThan(0)
+  for (let left = pages; left >= 0; left--) {
+    await expect.poll(away).toBe(left)
+    await expect(title).toHaveText(left ? 'Chapter one' : 'Chapter two')
+    await book.press('PageDown')
+  }
+})
+
+test('names no contents entry before the first one', async ({ page }) => {
+  const book = await openReader(page, { query: '?late-entries' })
+  await goToPercentage(page, '5')
+  await expect(book.getByRole('heading', { name: 'Chapter one' })).toBeAttached()
+  await expect(book.getByRole('heading', { name: 'Chapter one' })).not.toBeInViewport()
+  await expect(chapterTitle(page)).toHaveText('Chapter 2')
+  await selectWords(book, 'Words to read')
+  await page.getByRole('button', { name: 'Add clipping' }).click()
+  await expect.poll(() => clippings(page)).toMatchObject([{ spine: 1, chapter: '' }])
+  await openContents(page)
+  for (const name of ['Chapter one', 'Chapter two', 'Chapter three']) await expect(page.getByRole('button', { name })).toHaveAttribute('aria-current', 'false')
+})
+
+for (const focus of [false, true]) test(`names a chapter on the picture before its heading${focus ? ' with Focus Reading' : ''}`, async ({ page }) => {
+  const book = await openReader(page, { query: '?late-entries', prefs: { focus } })
+  await openContents(page)
+  await page.getByRole('button', { name: 'Chapter three' }).click()
+  await loaded(page, book.getByRole('heading', { name: 'Chapter three' }))
+  await book.press('PageUp')
+  await expect(book.getByRole('img', { name: 'Plate' })).toBeInViewport()
+  await expect(book.getByRole('heading', { name: 'Chapter three' })).not.toBeInViewport()
+  await expect(chapterTitle(page)).toHaveText('Chapter three')
+  await book.press('PageUp')
+  await expect(chapterTitle(page)).toHaveText('Chapter two')
+})
+
+test('saves a clipping under the chapter it is in, not the one that starts below it', async ({ page }) => {
+  const book = await openReader(page, { query: '?late-entries' })
+  await openContents(page)
   await page.getByRole('button', { name: 'Chapter two' }).click()
-  await expect(title).toHaveText('Chapter two')
+  await expect(chapterTitle(page)).toHaveText('Chapter two')
+  for (const [side, length] of [['previousElementSibling', 13], ['nextElementSibling', 5]]) {
+    await book.locator('h2').evaluate((el, [side, length]) => {
+      const node = el[side].firstChild
+      window.getSelection().setBaseAndExtent(node, 0, node, length)
+    }, [side, length])
+    await page.getByRole('button', { name: 'Add clipping' }).click()
+    await expect(page.getByRole('toolbar', { name: 'Clipping' })).toHaveCount(0)
+  }
+  expect(await clippings(page)).toMatchObject([{ text: 'Words to read', spine: 2, chapter: 'Chapter one' }, { text: 'Words', spine: 2, chapter: 'Chapter two' }])
 })
 
 for (const focus of [false, true]) test(`opens a link to an empty anchor at the text or picture after it${focus ? ' with Focus Reading' : ''}`, async ({ page }) => {

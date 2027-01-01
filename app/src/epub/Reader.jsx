@@ -10,7 +10,7 @@ import { useNativeButton, useSheet } from '../tabbar.js'
 import { openEpub, sameChapter, spine } from './read.js'
 import { readerState, savedPlace } from './position.js'
 import { usePosition } from './usePosition.js'
-import { aimAnchors, boldWordStarts, hideBefore, keepDrawings, metrics, pageBox, restore, startShows, visiblePlace } from './layout.js'
+import { aimAnchors, boldWordStarts, hideBefore, keepDrawings, metrics, opensFile, pageBox, restore, startsBefore, startShows, visiblePlace } from './layout.js'
 import { covers, onPage, pageEdge, paint, passageBox, passageRange, selectedClip, selectedPassage, wholeSelection } from './clippings.js'
 import { ClippingMenu, NoteSheet, changedNote } from './ClippingMenu.jsx'
 import { itemId, bookmarkSummary, editMark, marks, syncMarks, syncTime } from './annotations.js'
@@ -179,6 +179,15 @@ function Pages({ book, close, setPaper }) {
     }
   }
 
+  // The last contents entry that has started. Before the first one of a file, the one before goes on, unless there is no text yet.
+  function entryWhere(started) {
+    const chapter = current.current
+    const anchor = item => item.fragment && chapter.fragments.get(item.fragment)
+    const last = toc.findLast(item => item.index < index || (item.index === index && (!anchor(item) || started(anchor(item)))))
+    const first = last?.index !== index && toc.find(item => item.index === index)
+    return first && opensFile(chapter, anchor(first)) ? first : last
+  }
+
   function updatePage(moved = false) {
     const box = view.current
     const chapter = current.current
@@ -193,12 +202,10 @@ function Pages({ book, close, setPaper }) {
     // A new layout keeps the place it was laid out for: the top of its page can be before it, and each fold would go further back.
     if (moved || !visible.current) visible.current = position
     if (android) hideBefore(box)
-    // The last contents entry that starts on this page or before it.
     const { right, bottom } = box.getBoundingClientRect()
-    const entry = toc.findLast(item => {
-      if (item.index !== index) return item.index < index
-      const rect = item.fragment && chapter.fragments.get(item.fragment)?.getClientRects()[0]
-      return !rect || (info.paged ? rect.left < right : rect.top < bottom)
+    const entry = entryWhere(anchor => {
+      const rect = anchor.getClientRects()[0]
+      return !rect || (info.paged ? rect.left < right - 1 : rect.top < bottom)
     })
     const left = duoPages(box) ? visiblePlace(box, chapter, index, ends).progress : position.progress
     setPage({ ...info, ...position, left, entry, index })
@@ -735,7 +742,10 @@ function Pages({ book, close, setPaper }) {
   function clip({ text, start_offset, end_offset }, withNote) {
     if (new TextEncoder().encode(text).length > 4096) return warn('This passage is too long to save. Select less text.')
     const created_at = Math.floor(Date.now() / 1000)
-    const item = { id: itemId(created_at + text), spine: index, pages: 1, chapter: title.slice(0, 64), text, start_offset, end_offset, created_at }
+    const start = passageRange(current.current, { text, start_offset, end_offset })
+    // The page's entry can start below the passage.
+    const at = start ? entryWhere(anchor => startsBefore(anchor, start.startContainer, start.startOffset)) : page.entry
+    const item = { id: itemId(created_at + text), spine: index, pages: 1, chapter: at?.label.slice(0, 64) ?? '', text, start_offset, end_offset, created_at }
     deselect()
     warn('')
     // With a note, both are sent together once the note is closed.
