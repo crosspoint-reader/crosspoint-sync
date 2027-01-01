@@ -164,11 +164,15 @@ export async function nameFiles(files, fonts) {
   const named = []
   for (const file of files) {
     const name = !findFont(fonts, fileFamily(file.name)) && nameInside(new Uint8Array(await file.arrayBuffer()))
-    named.push(name ? new File([file], name + file.name.slice(-4)) : file)
+    // CustomFont: a name without any letter that can be used.
+    named.push(name && fileFamily(name) !== 'CustomFont' ? new File([file], name + file.name.slice(-4)) : file)
   }
-  // Fonts that were not named with care can all be "Regular": then the file names tell more.
-  const different = new Set(named.map(({ name }) => `${fileFamily(name)}/${localFontIdentity(name).style}`.toLowerCase()))
-  return different.size === files.length ? named : files
+  // Fonts that were not named with care can all be "Regular", or have another family in each file: then the file names tell more.
+  const count = (names) => new Set(names.map((name) => name.toLowerCase())).size
+  const inside = named.map(({ name }) => fileFamily(name))
+  const different = count(named.map(({ name }, i) => `${inside[i]}/${localFontIdentity(name).style}`)) === files.length
+  const together = count(files.map(({ name }, i) => `${fileFamily(name)}/${inside[i]}`)) === count(files.map(({ name }) => fileFamily(name)))
+  return different && together ? named : files
 }
 export async function localFamily(files) {
   const styles = {}

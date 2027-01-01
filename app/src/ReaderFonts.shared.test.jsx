@@ -507,7 +507,7 @@ it('saves fonts under the name they have inside', async () => {
   })
 })
 
-it('goes by the file names when a family was saved under them, or when all fonts have the same name inside', async () => {
+it('goes by the file names when a family was saved under them, or when the names inside are of no use', async () => {
   const regular = [[1, 0x409, 'Real Name'], [2, 0x409, 'Regular']]
   saved = { Mine: { 'Mine-Regular.ttf': [1] } }
   await saveFontFiles([namedFont('Mine-Bold.ttf', ...regular)])
@@ -515,4 +515,9 @@ it('goes by the file names when a family was saved under them, or when all fonts
   expect(Object.keys(saved.Mine)).toEqual(['Mine-Regular.ttf', 'Mine-Bold.ttf'])
   await saveFontFiles([namedFont('Kit-Regular.ttf', ...regular), namedFont('Kit-Bold.ttf', ...regular)])
   expect(Object.keys(saved.Kit)).toEqual(['Kit-Regular.ttf', 'Kit-Bold.ttf'])
+  // Only one of them has the Japanese name.
+  await saveFontFiles([namedFont('Two-Regular.ttf', [1, 0x409, 'Two'], [1, 0x411, 'ツー'], [2, 0x409, 'Regular']), namedFont('Two-Bold.ttf', [1, 0x409, 'Two'], [2, 0x409, 'Bold'])])
+  expect(Object.keys(saved.Two)).toEqual(['Two-Regular.ttf', 'Two-Bold.ttf'])
+  await saveFontFiles([namedFont('Readable-Regular.ttf', [1, 0x409, '???'], [2, 0x409, 'Regular'])])
+  expect(Object.keys(saved)).toEqual(['Mine', 'Kit', 'Two', 'Readable'])
 })
