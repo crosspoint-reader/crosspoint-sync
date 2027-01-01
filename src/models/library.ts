@@ -42,7 +42,7 @@ export const LIBRARY_HIT_TTL = 7 * 86400;
 const MISS_TTL = 86400;
 /** After the library failed to answer, it isn't asked again for this long. */
 const DOWN_COOLDOWN = 300;
-const MAX_COVER_BYTES = 5 * 1024 * 1024;
+export const MAX_COVER_BYTES = 5 * 1024 * 1024;
 const OPDS_IMAGE = 'http://opds-spec.org/image';
 const OPDS_THUMBNAIL = 'http://opds-spec.org/image/thumbnail';
 
