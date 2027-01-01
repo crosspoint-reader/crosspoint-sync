@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Loader2, Trash2, Type } from 'lucide-react'
+import { deleteSavedFont } from './epub/preferences.jsx'
 import { saveFontFiles, saveSystemFont, systemFonts } from './fonts/google.js'
-import { findFont, fontDetails, forgetFont, isPrebuilt, savedFonts } from './fonts/saved.js'
+import { findFont, fontDetails, isPrebuilt, savedFonts } from './fonts/saved.js'
 import { ActionSheet, AddButton, Card, EmptyState, filesOnly, notify } from './ui.jsx'
 
 // The fonts saved on this phone: add your own files, or delete a family. ReaderFonts sends them to a reader.
@@ -76,7 +77,7 @@ export default function ManageFonts() {
         </Card>
       </>}
       {deleting && (
-        <ActionSheet title={`Delete ${deleting}?`} actionLabel="Delete" pendingLabel="Deleting…" danger onClose={() => setDeleting(null)} onConfirm={() => forgetFont(deleting).then(reload)}>
+        <ActionSheet title={`Delete ${deleting}?`} actionLabel="Delete" pendingLabel="Deleting…" danger onClose={() => setDeleting(null)} onConfirm={() => deleteSavedFont(deleting).then(reload)}>
           Books in this font will use a standard one. A copy on your reader stays there.
         </ActionSheet>
       )}

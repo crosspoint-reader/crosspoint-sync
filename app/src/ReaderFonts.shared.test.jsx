@@ -10,6 +10,7 @@ import { http } from './api.js'
 import { notify } from './ui.jsx'
 import ManageFonts from './ManageFonts.jsx'
 import ReaderFonts from './ReaderFonts.jsx'
+import { preferenceKey, preferences } from './epub/preferences.jsx'
 import { emptyCpfont } from './fonts/cpfont.testing.js'
 import { saveFontFiles } from './fonts/google.js'
 import { forgetFont, saveFont } from './fonts/saved.js'
@@ -478,4 +479,21 @@ it("doesn't show a font of the phone as added when only e-readers can use the sa
   fireEvent.click(await screen.findByRole('button', { name: 'Add Roboto' }))
   await waitFor(() => expect(notify).toHaveBeenLastCalledWith({ error: true, title: "Couldn't add those fonts", detail: 'Roboto is already on this phone as .cpfont. Remove it there first.' }))
   expect(Object.keys(saved.Roboto)).toEqual(['Roboto_12.cpfont'])
+})
+
+it('sets books in a deleted font to the standard one, and leaves another choice alone', async () => {
+  const remove = async family => {
+    saved = { [family]: { [`${family}-Regular.ttf`]: [1] } }
+    cleanup()
+    render(<ManageFonts />)
+    fireEvent.click(await screen.findByRole('button', { name: `Delete ${family}` }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: `Delete ${family}` })).toBe(null))
+  }
+  localStorage.setItem(preferenceKey, JSON.stringify({ family: 'Bookerly', size: 24 }))
+  await remove('Lora')
+  expect(preferences()).toMatchObject({ family: 'Bookerly', size: 24 })
+  await remove('Bookerly')
+  expect(preferences()).toMatchObject({ family: 'Noto Serif', size: 24 })
+  localStorage.removeItem(preferenceKey)
 })
