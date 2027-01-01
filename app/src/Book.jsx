@@ -352,7 +352,7 @@ export function hold(fn, pressing) {
   }
 }
 
-// Touch: hold a clipping for its menu (desktop uses ClipMenu).
+// Touch: hold a clipping for its menu (see ClipMenu for the other ways).
 export function ClipCard({ clip, onShare, onDelete, children }) {
   const [menu, setMenu] = useState(null) // where the finger is while open, from the corner of the card too
   const [held, setHeld] = useState(false)
@@ -385,11 +385,11 @@ export function ClipCard({ clip, onShare, onDelete, children }) {
   )
 }
 
-// Desktop, in narrow windows too: a ⋯ button on hover with the clip's actions.
+// A ⋯ button with the clip's actions: on hover on desktop, for screen readers and the keyboard on phones, where a hold opens the menu.
 export function ClipMenu({ clip, onDelete }) {
   const [open, setOpen] = useState(false)
   return (
-    <div className={`relative hidden md:block pointer-fine:block ${open ? '' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'}`}>
+    <div className={open ? 'relative' : 'sr-only opacity-0 group-hover:opacity-100 focus-within:not-sr-only focus-within:opacity-100 md:not-sr-only pointer-fine:not-sr-only'}>
       <button
         type="button"
         aria-label="Clip actions"
