@@ -128,9 +128,9 @@ function Pages({ book, close, setPaper }) {
   })
   useDisplay(prefs, !panel)
   const { index } = target
-  // Several contents entries can share a chapter file; the current one is set with each page.
-  const entry = page.index === index ? page.entry : toc.findLast(item => item.index <= index)
-  const title = entry?.label || 'Chapter ' + (index + 1)
+  // Set with each page, so while another chapter loads they stay as they were. A file alone does not tell its entry.
+  const { entry } = page
+  const title = entry?.label || (page.index >= 0 ? 'Chapter ' + (page.index + 1) : '')
   const duoPages = box => duo && getComputedStyle(box).columnCount === '2'
   const currentPlace = (box, chapter) => visiblePlace(box, chapter, index, ends, duoPages(box))
   // Two pages can show a bookmark that was added when its page was on the other side, or alone.
@@ -290,7 +290,13 @@ function Pages({ book, close, setPaper }) {
       setLoading(false)
       setShown(count => count + 1)
       timer = setTimeout(prepare, 100) // once this page is on the screen
-    }).catch(e => { if (live) { box.style.overflow = ''; warn(e.message); setLoading(false) } })
+    }).catch(e => {
+      if (!live) return
+      box.style.overflow = ''
+      warn(e.message)
+      setPage(page => ({ ...page, index, entry: toc.findLast(item => item.index <= index) }))
+      setLoading(false)
+    })
     return () => {
       live = false
       clearTimeout(timer)

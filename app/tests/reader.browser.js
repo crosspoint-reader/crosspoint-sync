@@ -1200,6 +1200,33 @@ test('names a chapter from the page with its heading when the text box has a fra
   }
 })
 
+test('never shows the name of a chapter further on while a file loads', async ({ page }) => {
+  await page.addInitScript(() => {
+    const names = window.names = []
+    new MutationObserver(() => {
+      const name = document.querySelector('.reader-status > span')?.textContent
+      if (name !== undefined && name !== names.at(-1)) names.push(name)
+    }).observe(document, { childList: true, characterData: true, subtree: true })
+  })
+  const book = await openReader(page, { query: '?late-entries' })
+  const names = () => page.evaluate(() => window.names)
+  await expect.poll(names).toEqual(['', 'Chapter 1'])
+  await goToPercentage(page, '55')
+  await expect.poll(names).toEqual(['', 'Chapter 1', 'Chapter one'])
+  await loaded(page, book)
+  await book.press('PageDown') // saves the place
+  await expect.poll(() => guestKey(page)).toBeTruthy()
+  await page.reload()
+  await page.getByRole('button', { name: 'Read Book.epub' }).click()
+  await expect.poll(names).toEqual(['', 'Chapter one'])
+})
+
+test('names a chapter that cannot be shown', async ({ page }) => {
+  await openReader(page, { query: '?broken' })
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(chapterTitle(page)).toHaveText('Chapter 1')
+})
+
 test('names no contents entry before the first one', async ({ page }) => {
   const book = await openReader(page, { query: '?late-entries' })
   await goToPercentage(page, '5')
