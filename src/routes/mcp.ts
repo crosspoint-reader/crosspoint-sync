@@ -31,6 +31,7 @@ const summary = (b: ProgressItem) => ({
   author: b.author,
   status: b.status,
   percent: b.percentage == null ? null : Math.round(b.percentage * 1000) / 10,
+  user_rating: b.user_rating,
   last_read_at: iso(b.timestamp),
 });
 
@@ -84,7 +85,7 @@ interface Tool {
 
 const TOOLS: Record<string, Tool> = {
   list_books: {
-    description: 'List the library with reading progress, most recently read first. Filter by status ("reading" for current books, "dnf" for did not finish) or by text in the title or author.',
+    description: 'List the library with reading progress and the user\'s own rating (0.5 to 5, null if not rated), most recently read first. Filter by status ("reading" for current books, "dnf" for did not finish) or by text in the title or author.',
     inputSchema: {
       type: 'object',
       properties: { status: { type: 'string', enum: STATUSES }, query: { type: 'string' }, ...PAGING },
@@ -137,7 +138,6 @@ const TOOLS: Record<string, Tool> = {
           genres: b.genres,
           series: b.series,
           series_position: b.series_position,
-          user_rating: b.user_rating,
           started_at: iso(activity?.started_at as number | undefined),
           finished_at: iso(activity?.finished_at as number | undefined),
           pages_read: activity?.pages_read ?? null,
