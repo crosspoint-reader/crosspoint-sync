@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, FileUp, Loader2, Search, Trash2, Type } from 'lucide-react'
 import { locale, t } from './i18n.js'
 import { deleteFont, listFonts, uploadFont, uploadTrueType } from './device.js'
-import { checkFonts, convert, downloadFamily, fileFamily, googleFonts, groupFontEntries, localFamily, trueTypeFiles } from './fonts/google.js'
-import { addFont, checkKind, cpfontFamilies, crossPointFonts, downloadPrebuilt, familyName, findFont, forgetFont, isPrebuilt, phoneName, readFont, saveFont, savedFonts, savedName } from './fonts/saved.js'
+import { deleteSavedFont } from './epub/preferences.jsx'
+import { checkFonts, convert, downloadFamily, fileFamily, googleFonts, groupFontEntries, localFamily, savedStyle, saveFontFiles, trueTypeFiles } from './fonts/google.js'
+import { addFont, checkKind, cpfontFamilies, crossPointFonts, downloadPrebuilt, familyName, findFont, fontDetails, isPrebuilt, readFont, saveFont, savedFonts } from './fonts/saved.js'
 import ImportedAssets from './ImportedAssets.jsx'
 import { ActionSheet, EmptyState, filesOnly, notify, Toggle } from './ui.jsx'
 
@@ -12,8 +13,8 @@ export const loadsTrueType = (device) => !!device && !['X3', 'X4'].includes(devi
 
 const PAGE = 30 // Google Fonts rows shown at a time
 const mb = (files) => `${(files.reduce((n, f) => n + f.size, 0) / 1024 / 1024).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false })} MB`
-// Saved files back into styles for the converter (names come from trueTypeFiles).
-const asStyles = (files) => localFamily(files.map((f) => ({ name: f.name, arrayBuffer: async () => f.data })))
+// Saved files back into styles for the converter.
+const asStyles = (files) => Object.fromEntries(files.map((f) => [savedStyle(f.name), f.data]))
 const LOCAL = 'Your files'
 // The folder of a family on the reader, in letters every reader knows. A number keeps families with other letters apart.
 const readerName = (family) => {
@@ -127,18 +128,16 @@ export default function ReaderFonts({ base, device }) {
       await saveCpfonts(files)
     }, t('fonts.addFailed'))
 
-  const savedTrueType = async (family) => {
-    await reloadSaved()
-    notify({ title: t('fonts.savedFont', { name: family }), detail: t('fonts.pickInBook') })
+  const saveTrueType = async (save) => {
+    try {
+      const added = await save()
+      notify({ title: t('fonts.savedFont', { name: added.map((f) => f.family).join(', ') }), detail: t('fonts.pickInBook') })
+      return added[0]
+    } finally {
+      await reloadSaved()
+    }
   }
-  const saveFiles = async (files) => {
-    await checkFonts(files)
-    const { family: name, styles } = await localFamily(files)
-    const family = await savedName(phoneName(name))
-    const added = await addFont(family, trueTypeFiles(family, styles))
-    await savedTrueType(family)
-    return added
-  }
+  const saveFiles = (files) => saveTrueType(() => saveFontFiles(files))
   // Shared files, also sent when a reader is connected. Files that could not be saved stay in their list.
   const saveShared = async (files) => {
     setJob({ family: LOCAL, label: t('common.saving') })
@@ -167,10 +166,11 @@ export default function ReaderFonts({ base, device }) {
     run(source.family ?? LOCAL, async (set) => {
       set(source.files ? t('fonts.readingFiles') : t('fonts.downloading'))
       if (source.files) return saveFiles(source.files)
-      const family = familyName(source.family) || 'CustomFont'
-      await checkKind(family, false)
-      await saveFont(family, trueTypeFiles(family, await downloadFamily(source)))
-      await savedTrueType(family)
+      await saveTrueType(async () => {
+        const family = familyName(source.family) || 'CustomFont'
+        await checkKind(family, false)
+        return [await saveFont(family, trueTypeFiles(family, await downloadFamily(source)))]
+      })
     }, source.family ? t('fonts.getFailed', { name: source.family }) : t('fonts.getFilesFailed'))
 
   const getPrebuilt = (font) =>
@@ -189,7 +189,7 @@ export default function ReaderFonts({ base, device }) {
     const name = readerName(family)
     let files = data ?? (await readFont({ family, files: names }))
     if (!prebuilt) {
-      const { styles } = await asStyles(files)
+      const styles = asStyles(files)
       if (!raw) set(t('fonts.converting'))
       if (!raw && !styles.regular) throw new Error(t('fonts.regularFirst'))
       files = raw ? trueTypeFiles(name, styles) : await convert(name, styles)
@@ -319,7 +319,7 @@ export default function ReaderFonts({ base, device }) {
               <div key={f.family} className="flex items-center gap-3 py-2.5">
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium text-stone-900">{f.family}</span>
-                  <span className="block text-xs text-stone-500">{status(f.family, `${isPrebuilt(f) ? `${t('fonts.readersOnly')} · ${t('fonts.sizes', { count: f.files.length })}` : t('fonts.styles', { count: f.files.length })}${onReader.has(readerName(f.family).toLowerCase()) ? ` · ${t('fonts.onReader')}` : ''}`)}</span>
+                  <span className="block text-xs text-stone-500">{status(f.family, `${fontDetails(f)}${onReader.has(readerName(f.family).toLowerCase()) ? ` · ${t('fonts.onReader')}` : ''}`)}</span>
                 </span>
                 {job?.family === f.family ? (
                   <Loader2 className="size-5 animate-spin text-brand-500" />
@@ -328,7 +328,7 @@ export default function ReaderFonts({ base, device }) {
                     <button disabled={!!job || !base} onClick={() => send(f)} className={rowButton}>
                       {t('send.send')}
                     </button>
-                    <button disabled={!!job} onClick={() => forgetFont(f.family).then(reloadSaved)} className={iconButton} aria-label={t('fonts.removeFromPhone', { name: f.family })}>
+                    <button disabled={!!job} onClick={() => deleteSavedFont(f.family).then(reloadSaved)} className={iconButton} aria-label={t('fonts.removeFromPhone', { name: f.family })}>
                       <Trash2 className="size-4" />
                     </button>
                   </>

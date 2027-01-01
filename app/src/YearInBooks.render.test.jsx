@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 
 const loads = vi.hoisted(() => ({ clippings: [] }))
@@ -14,10 +14,11 @@ const renderYearCard = vi.hoisted(() => vi.fn(() => new Promise(() => {})))
 vi.mock('./shareCard.js', async (original) => ({ ...(await original()), renderYearCard }))
 import YearInBooks from './YearInBooks.jsx'
 
-afterEach(() => { cleanup(); loads.clippings = [] })
+afterEach(() => { cleanup(); vi.useRealTimers(); loads.clippings = [] })
 
-// The screen opens on the current year, so the data is built for it.
-const Y = new Date().getFullYear()
+// The screen opens on the current year and leaves out days to come, so every test runs at the end of one.
+const Y = 2026
+beforeEach(() => { vi.useFakeTimers({ now: new Date(Y, 11, 31, 12) }) })
 const at = (md) => new Date(`${Y}-${md}T12:00`).getTime() / 1000
 const book = (id, extra) => ({ document: id, title: `Book ${id}`, page_count: 200, ...extra })
 const finished = (id, md, extra) => ({ document: id, finished_at: at(md), days_to_finish: 5, ...extra })
@@ -223,7 +224,6 @@ it('comes back from a book to the same year and place, once', () => {
 })
 
 it('shuffles the next covers of the year into the fan, and shares the ones shown', () => {
-  vi.useFakeTimers()
   vi.stubGlobal('matchMedia', () => ({ matches: false }))
   const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g']
   show({ books: ids.map((id) => book(id, { cover_url: `https://covers.test/${id}` })), acts: ids.map((id, i) => finished(id, `0${i + 1}-01`)) })
@@ -246,6 +246,5 @@ it('shuffles the next covers of the year into the fan, and shares the ones shown
   // The two that were not shown come first.
   expect(within(fan()).getAllByTestId('cover').map((c) => c.textContent)).toEqual(['Book b', 'Book e', 'Book a', 'Book c', 'Book d'])
   expect(shared()).toEqual(['Book b', 'Book e', 'Book a', 'Book c', 'Book d'])
-  vi.useRealTimers()
   vi.unstubAllGlobals()
 })

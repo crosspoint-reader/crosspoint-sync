@@ -7,6 +7,10 @@ import { t } from '../i18n.js'
 // CrossPoint's prebuilt fonts are already .cpfont files.
 export const savedFonts = () => invoke('list_saved_fonts') // [{ family, files: [name] }]
 export const isPrebuilt = (font) => font.files.some((n) => /\.cpfont$/i.test(n))
+export const fontDetails = (font) => {
+  const count = font.files.length
+  return isPrebuilt(font) ? `${t('fonts.readersOnly')} · ${t('fonts.sizes', { count })}` : t('fonts.styles', { count })
+}
 
 export const familyName = (family) => family.replace(/[^A-Za-z0-9_-]+/g, '')
 // On this phone a family with other letters keeps its own name, or the next one would replace it.

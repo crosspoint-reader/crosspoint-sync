@@ -1,6 +1,7 @@
+import { invoke } from '@tauri-apps/api/core'
 import { http } from '../api.js'
 import { t, translateError } from '../i18n.js'
-import { cpfontName, phoneName } from './saved.js'
+import { addFont, cpfontName, findFont, phoneName, savedFonts } from './saved.js'
 
 // Google Fonts catalog via Fontsource's keyless API; the TTFs come from Google's CSS2 API,
 // which serves full (unsubsetted) TrueType files to clients without a browser user agent.
@@ -86,12 +87,18 @@ export function convert(family, styles) {
 const STYLE = [
   ['bolditalic', /[-_ ]?bold[-_ ]?(italic|oblique)$/i],
   ['bold', /[-_ ]?bold$/i],
-  ['italic', /[-_ ]?(regular)?[-_ ]?(italic|oblique)$/i],
-  ['regular', /[-_ ]?(regular|normal|book|roman)$/i],
+  ['italic', /([-_ ]?(regular|normal)|[-_ ]book)?[-_ ]?(italic|oblique)$/i],
+  // Not the end of a name, as in "Century Schoolbook" and "Times New Roman".
+  ['regular', /([-_ ]?(regular|normal)|[-_ ]book|[-_]roman)$/i],
 ]
+// A weight other than regular and bold is a family of its own, as in "Lora-SemiBold".
+const WEIGHT = /[-_ ]?(thin|hairline|medium|black|heavy|(extra|ultra|semi|demi)?[-_ ]?light|(extra|ultra|semi|demi)[-_ ]?bold)$/i
+// Without a variable font's axes: "Lora-Italic-VariableFont_wght.ttf", "Lora-Italic[wght].ttf".
+const fontStem = (name) => name.replace(/\.(ttf|otf)$/i, '').replace(/([-_ ]VariableFont.*|\[.*\])$/i, '')
+const fontWeight = (name) => WEIGHT.exec(fontStem(name).replace(STYLE[2][1], ''))?.[0]
 export function localFontIdentity(name) {
-  const stem = name.replace(/\.(ttf|otf)$/i, '')
-  const [style, re] = STYLE.find(([, re]) => re.test(stem)) ?? ['regular', /$^/]
+  const stem = fontStem(name)
+  const [style, re] = STYLE.find(([style, re]) => !(fontWeight(name) && style.startsWith('bold')) && re.test(stem)) ?? ['regular', /$^/]
   return { style, family: stem.replace(re, '') }
 }
 // The family a file belongs to, as saved on this phone.
@@ -115,6 +122,17 @@ export async function checkFonts(files) {
     try { await new FontFace('Picked', await file.arrayBuffer()).load() } catch { throw new Error(t('fonts.unusable', { name: file.name })) }
   }
 }
+// Whether the file is a variable font that holds every weight, as its axes ("fvar") tell.
+export function hasWeights(data) {
+  const list = (at, count, size) => Array.from({ length: count }, (_, i) => at + i * size)
+  const tag = (at) => String.fromCharCode(...data.subarray(at, at + 4))
+  try {
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
+    const table = list(12, view.getUint16(4), 16).find((at) => tag(at) === 'fvar')
+    const axes = table && view.getUint32(table + 8)
+    return !!axes && list(axes + view.getUint16(axes + 4), view.getUint16(axes + 8), view.getUint16(axes + 10)).some((at) => tag(at) === 'wght')
+  } catch { return false } // not laid out as a font
+}
 export async function localFamily(files) {
   const styles = {}
   let family = ''
@@ -126,5 +144,43 @@ export async function localFamily(files) {
   return { family, styles }
 }
 
+export const savedStyle = (name) => /(bolditalic|bold|italic)\.\w+$/i.exec(name)?.[1].toLowerCase() ?? 'regular' // of a file from trueTypeFiles
 export const trueTypeFiles = (family, styles) =>
   Object.entries(styles).map(([style, data]) => ({ name: `${family}-${{ regular: 'Regular', bold: 'Bold', italic: 'Italic', bolditalic: 'BoldItalic' }[style]}.${String.fromCharCode(...data.slice(0, 4)) === 'OTTO' ? 'otf' : 'ttf'}`, data }))
+
+// Font files by family, as [name, files]: fonts are the saved ones, which keep their name.
+// Light, Medium and such are left out when the family's regular is there too, as a book only uses regular and bold.
+function groupFamilies(files, fonts) {
+  const families = { __proto__: null }
+  const find = (name) => Object.keys(families).find((n) => n.toLowerCase() === name.toLowerCase())
+  for (const file of files) {
+    const family = fileFamily(file.name), name = findFont(fonts, family)?.family ?? family
+    ;(families[find(name) ?? name] ??= []).push(file)
+  }
+  const regular = (name) => families[name].some((f) => localFontIdentity(f.name).style === 'regular')
+  // Not "Archivo Black" or "Moonlight", which are no weights of Archivo and Moon.
+  const weight = (name) => families[name].every((f) => /^[-_]/.test(fontWeight(f.name) ?? ''))
+  const names = Object.keys(families).filter((name) => {
+    const base = find(name.replace(WEIGHT, ''))
+    // The same one when a long name was cut off before the weight.
+    return !weight(name) || !base || base === name || !regular(base)
+  })
+  // The first one is shown in the book, so not one with only a bold.
+  names.sort((a, b) => regular(b) - regular(a))
+  return names.map((name) => [name, families[name]])
+}
+
+// Saves font files and returns { family, files } for each family they belong to. Styles added later join the ones already saved.
+export async function saveFontFiles(files) {
+  if (!files.every((file) => /\.(ttf|otf)$/i.test(file.name))) throw new Error(t('fonts.chooseTrueType'))
+  await checkFonts(files)
+  const added = []
+  for (const [name, family] of groupFamilies(files, await savedFonts())) added.push(await addFont(name, trueTypeFiles(name, (await localFamily(family)).styles)))
+  return added
+}
+
+// An Android phone's own fonts as { family, files: [name] }. None elsewhere.
+export const systemFonts = async () => groupFamilies((await invoke('list_system_fonts')).map((name) => ({ name })), [])
+  .map(([family, files]) => ({ family, files: files.map((f) => f.name) })).sort((a, b) => a.family.localeCompare(b.family))
+// They are saved like your own files, so a book can use them and a reader can get them.
+export const saveSystemFont = async ({ files }) => saveFontFiles(await Promise.all(files.map(async (name) => new File([new Uint8Array(await invoke('read_system_font', { name }))], name))))

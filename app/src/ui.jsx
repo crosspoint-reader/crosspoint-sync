@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowLeft, BookOpen, ChevronLeft, CircleAlert, CircleCheck, CircleX, CloudOff, Copy, Pause, Search, Share, Share2, X } from 'lucide-react'
+import { ArrowLeft, BookOpen, ChevronLeft, CircleAlert, CircleCheck, CircleX, CloudOff, Copy, Loader2, Pause, Plus, Search, Share, Share2, X } from 'lucide-react'
 import { api, isApp } from './api.js'
 import { lostConnection, plainError } from './connection.js'
 import { coverBlob } from './coverCache.js'
@@ -738,6 +738,16 @@ export function ViaHardcover({ slug, inline = false }) {
     >
       {t('ui.viaHardcover')}
     </a>
+  )
+}
+
+// Adds something to the list above it. busy: it is being added.
+export function AddButton({ busy, disabled = busy, onClick, children }) {
+  return (
+    <button type="button" disabled={disabled} onClick={onClick} className="mt-3 flex min-h-13 w-full items-center gap-3 rounded-xl bg-surface px-5 py-3 text-left text-base text-brand-600 active:bg-stone-100 disabled:opacity-50">
+      <span className="flex-1">{children}</span>
+      {busy ? <Loader2 className="size-4 motion-safe:animate-spin" /> : <Plus className="size-4" />}
+    </button>
   )
 }
 

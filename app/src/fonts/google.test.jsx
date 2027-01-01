@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
-import { groupFontEntries, localFamily, pickFaces, trueTypeFiles } from './google.js'
+import { groupFontEntries, localFamily, localFontIdentity, pickFaces, trueTypeFiles } from './google.js'
 import { loadsTrueType } from '../ReaderFonts.jsx'
 import { emptyCpfont } from './cpfont.testing.js'
 
@@ -15,6 +15,15 @@ describe('fonts', () => {
     const { family, styles } = await localFamily([file('Lora-BoldItalic.ttf'), file('Lora-Regular.ttf'), file('Lora-Bold.ttf')])
     expect(family).toBe('Lora')
     expect(Object.keys(styles).sort()).toEqual(['bold', 'bolditalic', 'regular'])
+  })
+  it.each([
+    ['Lora-Italic-VariableFont_wght.ttf', 'Lora', 'italic'], ['Lora[wght].ttf', 'Lora', 'regular'],
+    ['Inter-SemiBold.ttf', 'Inter-SemiBold', 'regular'], ['Inter-ExtraBoldItalic.otf', 'Inter-ExtraBold', 'italic'],
+    ['Inter-LightItalic.ttf', 'Inter-Light', 'italic'], ['Avenir-Book.ttf', 'Avenir', 'regular'], ['Avenir-BookOblique.ttf', 'Avenir', 'italic'],
+    ['Times New Roman.ttf', 'Times New Roman', 'regular'], ['Times New Roman Bold Italic.ttf', 'Times New Roman', 'bolditalic'], ['Palatino-Roman.ttf', 'Palatino', 'regular'],
+    ['Century Schoolbook.ttf', 'Century Schoolbook', 'regular'], ['Inter-Bold.ttf', 'Inter', 'bold'], ['Inter-NormalItalic.ttf', 'Inter', 'italic'],
+  ])('reads the family and style of %s', (name, family, style) => {
+    expect(localFontIdentity(name)).toEqual({ family, style })
   })
   it('names TrueType uploads and keeps OpenType extensions', () => {
     const otto = new Uint8Array([79, 84, 84, 79])
@@ -34,10 +43,27 @@ it('lets you get fonts before a reader connects', async () => {
 })
 
 it('turns saved TrueType files back into styles for conversion', async () => {
-  const { localFamily, trueTypeFiles } = await import('./google.js')
-  const files = trueTypeFiles('Lora', { regular: new Uint8Array(4), bold: new Uint8Array(4), bolditalic: new Uint8Array(4) })
-  const { styles } = await localFamily(files.map((f) => ({ name: f.name, arrayBuffer: async () => f.data })))
-  expect(Object.keys(styles).sort()).toEqual(['bold', 'bolditalic', 'regular'])
+  const { savedStyle, trueTypeFiles } = await import('./google.js')
+  const styles = ['regular', 'bold', 'italic', 'bolditalic']
+  // "Inter-Semi" is what older versions made of Inter-SemiBold.ttf.
+  for (const family of ['Lora', 'Inter-Semi', 'Lora-SemiBold'])
+    expect(trueTypeFiles(family, Object.fromEntries(styles.map((style) => [style, new Uint8Array(4)]))).map((f) => savedStyle(f.name))).toEqual(styles)
+})
+
+it('knows a variable font with all weights', async () => {
+  const { hasWeights } = await import('./google.js')
+  // A font whose only table lists these axes.
+  const font = (...axes) => {
+    const data = new Uint8Array(3 + 44 + axes.length * 20).subarray(3), view = new DataView(data.buffer, 3)
+    const text = (at, tag) => data.set(new TextEncoder().encode(tag), at)
+    view.setUint16(4, 1)
+    text(12, 'fvar')
+    view.setUint32(20, 28)
+    ;[16, 0, axes.length, 20].forEach((n, i) => view.setUint16(32 + i * 2, n))
+    axes.forEach((tag, i) => text(44 + i * 20, tag))
+    return data
+  }
+  expect([font('opsz', 'wght'), font('opsz'), font(), new Uint8Array(12), new Uint8Array(3), new TextEncoder().encode('OTTO'.repeat(9))].map(hasWeights)).toEqual([true, false, false, false, false, false])
 })
 
 it('groups picked .cpfont files by family and rejects other files', async () => {

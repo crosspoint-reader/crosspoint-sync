@@ -1,9 +1,10 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { ChevronDown, Pencil, Trash2 } from 'lucide-react'
-import { Sheet } from '../ui.jsx'
+import { Sheet, filesOnly } from '../ui.jsx'
 import { nativeSheets, useNativeSheet } from '../nativeSheet.js'
 import { t } from '../i18n.js'
 import { Preferences, fontLabels, preferenceRows, preferenceValue } from './preferences.jsx'
+import { saves } from '../fonts/saved.js'
 import { spine } from './read.js'
 
 export const panelTitles = { Appearance: t('reading.appearance'), Contents: t('reading.contents'), Bookmarks: t('reading.bookmarks'), 'Links and footnotes': t('reading.links') }
@@ -50,11 +51,13 @@ function Preview({ link, book, go }) {
 }
 
 // Each reader panel opens as the app's bottom sheet, or the native sheet on iPhone.
-export default function Panels({ panel, close, book, entry: current, links, go, prefs, fonts, change, bookmarks, edit, duo }) {
+export default function Panels({ panel, close, book, entry: current, links, go, prefs, fonts, added, addFonts, change, bookmarks, edit, duo }) {
   const [percent, setPercent] = useState('')
   const [more, setMore] = useState(false)
   const [labels, setLabels] = useState()
-  const fontKey = fonts.join('\n')
+  const picker = useRef(null)
+  // A font can be replaced by another one of the same name.
+  const fontKey = fonts.map(family => family + '/' + saves[family]).join('\n')
   // eslint-disable-next-line react-hooks/exhaustive-deps -- fonts is a new array on every render
   useEffect(() => {
     if (!nativeSheets() || panel !== 'Appearance') return
@@ -77,7 +80,7 @@ export default function Panels({ panel, close, book, entry: current, links, go, 
     { id: 'name', kind: 'textfield', label: t('reading.bookmarkName'), value: page.name },
     { id: 'save', kind: 'submit', check: true, label: t('common.save'), disabled: !nameFits(page.name) },
     { id: 'remove', label: t('reading.removeBookmark'), destructive: true, button: true },
-  ] : panel === 'Appearance' ? preferenceRows(prefs, fonts, duo, labels)
+  ] : panel === 'Appearance' ? preferenceRows(prefs, fonts, duo, labels, added)
     : panel === 'Contents' ? [
       { id: 'percent', kind: 'textfield', label: t('reading.bookPercentage'), placeholder: t('reading.bookPercentage'), value: percent, keyboard: 'decimal', actionLabel: t('reading.goToPercent') },
       ...book.toc.map((entry, i) => ({ id: 'toc-' + i, label: entry.label, ...(entry === current && { sfSymbol: 'checkmark' }) })),
@@ -94,6 +97,7 @@ export default function Panels({ panel, close, book, entry: current, links, go, 
   const native = useNativeSheet(useId(), { title: panelTitles[panel], rows, back: !!page }, {
     onRow: id => {
       if (id === 'percent') { if (percentOk(percent)) goPercent(percent) }
+      else if (id === '/add-font') { if (!added.adding) picker.current.click() }
       else if (id === 'go') go(page.link ?? mark)
       else if (id === 'remove') { edit({ id: mark.id, deleted: 1 }); setPage(null) }
       else if (id.startsWith('toc-')) go(book.toc[+id.slice(4)])
@@ -114,10 +118,17 @@ export default function Panels({ panel, close, book, entry: current, links, go, 
     onBack: () => setPage(null),
     onDismiss: close,
   })
-  if (native) return null
+  // Closing the file picker sends a cancel event up, which would close the book.
+  const fontFiles = <input ref={picker} type="file" multiple className="hidden" aria-label={t('fonts.chooseFontFiles')} accept={filesOnly('.ttf,.otf')} onCancel={e => e.stopPropagation()} onChange={e => {
+    const files = [...e.target.files]
+    e.target.value = ''
+    if (files.length) addFonts(files)
+  }} />
+  if (native) return fontFiles
   return <Sheet title={panelTitles[panel]} onClose={close} onBack={more ? () => setMore(false) : undefined}>
+    {fontFiles}
     <div className="mt-3">
-      {panel === 'Appearance' && <Preferences prefs={prefs} fonts={fonts} change={change} duo={duo} more={more} setMore={setMore} />}
+      {panel === 'Appearance' && <Preferences prefs={prefs} fonts={fonts} addFont={() => picker.current.click()} {...added} change={change} duo={duo} more={more} setMore={setMore} />}
       {panel === 'Contents' && <>
         <form className="mb-4 flex gap-3" onSubmit={e => {
           e.preventDefault()

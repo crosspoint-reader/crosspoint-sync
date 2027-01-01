@@ -1970,8 +1970,7 @@ test('draws the name of an imported font in that font, also when the page shows 
     const drawn = labels.Imported
     // Another font saved under the same name.
     const { saveFont } = await import('/src/fonts/saved.js')
-    window.importedFont.read = async () => (await fetch('/src/epub/fonts/open_dyslexic_regular.otf')).arrayBuffer()
-    await saveFont('Imported', [{ name: 'Regular.woff2', data: new Uint8Array(1) }], true)
+    await saveFont('Imported', [{ name: 'Regular.woff2', data: await (await fetch('/src/epub/fonts/open_dyslexic_regular.otf')).arrayBuffer() }], true)
     await fontLabels(['Imported'], next => { labels = next })
     const replaced = labels.Imported
     window.importedFont.list = []
@@ -1994,18 +1993,139 @@ test('reads an imported font once for its name, and no more of them after the sh
     const { fontLabels } = await import('/src/epub/preferences.jsx')
     const { saveFont } = await import('/src/fonts/saved.js')
     const { list: [{ files }], read } = window.importedFont
-    window.importedFont.list = ['One', 'Two', 'Three'].map(family => ({ family, files }))
+    window.importedFont.list = ['One', 'Two', '__proto__'].map(family => ({ family, files }))
     let reads = 0, shown = 0
     window.importedFont.read = () => { reads++; return read() }
     const steps = []
-    await fontLabels(['One', 'Two', 'Three'], () => { if (reads) shown++ }, () => !reads)
+    await fontLabels(['One', 'Two', '__proto__'], () => { if (reads) shown++ }, () => !reads)
     steps.push(reads, shown)
-    await fontLabels(['One', 'Two', 'Three'], () => {})
+    await fontLabels(['One', 'Two', '__proto__'], () => {})
     steps.push(reads)
     await saveFont('Another', [{ name: 'Another-Regular.ttf', data: new Uint8Array(1) }])
-    await fontLabels(['One', 'Two', 'Three'], () => {})
-    return [...steps, reads]
-  })).toEqual([1, 0, 3, 3])
+    let names
+    await fontLabels(['One', 'Two', '__proto__'], labels => { names = Object.keys(labels) })
+    return [...steps, reads, names.includes('__proto__')]
+  })).toEqual([1, 0, 3, 3, true])
+})
+
+test('adds a font from a file in the Appearance sheet and shows the book in it', async ({ page }) => {
+  const book = await openReader(page)
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  const picker = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Add your own font' }).click()
+  await (await picker).setFiles('src/epub/fonts/open_dyslexic_regular.otf')
+  await expect(book).toHaveCSS('font-family', /^"?open_dyslexic"?/)
+  await expect(page.getByRole('radio').first()).toHaveText('open_dyslexic')
+  await expect.poll(() => page.evaluate(() => [...document.fonts].some(f => /^"?open_dyslexic"?$/.test(f.family) && f.status === 'loaded'))).toBe(true)
+})
+
+test('opens the font row at the font in use, and shows the whole name of the one chosen next', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.addInitScript(() => {
+    window.importedFont = { list: ['Imported one', 'Imported two', 'Imported three', 'Imported four'].map(family => ({ family, files: ['Regular.ttf'] })), read: () => new Promise(() => {}) }
+  })
+  await openReader(page, { prefs: { family: 'Inter Variable' } })
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  const font = name => page.getByRole('radio', { name, exact: true })
+  await expect(font('Inter')).toBeInViewport({ ratio: 1 })
+  await expect(font('Imported one')).not.toBeInViewport()
+  // Tapped where the row cuts it off.
+  await font('Imported two').evaluate(el => {
+    const row = el.parentElement.parentElement
+    row.scrollLeft += el.getBoundingClientRect().left + el.offsetWidth / 2
+  })
+  await expect(font('Imported two')).not.toBeInViewport({ ratio: .9 })
+  await font('Imported two').evaluate(el => el.click())
+  await expect(font('Imported two')).toBeInViewport({ ratio: 1 })
+})
+
+test('keeps the book open when no font is picked after all', async ({ page }) => {
+  await openReader(page)
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  await page.getByLabel('Choose font files').evaluate(input => input.dispatchEvent(new Event('cancel', { bubbles: true }))) // as browsers do
+  await expect(page.getByRole('dialog', { name: 'Appearance' })).toBeVisible()
+  await expect(page.getByRole('article', { name: 'Book text' })).toBeVisible()
+})
+
+test('says in the Appearance sheet which file is not a font', async ({ page }) => {
+  await openReader(page)
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  const files = page.getByLabel('Choose font files'), alert = page.getByRole('dialog', { name: 'Appearance' }).getByRole('alert')
+  await files.setInputFiles({ name: 'Broken.ttf', mimeType: 'font/ttf', buffer: Buffer.from('no font') })
+  await expect(alert).toHaveText('Broken.ttf is not a font that a book can use.')
+  await files.setInputFiles({ name: 'Notes.txt', mimeType: 'text/plain', buffer: Buffer.from('text') })
+  await expect(alert).toHaveText('Choose .ttf or .otf files.')
+  await page.getByRole('radio', { name: 'Sans', exact: true }).click()
+  await expect(alert).toHaveCount(0)
+  // It does not stay on the page either.
+  await files.setInputFiles({ name: 'Broken.ttf', mimeType: 'font/ttf', buffer: Buffer.from('no font') })
+  await expect(alert).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: 'Appearance' })).toHaveCount(0)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  await expect(page.getByRole('dialog', { name: 'Appearance' })).toBeVisible()
+  await expect(alert).toHaveCount(0)
+})
+
+test('keeps your own font in the page while another file is refused', async ({ page }) => {
+  await importFont(page, 'geist-mono')
+  await openReader(page, { prefs: { family: 'Imported' } })
+  await page.evaluate(() => window.fontArrives())
+  const faces = () => page.evaluate(() => {
+    const now = [...document.fonts].filter(face => /Imported/.test(face.family))
+    window.first ??= now
+    return [now.length, now.every(face => window.first.includes(face))]
+  })
+  await page.waitForFunction(() => [...document.fonts].filter(face => /Imported/.test(face.family)).length === 2)
+  await faces()
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  await page.getByLabel('Choose font files').setInputFiles({ name: 'Broken.ttf', mimeType: 'font/ttf', buffer: Buffer.from('no font') })
+  await expect(page.getByRole('dialog', { name: 'Appearance' }).getByRole('alert')).toBeVisible()
+  await page.evaluate(() => new Promise(done => setTimeout(done, 200)))
+  expect(await faces()).toEqual([2, true])
+})
+
+test('keeps settings that change while a font is saved', async ({ page }) => {
+  const book = await openReader(page)
+  await page.evaluate(() => {
+    const { invoke } = window.__TAURI_INTERNALS__
+    window.__TAURI_INTERNALS__.invoke = async (cmd, ...rest) => {
+      if (cmd === 'save_font_file') await new Promise((resolve, reject) => { window.finishSaving = resolve; window.failSaving = reject })
+      return invoke(cmd, ...rest)
+    }
+  })
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  await page.getByLabel('Choose font files').setInputFiles('src/epub/fonts/open_dyslexic_regular.otf')
+  await page.waitForFunction(() => window.finishSaving)
+  await expect(page.getByRole('button', { name: 'Add your own font' })).toBeDisabled()
+  await page.getByRole('button', { name: /^Larger text/ }).click()
+  await expect(book).toHaveCSS('font-size', '22px')
+  await page.evaluate(() => window.finishSaving())
+  await expect(book).toHaveCSS('font-family', /^"?open_dyslexic"?/)
+  await expect(book).toHaveCSS('font-size', '22px')
+  // Another font chosen meanwhile stays.
+  await page.evaluate(() => { window.finishSaving = null })
+  await page.getByLabel('Choose font files').setInputFiles('src/epub/fonts/open_dyslexic_bold.otf')
+  await page.waitForFunction(() => window.finishSaving)
+  await page.getByRole('radio', { name: 'Sans', exact: true }).click()
+  // The sheet still knows it when it is opened again.
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: 'Appearance' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  await expect(page.getByRole('button', { name: 'Add your own font' })).toBeDisabled()
+  await expect(page.getByText('Adding your font')).toBeAttached()
+  await page.evaluate(() => window.finishSaving())
+  await expect(page.getByRole('button', { name: 'Add your own font' })).toBeEnabled()
+  await expect(book).toHaveCSS('font-family', /^"?Noto Sans"?/)
+  // With the sheet closed, the page tells what went wrong.
+  await page.evaluate(() => { window.finishSaving = null })
+  await page.getByLabel('Choose font files').setInputFiles('src/epub/fonts/open_dyslexic_bold.otf')
+  await page.waitForFunction(() => window.finishSaving)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: 'Appearance' })).toHaveCount(0)
+  await page.evaluate(() => window.failSaving('Storage full'))
+  await expect(page.getByRole('alert')).toHaveText('Storage full')
 })
 
 // One wider than the font shown first, and one narrower: then the chapter gets too short for the old offset.

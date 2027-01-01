@@ -623,7 +623,23 @@
     "readersOnly": "For e-readers only",
     "incomplete": "{{name}} isn't a complete .cpfont file",
     "otherFormat": "{{name}} is already on this phone as {{format}}. Remove it there first.",
-    "unusable": "{{name}} is not a font that a book can use."
+    "unusable": "{{name}} is not a font that a book can use.",
+    "title": "Fonts",
+    "manageNote": "You can add .ttf and .otf fonts and use them in the app or on your e-reader.",
+    "loadFailed": "Couldn't list your fonts: {{reason}}",
+    "noneSaved": "No fonts yet",
+    "chooseFontFiles": "Choose font files",
+    "chooseTrueType": "Choose .ttf or .otf files.",
+    "addFontsFailed": "Couldn't add those fonts",
+    "adding": "Adding…",
+    "added": "Added",
+    "addNamed": "Add {{name}}",
+    "addedNamed": "Added {{name}}",
+    "cameWithPhone": "Came with This Phone",
+    "cameWithPhoneNote": "Add one to read books in it.",
+    "deleteNamed": "Delete {{name}}",
+    "deleting": "Deleting…",
+    "deleteSavedText": "Books in this font will use a standard one. A copy on your reader stays there."
   },
   "goals": {
     "title": "Your {{year}} reading goal",
@@ -1225,7 +1241,9 @@
       "cream": "Cream",
       "sand": "Sand",
       "slate": "Slate",
-      "black": "Black"
+      "black": "Black",
+      "addFont": "Add your own font",
+      "addingFont": "Adding your font"
     }
   },
   "send": {
@@ -1677,7 +1695,8 @@
     "language": {
       "title": "Language",
       "browser": "Same as browser"
-    }
+    },
+    "reading": "Reading"
   },
   "shareCard": {
     "passage": "A passage worth keeping",

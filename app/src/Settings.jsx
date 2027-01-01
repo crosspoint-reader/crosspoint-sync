@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Trans } from 'react-i18next'
 import HistoryImport from './HistoryImport.jsx'
+import ManageFonts from './ManageFonts.jsx'
 import ReaderStats from './ReaderStats.jsx'
 import MicroblogPosting from './MicroblogPosting.jsx'
 import ReadingGoals from './ReadingGoals.jsx'
@@ -14,13 +15,13 @@ import { languages, savedLanguage, setLanguage, t, translateError } from './i18n
 import { pullCatalogs } from './catalogs.js'
 import { setShowCrossPaper, showCrossPaper } from './CrossPaper.jsx'
 import { setIncludeCrossPaperInFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
-import { ActionSheet, Bone, Card, copyText, EmptyState, ErrorNote, notify, OfflineNote, reason, SaveRecoveryToken, segment, segments, Tabs, Toggle, useLoad } from './ui.jsx'
+import { ActionSheet, BackBar, Bone, Card, copyText, EmptyState, ErrorNote, notify, OfflineNote, reason, SaveRecoveryToken, segment, segments, Tabs, Toggle, useLoad } from './ui.jsx'
 import { saveFile, savedMessage } from './shareCard.js'
 import { SendingOptions } from './Send.jsx'
 import { useNativeBack } from './tabbar.js'
 
 // Settings opens on the list; these open as pages from it. 'goals' is the list, scrolled to the goal.
-export const SETTINGS_PAGES = ['goals', 'account', 'services']
+export const SETTINGS_PAGES = ['goals', 'account', 'services', 'fonts']
 
 const section = 'mt-8 font-display text-xl font-semibold text-stone-900'
 const row = 'flex min-h-13 w-full items-center gap-3 px-5 py-3 text-left text-base text-stone-900'
@@ -1336,6 +1337,13 @@ function AccountPage({ session, onSession, onLogout }) {
 
 export default function Settings({ session, theme, onSession, onLogout, onSignIn, page, focusGoals = false }) {
   useEffect(() => { if (focusGoals) document.getElementById('reading-goals')?.scrollIntoView?.({ block: 'start' }) }, [focusGoals])
+  if (page === 'fonts' && isApp) return (
+    <div className="max-w-2xl px-4 pt-4 pb-8 md:px-8 md:pt-6 lg:px-12">
+      <BackBar back="#/settings" label={t('common.settings')} />
+      <h1 className="font-display text-[2.125rem]/11 font-semibold text-title">{t('fonts.title')}</h1>
+      <ManageFonts />
+    </div>
+  )
   if (!session) return <GuestSettings theme={theme} onSignIn={onSignIn} />
   if (page === 'account') return <AccountPage session={session} onSession={onSession} onLogout={onLogout} />
   if (page === 'services') return <ServicesPage session={session} />
@@ -1363,6 +1371,8 @@ export default function Settings({ session, theme, onSession, onLogout, onSignIn
       </Card>
       <AutoPause session={session} />
       <p className={note}>{t('settings.autoPause.note')}</p>
+
+      {isApp && <ReadingSettings />}
 
       <h2 id="reading-goals" className={section}>{t('settings.readingGoal')}</h2>
       <ReadingGoals session={session} />
@@ -1482,6 +1492,15 @@ function Versions({ server }) {
   return text && <p className="mt-8 text-center text-xs/5 text-stone-500">{text}</p>
 }
 
+function ReadingSettings() {
+  return (
+    <>
+      <h2 className={section}>{t('settings.reading')}</h2>
+      <Card className="mt-3"><LinkRow href="#/settings/fonts">{t('fonts.title')}</LinkRow></Card>
+    </>
+  )
+}
+
 // Skipped sign-in: only what works without an account.
 function GuestSettings({ theme, onSignIn }) {
   return (
@@ -1505,6 +1524,7 @@ function GuestSettings({ theme, onSignIn }) {
       {!isApp && <Language />}
 
       {isApp && <>
+        <ReadingSettings />
         <h2 className={section}>{t('settings.sending')}</h2>
         <SendingOptions />
       </>}

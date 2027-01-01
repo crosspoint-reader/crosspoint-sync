@@ -623,7 +623,23 @@
     "readersOnly": "Nur für E-Reader",
     "incomplete": "{{name}} ist keine vollständige .cpfont-Datei",
     "otherFormat": "{{name}} ist auf diesem Handy schon als {{format}} gespeichert. Entferne die Schriftart zuerst vom Handy.",
-    "unusable": "{{name}} kann in Büchern nicht verwendet werden."
+    "unusable": "{{name}} kann in Büchern nicht verwendet werden.",
+    "title": "Schriftarten",
+    "manageNote": "Du kannst .ttf- und .otf-Schriftarten hinzufügen und sie in der App oder auf deinem Reader verwenden.",
+    "loadFailed": "Deine Schriftarten konnten nicht geladen werden: {{reason}}",
+    "noneSaved": "Noch keine Schriftarten",
+    "chooseFontFiles": "Schriftdateien auswählen",
+    "chooseTrueType": "Wähle .ttf- oder .otf-Dateien aus.",
+    "addFontsFailed": "Die Schriftarten konnten nicht hinzugefügt werden",
+    "adding": "Wird hinzugefügt…",
+    "added": "Hinzugefügt",
+    "addNamed": "{{name}} hinzufügen",
+    "addedNamed": "{{name}} hinzugefügt",
+    "cameWithPhone": "Vorinstallierte Schriftarten",
+    "cameWithPhoneNote": "Füge eine hinzu, um sie in deinen Büchern zu verwenden.",
+    "deleteNamed": "{{name}} löschen",
+    "deleting": "Wird gelöscht…",
+    "deleteSavedText": "Bücher mit dieser Schriftart werden danach in einer Standardschrift angezeigt. Auf deinem Reader wird sie nicht gelöscht."
   },
   "goals": {
     "title": "Dein Leseziel {{year}}",
@@ -1225,7 +1241,9 @@
       "cream": "Creme",
       "sand": "Sand",
       "slate": "Schiefer",
-      "black": "Schwarz"
+      "black": "Schwarz",
+      "addFont": "Eigene Schriftart hinzufügen",
+      "addingFont": "Deine Schriftart wird hinzugefügt"
     }
   },
   "send": {
@@ -1677,7 +1695,8 @@
     "language": {
       "title": "Sprache",
       "browser": "Automatisch"
-    }
+    },
+    "reading": "Lesen"
   },
   "shareCard": {
     "passage": "Fundstück",
@@ -2315,6 +2334,7 @@
     "server URL, username and password are required": "Serveradresse, Benutzername und Passwort sind nötig",
     "server, username and password are required": "Server, Benutzername und Passwort sind nötig",
     "token not recognized by Hardcover": "Hardcover kennt diesen Token nicht",
-    "unauthorized": "nicht angemeldet"
+    "unauthorized": "nicht angemeldet",
+    "This font is not on this phone.": "Diese Schriftart gibt es auf diesem Handy nicht."
   }
 }
