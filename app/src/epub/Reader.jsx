@@ -129,7 +129,7 @@ function Pages({ book, close, setPaper }) {
   useDisplay(prefs, !panel)
   const { index } = target
   // Several contents entries can share a chapter file; the current one is set with each page.
-  const entry = page.entry?.index === index ? page.entry : toc.findLast(item => item.index <= index)
+  const entry = page.index === index ? page.entry : toc.findLast(item => item.index <= index)
   const title = entry?.label || 'Chapter ' + (index + 1)
   const duoPages = box => duo && getComputedStyle(box).columnCount === '2'
   const currentPlace = (box, chapter) => visiblePlace(box, chapter, index, ends, duoPages(box))
@@ -201,7 +201,7 @@ function Pages({ book, close, setPaper }) {
       return !rect || (info.paged ? rect.left < right : rect.top < bottom)
     })
     const left = duoPages(box) ? visiblePlace(box, chapter, index, ends).progress : position.progress
-    setPage({ ...info, ...position, left, entry })
+    setPage({ ...info, ...position, left, entry, index })
     // A book new to the library is saved on opening, so it shows in the Library before a page turn.
     if (moved || (!place.current && state.session && state.metadata)) save(position)
   }

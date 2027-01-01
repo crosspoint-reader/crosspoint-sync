@@ -1144,6 +1144,23 @@ test('names the contents entry of the page when a chapter file has several', asy
   }
 })
 
+test('names the chapter that goes on from the file before, not the one that comes later in the file', async ({ page }) => {
+  const book = await openReader(page, { query: '?late-entries' })
+  const title = page.locator('.reader-status > span').first()
+  await page.getByRole('button', { name: 'Reading tools' }).click()
+  await page.getByRole('button', { name: 'Contents' }).click()
+  await page.getByRole('spinbutton', { name: 'Book percentage' }).fill('55')
+  await page.getByRole('button', { name: 'Go to %' }).click()
+  await expect(book.getByRole('heading', { name: 'Chapter two' })).toBeAttached()
+  await expect(book.getByRole('heading', { name: 'Chapter two' })).not.toBeInViewport()
+  await expect(title).toHaveText('Chapter one')
+  await page.getByRole('button', { name: 'Reading tools' }).click()
+  await page.getByRole('button', { name: 'Contents' }).click()
+  await expect(page.getByRole('button', { name: 'Chapter one' })).toHaveAttribute('aria-current', 'true')
+  await page.getByRole('button', { name: 'Chapter two' }).click()
+  await expect(title).toHaveText('Chapter two')
+})
+
 for (const focus of [false, true]) test(`opens a link to an empty anchor at the text or picture after it${focus ? ' with Focus Reading' : ''}`, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   const book = await openReader(page, { query: '?anchors', prefs: { focus } })

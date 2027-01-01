@@ -22,6 +22,17 @@ if (location.search === '?sections') {
   zip.file('OPS/toc.ncx', '<ncx><navMap><navPoint><navLabel><text>Chapter one</text></navLabel><content src="text/page.xhtml"/></navPoint>' +
     '<navPoint><navLabel><text>Chapter two</text></navLabel><content src="text/page.xhtml#two"/></navPoint></navMap></ncx>')
 }
+if (location.search === '?late-entries') {
+  // The first chapter ends in the file of the second.
+  const opf = await zip.file('OPS/content.opf').async('string')
+  zip.file('OPS/content.opf', opf.replace('</manifest>', '<item id="second" href="text/second.xhtml" media-type="application/xhtml+xml"/></manifest>').replace('</spine>', '<itemref idref="second"/></spine>'))
+  const text = '<p>Words to read. Here is the next sentence in a chapter long enough to read.</p>'.repeat(30)
+  for (const [name, id, title] of [['page', 'one', 'Chapter one'], ['second', 'two', 'Chapter two']]) {
+    zip.file(`OPS/text/${name}.xhtml`, `<html xmlns="http://www.w3.org/1999/xhtml"><body>${text}<h2 id="${id}">${title}</h2>${text}</body></html>`)
+  }
+  zip.file('OPS/toc.ncx', '<ncx><navMap><navPoint><navLabel><text>Chapter one</text></navLabel><content src="text/page.xhtml#one"/></navPoint>' +
+    '<navPoint><navLabel><text>Chapter two</text></navLabel><content src="text/second.xhtml#two"/></navPoint></navMap></ncx>')
+}
 if (location.search === '?anchors') {
   // Links to anchors with nothing to show. Project Gutenberg's books have empty ones before their headings and after a file's text.
   const anchor = id => `<p><a id="${id}"> <!-- anchor --> </a></p>`, text = '<p>Words to read. Here is the next sentence in a chapter long enough to read.</p>'.repeat(30)
