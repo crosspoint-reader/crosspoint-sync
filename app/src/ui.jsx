@@ -741,9 +741,9 @@ export function ViaHardcover({ slug, inline = false }) {
 }
 
 // Adds something to the list above it. busy: it is being added.
-export function AddButton({ busy, onClick, children }) {
+export function AddButton({ busy, disabled = busy, onClick, children }) {
   return (
-    <button type="button" disabled={busy} onClick={onClick} className="mt-3 flex min-h-13 w-full items-center gap-3 rounded-xl bg-surface px-5 py-3 text-left text-base text-brand-600 active:bg-stone-100 disabled:opacity-50">
+    <button type="button" disabled={disabled} onClick={onClick} className="mt-3 flex min-h-13 w-full items-center gap-3 rounded-xl bg-surface px-5 py-3 text-left text-base text-brand-600 active:bg-stone-100 disabled:opacity-50">
       <span className="flex-1">{children}</span>
       {busy ? <Loader2 className="size-4 motion-safe:animate-spin" /> : <Plus className="size-4" />}
     </button>

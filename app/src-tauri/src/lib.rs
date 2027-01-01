@@ -59,6 +59,8 @@ pub fn run() {
       books::list_saved_fonts,
       books::save_font_file,
       books::read_font_file,
+      books::list_system_fonts,
+      books::read_system_font,
       books::delete_saved_font,
       widget::update_widget,
       widget::update_shortcuts,
