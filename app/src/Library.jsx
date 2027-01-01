@@ -7,11 +7,9 @@ import { isApp } from './api.js'
 import { loadCatalogs } from './catalogs.js'
 import { useShowCrossPaper } from './CrossPaper.jsx'
 import { RATING_WORDS, StarRating, firstDuplicate, hold, norm, useRating } from './Book.jsx'
-import { android } from './navIcons.js'
-import { isIosApp } from './shareCard.js'
 import { useSheet } from './tabbar.js'
 import { nativeSheets, useNativeSheet } from './nativeSheet.js'
-import { BackBar, Card, FadeIn, SHELVES, STATUS, OfflineNote, Sheet, Cover, EmptyAction, EmptyState, ProgressBar, PageSearch, ago, arrowButton, pct } from './ui.jsx'
+import { BackBar, Card, FadeIn, SHELVES, STATUS, OfflineNote, Sheet, Cover, EmptyAction, EmptyState, ProgressBar, PageSearch, ago, arrowButton, haptic, pct } from './ui.jsx'
 
 const h1 = 'pr-24 font-display text-[2.125rem]/11 font-semibold text-title'
 const h2 = 'font-display text-xl font-semibold text-stone-900'
@@ -392,7 +390,7 @@ function Shelves({ session, books, activity }) {
           const count = s.books && counted(s)
           const show = () => {
             if (!s.books?.length) return
-            if (isIosApp() || android) impactFeedback('medium').catch(() => {})
+            haptic(() => impactFeedback('medium'))
             setHeld({ id: s.id, tile: row.current.querySelector(`[href="#/library/${s.id}"]`).firstChild.getBoundingClientRect() })
           }
           return (

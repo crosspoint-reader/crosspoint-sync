@@ -10,7 +10,7 @@ import ConversionLog from './ConversionLog.jsx'
 import { useNativeButton } from './tabbar.js'
 import { transferProgress } from './epub/log.js'
 import { uuid } from './ids.js'
-import { BackBar, Card, ConnectionLine, EmptyAction, EmptyState, lostConnection, OfflineNote, plainError, PageSearch, Sheet, Spinner, notify, segment, segments } from './ui.jsx'
+import { BackBar, Card, ConnectionLine, EmptyAction, EmptyState, haptic, lostConnection, OfflineNote, plainError, PageSearch, Sheet, Spinner, notify, segment, segments } from './ui.jsx'
 import { useNativeSheet } from './nativeSheet.js'
 import { ReaderSheet, localEpubs, preloadReader } from './ReadBook.jsx'
 
@@ -800,9 +800,6 @@ function CatalogForm({ initial, onSave, onCancel }) {
     </form>
   )
 }
-
-// Haptics need the app (iOS/Android); elsewhere the call just fails quietly.
-const haptic = (fn) => isApp && fn().catch(() => {})
 
 function Manage({ session, catalogs, setCatalogs, onAccountCatalogs }) {
   const [editing, setEditing] = useState(null) // catalog | 'new' | null
