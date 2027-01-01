@@ -378,11 +378,11 @@ export function ClipCard({ clip, onShare, onDelete, children }) {
   )
 }
 
-// Desktop: a ⋯ button on hover with the clip's actions.
+// Desktop, in narrow windows too: a ⋯ button on hover with the clip's actions.
 export function ClipMenu({ clip, onDelete }) {
   const [open, setOpen] = useState(false)
   return (
-    <div className={`relative hidden md:block ${open ? '' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'}`}>
+    <div className={`relative hidden md:block pointer-fine:block ${open ? '' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'}`}>
       <button
         type="button"
         aria-label="Clip actions"
