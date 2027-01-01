@@ -1954,6 +1954,60 @@ for (const move of ['turn', 'scroll']) {
   })
 }
 
+test('draws the name of an imported font in that font, also when the page shows another', async ({ page }) => {
+  await importFont(page, 'geist-mono')
+  await openReader(page)
+  await page.evaluate(() => window.fontArrives())
+  const [failed, drawn, replaced, fallback, left] = await page.evaluate(async () => {
+    const { fontLabels } = await import('/src/epub/preferences.jsx')
+    let labels
+    const { read } = window.importedFont
+    window.importedFont.read = () => Promise.reject(new Error('Not readable'))
+    await fontLabels(['Imported'], next => { labels = next })
+    const failed = labels.Imported
+    window.importedFont.read = read
+    await fontLabels(['Imported'], next => { labels = next })
+    const drawn = labels.Imported
+    // Another font saved under the same name.
+    const { saveFont } = await import('/src/fonts/saved.js')
+    window.importedFont.read = async () => (await fetch('/src/epub/fonts/open_dyslexic_regular.otf')).arrayBuffer()
+    await saveFont('Imported', [{ name: 'Regular.woff2', data: new Uint8Array(1) }], true)
+    await fontLabels(['Imported'], next => { labels = next })
+    const replaced = labels.Imported
+    window.importedFont.list = []
+    await fontLabels(['Imported'], next => { labels = next })
+    return [failed, drawn, replaced, labels.Imported, [...document.fonts].some(face => face.family.includes('Label'))]
+  })
+  expect(drawn).toMatch(/^data:image/)
+  expect(drawn).not.toBe(fallback)
+  expect([drawn, fallback]).not.toContain(replaced)
+  // Tried again after it could not be read.
+  expect(failed).toBe(fallback)
+  expect(left).toBe(false)
+})
+
+test('reads an imported font once for its name, and no more of them after the sheet is closed', async ({ page }) => {
+  await importFont(page, 'geist-mono')
+  await openReader(page)
+  await page.evaluate(() => window.fontArrives())
+  expect(await page.evaluate(async () => {
+    const { fontLabels } = await import('/src/epub/preferences.jsx')
+    const { saveFont } = await import('/src/fonts/saved.js')
+    const { list: [{ files }], read } = window.importedFont
+    window.importedFont.list = ['One', 'Two', 'Three'].map(family => ({ family, files }))
+    let reads = 0, shown = 0
+    window.importedFont.read = () => { reads++; return read() }
+    const steps = []
+    await fontLabels(['One', 'Two', 'Three'], () => { if (reads) shown++ }, () => !reads)
+    steps.push(reads, shown)
+    await fontLabels(['One', 'Two', 'Three'], () => {})
+    steps.push(reads)
+    await saveFont('Another', [{ name: 'Another-Regular.ttf', data: new Uint8Array(1) }])
+    await fontLabels(['One', 'Two', 'Three'], () => {})
+    return [...steps, reads]
+  })).toEqual([1, 0, 3, 3])
+})
+
 // One wider than the font shown first, and one narrower: then the chapter gets too short for the old offset.
 for (const [font, part] of [['geist-mono', .5], ['caveat', 1]]) {
   test(`keeps the place when the imported font ${font} arrives ${part < 1 ? 'before the scrolling pauses' : 'near the end of a chapter'}`, async ({ page }) => {

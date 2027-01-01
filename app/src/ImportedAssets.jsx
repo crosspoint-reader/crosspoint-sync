@@ -21,7 +21,7 @@ export async function runImportedAsset(id, action, removeAfter = true) {
   } finally { for (const id of ids) active.delete(id); changed() }
 }
 
-export default function ImportedAssets({ kind, actionLabel, onAction, actionDisabled = false, removalDisabled = false, removeAfter = true, groupEntries, onRemoved }) {
+export default function ImportedAssets({ kind, title = 'Waiting to Send', actionLabel, onAction, actionDisabled = false, removalDisabled = false, removeAfter = true, groupEntries, onRemoved }) {
   const [entries, setEntries] = useState([])
   const [jobs, setJobs] = useState(new Set())
   useEffect(() => {
@@ -54,8 +54,8 @@ export default function ImportedAssets({ kind, actionLabel, onAction, actionDisa
   if (!entries.length) return null
   return (
     <section className="mb-8">
-      <h3 className="font-display text-xl text-stone-900">Waiting to Send</h3>
-      {groupEntries && <p className="text-xs/5 text-stone-500">Styles from the same family send together.</p>}
+      <h3 className="font-display text-xl text-stone-900">{title}</h3>
+      {groupEntries && <p className="text-xs/5 text-stone-500">Styles from the same family are saved together.</p>}
       <div className="mt-1 divide-y divide-stone-200">
         {entries.map(entry => (
           <div key={entry.id} className="flex items-center gap-2 py-2">
