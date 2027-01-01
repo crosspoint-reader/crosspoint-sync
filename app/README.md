@@ -129,7 +129,7 @@ Book file-picker imports use the same persistent queue. Shared font styles from
 one family are saved on the phone together, without a reader, and join the styles
 already there. With a reader connected they are sent too, along with the saved styles
 if the reader doesn't have the family; **On This Phone** sends it later, also after a failed send. Books can use `.ttf` and `.otf` fonts, `.cpfont` is for e-readers
-only. Settings, Manage fonts lists the saved fonts, deletes them and adds `.ttf` and `.otf` files. Raw bold/italic uploads do not replace regular.
+only. Settings, Fonts lists the saved fonts, deletes them and adds `.ttf` and `.otf` files. Raw bold/italic uploads do not replace regular.
 Converting a family to `.cpfont` requires its regular style. Shared images open
 in the sleep-screen editor for sizing/dithering and BMP conversion before send;
 editing or saving a preview leaves the original queued. Mixed batches show

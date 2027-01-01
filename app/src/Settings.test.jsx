@@ -49,13 +49,12 @@ afterEach(() => {
 it.each([['signed in', { ...session, username: 'reader' }], ['as a guest', null]])('manages fonts from the settings of the app only, %s', async (_, session) => {
   const props = { session, theme: ['system', vi.fn()], onSession: vi.fn(), onLogout: vi.fn() }
   const { rerender } = render(<Settings {...props} page="fonts" />)
-  expect(screen.queryByText('Manage fonts')).toBeNull()
-  expect(screen.queryByText('Manage Fonts')).toBeNull()
+  expect(screen.queryByText('Fonts')).toBeNull()
   env.isApp = true
   rerender(<Settings {...props} />)
-  expect(screen.getByRole('link', { name: 'Manage fonts' }).getAttribute('href')).toBe('#/settings/fonts')
+  expect(screen.getByRole('link', { name: 'Fonts' }).getAttribute('href')).toBe('#/settings/fonts')
   rerender(<Settings {...props} page="fonts" />)
-  expect(await screen.findByRole('heading', { name: 'Manage Fonts' })).toBeTruthy()
+  expect(await screen.findByRole('heading', { name: 'Fonts' })).toBeTruthy()
 })
 
 it('only offers the finished CrossPaper count while CrossPaper is shown, defaulting off', async () => {

@@ -1321,7 +1321,7 @@ function AccountPage({ session, onSession, onLogout }) {
 
 export default function Settings({ session, theme, onSession, onLogout, onSignIn, page, focusGoals = false }) {
   useEffect(() => { if (focusGoals) document.getElementById('reading-goals')?.scrollIntoView?.({ block: 'start' }) }, [focusGoals])
-  if (page === 'fonts' && isApp) return <Page title="Manage Fonts" back="#/settings" label="Settings"><ManageFonts /></Page>
+  if (page === 'fonts' && isApp) return <Page title="Fonts" back="#/settings" label="Settings"><ManageFonts /></Page>
   if (!session) return <GuestSettings theme={theme} onSignIn={onSignIn} />
   if (page === 'account') return <AccountPage session={session} onSession={onSession} onLogout={onLogout} />
   if (page === 'services') return <ServicesPage session={session} />
@@ -1345,10 +1345,11 @@ export default function Settings({ session, theme, onSession, onLogout, onSignIn
       <Card className="mt-3 divide-y divide-stone-100">
         <UntitledBooks />
         {isApp && <LinkRow href="#/browse/manage">Catalogs</LinkRow>}
-        {isApp && <LinkRow href="#/settings/fonts">Manage fonts</LinkRow>}
       </Card>
       <AutoPause session={session} />
       <p className={note}>Books with no progress for this long are marked Paused.</p>
+
+      {isApp && <ReadingSettings />}
 
       <h2 id="reading-goals" className={section}>Reading Goal</h2>
       <ReadingGoals session={session} />
@@ -1468,6 +1469,15 @@ function Versions({ server }) {
   return text && <p className="mt-8 text-center text-xs/5 text-stone-500">{text}</p>
 }
 
+function ReadingSettings() {
+  return (
+    <>
+      <h2 className={section}>Reading</h2>
+      <Card className="mt-3"><LinkRow href="#/settings/fonts">Fonts</LinkRow></Card>
+    </>
+  )
+}
+
 // Skipped sign-in: only what works without an account.
 function GuestSettings({ theme, onSignIn }) {
   return (
@@ -1484,13 +1494,13 @@ function GuestSettings({ theme, onSignIn }) {
       {isApp && <Card className="mt-4 divide-y divide-stone-100">
         <LinkRow href="#/reader/settings">E-reader settings</LinkRow>
         <LinkRow href="#/browse/manage">Catalogs</LinkRow>
-        <LinkRow href="#/settings/fonts">Manage fonts</LinkRow>
       </Card>}
 
       <h2 className={section}>Appearance</h2>
       <div className="mt-3"><Appearance theme={theme} /></div>
 
       {isApp && <>
+        <ReadingSettings />
         <h2 className={section}>Sending</h2>
         <SendingOptions />
       </>}
