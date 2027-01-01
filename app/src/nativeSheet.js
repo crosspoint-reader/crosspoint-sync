@@ -22,8 +22,8 @@ window.addEventListener('crosspoint-sheet', ({ detail: { id, on, row, value } })
 
 // The web sheet's look, read from the design tokens when presented, so both follow index.css.
 const pen = document.createElement('canvas').getContext?.('2d', { willReadFrequently: true })
-function hex(token) {
-  const color = getComputedStyle(document.documentElement).getPropertyValue(`--color-${token}`).trim()
+export function hex(token, element = document.documentElement) {
+  const color = getComputedStyle(element).getPropertyValue(`--color-${token}`).trim()
   if (!pen || !color) return undefined
   // Drawn, because the tokens are not all written as hex.
   pen.clearRect(0, 0, 1, 1)

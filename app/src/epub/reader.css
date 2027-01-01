@@ -61,12 +61,14 @@
 .reader-text :is(img, svg) { margin: auto; max-height: var(--page-height, 65dvh); object-fit: contain; break-inside: avoid; }
 .reader-text svg { max-width: 100%; text-indent: 0; }
 /* Drawings are often black lines without a background. */
-[data-theme="dark"] .reader-text svg { background: #fff; color: #000; --color-highlight: #fbf6b6; --color-highlight-note: #c77800; }
+[data-theme="dark"] .reader-text:not([data-theme="light"]) svg, .reader-text[data-theme="dark"] svg { background: #fff; color: #000; --color-highlight: #fbf6b6; --color-highlight-note: #c77800; }
 /* Left out of selected text, as on the e-reader. */
 .reader-text rt { -webkit-user-select: none; user-select: none; }
 /* Clippings. A note adds a wavy line, so it does not show by color alone. */
 ::highlight(clippings), ::highlight(clipping-notes) { background-color: var(--color-highlight); }
 ::highlight(clipping-notes) { text-decoration: underline wavy 1.5px var(--color-highlight-note); }
+/* The softer text of the dark papers would be hard to read on it. */
+:is([data-paper="Slate"], [data-paper="Black"], [data-paper="Slate"] *, [data-paper="Black"] *):not(svg *)::highlight(clippings), :is([data-paper="Slate"], [data-paper="Black"], [data-paper="Slate"] *, [data-paper="Black"] *):not(svg *)::highlight(clipping-notes) { color: #fff; }
 .reader-text svg text::highlight(clippings), .reader-text svg text::highlight(clipping-notes) { background-color: transparent; text-decoration: none; }
 .reader-mark { fill: var(--color-highlight); mix-blend-mode: multiply; pointer-events: none; }
 .reader-mark-note { stroke: var(--color-highlight-note); stroke-dasharray: 3 2; vector-effect: non-scaling-stroke; }

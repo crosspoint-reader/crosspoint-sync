@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronRight, TextAlignCenter, TextAlignEnd, TextAlignJustify, TextAlignStart } from 'lucide-react'
+import { ChevronRight, SunMoon, TextAlignCenter, TextAlignEnd, TextAlignJustify, TextAlignStart } from 'lucide-react'
 import { Card, Toggle } from '../ui.jsx'
 import { isPrebuilt, readFont, savedFonts, saves } from '../fonts/saved.js'
+import { hex } from '../nativeSheet.js'
+import { papers } from '../theme.js'
 import { android, orientations } from './platform.js'
 
 const iPhone = () => /iPhone/.test(navigator.userAgent)
@@ -13,6 +15,7 @@ export const twoPageSupported = (duo = false) => duo || macApp() || /iPad/.test(
 const settings = [
   ['family', 'Noto Serif', ['Noto Serif', 'Noto Sans', 'OpenDyslexic', 'Lora', 'Inter Variable']],
   ['size', 20, [12, 40, 2]],
+  ['paper', papers[0], papers],
   ['line', 20, [0, 10, 20, 30, 45, 60, 75]],
   ['word', 100, [50, 200, 25]],
   ['letter', 0, [-2, 2, 1]],
@@ -213,6 +216,12 @@ export function Preferences({ prefs, fonts, change, duo = false, more = false, s
       <button type="button" aria-label={`Larger text, now ${prefs.size}`} disabled={prefs.size >= max} onClick={() => set('size', Math.min(max, prefs.size + step))} className={`${sizeButton} text-2xl`}>A</button>
     </div>
     <Choices label="Alignment" options={tiles.align} value={prefs.align} set={v => set('align', v)} />
+    <div role="group" aria-label="Paper" className="mt-7 flex gap-2">
+      {papers.map(name => <button key={name} type="button" data-paper={name} aria-label={name} aria-pressed={prefs.paper === name} onClick={() => set('paper', name)}
+        className={`grid h-11 flex-1 place-items-center rounded-2xl bg-stone-50 text-stone-900 ${prefs.paper === name ? 'ring-2 ring-brand-500' : 'ring-1 ring-stone-950/10'}`}>
+        {name === papers[0] ? <SunMoon className="size-5" /> : 'Aa'}
+      </button>)}
+    </div>
     <Card className="mt-7">
       <button type="button" onClick={() => setMore(true)} className="flex min-h-12 w-full items-center px-4 text-sm">
         <span className="flex-1 text-left">More options</span>
@@ -264,6 +273,17 @@ export async function fontLabels(fonts, show, wanted = () => true) {
   }
 }
 
+// The papers with their page and text colors, for the native sheet.
+let samples
+const paperSamples = () => samples ??= papers.map(name => {
+  if (name === papers[0]) return { value: name, label: name, sfSymbol: 'circle.lefthalf.filled' }
+  const element = document.body.appendChild(document.createElement('i'))
+  element.dataset.paper = name
+  const colors = { page: hex('stone-50', element), ink: hex('stone-900', element) }
+  element.remove()
+  return { value: name, label: name, ...colors }
+})
+
 // The same settings as rows of the native iPhone sheet. labels: from fontLabels, once ready.
 export function preferenceRows(prefs, fonts, duo, labels = {}) {
   const setting = key => settings.find(s => s[0] === key)
@@ -300,6 +320,7 @@ export function preferenceRows(prefs, fonts, duo, labels = {}) {
       options: families(fonts).map(f => ({ value: f, label: fontNames[f] || f, image: labels[f] })) },
     { id: 'size', kind: 'stepper', label: 'Font size', value: String(prefs.size), min, max, step, options: [{ value: '-', label: 'A' }, { value: '+', label: 'A' }] },
     { id: 'align', kind: 'segmented', button: true, label: 'Alignment', value: prefs.align, options: tiles.align.map(([v, name]) => ({ value: v, label: name, sfSymbol: symbols[v] })) },
+    { id: 'paper', kind: 'segmented', button: true, label: 'Paper', value: prefs.paper, options: paperSamples() },
     // The sheet opens this tall; pulling it up shows the rest.
     { id: 'more', label: 'More options', fold: true },
     ...more,

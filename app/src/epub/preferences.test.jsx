@@ -94,6 +94,8 @@ it('sets size, font and page layout, with the rest under More options', () => {
   expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ size: 30 }))
   fireEvent.click(within(screen.getByRole('group', { name: 'Alignment' })).getByRole('button', { name: 'Left' }))
   expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ align: 'Left' }))
+  fireEvent.click(within(screen.getByRole('group', { name: 'Paper' })).getByRole('button', { name: 'Cream' }))
+  expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ paper: 'Cream' }))
   expect(screen.queryByRole('group', { name: 'Line spacing' })).toBeNull()
 
   fireEvent.click(screen.getByRole('button', { name: /^More options/ }))
