@@ -99,6 +99,14 @@ describe('MCP endpoint', () => {
     expect((await call(app, bob, 'get_book', { book: 'Foundryside' })).structuredContent.found).toBe(false);
   });
 
+  it('gives the rating of each book', async () => {
+    const { app, alice } = await setup();
+    expect((await app.request(`/api/v1/documents/${BOOK_A2}/rating`, { method: 'PUT', headers: alice, body: JSON.stringify({ rating: 4.5 }) })).status).toBe(200);
+    const { books } = (await call(app, alice, 'list_books')).structuredContent;
+    expect(Object.fromEntries(books.map((b: any) => [b.title, b.user_rating]))).toEqual({ Foundryside: null, Shorefall: 4.5 });
+    expect((await call(app, alice, 'get_book', { book: 'Shorefall' })).structuredContent.book.user_rating).toBe(4.5);
+  });
+
   it('filters, pages and finds books', async () => {
     const { app, alice } = await setup();
     const reading = await call(app, alice, 'list_books', { status: 'reading', limit: 1 });
