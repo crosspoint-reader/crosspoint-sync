@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Loader2, Plus, Trash2, Type } from 'lucide-react'
+import { Loader2, Trash2, Type } from 'lucide-react'
 import { saveFontFiles } from './fonts/google.js'
 import { fontDetails, forgetFont, savedFonts } from './fonts/saved.js'
-import { ActionSheet, Card, EmptyState, filesOnly, notify } from './ui.jsx'
+import { ActionSheet, AddButton, Card, EmptyState, filesOnly, notify } from './ui.jsx'
 
 // The fonts saved on this phone: add your own files, or delete a family. ReaderFonts sends them to a reader.
 export default function ManageFonts() {
@@ -51,10 +51,7 @@ export default function ManageFonts() {
             </div>
           ))}
       </Card>
-      <button type="button" disabled={adding} onClick={() => picker.current.click()} className="mt-3 flex min-h-13 w-full items-center gap-3 rounded-xl bg-surface px-5 py-3 text-left text-base text-brand-600 active:bg-stone-100 disabled:opacity-50">
-        <span className="flex-1">{adding ? 'Adding…' : 'Add font files'}</span>
-        {adding ? <Loader2 className="size-4 motion-safe:animate-spin" /> : <Plus className="size-4" />}
-      </button>
+      <AddButton busy={adding} onClick={() => picker.current.click()}>{adding ? 'Adding…' : 'Add font files'}</AddButton>
       <p role="status" className="sr-only">{adding && 'Adding…'}</p>
       {deleting && (
         <ActionSheet title={`Delete ${deleting}?`} actionLabel="Delete" pendingLabel="Deleting…" danger onClose={() => setDeleting(null)} onConfirm={() => forgetFont(deleting).then(reload)}>
