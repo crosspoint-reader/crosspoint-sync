@@ -91,9 +91,9 @@ it('renames and removes a bookmark on its own page', async () => {
 })
 
 it('jumps to a chapter or a percentage, and starts each bookmark with its own name', async () => {
-  const toc = [{ label: 'One' }, { label: 'Two' }]
+  const toc = [{ label: 'One', level: 0 }, { label: 'Two', level: 1 }]
   const view = render(<Panels {...props} panel="Contents" book={{ toc, chapters: [], ends: [0.5, 1] }} entry={toc[1]} prefs={preferences()} />)
-  await waitFor(() => expect(row('toc-1')).toEqual({ id: 'toc-1', label: 'Two', sfSymbol: 'checkmark' }))
+  await waitFor(() => expect(row('toc-1')).toEqual({ id: 'toc-1', label: 'Two', indent: 20, sfSymbol: 'checkmark' }))
   fire('onRow', 'toc-0')
   expect(props.go).toHaveBeenLastCalledWith(toc[0])
   fire('onField', 'percent', '75')

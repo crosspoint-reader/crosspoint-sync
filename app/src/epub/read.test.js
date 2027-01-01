@@ -4,13 +4,15 @@ import JSZip from 'jszip'
 import { openEpub, percentageAt, sameChapter, spine } from './read.js'
 
 const page = (text, html = '', body = '') => `<html xmlns="http://www.w3.org/1999/xhtml" ${html}><body ${body}><p>${text}</p></body></html>`
-async function book(texts, ...attributes) {
+const zipped = (texts, ...attributes) => {
   const zip = new JSZip()
   zip.file('META-INF/container.xml', '<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>')
   zip.file('book.opf', `<package><manifest>${texts.map((_, i) => `<item id="c${i}" href="${i}.xhtml"/>`).join('')}</manifest><spine>${texts.map((_, i) => `<itemref idref="c${i}"/>`).join('')}</spine></package>`)
   texts.forEach((text, i) => zip.file(`${i}.xhtml`, page(text, ...attributes)))
-  return openEpub(await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }))
+  return zip
 }
+const opened = async zip => openEpub(await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }))
+const book = (...args) => opened(zipped(...args))
 
 it('knows every setting that changes a chapter', async () => {
   const reads = run => {
@@ -127,4 +129,22 @@ it('shows an SVG that only wraps a picture as that picture', async () => {
   expect(content.querySelector('svg')).toBeNull()
   expect(content.querySelectorAll('img')).toHaveLength(1)
   expect([...illustrations.keys()]).toEqual(['/body/DocFragment[1]/body/p[1]/svg[1]/image[1]'])
+})
+
+it('tells how deep each contents entry is', async () => {
+  const contents = async (name, attributes, text) => {
+    const zip = zipped(['One', 'Two', 'Three'])
+    const opf = await zip.file('book.opf').async('string')
+    zip.file('book.opf', opf.replace('<manifest>', `<manifest><item id="contents" href="${name}" ${attributes}/>`).replace('<spine>', '<spine toc="contents">'))
+    zip.file(name, text)
+    return (await opened(zip)).toc.map(({ index, label, level }) => [index, label, level])
+  }
+  const point = (label, index, inside = '') => `<navPoint><navLabel><text>${label}</text></navLabel><content src="${index}.xhtml"/>${inside}</navPoint>`
+  expect(await contents('toc.ncx', '', `<ncx><navMap>${point('One', 0, point('Two', 1, point('Gone', 9, point('Two, part b', 1))))}${point('Three', 2)}</navMap></ncx>`))
+    .toEqual([[0, 'One', 0], [1, 'Two', 1], [1, 'Two, part b', 2], [2, 'Three', 0]])
+  const nav = list => contents('nav.xhtml', 'properties="nav"', `<html xmlns="http://www.w3.org/1999/xhtml"><body><nav>${list}</nav></body></html>`)
+  // A part that is only a heading opens its first chapter.
+  expect(await nav('<ol><li><span>Part one</span><ol><li><a href="9.xhtml">Gone</a></li><li><a href="1.xhtml"><span>Two</span></a><ol><li><a href="2.xhtml">Three</a></li></ol></li></ol></li><li><span>Empty</span></li></ol>'))
+    .toEqual([[1, 'Part one', 0], [1, 'Two', 1], [2, 'Three', 2]])
+  expect(await nav('<p><a href="0.xhtml">One</a> <a href="1.xhtml">Two</a></p>')).toEqual([[0, 'One', 0], [1, 'Two', 0]])
 })
