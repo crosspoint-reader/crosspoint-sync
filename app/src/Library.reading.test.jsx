@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 vi.mock('./api.js', () => ({ isApp: true, api: { cover: vi.fn(() => new Promise(() => {})), setRating: vi.fn(), opdsSources: vi.fn() } }))
@@ -219,4 +219,48 @@ it('shows the author and when a book was last read, on Reading and Paused', () =
   render(<Library session={{}} books={[{ ...book, status: 'paused' }]} activity={{ books: [] }} tab="paused" />)
   expect(screen.getByText('George Eliot')).toBeTruthy()
   expect(screen.getByText(/3h ago/)).toBeTruthy()
+})
+
+describe('the preview of a shelf', () => {
+  const finished = [1, 2, 3, 4, 5].map((n) => ({ document: `f${n}`, title: `Finished ${n}`, author: 'Someone', status: 'finished', user_rating: n === 1 ? 4 : 5, percentage: 1 }))
+  const activity = { books: finished.map((b, i) => ({ document: b.document, finished_at: Date.now() / 1000 - i })) }
+  const tile = () => screen.getByRole('link', { name: 'Finished, 5 books' })
+  const card = () => screen.queryByRole('dialog', { name: 'Finished, 5 books' })
+  const press = (pointerType = 'touch') => fireEvent(tile(), Object.assign(new MouseEvent('pointerdown', { bubbles: true }), { pointerType }))
+  const wait = (ms) => act(async () => { vi.advanceTimersByTime(ms) })
+  beforeEach(async () => {
+    downloads.mockResolvedValue([])
+    render(<Library session={{}} books={[here, ...finished]} activity={activity} />)
+    await act(async () => {})
+    vi.useFakeTimers()
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('opens when a tile is held, and lifting the finger does not open the shelf', async () => {
+    press()
+    await wait(600)
+    expect(card().textContent).toContain('5 this year · 4.8 stars on average')
+    // A cover without a picture shows the title too.
+    expect([...new Set(within(card()).getAllByText(/^Finished \d$/).map((e) => e.textContent))]).toEqual(['Finished 1', 'Finished 2', 'Finished 3', 'Finished 4'])
+    expect(fireEvent.click(tile())).toBe(false)
+    const link = within(card()).getByRole('link')
+    expect(link.getAttribute('href')).toBe('#/library/finished')
+    expect(document.activeElement).toBe(link)
+    fireEvent.keyDown(link, { key: 'Escape' })
+    await wait(200)
+    expect(card()).toBeNull()
+    expect(fireEvent.click(tile())).toBe(true)
+  })
+
+  it('stays away for a tap, a scroll and a mouse', async () => {
+    press()
+    fireEvent.pointerUp(tile())
+    await wait(600)
+    press()
+    fireEvent.pointerCancel(tile())
+    await wait(600)
+    press('mouse')
+    await wait(600)
+    expect(card()).toBeNull()
+  })
 })

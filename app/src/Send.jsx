@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   BookOpen,
   BookUp,
@@ -22,7 +22,7 @@ import { copyToPhone, downloads as listDownloads, epubCover, epubDetails, getDow
 import { booksOnReader, filesOnReader, readableFiles, syncBooks } from './bookSync.js'
 import { ActionSheet, BackBar, Card, Cover, EmptyState, filesOnly, folderLabel, MenuList, notify, OfflineNote, plainError, Tabs, Toggle } from './ui.jsx'
 import { EReader } from './navIcons.js'
-import { useNativeSheet } from './nativeSheet.js'
+import { useNativeMenu, useNativeSheet } from './nativeSheet.js'
 import ConversionLog from './ConversionLog.jsx'
 import { importKind } from './importTypes.js'
 import { listImports, addImport, readImport, removeImport, clearQueuedCrossPaper } from './importQueue.js'
@@ -290,10 +290,7 @@ function FileRow({ session, file, remote, folder, copy, known, job = {}, badge, 
     onRemove && { id: 'remove', title: t('common.remove'), Icon: Trash2, sfSymbol: 'trash', destructive: true, run: () => onRemove(title) },
   ].filter(Boolean)
   const close = () => setMenu(null)
-  const native = useNativeSheet(useId(), menu && {
-    anchor: menu,
-    rows: entries.map(({ id, title, sfSymbol, destructive }) => ({ id, label: title, sfSymbol, destructive })),
-  }, { onRow: (id) => { close(); entries.find((e) => e.id === id)?.run() }, onDismiss: close })
+  const native = useNativeMenu(menu, entries, close)
   return (
     <div className="py-3 pr-2 pl-5">
       <ConversionLog entries={job.logs}>

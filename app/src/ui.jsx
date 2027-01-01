@@ -4,6 +4,8 @@ import { api, isApp } from './api.js'
 import { lostConnection, plainError } from './connection.js'
 import { coverBlob } from './coverCache.js'
 import { t, locale, translateError } from './i18n.js'
+import { android } from './navIcons.js'
+import { isIosApp } from './shareCard.js'
 import { hidePage } from './theme.js'
 import { useNativeBack, useNativeButton, useNativeSearch, useSheet } from './tabbar.js'
 import { plainText, useNativeSheet } from './nativeSheet.js'
@@ -109,6 +111,9 @@ export function Sheet({ title, onClose, onBack, children }) {
     </div>
   )
 }
+
+// Only phones and tablets vibrate.
+export const haptic = (fn) => (isIosApp() || android) && fn().catch(() => {})
 
 /** True when the text reached the clipboard. */
 export async function writeClipboard(text) {

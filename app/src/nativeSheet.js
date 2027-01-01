@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { invoke } from '@tauri-apps/api/core'
 import inter from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url'
@@ -99,6 +99,12 @@ export function useNativeSheet(id, sheet, handlers = {}) {
   }, [show, id, key])
   return native
 }
+
+/** The entries of a MenuList as a system menu at `anchor` (a DOMRect, or the same fields) while that is set. */
+export const useNativeMenu = (anchor, entries, close) => useNativeSheet(useId(), anchor && {
+  anchor,
+  rows: entries.map(({ id, title, sfSymbol, destructive }) => ({ id, label: title, sfSymbol, destructive })),
+}, { onRow: (id) => { close(); entries.find((e) => e.id === id)?.run() }, onDismiss: close })
 
 // Plain text of JSX made of strings and spans; null if it holds anything else, such as a control.
 export function plainText(node) {
