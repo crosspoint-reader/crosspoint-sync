@@ -13,6 +13,7 @@ const number = text => +text.replace(',', '.') // a native keyboard types the re
 const percentOk = text => text.trim() !== '' && number(text) >= 0 && number(text) <= 100
 const markLabel = item => item.name || item.summary || 'Bookmark'
 const percentLabel = item => Math.round(item.percentage * 100) + '%'
+const indent = entry => Math.min(entry.level ?? 0, 4) * 20 // px, for a chapter inside another one
 const nameFits = name => new TextEncoder().encode(name).length <= 128
 
 function MarkRow({ item, edit, go }) {
@@ -81,7 +82,7 @@ export default function Panels({ panel, close, book, entry: current, links, go, 
   ] : panel === 'Appearance' ? preferenceRows(prefs, fonts, duo, labels, added)
     : panel === 'Contents' ? [
       { id: 'percent', kind: 'textfield', label: 'Book percentage', placeholder: 'Book percentage', value: percent, keyboard: 'decimal', actionLabel: 'Go to %' },
-      ...book.toc.map((entry, i) => ({ id: 'toc-' + i, label: entry.label, ...(entry === current && { sfSymbol: 'checkmark' }) })),
+      ...book.toc.map((entry, i) => ({ id: 'toc-' + i, label: entry.label, indent: indent(entry) || undefined, ...(entry === current && { sfSymbol: 'checkmark' }) })),
     ]
     : panel === 'Links and footnotes' ? (links.length ? links.map((link, i) => ({ id: 'link-' + i, label: link.label })) : [{ id: 'empty', kind: 'text', label: 'No links in this chapter.' }])
     : bookmarks.length ? bookmarks.map(item => ({ id: 'mark-' + item.id, label: markLabel(item), detail: percentLabel(item) }))
@@ -135,7 +136,7 @@ export default function Panels({ panel, close, book, entry: current, links, go, 
           <input className={field} aria-label="Book percentage" placeholder="Book percentage" type="number" min="0" max="100" required value={percent} onChange={e => setPercent(e.target.value)} />
           <button className={action}>Go to %</button>
         </form>
-        {book.toc.map((entry, i) => <button key={i} className={`block min-h-12 w-full border-b border-stone-200 py-2 text-left text-sm ${entry === current ? 'font-bold text-brand-700' : ''}`} aria-current={entry === current} onClick={() => go(entry)}>{entry.label}</button>)}
+        {book.toc.map((entry, i) => <button key={i} className={`block min-h-12 w-full border-b border-stone-200 py-2 text-left text-sm ${entry === current ? 'font-bold text-brand-700' : ''}`} style={{ paddingInlineStart: indent(entry) }} aria-current={entry === current} onClick={() => go(entry)}>{entry.label}</button>)}
       </>}
       {panel === 'Links and footnotes' && (links.length ? links.map((link, i) => <Preview key={i} link={link} book={book} go={go} />) : <p>No links in this chapter.</p>)}
       {panel === 'Bookmarks' && <>
