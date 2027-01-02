@@ -22,6 +22,18 @@ if (location.search === '?sections') {
   zip.file('OPS/toc.ncx', '<ncx><navMap><navPoint><navLabel><text>Chapter one</text></navLabel><content src="text/page.xhtml"/></navPoint>' +
     '<navPoint><navLabel><text>Chapter two</text></navLabel><content src="text/page.xhtml#two"/></navPoint></navMap></ncx>')
 }
+if (location.search === '?late-entries') {
+  // The first chapter ends in the file of the second. The third starts with a picture on a page of its own.
+  const opf = await zip.file('OPS/content.opf').async('string')
+  zip.file('OPS/content.opf', opf.replace('</manifest>', '<item id="second" href="text/second.xhtml" media-type="application/xhtml+xml"/><item id="third" href="text/third.xhtml" media-type="application/xhtml+xml"/></manifest>').replace('</spine>', '<itemref idref="second"/><itemref idref="third"/></spine>'))
+  const text = '<p>Words to read. Here is the next sentence in a chapter long enough to read.</p>'.repeat(30)
+  for (const [name, id, title] of [['page', 'one', 'Chapter one'], ['second', 'two', 'Chapter two']]) {
+    zip.file(`OPS/text/${name}.xhtml`, `<html xmlns="http://www.w3.org/1999/xhtml"><body>${text}<h2 id="${id}">${title}</h2>${text}</body></html>`)
+  }
+  zip.file('OPS/text/third.xhtml', '<html xmlns="http://www.w3.org/1999/xhtml"><head><style>h2 { page-break-before: always }</style></head><body><div><img src="../images/cover.png" alt="Plate"/></div><h2 id="three">Chapter three</h2><p>Words to read.</p></body></html>')
+  const entry = (label, src) => `<navPoint><navLabel><text>${label}</text></navLabel><content src="text/${src}"/></navPoint>`
+  zip.file('OPS/toc.ncx', `<ncx><navMap>${entry('Chapter one', 'page.xhtml#one')}${entry('Chapter two', 'second.xhtml#two')}${entry('Chapter three', 'third.xhtml#three')}</navMap></ncx>`)
+}
 if (location.search === '?anchors') {
   // Links to anchors with nothing to show. Project Gutenberg's books have empty ones before their headings and after a file's text.
   const anchor = id => `<p><a id="${id}"> <!-- anchor --> </a></p>`, text = '<p>Words to read. Here is the next sentence in a chapter long enough to read.</p>'.repeat(30)
