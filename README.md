@@ -54,6 +54,9 @@ docker run -d --name crosspoint-sync \
   ghcr.io/crosspoint-reader/crosspoint-sync:main
 ```
 
+`main` is the newest release. Use a version such as `0.6.0` to stay on it, or `dev` for the
+development version, which changes with every merge.
+
 `TOKEN_ENC_KEY` is optional. Without it, sync works but linking services (Hardcover,
 Micro.blog, etc.) is disabled. Generate it once with `openssl rand -hex 32` and keep it:
 changing it later makes saved service logins unreadable, and they must be linked again.
