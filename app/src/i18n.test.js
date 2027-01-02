@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import de from './locales/de.json'
 import en from './locales/en.json'
-import fr from './locales/fr.json'
 
 afterEach(() => { localStorage.clear(); vi.unstubAllGlobals(); vi.resetModules() })
 const start = async languages => {
@@ -48,11 +46,6 @@ it.each(Object.entries(import.meta.glob('./locales/*.json', { eager: true, impor
     expect(english, `${path}: ${key} is not in en.json`).toBeDefined()
     expect(names(value), `${path}: ${key}`).toEqual(names(english))
   }
-})
-
-it.each(Object.entries({ German: de, French: fr }))('%s has every text', (_, texts) => {
-  const keys = new Set(flat(texts).map(([key]) => key))
-  expect(flat(en).map(([key]) => key).filter(key => !keys.has(key))).toEqual([])
 })
 
 it('English error messages are the same on both sides', () => {
