@@ -1129,6 +1129,7 @@
     "readerLabel": "EPUB reader",
     "closeReader": "Close reader",
     "opening": "Opening book…",
+    "closedByError": "The book was closed because of an error",
     "loadingChapter": "Loading chapter…",
     "chapter": "Chapter {{number}}",
     "appearance": "Appearance",

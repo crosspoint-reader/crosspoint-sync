@@ -10,11 +10,16 @@ import { listImports } from './importQueue.js'
 vi.mock('./epub/Reader.jsx', async () => {
   const { useEffect } = await import('react')
   // Opens as the library's Middlemarch.
-  return { default: ({ onOpen }) => { useEffect(() => { onOpen?.({ title: 'Middlemarch', author: 'George Eliot', document: 'book-id' }) }, []); return null } }
+  return { default: ({ file, onOpen }) => {
+    if ('error' in file) throw file.error
+    useEffect(() => { onOpen?.({ title: 'Middlemarch', author: 'George Eliot', document: 'book-id' }) }, [])
+    return null
+  } }
 })
 vi.mock('./tabbar.js', () => ({ useNativeButton: vi.fn(), useSheet() {}, useNativeBack() {} }))
 import { useNativeButton } from './tabbar.js'
-import { OpenEpub, ReadButton, TopRead, localEpubs, useLocalEpub } from './ReadBook.jsx'
+import { Toaster } from './ui.jsx'
+import { OpenEpub, ReadBook, ReadButton, TopRead, localEpubs, useLocalEpub } from './ReadBook.jsx'
 
 // The book page's use: the top bar book button once the lookup is done, looking again after a file is added.
 function BookPage({ book, books = [book], onAdded = () => {} }) {
@@ -140,4 +145,19 @@ it('keeps nothing when the picked file is not an EPUB', () => {
   render(<OpenEpub session={{}} />)
   fireEvent.change(screen.getByLabelText('Choose an EPUB'), { target: { files: [new File(['x'], 'notes.pdf')] } })
   expect(keepBook).not.toHaveBeenCalled()
+})
+
+it('closes a book with a message whatever the reader fails with, and keeps the page', async ({ onTestFinished }) => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  onTestFinished(() => log.mockRestore())
+  const page = error => <><Toaster /><ReadBook file={{ name: 'Broken.epub', error }} /></>
+  const { rerender } = render(page())
+  const read = screen.getByRole('button', { name: 'Read Broken.epub' })
+  for (const [error, detail] of [[Error('No such chapter'), 'No such chapter'], ['no connection to the app', 'no connection to the app'], [null, 'null']]) {
+    rerender(page(error))
+    fireEvent.click(read)
+    fireEvent.click(await screen.findByText(detail))
+    expect(screen.queryByText('The book was closed because of an error')).toBeNull()
+  }
+  expect(read.isConnected).toBe(true)
 })
