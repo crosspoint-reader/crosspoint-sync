@@ -24,6 +24,12 @@ it('tells the weekdays apart in the German calendar', async () => {
   expect(WEEKDAYS.map(dayLabel)).toEqual(['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'])
 })
 
+it('tells the weekdays apart in Hungarian', async () => {
+  await start(['hu-HU'])
+  const { WEEKDAYS, dayLabel } = await import('./WeekGrid.jsx')
+  expect(WEEKDAYS.map(dayLabel)).toEqual(['H', 'K', 'Sze', 'Cs', 'P', 'Szo', 'V'])
+})
+
 it('closes a shared French quote once, before the note', async () => {
   await start(['fr'])
   const { shareText } = await import('./shareCard.js')
