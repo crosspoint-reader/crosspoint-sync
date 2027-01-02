@@ -247,6 +247,7 @@ export function documentRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
     return c.body(new Uint8Array(image.data), 200, {
       'Content-Type': image.contentType,
       'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, max-age=86400',
     });
   });
 
