@@ -430,6 +430,7 @@
 				Base,
 				de,
 				en,
+				es,
 				fr,
 				hu,
 			);
