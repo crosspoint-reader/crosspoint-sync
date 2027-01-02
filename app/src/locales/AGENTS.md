@@ -27,8 +27,8 @@ has its own rules at the end of this file. Read both before you write a text.
 ## Adding a language
 1. Copy `en.json` to `<code>.json` (`fr`, `pt-BR`) and translate it. Add the plural forms
    the language needs.
-2. Copy `errors` from `de.json`, it is not in `en.json`. Keep the English keys and
-   translate the texts.
+2. In `errors`, the left side is the English message from the server. Keep it and translate
+   only the right side.
 3. Run `npm run i18n` in `app/` and commit the files it writes. The language is found
    automatically.
 4. Add a column to `glossary.md`, and a section with the rules of the language at the end
@@ -81,7 +81,8 @@ fails if you forget it.
 ## Messages from the server and the Rust code
 They stay English in the code. Their translation is in `errors` in the language file,
 with the exact English message as the key. If you add or change a message, do the same
-there. A message with a changing name or number in it can't be translated this way.
+there. In `en.json` both sides are the same. A message with a changing name or number in
+it can't be translated this way.
 
 ## German
 - Always "du", never "Sie". "du", "dein" and "dir" in lower case.
