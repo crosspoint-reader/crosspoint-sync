@@ -7,13 +7,60 @@ import { extractTitleAuthor, scoreCandidate, type Candidate } from '../connector
 import { nowSeconds } from './sync.js';
 import { cacheKey, cachedHardcoverBook, hardcoverBook, metadataApiUrl, tidy, type HardcoverBook } from './hardcover-catalog.js';
 import {
-  LIBRARY_HIT_TTL, hasLibraryCover, isLibraryCoverPath, libraryBook, libraryConfig, pruneLibraryCovers, sameAuthor, sameTitle,
+  LIBRARY_HIT_TTL, hasLibraryCover, isLibraryCoverPath, libraryBook, libraryConfig, MAX_COVER_BYTES, pruneLibraryCovers, readCapped, sameAuthor, sameTitle,
   storeLibraryCover,
   type LibraryBook,
 } from './library.js';
 import { keepManual } from './manual-details.js';
 import { issueTitle, PAPER_NAME } from './newspaper.js';
 import { renderCover } from '../render/crosspaper-cover.js';
+
+// A browser cannot read the bytes of a cross-origin cover unless the image host sends
+// CORS headers. The share-image fallback fetches one already-chosen cover through the sync
+// server instead; redirects and private addresses stay behind safe-fetch's checks.
+const SHARE_IMAGE_TYPES = /^image\/(jpeg|png|gif|webp)$/;
+export async function fetchCoverImage(http: HttpTransport, source: string): Promise<{ contentType: string; data: Buffer } | null> {
+  let url: URL;
+  try {
+    url = new URL(source);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  const signal = AbortSignal.timeout(15000);
+  for (let hop = 0; hop < 6; hop++) {
+    let res: Awaited<ReturnType<HttpTransport>>;
+    try {
+      res = await http(url.href, {
+        method: 'GET',
+        headers: { accept: 'image/jpeg,image/png,image/gif,image/webp', 'user-agent': 'CrossPoint Sync' },
+        redirect: 'manual',
+        signal,
+      });
+    } catch {
+      return null;
+    }
+    const location = res.headers?.get('location');
+    if (res.status >= 300 && res.status < 400 && location) {
+      await res.body?.cancel().catch(() => {});
+      try {
+        url = new URL(location, url);
+      } catch {
+        return null;
+      }
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+      continue;
+    }
+    const contentType = res.headers?.get('content-type')?.split(';', 1)[0].trim().toLowerCase() ?? '';
+    if (res.status !== 200 || !SHARE_IMAGE_TYPES.test(contentType)) {
+      await res.body?.cancel().catch(() => {});
+      return null;
+    }
+    const data = await readCapped(res, MAX_COVER_BYTES).catch(() => null);
+    return data?.length ? { contentType, data } : null;
+  }
+  return null;
+}
 
 /** The public cover is the same deterministic image embedded in the edition EPUB. */
 export function crossPaperCoverPath(title: string | null, author: string | null): string | null {

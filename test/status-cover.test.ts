@@ -82,6 +82,65 @@ describe('page count fallbacks', () => {
   });
 });
 
+describe('cover image proxy', () => {
+  const source = 'https://assets.example/edition/cover.jpg';
+  const answer = (status: number, body = '', headers: Record<string, string> = {}) => ({
+    status,
+    headers: new Headers(headers),
+    body: body ? new Response(body).body : null,
+    text: async () => body,
+    json: async () => ({}),
+  });
+  const putBook = async (app: ReturnType<typeof makeTestApp>['app'], headers: Record<string, string>, cover = source) => {
+    await app.request('/syncs/progress', { method: 'PUT', headers, body: JSON.stringify(PUT_BODY) });
+    await app.request(`/api/v1/documents/${DOC}/info`, { method: 'PUT', headers, body: JSON.stringify({ cover_url: cover }) });
+  };
+  const path = (url: string) => `/api/v1/cover-image?url=${encodeURIComponent(url)}`;
+
+  it("serves image bytes only for a cover already saved on the user's book", async () => {
+    const calls: string[] = [];
+    const http: HttpTransport = async (url) => {
+      calls.push(url);
+      return answer(200, 'jpeg-bytes', { 'content-type': 'image/jpeg' });
+    };
+    const { app } = makeTestApp({}, { connectorTransport: http });
+    const { headers } = await registerUser(app);
+    await putBook(app, headers);
+    const other = await registerUser(app, 'reader2');
+
+    expect((await app.request(path('https://assets.example/other.jpg'), { headers })).status).toBe(404);
+    expect((await app.request(path(source), { headers: other.headers })).status).toBe(404);
+    expect(calls).toEqual([]);
+    const res = await app.request(path(source), { headers });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('image/jpeg');
+    expect(await res.text()).toBe('jpeg-bytes');
+    expect(calls).toEqual([source]);
+  });
+
+  it('checks every redirect and refuses a non-image answer', async () => {
+    const calls: string[] = [];
+    let image = true;
+    const http: HttpTransport = async (url) => {
+      calls.push(url);
+      if (url === source) return answer(302, '', { location: '/final.jpg' });
+      return answer(200, 'body', { 'content-type': image ? 'image/jpeg' : 'text/html' });
+    };
+    const { app } = makeTestApp({}, { connectorTransport: http });
+    const { headers } = await registerUser(app);
+    await putBook(app, headers);
+
+    const res = await app.request(path(source), { headers });
+    expect(res.status).toBe(200);
+    expect(calls).toEqual([source, 'https://assets.example/final.jpg']);
+
+    image = false;
+    calls.length = 0;
+    expect((await app.request(path(source), { headers })).status).toBe(404);
+    expect(calls).toEqual([source, 'https://assets.example/final.jpg']);
+  });
+});
+
 describe('manual book info, cover candidates, all clippings', () => {
   it('keeps a manual cover and page count, and clears back to lookup', async () => {
     const http: HttpTransport = async (url) =>
