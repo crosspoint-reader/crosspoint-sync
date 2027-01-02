@@ -11,6 +11,7 @@ const start = async languages => {
 
 it('uses the language of the device, a choice on the web, and English for the rest', async () => {
   expect((await start(['de-AT', 'en'])).t('common.cancel')).toBe('Abbrechen')
+  expect((await start(['hu-HU', 'en'])).t('common.cancel')).toBe('Mégse')
   expect((await start(['ja', 'de'])).language).toBe('de')
   expect((await start(['ja'])).t('common.cancel')).toBe('Cancel')
   localStorage.setItem('crosspoint-language', 'en')

@@ -1,0 +1,53 @@
+<!-- Written by scripts/native-texts.mjs from src/locales/hu.json. -->
+<resources>
+    <string name="streak_widget_name">Olvasási sorozat</string>
+    <string name="reading_widget_name">Olvasás folytatása</string>
+    <string name="goal_widget_name">Éves cél</string>
+    <string name="widget_continue">OLVASÁS FOLYTATÁSA</string>
+    <string name="widget_nothing">Nincs folyamatban olvasás</string>
+    <string name="widget_signed_out">Jelentkezz be az olvasási adatokhoz</string>
+    <string name="widget_open_app">Nyisd meg az alkalmazást a bejelentkezéshez</string>
+    <string name="widget_streak">OLVASÁSI SOROZAT</string>
+    <string name="widget_reading_days">Olvasási napjaid</string>
+    <string name="widget_no_goal">ÉVES CÉL · OPCIONÁLIS</string>
+    <string name="widget_own_pace">Olvass a saját tempódban</string>
+    <string name="widget_goal_progress">%1$d / %2$d</string>
+    <string name="widget_books_finished">befejezett könyv</string>
+    <string name="widget_goal_reached">Cél elérve</string>
+    <string name="widget_finish_book">Fejezz be egy könyvet, hogy itt megjelenjen.</string>
+    <string name="widget_recently_finished">NEMRÉG BEFEJEZVE</string>
+    <string name="widget_read">Elolvasva</string>
+    <string name="widget_not_read">Nincs rögzített olvasás</string>
+    <string name="widget_stats_pages">%1$s oldal · idén %2$d befejezve</string>
+    <plurals name="widget_to_go">
+        <item quantity="one">Még %d könyv</item>
+        <item quantity="other">Még %d könyv</item>
+    </plurals>
+    <plurals name="widget_stats_time">
+        <item quantity="one">%1$d napos sorozat · %2$d óra olvasás</item>
+        <item quantity="other">%1$d napos sorozat · %2$d óra olvasás</item>
+    </plurals>
+    <string name="widget_description">Aktuális könyved és olvasási összesítésed</string>
+    <string name="streak_widget_description">Olvasási sorozatod és a legutóbbi olvasási napjaid.</string>
+    <string name="goal_widget_description">Az opcionális éves olvasási célod teljesítése.</string>
+    <string name="widget_sync_history">Nyisd meg az alkalmazást az előzmények szinkronizálásához</string>
+    <string name="widget_goal">%d. ÉVI OLVASÁSI CÉL</string>
+    <string name="widget_choose_goal">Ha szeretnél, válassz célt a Beállításokban</string>
+    <string name="import_folder">Nem sikerült létrehozni az importálási mappát</string>
+    <string name="import_save_link">Nem sikerült menteni a hivatkozást</string>
+    <string name="import_record_link">Nem sikerült rögzíteni a megosztott hivatkozást</string>
+    <string name="import_record_file">Nem sikerült rögzíteni az importált fájlt</string>
+    <string name="import_no_name">Hiányzó fájlnév</string>
+    <string name="import_unsupported">Válassz könyveket, TTF/OTF/CPFONT betűtípusokat vagy PNG/JPG/WebP/GIF/BMP alvóképernyőket: %s</string>
+    <string name="import_read">Nem sikerült olvasni: %s</string>
+    <string name="import_save">Nem sikerült menteni: %s</string>
+    <string name="import_failed">Nem sikerült importálni a fájlt</string>
+    <plurals name="widget_days">
+        <item quantity="one">%d nap</item>
+        <item quantity="other">%d nap</item>
+    </plurals>
+    <plurals name="widget_longest">
+        <item quantity="one">Leghosszabb sorozat: %d nap</item>
+        <item quantity="other">Leghosszabb sorozat: %d nap</item>
+    </plurals>
+</resources>

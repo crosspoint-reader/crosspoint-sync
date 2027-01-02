@@ -181,3 +181,17 @@ can't be translated this way.
   "e-mail", "lien", "flux" (feed), "sauvegarde" (backup), "mot de passe", "se connecter"
   (login), "publier" (post).
 - Names from the reader’s firmware: "Réglages", "Transfert de fichiers", "Gérer les polices".
+
+## Hungarian
+- Use informal singular address (tegezés), without unnecessary personal pronouns.
+- Use sentence case. Buttons and labels should be concise action nouns; hints should
+  use natural imperatives. Use the Hungarian quotation marks „…” and accented letters.
+- Nouns following a number are singular, including zero and numbers greater than one.
+  Keep both English plural keys where present and preserve the count placeholder.
+- Use the glossary consistently: „olvasóeszköz” for the physical device, „Olvasó”
+  for the tab, „kiemelés” for a clipping, „könyvjelző” for a bookmark and
+  „olvasási alkalom” for a reading session.
+- Use „előrehaladás” for progress, „párosítás” for matching books and
+  „összekapcsolás” for connecting services.
+- Keep service names, file formats, API identifiers and literal configuration values
+  unchanged. Do not translate the English lookup keys under errors.

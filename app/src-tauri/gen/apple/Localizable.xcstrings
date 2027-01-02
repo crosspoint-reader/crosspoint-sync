@@ -14,6 +14,12 @@
             "state": "translated",
             "value": "Série de lecture"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Olvasási sorozat"
+          }
         }
       }
     },
@@ -29,6 +35,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Reprendre la lecture"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Olvasás folytatása"
           }
         }
       }
@@ -46,6 +58,12 @@
             "state": "translated",
             "value": "Objectif annuel"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Éves cél"
+          }
         }
       }
     },
@@ -61,6 +79,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "REPRENDRE LA LECTURE"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OLVASÁS FOLYTATÁSA"
           }
         }
       }
@@ -78,6 +102,12 @@
             "state": "translated",
             "value": "Aucun livre en cours"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nincs folyamatban olvasás"
+          }
         }
       }
     },
@@ -93,6 +123,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Connectez-vous pour voir votre livre en cours"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jelentkezz be az olvasási adatokhoz"
           }
         }
       }
@@ -110,6 +146,12 @@
             "state": "translated",
             "value": "Ouvrez l’app pour vous connecter"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nyisd meg az alkalmazást a bejelentkezéshez"
+          }
         }
       }
     },
@@ -125,6 +167,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "SÉRIE"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OLVASÁSI SOROZAT"
           }
         }
       }
@@ -142,6 +190,12 @@
             "state": "translated",
             "value": "Vos jours de lecture"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Olvasási napjaid"
+          }
         }
       }
     },
@@ -157,6 +211,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "OBJECTIF ANNUEL · FACULTATIF"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ÉVES CÉL · OPCIONÁLIS"
           }
         }
       }
@@ -174,6 +234,12 @@
             "state": "translated",
             "value": "Lisez à votre rythme"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Olvass a saját tempódban"
+          }
         }
       }
     },
@@ -189,6 +255,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$lld sur %2$lld"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld / %2$lld"
           }
         }
       }
@@ -206,6 +278,12 @@
             "state": "translated",
             "value": "livres terminés"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "befejezett könyv"
+          }
         }
       }
     },
@@ -221,6 +299,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Objectif atteint"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cél elérve"
           }
         }
       }
@@ -238,6 +322,12 @@
             "state": "translated",
             "value": "Vos livres terminés apparaîtront ici."
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fejezz be egy könyvet, hogy itt megjelenjen."
+          }
         }
       }
     },
@@ -253,6 +343,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "TERMINÉS RÉCEMMENT"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NEMRÉG BEFEJEZVE"
           }
         }
       }
@@ -270,6 +366,12 @@
             "state": "translated",
             "value": "Lecture"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elolvasva"
+          }
         }
       }
     },
@@ -286,6 +388,12 @@
             "state": "translated",
             "value": "Pas de lecture"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nincs rögzített olvasás"
+          }
         }
       }
     },
@@ -301,6 +409,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ pages · %2$lld terminés cette année"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ oldal · idén %2$lld befejezve"
           }
         }
       }
@@ -362,6 +476,24 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "Encore %lld de livres"
+                }
+              }
+            }
+          }
+        },
+        "hu": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Még %lld könyv"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Még %lld könyv"
                 }
               }
             }
@@ -460,6 +592,34 @@
               }
             }
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%#@text@"
+          },
+          "substitutions": {
+            "text": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%1$lld napos sorozat · %2$lld óra olvasás"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%1$lld napos sorozat · %2$lld óra olvasás"
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -475,6 +635,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "OBJECTIF DE LECTURE %@"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@. ÉVI OLVASÁSI CÉL"
           }
         }
       }
@@ -492,6 +658,12 @@
             "state": "translated",
             "value": "%lld pour cent"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld százalék"
+          }
         }
       }
     },
@@ -507,6 +679,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld %%"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld%%"
           }
         }
       }
@@ -524,6 +702,12 @@
             "state": "translated",
             "value": "Progression dans le livre"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Olvasási előrehaladás"
+          }
         }
       }
     },
@@ -539,6 +723,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Vous pouvez choisir un objectif annuel dans les réglages."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ha szeretnél éves célt, válassz egyet a Beállításokban."
           }
         }
       }
@@ -556,6 +746,12 @@
             "state": "translated",
             "value": "%lld DERNIERS JOURS"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AZ ELMÚLT %lld NAP"
+          }
         }
       }
     },
@@ -571,6 +767,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dernière synchronisation : %@"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utolsó teljes szinkronizálás: %@"
           }
         }
       }
@@ -588,6 +790,12 @@
             "state": "translated",
             "value": "Ouvrez l’app pour synchroniser votre historique de lecture."
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nyisd meg az alkalmazást az olvasási előzmények szinkronizálásához."
+          }
         }
       }
     },
@@ -603,6 +811,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Où vous en êtes de votre objectif de lecture."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A kiválasztott olvasási cél teljesítése."
           }
         }
       }
@@ -620,6 +834,12 @@
             "state": "translated",
             "value": "Dernières données enregistrées"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mentett olvasási pillanatkép"
+          }
         }
       }
     },
@@ -635,6 +855,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Votre livre en cours, votre progression et vos jours de lecture."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Az aktuális könyved, előrehaladásod és olvasási aktivitásod."
           }
         }
       }
@@ -652,6 +878,12 @@
             "state": "translated",
             "value": "Vos jours de lecture et votre série en cours."
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Olvasási napjaid és kialakuló szokásod."
+          }
         }
       }
     },
@@ -667,6 +899,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "jour de lecture de suite"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "egymást követő olvasási nap"
           }
         }
       }
@@ -684,6 +922,12 @@
             "state": "translated",
             "value": "jours de lecture de suite"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "egymást követő olvasási nap"
+          }
         }
       }
     },
@@ -699,6 +943,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "jour"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nap"
           }
         }
       }
@@ -716,6 +966,12 @@
             "state": "translated",
             "value": "jours de suite"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "napos sorozat"
+          }
         }
       }
     },
@@ -731,6 +987,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "jours"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nap"
           }
         }
       }
@@ -748,6 +1010,12 @@
             "state": "translated",
             "value": "terminés cette année"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "idén befejezve"
+          }
         }
       }
     },
@@ -763,6 +1031,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "plus longue série"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "leghosszabb sorozat"
           }
         }
       }
@@ -780,6 +1054,12 @@
             "state": "translated",
             "value": "sur %lld livres"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld könyvből"
+          }
         }
       }
     },
@@ -795,6 +1075,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "pages lues"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "elolvasott oldal"
           }
         }
       }
@@ -812,6 +1098,12 @@
             "state": "translated",
             "value": "%lld sur 5"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld / 5"
+          }
         }
       }
     },
@@ -827,6 +1119,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ajouter"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hozzáadás"
           }
         }
       }
@@ -844,6 +1142,12 @@
             "state": "translated",
             "value": "Ajouter %@"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ hozzáadása"
+          }
         }
       }
     },
@@ -859,6 +1163,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Retour"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vissza"
           }
         }
       }
@@ -876,6 +1186,12 @@
             "state": "translated",
             "value": "Effacer %@"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ törlése"
+          }
         }
       }
     },
@@ -891,6 +1207,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Effacer le texte"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Szöveg törlése"
           }
         }
       }
@@ -908,6 +1230,12 @@
             "state": "translated",
             "value": "Fermer"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bezárás"
+          }
         }
       }
     },
@@ -923,6 +1251,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Copié"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Másolva"
           }
         }
       }
@@ -940,6 +1274,12 @@
             "state": "translated",
             "value": "Copier"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Másolás"
+          }
         }
       }
     },
@@ -955,6 +1295,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Actuel"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jelenlegi"
           }
         }
       }
@@ -972,6 +1318,12 @@
             "state": "translated",
             "value": "Diminuer :"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Csökkentés"
+          }
         }
       }
     },
@@ -987,6 +1339,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Augmenter :"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Növelés"
           }
         }
       }
@@ -1004,6 +1362,12 @@
             "state": "translated",
             "value": "Retirer %@"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ eltávolítása"
+          }
         }
       }
     },
@@ -1019,6 +1383,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sélectionné"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kiválasztva"
           }
         }
       }
@@ -1036,6 +1406,12 @@
             "state": "translated",
             "value": "Ajouter une note"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jegyzet hozzáadása"
+          }
         }
       }
     },
@@ -1051,6 +1427,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Extrait"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kiemelés"
           }
         }
       }
@@ -1068,6 +1450,12 @@
             "state": "translated",
             "value": "Modifier la note"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jegyzet szerkesztése"
+          }
         }
       }
     },
@@ -1083,6 +1471,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Plus"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Továbbiak"
           }
         }
       }
@@ -1100,6 +1494,12 @@
             "state": "translated",
             "value": "Supprimer l’extrait"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kiemelés eltávolítása"
+          }
         }
       }
     },
@@ -1115,6 +1515,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rechercher sur le web"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keresés a weben"
           }
         }
       }
@@ -1132,6 +1538,12 @@
             "state": "translated",
             "value": "Auteur"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Szerző"
+          }
         }
       }
     },
@@ -1147,6 +1559,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Livre"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Könyv"
           }
         }
       }
@@ -1164,6 +1582,12 @@
             "state": "translated",
             "value": "Date d’enregistrement"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mentés ideje"
+          }
         }
       }
     },
@@ -1179,6 +1603,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chapitre"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fejezet"
           }
         }
       }
@@ -1196,6 +1626,12 @@
             "state": "translated",
             "value": "Extrait"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kiemelés"
+          }
         }
       }
     },
@@ -1211,6 +1647,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Date de création"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Létrehozás ideje"
           }
         }
       }
@@ -1228,6 +1670,12 @@
             "state": "translated",
             "value": "Créé à partir du"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Létrehozva ekkor vagy később"
+          }
         }
       }
     },
@@ -1243,6 +1691,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Abandonné"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abbahagyva"
           }
         }
       }
@@ -1260,6 +1714,12 @@
             "state": "translated",
             "value": "Rechercher des livres"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Könyvek keresése"
+          }
         }
       }
     },
@@ -1275,6 +1735,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rechercher des extraits"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kiemelések keresése"
           }
         }
       }
@@ -1292,6 +1758,12 @@
             "state": "translated",
             "value": "Rechercher des livres"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Könyvek keresése"
+          }
         }
       }
     },
@@ -1307,6 +1779,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Recherche des livres dans votre bibliothèque CrossPoint Sync enregistrée, même hors ligne. Les derniers livres synchronisés apparaissent en premier. Ouvrez l’app pour actualiser les données."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keress könyveket a mentett CrossPoint Sync-könyvtáradban, akár offline is. Az eredmények az utolsó szinkronizálás szerint, a legújabbtól kezdve jelennek meg. A gyorsítótár frissítéséhez nyisd meg az alkalmazást."
           }
         }
       }
@@ -1324,6 +1802,12 @@
             "state": "translated",
             "value": "Rechercher des extraits"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kiemelések keresése"
+          }
         }
       }
     },
@@ -1339,6 +1823,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Recherche des extraits enregistrés par livre, passage, note, chapitre ou date de création. Les plus récents apparaissent en premier. Pour enregistrer des extraits, ouvrez Extraits ou un livre dans l’app. La liste de tous les livres se limite aux 5 000 extraits les plus récents."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keress mentett kiemeléseket könyv, szövegrészlet, jegyzet, fejezet vagy létrehozási dátum alapján. A szövegrészletek mentéséhez nyisd meg a Kiemeléseket vagy az egyes könyveket az alkalmazásban. A teljes lista a legújabb 5000 elemre korlátozódik. A legújabbak vannak elöl."
           }
         }
       }
@@ -1356,6 +1846,12 @@
             "state": "translated",
             "value": "Terminé"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Befejezve"
+          }
         }
       }
     },
@@ -1371,6 +1867,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Obtenir le livre"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Könyv lekérése"
           }
         }
       }
@@ -1388,6 +1890,12 @@
             "state": "translated",
             "value": "Obtient la progression enregistrée d’un livre, sa dernière synchronisation et la date d’enregistrement des données, même hors ligne."
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kérd le a könyv mentett előrehaladását, utolsó szinkronizálását és gyorsítótárazási idejét hálózati kérés nélkül."
+          }
         }
       }
     },
@@ -1403,6 +1911,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dernière synchronisation"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utolsó szinkronizálás"
           }
         }
       }
@@ -1420,6 +1934,12 @@
             "state": "translated",
             "value": "Note"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jegyzet"
+          }
         }
       }
     },
@@ -1435,6 +1955,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ouvrez Extraits dans CrossPoint Sync pour utiliser vos extraits hors ligne dans Raccourcis."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nyisd meg a Kiemeléseket a CrossPoint Syncben, hogy elmentsd őket az offline Parancsikonokhoz."
           }
         }
       }
@@ -1452,6 +1978,12 @@
             "state": "translated",
             "value": "Ouvrez CrossPoint Sync et connectez-vous pour utiliser vos données hors ligne dans Raccourcis."
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nyisd meg a CrossPoint Syncet és jelentkezz be az offline adatok Parancsikonokban való eléréséhez."
+          }
         }
       }
     },
@@ -1467,6 +1999,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ouvrez la bibliothèque dans CrossPoint Sync pour utiliser vos livres hors ligne dans Raccourcis."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nyisd meg a Könyvtárat a CrossPoint Syncben, hogy elmentsd a könyveket az offline Parancsikonokhoz."
           }
         }
       }
@@ -1484,6 +2022,12 @@
             "state": "translated",
             "value": "En pause"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Szüneteltetve"
+          }
         }
       }
     },
@@ -1499,6 +2043,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Progression (%)"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Előrehaladás (%)"
           }
         }
       }
@@ -1516,6 +2066,12 @@
             "state": "translated",
             "value": "En cours"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Olvasás alatt"
+          }
         }
       }
     },
@@ -1531,6 +2087,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Statut de lecture"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Olvasási állapot"
           }
         }
       }
@@ -1548,6 +2110,12 @@
             "state": "translated",
             "value": "Texte"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Szöveg"
+          }
         }
       }
     },
@@ -1563,6 +2131,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Le texte contient"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A szöveg tartalmazza"
           }
         }
       }
@@ -1580,6 +2154,12 @@
             "state": "translated",
             "value": "Ce livre n’est plus dans la bibliothèque enregistrée. Sélectionnez-le à nouveau dans Raccourcis."
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ez a könyv már nincs a mentett könyvtárban. Válaszd ki újra a Parancsikonokban."
+          }
         }
       }
     },
@@ -1595,6 +2175,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Titre"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cím"
           }
         }
       }
@@ -1612,6 +2198,12 @@
             "state": "translated",
             "value": "Le titre ou l’auteur contient"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A cím vagy szerző tartalmazza"
+          }
         }
       }
     },
@@ -1627,6 +2219,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Obtenir ${book}"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "${book} lekérése"
           }
         }
       }
@@ -1644,6 +2242,12 @@
             "state": "translated",
             "value": "Choisissez des livres, des polices (TTF/OTF/CPFONT) ou des écrans de veille (PNG/JPG/WebP/GIF/BMP)."
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Válassz könyveket, TTF/OTF/CPFONT betűtípusokat vagy PNG/JPG/WebP/GIF/BMP alvóképernyőket."
+          }
         }
       }
     },
@@ -1659,6 +2263,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Impossible d’accéder au stockage de CrossPoint Sync."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nem sikerült elérni a CrossPoint Sync tárhelyét."
           }
         }
       }
@@ -1676,6 +2286,12 @@
             "state": "translated",
             "value": "Impossible de lire le fichier partagé."
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nem sikerült olvasni a megosztott fájlt."
+          }
         }
       }
     },
@@ -1691,6 +2307,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "OK"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kész"
           }
         }
       }
@@ -1708,6 +2330,12 @@
             "state": "translated",
             "value": "Rien n’a été ajouté."
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nincs várakozó elem."
+          }
         }
       }
     },
@@ -1723,6 +2351,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Enregistrement…"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mentés…"
           }
         }
       }
@@ -1788,6 +2422,24 @@
               }
             }
           }
+        },
+        "hu": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld elem várakozik. Nyisd meg a CrossPoint Syncet a befejezéshez."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld elem várakozik. Nyisd meg a CrossPoint Syncet a befejezéshez."
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -1803,6 +2455,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "CrossPoint Sync ne peut pas ajouter d’images à vos photos. Autorisez l’accès à Photos pour CrossPoint Sync dans Réglages."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A CrossPoint Sync nem tud képeket hozzáadni a fotóidhoz. Engedélyezd a Fotók elérését a CrossPoint Sync számára a Beállításokban."
           }
         }
       }
@@ -1820,6 +2478,12 @@
             "state": "translated",
             "value": "Impossible d’enregistrer l’image dans Photos."
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Fotók nem mentette a képet."
+          }
         }
       }
     },
@@ -1835,6 +2499,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Impossible de lire cette image."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A kép nem olvasható."
           }
         }
       }

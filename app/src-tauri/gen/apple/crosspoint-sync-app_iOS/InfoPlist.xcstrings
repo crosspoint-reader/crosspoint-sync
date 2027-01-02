@@ -21,6 +21,12 @@
             "state": "translated",
             "value": "Fichier ACSM"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ACSM-fájl"
+          }
         }
       }
     },
@@ -43,6 +49,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Police CrossPoint"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Előre elkészített CrossPoint-betűtípus"
           }
         }
       }
@@ -67,6 +79,12 @@
             "state": "translated",
             "value": "Livre EPUB"
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EPUB-könyv"
+          }
         }
       }
     },
@@ -89,6 +107,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Document Markdown"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markdown-dokumentum"
           }
         }
       }
@@ -113,6 +137,12 @@
             "state": "translated",
             "value": "CrossPoint Sync utilise l’appareil photo lorsque vous prenez une photo pour un écran de veille."
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A CrossPoint Sync a kamerát háttérképkészítéshez használja, amikor fényképet készítesz."
+          }
         }
       }
     },
@@ -135,6 +165,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "CrossPoint Sync envoie des livres à votre liseuse CrossPoint via votre réseau Wi-Fi."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A CrossPoint Sync a Wi-Fi hálózaton keresztül küld könyveket a CrossPoint olvasóeszközödre."
           }
         }
       }
@@ -159,6 +195,12 @@
             "state": "translated",
             "value": "CrossPoint Sync enregistre dans votre photothèque les images que vous créez, comme les écrans de veille et les images à partager."
           }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A CrossPoint Sync az általad létrehozott képeket, például háttérképeket és megosztási kártyákat, a fotókönyvtáradba menti."
+          }
         }
       }
     },
@@ -181,6 +223,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Livres, polices et écrans de veille pour liseuse"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Olvasóeszköz-könyvek, betűtípusok és alvóképernyők"
           }
         }
       }
