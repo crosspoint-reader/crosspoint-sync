@@ -16,6 +16,12 @@
             "value": "ACSM file"
           }
         },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archivo ACSM"
+          }
+        },
         "fr": {
           "stringUnit": {
             "state": "translated",
@@ -43,6 +49,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "CrossPoint prebuilt font"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fuente preinstalada de CrossPoint"
           }
         },
         "fr": {
@@ -74,6 +86,12 @@
             "value": "EPUB book"
           }
         },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Libro EPUB"
+          }
+        },
         "fr": {
           "stringUnit": {
             "state": "translated",
@@ -101,6 +119,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Markdown document"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Documento Markdown"
           }
         },
         "fr": {
@@ -132,6 +156,12 @@
             "value": "CrossPoint Sync uses the camera when you take a photo for a wallpaper."
           }
         },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CrossPoint Sync utiliza la cámara cuando haces una foto para crear un fondo de pantalla."
+          }
+        },
         "fr": {
           "stringUnit": {
             "state": "translated",
@@ -159,6 +189,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "CrossPoint Sync sends books to your CrossPoint reader over your Wi-Fi."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CrossPoint Sync envía libros a tu lector CrossPoint a través de la red Wi-Fi."
           }
         },
         "fr": {
@@ -190,6 +226,12 @@
             "value": "CrossPoint Sync saves the images you create, like wallpapers and share cards, to your photo library."
           }
         },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CrossPoint Sync guarda en tu fototeca las imágenes que creas, como fondos de pantalla y tarjetas para compartir."
+          }
+        },
         "fr": {
           "stringUnit": {
             "state": "translated",
@@ -217,6 +259,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Reader books, fonts and sleep screens"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Libros, fuentes y pantallas de reposo para el lector"
           }
         },
         "fr": {
