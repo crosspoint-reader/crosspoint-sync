@@ -3443,3 +3443,19 @@ test('keeps the page when TalkBack enters the text', async ({ page }) => {
   await book.evaluate((el, page) => { el.scrollLeft = page * 1.66 }, before)
   await expect.poll(offset).toBe(before * 2)
 })
+
+test('closes only the book when the reader fails, and opens it again', async ({ page }) => {
+  const book = await openReader(page)
+  await openChapter(page)
+  await page.getByRole('button', { name: 'Close reader' }).click()
+  const place = await guestPlace(page), key = await guestKey(page) + ':bookmarks'
+  await page.evaluate(key => localStorage.setItem(key, '[null]'), key) // fails while the page is drawn
+  const read = page.getByRole('button', { name: 'Read Book.epub', exact: true })
+  await read.click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(await page.evaluate(() => document.documentElement.style.overflow)).toBe('')
+  expect(await guestPlace(page)).toEqual(place)
+  await page.evaluate(key => localStorage.removeItem(key), key)
+  await read.click()
+  await expect(book).toContainText('Chapter one')
+})

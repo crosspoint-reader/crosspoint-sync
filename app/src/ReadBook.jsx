@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { BookOpen, FolderOpen, Search } from 'lucide-react'
 import { AddButton, MenuList, filesOnly, notify } from './ui.jsx'
 import { isApp } from './api.js'
@@ -10,10 +10,20 @@ import { fileDocument, matchBook } from './epub/position.js'
 
 const loadReader = () => import('./epub/Reader.jsx')
 const Reader = lazy(loadReader)
+// Without this, an error while the reader draws a page would leave the whole app blank.
+class CloseOnError extends Component {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  componentDidCatch(error) {
+    notify({ error: true, title: t('reading.closedByError'), detail: String(error?.message ?? error) })
+    this.props.onClose()
+  }
+  render() { return this.state.failed ? null : this.props.children }
+}
 // The reader over the current page, for pages that open it themselves.
 export const preloadReader = loadReader
 export function ReaderSheet({ session, file, onClose, onOpen }) {
-  return <Suspense fallback={null}><Reader session={session} file={file} onClose={onClose} onOpen={onOpen} /></Suspense>
+  return <CloseOnError onClose={onClose}><Suspense fallback={null}><Reader session={session} file={file} onClose={onClose} onOpen={onOpen} /></Suspense></CloseOnError>
 }
 export const catalogSearchHref = title => `#/browse/search/${encodeURIComponent(title)}`
 
