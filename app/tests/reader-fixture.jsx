@@ -22,6 +22,18 @@ if (location.search === '?sections') {
   zip.file('OPS/toc.ncx', '<ncx><navMap><navPoint><navLabel><text>Chapter one</text></navLabel><content src="text/page.xhtml"/></navPoint>' +
     '<navPoint><navLabel><text>Chapter two</text></navLabel><content src="text/page.xhtml#two"/></navPoint></navMap></ncx>')
 }
+if (location.search === '?late-entries') {
+  // The first chapter ends in the file of the second. The third starts with a picture on a page of its own.
+  const opf = await zip.file('OPS/content.opf').async('string')
+  zip.file('OPS/content.opf', opf.replace('</manifest>', '<item id="second" href="text/second.xhtml" media-type="application/xhtml+xml"/><item id="third" href="text/third.xhtml" media-type="application/xhtml+xml"/></manifest>').replace('</spine>', '<itemref idref="second"/><itemref idref="third"/></spine>'))
+  const text = '<p>Words to read. Here is the next sentence in a chapter long enough to read.</p>'.repeat(30)
+  for (const [name, id, title] of [['page', 'one', 'Chapter one'], ['second', 'two', 'Chapter two']]) {
+    zip.file(`OPS/text/${name}.xhtml`, `<html xmlns="http://www.w3.org/1999/xhtml"><body>${text}<h2 id="${id}">${title}</h2>${text}</body></html>`)
+  }
+  zip.file('OPS/text/third.xhtml', '<html xmlns="http://www.w3.org/1999/xhtml"><head><style>h2 { page-break-before: always }</style></head><body><div><img src="../images/cover.png" alt="Plate"/></div><h2 id="three">Chapter three</h2><p>Words to read.</p></body></html>')
+  const entry = (label, src) => `<navPoint><navLabel><text>${label}</text></navLabel><content src="text/${src}"/></navPoint>`
+  zip.file('OPS/toc.ncx', `<ncx><navMap>${entry('Chapter one', 'page.xhtml#one')}${entry('Chapter two', 'second.xhtml#two')}${entry('Chapter three', 'third.xhtml#three')}</navMap></ncx>`)
+}
 if (location.search === '?anchors') {
   // Links to anchors with nothing to show. Project Gutenberg's books have empty ones before their headings and after a file's text.
   const anchor = id => `<p><a id="${id}"> <!-- anchor --> </a></p>`, text = '<p>Words to read. Here is the next sentence in a chapter long enough to read.</p>'.repeat(30)
@@ -156,19 +168,28 @@ if (location.search === '?typography') {
 const data = await zip.generateAsync({ type: 'arraybuffer' })
 // Channels of plugin listeners; window.pressBack() sends Tauri's Android back event.
 const channels = []
+const savedFiles = {}
 window.__TAURI_INTERNALS__ = {
   transformCallback: callback => channels.push(callback),
   unregisterCallback() {},
-  invoke: async (cmd, args) => {
+  invoke: async (cmd, args, options) => {
     if (cmd === 'plugin:app|register_listener') {
       let index = 0
       window.pressBack = () => channels[args.handler.id - 1]({ index: index++, message: {} })
       return
     }
     if (cmd === 'read_import' || cmd === 'read_download') return data
-    // A test can set window.importedFont to { list, read }.
+    // A test can set window.importedFont to { list, read }. Saved fonts join them.
+    if (cmd === 'save_font_file') {
+      const { 'x-family': family, 'x-name': name } = options.headers
+      const fonts = window.importedFont ??= { list: [] }
+      const files = fonts.list.find(f => f.family === family)?.files ?? []
+      fonts.list = [...fonts.list.filter(f => f.family !== family), { family, files: [...new Set([...files, name])] }]
+      savedFiles[family + '/' + name] = new Uint8Array(args).buffer
+      return name
+    }
     if (cmd === 'list_saved_fonts') return window.importedFont?.list ?? []
-    if (cmd === 'read_font_file') return window.importedFont.read()
+    if (cmd === 'read_font_file') return savedFiles[args.family + '/' + args.name] ?? window.importedFont.read()
     if (cmd === 'reader_is_duo') return location.search === '?duo'
     return -1
   },

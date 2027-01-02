@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { origin, savedPlace, syncPlace } from './position.js'
 import { spine } from './read.js'
+import { t } from '../i18n.js'
 
 export function usePosition(book, setTarget, warn) {
   const { state, initial, ends } = book
-  const [status, setStatus] = useState('Syncing…')
+  const [status, setStatus] = useState(t('reading.sync.syncing'))
   const [conflict, setConflict] = useState(null)
   const place = useRef(initial)
   const unsaved = useRef(false) // place.current is not in storage yet
@@ -27,8 +28,8 @@ export function usePosition(book, setTarget, warn) {
       unsaved.current = false
       return true
     } catch {
-      warn('Could not save your place. Check available storage.')
-      setStatus('Sync failed · Retry')
+      warn(t('reading.placeNotSaved'))
+      setStatus(t('reading.sync.failed'))
     }
   }
 
@@ -42,8 +43,8 @@ export function usePosition(book, setTarget, warn) {
       if (!alive.current || !result || unsaved.current) return
       setConflict(result.conflict)
       if (result.position) resume(result.position)
-      setStatus('Synced')
-    } catch { setStatus('Sync failed · Retry') }
+      setStatus(t('reading.sync.done'))
+    } catch { setStatus(t('reading.sync.failed')) }
   }
 
   function save(position, override) {
@@ -56,7 +57,7 @@ export function usePosition(book, setTarget, warn) {
     if (!store(record)) return
     if (override) setConflict(null)
     if (!state.session || (conflict && !override)) return
-    setStatus('Saving…')
+    setStatus(t('common.saving'))
     clearTimeout(timer.current)
     if (override) sync(override)
     else timer.current = setTimeout(sync, 1500)
@@ -66,7 +67,7 @@ export function usePosition(book, setTarget, warn) {
     if (!remote) save(place.current, conflict)
     else if (store(conflict)) {
       resume(conflict)
-      setStatus('Synced')
+      setStatus(t('reading.sync.done'))
     }
   }
 

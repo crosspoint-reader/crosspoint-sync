@@ -1,0 +1,57 @@
+<!-- Written by scripts/native-texts.mjs from src/locales/fr.json. -->
+<resources>
+    <string name="streak_widget_name">Série de lecture</string>
+    <string name="reading_widget_name">Reprendre la lecture</string>
+    <string name="goal_widget_name">Objectif annuel</string>
+    <string name="widget_continue">REPRENDRE LA LECTURE</string>
+    <string name="widget_nothing">Aucun livre en cours</string>
+    <string name="widget_signed_out">Connectez-vous pour voir votre livre en cours</string>
+    <string name="widget_open_app">Ouvrez l’app pour vous connecter</string>
+    <string name="widget_streak">SÉRIE</string>
+    <string name="widget_reading_days">Vos jours de lecture</string>
+    <string name="widget_no_goal">OBJECTIF ANNUEL · FACULTATIF</string>
+    <string name="widget_own_pace">Lisez à votre rythme</string>
+    <string name="widget_goal_progress">%1$d sur %2$d</string>
+    <string name="widget_books_finished">livres terminés</string>
+    <string name="widget_goal_reached">Objectif atteint</string>
+    <string name="widget_finish_book">Vos livres terminés apparaîtront ici.</string>
+    <string name="widget_recently_finished">TERMINÉS RÉCEMMENT</string>
+    <string name="widget_read">Lecture</string>
+    <string name="widget_not_read">Pas de lecture</string>
+    <string name="widget_stats_pages">%1$s pages · %2$d terminés cette année</string>
+    <plurals name="widget_to_go">
+        <item quantity="one">Encore %d livre</item>
+        <item quantity="other">Encore %d livres</item>
+        <item quantity="many">Encore %d de livres</item>
+    </plurals>
+    <plurals name="widget_stats_time">
+        <item quantity="one">%1$d jour de suite · %2$d h de lecture</item>
+        <item quantity="other">%1$d jours de suite · %2$d h de lecture</item>
+        <item quantity="many">%1$d de jours de suite · %2$d h de lecture</item>
+    </plurals>
+    <string name="widget_description">Votre livre en cours et vos totaux de lecture</string>
+    <string name="streak_widget_description">Votre série et vos derniers jours de lecture.</string>
+    <string name="goal_widget_description">Où vous en êtes de votre objectif de lecture annuel.</string>
+    <string name="widget_sync_history">Ouvrez l’app pour synchroniser votre historique</string>
+    <string name="widget_goal">OBJECTIF DE LECTURE %d</string>
+    <string name="widget_choose_goal">Vous pouvez choisir un objectif dans les réglages</string>
+    <string name="import_folder">Impossible de créer le dossier d’importation</string>
+    <string name="import_save_link">Impossible d’enregistrer le lien</string>
+    <string name="import_record_link">Impossible d’ajouter le lien partagé</string>
+    <string name="import_record_file">Impossible d’ajouter le fichier importé</string>
+    <string name="import_no_name">Nom de fichier manquant</string>
+    <string name="import_unsupported">Choisissez des livres, des polices (TTF/OTF/CPFONT) ou des écrans de veille (PNG/JPG/WebP/GIF/BMP) : %s</string>
+    <string name="import_read">Impossible de lire %s</string>
+    <string name="import_save">Impossible d’enregistrer %s</string>
+    <string name="import_failed">Impossible d’importer le fichier</string>
+    <plurals name="widget_days">
+        <item quantity="one">%d jour</item>
+        <item quantity="other">%d jours</item>
+        <item quantity="many">%d de jours</item>
+    </plurals>
+    <plurals name="widget_longest">
+        <item quantity="one">Plus longue série : %d jour</item>
+        <item quantity="other">Plus longue série : %d jours</item>
+        <item quantity="many">Plus longue série : %d de jours</item>
+    </plurals>
+</resources>

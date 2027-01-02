@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ExternalLink, Loader2, Puzzle, Search, Trash2 } from 'lucide-react'
 import { http } from './api.js'
 import { deleteFiles, joinPath, listFiles, readText, uploadTo } from './device.js'
+import { t, translateError } from './i18n.js'
 import { ActionSheet, EmptyState, notify } from './ui.jsx'
 
 // The same discovery the reader's Plugin Hub uses: its device.json names the catalog and extra lists.
@@ -14,7 +15,7 @@ export const installOrder = (files) => [...files].sort((a, b) => DISCOVERY.inclu
 
 async function json(url) {
   const res = await http(url)
-  if (!res.ok) throw new Error(`Couldn't load the plugin list (${res.status})`)
+  if (!res.ok) throw new Error(t('plugins.listError', { status: res.status }))
   return res.json()
 }
 
@@ -76,7 +77,7 @@ export default function Plugins({ base }) {
   const [removing, setRemoving] = useState(null)
 
   useEffect(() => {
-    hubCatalog().then(setCatalog, (e) => setError(e.message))
+    hubCatalog().then(setCatalog, (e) => setError(translateError(e.message)))
   }, [])
   useEffect(() => {
     if (!base) return setInstalled({})
@@ -92,15 +93,15 @@ export default function Plugins({ base }) {
     const files = installOrder(p.files)
     try {
       for (const [i, file] of files.entries()) {
-        setJob({ name: p.name, label: `Installing ${i + 1} of ${files.length}…` })
+        setJob({ name: p.name, label: t('plugins.installing', { current: i + 1, total: files.length }) })
         const res = await http(p.base + file)
-        if (!res.ok) throw new Error(`Couldn't download ${file}`)
+        if (!res.ok) throw new Error(t('plugins.downloadError', { file }))
         await uploadTo(base, `${dir}/${file}`, new Uint8Array(await res.arrayBuffer()))
       }
-      notify({ title: `Installed ${p.title}`, detail: 'Find it under Home › Plugins on your reader' })
+      notify({ title: t('plugins.installedTitle', { title: p.title }), detail: t('plugins.findIt') })
       setTick((t) => t + 1)
     } catch (e) {
-      notify({ error: true, title: `Couldn't install ${p.title}`, detail: e.message })
+      notify({ error: true, title: t('plugins.installError', { title: p.title }), detail: translateError(e.message) })
     } finally {
       setJob(null)
     }
@@ -117,15 +118,15 @@ export default function Plugins({ base }) {
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search plugins"
-          aria-label="Search plugins"
+          placeholder={t('plugins.search')}
+          aria-label={t('plugins.search')}
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
           className="h-full min-w-0 flex-1 bg-transparent text-sm text-stone-900 outline-none placeholder:text-stone-400"
         />
       </label>
-      <p className="mt-2 text-xs/5 text-stone-500">To use plugins, turn on Settings › Connectivity › Plugins on your reader.</p>
+      <p className="mt-2 text-xs/5 text-stone-500">{t('plugins.hint')}</p>
       {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
       {!catalog && !error && <Loader2 className="mx-auto mt-6 size-5 animate-spin text-stone-400" />}
 
@@ -148,11 +149,11 @@ export default function Plugins({ base }) {
                       <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-stone-400">
                         <span>
                           {p.author} · v{p.version}
-                          {have && ` · installed${have.version && update ? ` v${have.version}` : ''}`}
+                          {have && ` · ${t('plugins.installed')}${have.version && update ? ` v${have.version}` : ''}`}
                         </span>
                         {p.repository && (
                           <a href={`https://github.com/${p.repository}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-medium text-brand-600">
-                            Details <ExternalLink className="size-3" />
+                            {t('plugins.details')} <ExternalLink className="size-3" />
                           </a>
                         )}
                       </p>
@@ -167,7 +168,7 @@ export default function Plugins({ base }) {
                             onClick={() => install(p)}
                             className="h-9 shrink-0 rounded-lg px-2 text-sm font-semibold text-brand-600 active:bg-stone-100 disabled:opacity-40"
                           >
-                            {update ? 'Update' : 'Install'}
+                            {update ? t('plugins.update') : t('plugins.install')}
                           </button>
                         )}
                         {have && (
@@ -175,7 +176,7 @@ export default function Plugins({ base }) {
                             disabled={!!job}
                             onClick={() => setRemoving(p)}
                             className="-mr-2 grid size-9 place-items-center rounded-full text-stone-400 active:bg-stone-100 disabled:opacity-40"
-                            aria-label={`Remove ${p.title}`}
+                            aria-label={t('plugins.remove', { title: p.title })}
                           >
                             <Trash2 className="size-4" />
                           </button>
@@ -190,16 +191,16 @@ export default function Plugins({ base }) {
         )
       })}
       {catalog && q && !catalog.lists.some((l) => l.plugins.some(match)) && (
-        <EmptyState compact icon={Puzzle} title="No plugins match">
-          Try a different search.
+        <EmptyState compact icon={Puzzle} title={t('plugins.noMatch')}>
+          {t('plugins.tryOther')}
         </EmptyState>
       )}
 
       {removing && (
         <ActionSheet
-          title={`Remove ${removing.title}?`}
-          actionLabel="Remove"
-          pendingLabel="Removing…"
+          title={t('plugins.removeTitle', { title: removing.title })}
+          actionLabel={t('common.remove')}
+          pendingLabel={t('plugins.removing')}
           danger
           onClose={() => setRemoving(null)}
           onConfirm={async () => {
@@ -208,7 +209,7 @@ export default function Plugins({ base }) {
             setTick((t) => t + 1)
           }}
         >
-          Delete this plugin and its settings from your reader?
+          {t('plugins.removeText')}
         </ActionSheet>
       )}
     </section>

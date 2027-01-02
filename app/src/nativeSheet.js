@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { invoke } from '@tauri-apps/api/core'
 import inter from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url'
@@ -22,8 +22,8 @@ window.addEventListener('crosspoint-sheet', ({ detail: { id, on, row, value } })
 
 // The web sheet's look, read from the design tokens when presented, so both follow index.css.
 const pen = document.createElement('canvas').getContext?.('2d', { willReadFrequently: true })
-function hex(token) {
-  const color = getComputedStyle(document.documentElement).getPropertyValue(`--color-${token}`).trim()
+export function hex(token, element = document.documentElement) {
+  const color = getComputedStyle(element).getPropertyValue(`--color-${token}`).trim()
   if (!pen || !color) return undefined
   // Drawn, because the tokens are not all written as hex.
   pen.clearRect(0, 0, 1, 1)
@@ -99,6 +99,12 @@ export function useNativeSheet(id, sheet, handlers = {}) {
   }, [show, id, key])
   return native
 }
+
+/** The entries of a MenuList as a system menu at `anchor` (a DOMRect, or the same fields) while that is set. */
+export const useNativeMenu = (anchor, entries, close) => useNativeSheet(useId(), anchor && {
+  anchor,
+  rows: entries.map(({ id, title, sfSymbol, destructive }) => ({ id, label: title, sfSymbol, destructive })),
+}, { onRow: (id) => { close(); entries.find((e) => e.id === id)?.run() }, onDismiss: close })
 
 // Plain text of JSX made of strings and spans; null if it holds anything else, such as a control.
 export function plainText(node) {

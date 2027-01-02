@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-vi.mock('./api.js', () => ({ api: { microblogDestinations: vi.fn(), setMicroblogDestination: vi.fn() } }))
+vi.mock('./api.js', () => ({ isApp: false, api: { microblogDestinations: vi.fn(), setMicroblogDestination: vi.fn() } }))
 import MicroblogPosting from './MicroblogPosting.jsx'
 import { api } from './api.js'
 const a = 'https://first.micro.blog/'

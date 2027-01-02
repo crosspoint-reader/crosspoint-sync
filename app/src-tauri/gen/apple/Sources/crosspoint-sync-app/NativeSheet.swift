@@ -54,7 +54,7 @@ private struct Look: Decodable {
 }
 
 /// A colour as #rrggbb.
-private struct Hex: Decodable, ShapeStyle {
+private struct Hex: Decodable, Hashable, ShapeStyle {
   let color: Color
   init(from decoder: Decoder) throws {
     let n = Int(try decoder.singleValueContainer().decode(String.self).dropFirst(), radix: 16) ?? 0
@@ -69,7 +69,14 @@ private struct Row: Decodable, Identifiable {
     /// info: a heading with its `detail` below, in a card.
     case chips, image, grid, buttons, submit, section, info
   }
-  struct Option: Decodable, Hashable { let value, label: String; let sfSymbol, image: String? }
+  struct Option: Decodable, Hashable {
+    let value, label: String
+    var sfSymbol, image: String?
+    /// A sample of a book page: "Aa" in these colors.
+    var page, ink: Hex?
+    /// Not a choice: a tap sends `onRow` with its value.
+    var action, disabled: Bool?
+  }
   struct Item: Decodable, Identifiable { let id, image: String; let label: String? }
 
   let id: String
@@ -82,6 +89,8 @@ private struct Row: Decodable, Identifiable {
   let options: [Option]?
   let items: [Item]?
   let min, max, step: Double?
+  /// How far a row to tap is moved in, under the one it belongs to.
+  let indent: CGFloat?
   /// `button`: drawn on the sheet itself, not as a list row. `link`: centred plain text.
   /// `on`: a toggle's state, or whether a row to tap is the chosen one.
   let on, disabled, destructive, button, link, check: Bool?
@@ -420,9 +429,9 @@ private struct SheetView: View {
   private func header(_ sheet: Sheet) -> some View {
     HStack(spacing: 12) {
       if sheet.back == true {
-        circle("chevron.backward", "Back", .glass) { model.send("onBack", nil, nil) }
+        circle("chevron.backward", String(localized: "Back"), .glass) { model.send("onBack", nil, nil) }
       } else if sheet.canClose {
-        circle("xmark", "Close", .glass, model.close)
+        circle("xmark", String(localized: "Close"), .glass, model.close)
       }
       Text(sheet.title ?? "").font(.system(.title3, design: .serif)).lineLimit(1)
         .opacity(!model.largeTitle ? 1 : sheet.hasBar && scrolled > 44 ? 1 : 0)
@@ -434,7 +443,7 @@ private struct SheetView: View {
         circle("checkmark", check.name, .glassProminent) { model.submit(check.id) }
           .foregroundStyle(.white).disabled(check.disabled == true)
       } else if sheet.back == true && sheet.canClose {
-        circle("xmark", "Close", .glass, model.close)
+        circle("xmark", String(localized: "Close"), .glass, model.close)
       }
     }
     .padding(.horizontal, 20)
@@ -621,6 +630,7 @@ private struct RowView: View {
               .font(.system(size: 14, weight: .semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
           }
         }
+        .padding(.leading, row.indent ?? 0)
         .cardRow()
         .opacity(row.disabled == true ? 0.5 : 1)
       }
@@ -709,7 +719,10 @@ private struct LiveRow: View {
   let look: Look
   @Binding var value: String
   @Environment(SheetModel.self) private var model
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @FocusState private var writing: Bool
+  /// A row of tiles was scrolled or tapped, so it stays where it is.
+  @State private var moved = false
 
   var body: some View {
     switch row.kind {
@@ -768,11 +781,22 @@ private struct LiveRow: View {
       }
       .cardRow(padding: 2)
     case .segmented:
-      if row.options?.allSatisfy({ $0.sfSymbol != nil }) == true {
+      if row.options?.allSatisfy({ $0.sfSymbol != nil || $0.page != nil }) == true {
         HStack(spacing: 8) { ForEach(row.options ?? [], id: \.self) { tile($0) } }
       } else {
-        ScrollView(.horizontal) { HStack(spacing: 8) { ForEach(row.options ?? [], id: \.self) { tile($0) } }.padding(.vertical, 2) }
-          .scrollIndicators(.hidden).scrollClipDisabled()
+        ScrollViewReader { reader in
+          ScrollView(.horizontal) { HStack(spacing: 8) { ForEach(row.options ?? [], id: \.value) { tile($0) } }.padding(.vertical, 2) }
+            .scrollIndicators(.hidden).scrollClipDisabled()
+            .onScrollPhaseChange { _, phase in if phase == .interacting { moved = true } }
+            // The chosen one can be past the end, also when the page chooses another.
+            .onChange(of: row.options?.map(\.value), initial: true) { reader.scrollTo(row.value ?? value, anchor: .center) }
+            // The drawn names come later, a few at a time, and are wider or narrower.
+            .onChange(of: row.options?.map(\.image)) { if !moved { reader.scrollTo(value, anchor: .center) } }
+            .onChange(of: value) {
+              moved = true
+              withAnimation(reduceMotion ? nil : .default) { reader.scrollTo(value) }
+            }
+        }
       }
     case .stepper: stepper
     case .rating: rating
@@ -820,26 +844,30 @@ private struct LiveRow: View {
   /// `small`: inside a list row, tinted when chosen.
   private func tile(_ option: Row.Option, small: Bool = false) -> some View {
     let chosen = value == option.value
-    let icon = option.sfSymbol != nil || small
+    let icon = option.sfSymbol != nil || option.page != nil || small
     let shape = RoundedRectangle(cornerRadius: small ? 20 : 24)
-    return Button { value = option.value } label: {
+    return Button { if option.action == true { model.send("onRow", option.value, nil) } else { value = option.value } } label: {
       Group {
         if let image = Pictures.image(option.image, scale: 3) {
           Image(uiImage: image).renderingMode(.template)
         } else if let symbol = option.sfSymbol {
           Image(systemName: symbol)
         } else {
-          Text(option.label).font(SheetFont.of(16))
+          Text(option.page == nil ? option.label : "Aa").font(SheetFont.of(16)).lineLimit(1).minimumScaleFactor(0.4)
         }
       }
-      .foregroundStyle(chosen && small ? AnyShapeStyle(look.tint) : chosen || !icon ? AnyShapeStyle(look.text) : AnyShapeStyle(look.secondary.opacity(0.6)))
-      .padding(.horizontal, small ? 0 : 16)
+      .foregroundStyle(option.ink != nil ? AnyShapeStyle(option.ink!) : chosen && small ? AnyShapeStyle(look.tint) : chosen || !icon || option.action == true ? AnyShapeStyle(look.text) : AnyShapeStyle(look.secondary.opacity(0.6)))
+      .padding(.horizontal, small ? 0 : icon && option.action != true ? 4 : 16)
       .frame(minWidth: 40, maxWidth: icon && !small ? .infinity : nil, minHeight: small ? 40 : 44)
-      .background(small ? AnyShapeStyle(look.tint.opacity(chosen ? 0.08 : 0)) : AnyShapeStyle(look.box), in: shape)
-      .overlay { if chosen { shape.strokeBorder(look.tint, lineWidth: small ? 1 : 2) } }
+      .background(small ? AnyShapeStyle(look.tint.opacity(chosen ? 0.08 : 0)) : AnyShapeStyle(option.page ?? look.box), in: shape)
+      .overlay {
+        // Around a sample, where its colors cannot hide it.
+        if chosen { shape.strokeBorder(look.tint, lineWidth: small ? 1 : 2).padding(option.page == nil ? 0 : -3) }
+        else if option.page != nil { shape.strokeBorder(look.border) }
+      }
       .contentShape(shape)
     }
-    .buttonStyle(.plain)
+    .buttonStyle(.plain).disabled(option.disabled == true)
     .accessibilityLabel(option.label).accessibilityAddTraits(chosen ? .isSelected : [])
   }
 
@@ -863,7 +891,7 @@ private struct LiveRow: View {
       .accessibilityLabel(option?.sfSymbol == nil ? "\(name) \(row.name)" : option?.label ?? "")
     }
     return HStack(spacing: 8) {
-      side(less, "Decrease", 14, now - step, now > low)
+      side(less, String(localized: "Decrease"), 14, now - step, now > low)
       if let detail = row.detail {
         Text(detail).font(SheetFont.of(16, .semibold)).frame(maxWidth: .infinity, minHeight: 48).background(look.box, in: .rect(cornerRadius: 24))
           .accessibilityLabel(row.name).accessibilityValue(detail)
@@ -876,7 +904,7 @@ private struct LiveRow: View {
         }
         .accessibilityLabel(row.name).accessibilityValue(number(now))
       }
-      side(more, "Increase", 24, now + step, now < high)
+      side(more, String(localized: "Increase"), 24, now + step, now < high)
     }
   }
 

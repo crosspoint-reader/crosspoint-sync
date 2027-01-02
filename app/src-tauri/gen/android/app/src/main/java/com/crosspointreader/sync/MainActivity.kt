@@ -100,11 +100,11 @@ class MainActivity : TauriActivity() {
       val failures = mutableListOf<String>()
       if (link != null) {
         try { IncomingFiles.saveLink(applicationContext, link, "$delivery-link") }
-        catch (error: Exception) { failures.add(error.message ?: "Couldn't save link") }
+        catch (error: Exception) { failures.add(error.message ?: getString(R.string.import_save_link)) }
       }
       for ((index, uri) in uris.withIndex()) {
         try { IncomingFiles.copy(applicationContext, uri, "$delivery-$index") }
-        catch (error: Exception) { failures.add(error.message ?: "Couldn't import file") }
+        catch (error: Exception) { failures.add(error.message ?: getString(R.string.import_failed)) }
       }
       runOnUiThread {
         webView?.evaluateJavascript("dispatchEvent(new Event('crosspoint-imports-changed'))", null)
@@ -259,7 +259,7 @@ class MainActivity : TauriActivity() {
   private var webView: WebView? = null
   private var appliedPref: String? = null
 
-  // In-app Appearance: window.CrossPointTheme.apply("system"|"light"|"dark", isDark).
+  // In-app Appearance: window.CrossPointTheme.apply("system"|"light"|"dark", isDark, "#rrggbb" of the page).
   // The per-app night mode also picks the values-night splash on the next launch.
   inner class ThemeBridge {
     @JavascriptInterface
@@ -272,7 +272,7 @@ class MainActivity : TauriActivity() {
     }
 
     @JavascriptInterface
-    fun apply(pref: String, dark: Boolean) {
+    fun apply(pref: String, dark: Boolean, page: String) {
       runOnUiThread {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && pref != appliedPref) {
           getSystemService(UiModeManager::class.java).setApplicationNightMode(
@@ -284,7 +284,7 @@ class MainActivity : TauriActivity() {
           )
           appliedPref = pref
         }
-        val color = if (dark) PAPER_DARK else PAPER
+        val color = android.graphics.Color.parseColor(page)
         @Suppress("DEPRECATION")
         window.statusBarColor = color
         @Suppress("DEPRECATION")

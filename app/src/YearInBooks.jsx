@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { ArrowLeft, ChevronLeft, ChevronRight, Shuffle } from 'lucide-react'
+import { Trans } from 'react-i18next'
 import { api, cached } from './api.js'
 import { includeInFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
 import { localDay, longestRun, readDates, shadeLevels } from './readingHistory.js'
@@ -7,6 +8,7 @@ import { renderYearCard } from './shareCard.js'
 import ShareSheet from './ShareSheet.jsx'
 import { Card, Cover, FadeIn, OfflineNote, ShareIcon, arrowButton, useLoad } from './ui.jsx'
 import { useNativeBack, useNativeButton } from './tabbar.js'
+import { language, locale, t } from './i18n.js'
 import WeekGrid, { FALLBACK_PAGES, SHADES, ShadeLegend } from './WeekGrid.jsx'
 
 const dayOf = (unix) => localDay(new Date(unix * 1000))
@@ -160,10 +162,9 @@ export function coverWall(books, { widths, gap } = WALL.narrow) {
   return { items: wall.items.sort((a, b) => order.get(a.book) - order.get(b.book)), height: Math.max(...wall.ends) - gap }
 }
 
-const title = (b) => b?.title || b?.filename || 'Untitled book'
-const plural = (n, one, many = `${one}s`) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`
-const list = (items) => new Intl.ListFormat('en').format(items)
-const longDate = (day) => new Date(`${day}T12:00`).toLocaleDateString('en', { month: 'long', day: 'numeric' })
+const title = (b) => b?.title || b?.filename || t('common.untitledBook')
+const list = (items) => new Intl.ListFormat(language).format(items)
+const longDate = (day) => new Date(`${day}T12:00`).toLocaleDateString(language, { month: 'long', day: 'numeric' })
 
 // The year in the same week grid and shades as Reading days on Stats.
 // Each picture on this page is one VoiceOver item (role="img") with a sentence that says what it shows,
@@ -183,8 +184,10 @@ function Calendar({ year, days, pages, streak }) {
   }
   return (
     <div className="-mt-3">
-      <div role="img" aria-label={`Calendar of ${year}: ${plural(days.length, 'reading day')}${streak.length > 1 ? `, the longest run from ${longDate(streak[0])} to ${longDate(streak.at(-1))}` : ''}.`}>
-        <WeekGrid weeks={weeks} cell={cell} year locale="en" />
+      <div role="img" aria-label={streak.length > 1
+        ? t('year.calendarStreak', { count: days.length, year, from: longDate(streak[0]), to: longDate(streak.at(-1)) })
+        : t('year.calendar', { count: days.length, year })}>
+        <WeekGrid weeks={weeks} cell={cell} year locale={language} />
         {pages.size > 0 && <div className="mt-3"><ShadeLegend /></div>}
       </div>
     </div>
@@ -234,7 +237,7 @@ function Ribbon({ session, books, shown }) {
   const busy = step === 'close' || step === 'swap'
   const cards = busy ? [...new Set([...old, ...hand])] : hand
   const mid = (size - 1) / 2
-  const label = `Covers of ${list(hand.map(title))}.`
+  const label = t('year.coversOf', { books: list(hand.map(title)) })
   return (
     // relative: overflow-hidden only clips absolute children of a positioned box.
     // On phones under 380px the fan is drawn smaller so the outer covers stay on screen.
@@ -259,7 +262,7 @@ function Ribbon({ session, books, shown }) {
       </div>
       {/* Empty until the first shuffle, so opening the page announces nothing. */}
       <p role="status" className="sr-only">{first !== last && label}</p>
-      <button type="button" aria-label="Show other covers" onClick={shuffle} className="absolute inset-0 z-30" />
+      <button type="button" aria-label={t('year.otherCovers')} onClick={shuffle} className="absolute inset-0 z-30" />
     </div>
   )
 }
@@ -298,15 +301,17 @@ const QuoteMark = ({ className }) => (
   </svg>
 )
 const Em = ({ children, wrap }) => <span className={`${wrap ? '' : 'whitespace-nowrap '}text-brand-700 italic`}>{children}</span>
+// For a name from the library inside <Trans>, which would read a "<" in it as a tag.
+const EmName = ({ name }) => <Em wrap>{name}</Em>
 
 // "+" when some finished books have no known length.
-export const pagesOf = (y) => (y.pages > 0 ? `${y.pages.toLocaleString('en')}${y.allPaged ? '' : '+'}` : null)
+export const pagesOf = (y) => (y.pages > 0 ? `${y.pages.toLocaleString(locale)}${y.allPaged ? '' : '+'}` : null)
 
 // Up to three [label, value] pairs, the same on the page and on the share image.
 const headline = (y) => [
-  [y.finished.length === 1 ? 'book' : 'books', y.finished.length],
-  ...(pagesOf(y) ? [['pages', pagesOf(y)]] : []),
-  ...(y.readingDays.length ? [[y.readingDays.length === 1 ? 'reading day' : 'reading days', y.readingDays.length]] : []),
+  [t('year.books', { count: y.finished.length }), y.finished.length],
+  ...(pagesOf(y) ? [[t('year.pages'), pagesOf(y)]] : []),
+  ...(y.readingDays.length ? [[t('year.readingDays', { count: y.readingDays.length }), y.readingDays.length]] : []),
 ]
 
 // The year as an image: covers, three numbers and the most-read author.
@@ -315,15 +320,15 @@ function YearShare({ y, covers, onClose }) {
   const pages = pagesOf(y)
   const books = (covers.length ? covers : y.finished.slice(0, 5)).map((b) => ({ title: title(b), cover_url: b.cover_url }))
   const card = { year: y.year, tiles: headline(y), books, author: y.topAuthor?.name }
-  const mine = `My ${y.year} in books`
+  const mine = t('year.mine', { year: y.year })
   return (
     <ShareSheet
-      heading="Share your year"
+      heading={t('year.share')}
       meta={{
-        title: `${y.year} in books`,
+        title: t('year.shareTitle', { year: y.year }),
         postTitle: mine,
-        fileName: `${y.year} in books.png`,
-        text: `${mine}: ${n.toLocaleString('en')} finished${pages ? `, ${pages} pages read` : ''}. Tracked with CrossPoint Sync.`,
+        fileName: t('year.fileName', { year: y.year }),
+        text: t(pages ? 'shareCard.finishedPagesText' : 'shareCard.finishedText', { title: mine, count: n, pages }),
       }}
       renderKey={JSON.stringify(card)}
       render={() => renderYearCard(card)}
@@ -403,7 +408,7 @@ export default function YearInBooks({ session, books, activity, summary, notice 
   const hours = Math.round(y.seconds / 3600)
   const n = y.finished.length
   const r = y.records
-  const weekdayName = (i) => new Date(2024, 0, 1 + i).toLocaleDateString('en', { weekday: 'long' }) // 1 Jan 2024 is a Monday
+  const weekdayName = (i) => new Date(2024, 0, 1 + i).toLocaleDateString(language, { weekday: 'long' }) // 1 Jan 2024 is a Monday
   const streak = y.streak
   // Small facts, each a figure and a sentence. Only the ones the data supports are shown.
   const authorBooks = y.topAuthor ? y.finished.filter((b) => (b.author || '').trim() === y.topAuthor.name) : []
@@ -421,12 +426,12 @@ export default function YearInBooks({ session, books, activity, summary, notice 
     <div className="mx-auto max-w-2xl px-6 pt-5 pb-20 md:pt-8">
       <nav className="native-hide -mx-2 flex items-center justify-between text-stone-500">
         <a href="#/stats" className="flex h-11 items-center gap-1.5 rounded-full pr-4 pl-2 text-lg font-semibold text-brand-600 transition active:bg-stone-200/70 md:hover:bg-stone-100">
-          <ArrowLeft className="size-6" strokeWidth={2} /> Stats
+          <ArrowLeft className="size-6" strokeWidth={2} /> {t('stats.title')}
         </a>
         <div className="flex">
-          {n > 0 && <button type="button" aria-label="Share your year" onClick={share} className={arrowButton}><ShareIcon className="size-5" /></button>}
-          <button type="button" aria-label="Previous year" disabled={at <= 0} onClick={() => setYear(years[at - 1])} className={arrowButton}><ChevronLeft className="size-5" /></button>
-          <button type="button" aria-label="Next year" disabled={at >= years.length - 1} onClick={() => setYear(years[at + 1])} className={arrowButton}><ChevronRight className="size-5" /></button>
+          {n > 0 && <button type="button" aria-label={t('year.share')} onClick={share} className={arrowButton}><ShareIcon className="size-5" /></button>}
+          <button type="button" aria-label={t('year.previous')} disabled={at <= 0} onClick={() => setYear(years[at - 1])} className={arrowButton}><ChevronLeft className="size-5" /></button>
+          <button type="button" aria-label={t('year.next')} disabled={at >= years.length - 1} onClick={() => setYear(years[at + 1])} className={arrowButton}><ChevronRight className="size-5" /></button>
         </div>
       </nav>
       {/* Year first: the bar fills from the right edge, so Share sits to its left. */}
@@ -434,18 +439,18 @@ export default function YearInBooks({ session, books, activity, summary, notice 
         id="year"
         sfSymbol="calendar"
         anchor="topTrailing"
-        label="Year"
+        label={t('year.year')}
         menu={[...years].reverse().map((v) => ({ id: String(v), title: String(v), ...(v === year ? { sfSymbol: 'checkmark' } : {}) }))}
         onClick={() => setYear(years[(at - 1 + years.length) % years.length])}
         onSelect={(id) => setYear(Number(id))}
       />
-      {n > 0 && <NativeButton id="share" sfSymbol="square.and.arrow.up" anchor="topTrailing" label="Share your year" onClick={share} />}
+      {n > 0 && <NativeButton id="share" sfSymbol="square.and.arrow.up" anchor="topTrailing" label={t('year.share')} onClick={share} />}
 
       {notice || <OfflineNote className="mt-4" />}
       {sharing && <YearShare y={y} covers={sharing} onClose={() => setSharing(null)} />}
       {/* Without activity there is nothing to count yet: never call that an empty year. */}
       {!activity ? (
-        !notice && <p role="status" className="mt-10 text-sm text-stone-500">Loading…</p>
+        !notice && <p role="status" className="mt-10 text-sm text-stone-500">{t('common.loading')}</p>
       ) : (
       <>
       <header className="mt-10 mb-10 text-center">
@@ -453,7 +458,7 @@ export default function YearInBooks({ session, books, activity, summary, notice 
         {/* Polite: switching the year reads the new title once. */}
         <h1 aria-live="polite">
           <span className="block font-serif text-[5.5rem] leading-[0.9] font-medium tracking-[-0.02em] text-stone-900">{year}</span>{' '}
-          <span className="mt-3 inline-block -rotate-1 font-hand text-3xl font-medium text-brand-600">Your year in books</span>
+          <span className="mt-3 inline-block -rotate-1 font-hand text-3xl font-medium text-brand-600">{t('year.title')}</span>
         </h1>
         {ribbon.length > 3 && <Ribbon key={year} session={session} books={deck} shown={fan} />}
         {n ? (
@@ -465,15 +470,15 @@ export default function YearInBooks({ session, books, activity, summary, notice 
               </div>
             ))}
           </div>
-        ) : <p className={`mt-8 ${T.lead}`}>Nothing finished yet this year.</p>}
+        ) : <p className={`mt-8 ${T.lead}`}>{t('year.empty')}</p>}
       </header>
 
       {day && (
         <Chapter
-          lead={<><Em>{day}</Em> was your reading day.</>}
-          note={y.averageDays && <>A book usually took you about {plural(y.averageDays, 'day')}.{r.fastest && r.fastest.days_to_finish < y.averageDays && <> {title(r.fastest)} took just {plural(r.fastest.days_to_finish, 'day')}.</>}</>}
+          lead={<Trans i18nKey="year.weekday" components={{ em: <Em /> }} values={{ day }} />}
+          note={y.averageDays && <>{t('year.averageDays', { count: y.averageDays })}{r.fastest && r.fastest.days_to_finish < y.averageDays && ` ${t('year.fastest', { count: r.fastest.days_to_finish, title: title(r.fastest) })}`}</>}
         >
-          <div role="img" aria-label={`Pages read by weekday: ${list(y.weekdays.map((v, i) => `${weekdayName(i)} ${v.toLocaleString('en')}`))}.`} className="flex h-24 items-end justify-between">
+          <div role="img" aria-label={t('year.pagesByWeekday', { days: list(y.weekdays.map((v, i) => `${weekdayName(i)} ${v.toLocaleString(locale)}`)) })} className="flex h-24 items-end justify-between">
             {y.weekdays.map((v, i) => (
               <div key={i} className="flex w-7 flex-col items-center gap-2">
                 <div className={`w-full rounded-[3px] ${i === y.bestWeekday ? TONE.high : TONE.on}`} style={{ height: Math.max(6, (v / maxWeekday) * 72) }} />
@@ -486,10 +491,10 @@ export default function YearInBooks({ session, books, activity, summary, notice 
 
       {y.topAuthor && (
         <Chapter
-          lead={<><Em wrap>{y.topAuthor.name}</Em> kept you company most, with {plural(y.topAuthor.books, 'book')}.</>}
-          note={y.newAuthors > 0 && <>And {plural(y.newAuthors, 'author')} you had never read before.</>}
+          lead={<Trans i18nKey="year.topAuthor" count={y.topAuthor.books} components={{ author: <EmName name={y.topAuthor.name} /> }} />}
+          note={y.newAuthors > 0 && t('year.newAuthors', { count: y.newAuthors })}
         >
-          <div role="img" aria-label={`Covers of ${list(authorCovers.map(title))}.`} className="grid grid-cols-4 gap-3">
+          <div role="img" aria-label={t('year.coversOf', { books: list(authorCovers.map(title)) })} className="grid grid-cols-4 gap-3">
             {authorCovers.map((b) => (
               <span key={b.document} className={COVER}><Art session={session} book={b} small className="aspect-[2/3]" /></span>
             ))}
@@ -499,14 +504,14 @@ export default function YearInBooks({ session, books, activity, summary, notice 
 
       {r.longest && r.shortest && (
         <Chapter
-          lead={<>The longest book you finished was <Em wrap>{title(r.longest)}</Em>. The shortest was <Em wrap>{title(r.shortest)}</Em>.</>}
+          lead={<Trans i18nKey="year.longestShortest" components={{ longest: <EmName name={title(r.longest)} />, shortest: <EmName name={title(r.shortest)} /> }} />}
         >
           {/* Big book, small book: the size difference is the point. */}
-          <div role="img" aria-label={`${title(r.longest)}, ${plural(r.longest.page_count, 'page')}, next to ${title(r.shortest)}, ${plural(r.shortest.page_count, 'page')}.`} className="flex w-fit items-end gap-5">
+          <div role="img" aria-label={t('year.longestNextTo', { longest: title(r.longest), longestPages: t('year.pageCount', { count: r.longest.page_count }), shortest: title(r.shortest), shortestPages: t('year.pageCount', { count: r.shortest.page_count }) })} className="flex w-fit items-end gap-5">
             {[[r.longest, 'w-24'], [r.shortest, 'w-14']].map(([b, w]) => (
               <div key={b.document}>
                 <span className={`block ${w} ${COVER}`}><Art session={session} book={b} small className="aspect-[2/3]" /></span>
-                <span className={`mt-2 block ${T.meta}`}>{plural(b.page_count, 'page')}</span>
+                <span className={`mt-2 block ${T.meta}`}>{t('year.pageCount', { count: b.page_count })}</span>
               </div>
             ))}
           </div>
@@ -515,7 +520,10 @@ export default function YearInBooks({ session, books, activity, summary, notice 
 
       {y.readingDays.length > 0 && (
         <Chapter
-          lead={<>You read on <Em>{plural(y.readingDays.length, 'day')}</Em>{hours ? <>, about {plural(hours, 'hour')} in all</> : null}.{streak.length > 1 && <> Once, you kept going for <Em>{streak.length} days</Em> in a row.</>}</>}
+          lead={<>
+            <Trans i18nKey={hours ? 'year.readOnHours' : 'year.readOn'} count={y.readingDays.length} components={{ em: <Em /> }} values={{ hours: t('year.hours', { count: hours }) }} />
+            {streak.length > 1 && <> <Trans i18nKey="year.streak" count={streak.length} components={{ em: <Em /> }} /></>}
+          </>}
         >
           <Calendar year={year} days={y.readingDays} pages={y.dayPages} streak={streak} />
         </Chapter>
@@ -531,7 +539,7 @@ export default function YearInBooks({ session, books, activity, summary, notice 
               {y.lines.length > 1 && (
                 <button
                   type="button"
-                  aria-label="Show another passage"
+                  aria-label={t('year.anotherPassage')}
                   onClick={() => setPick((n) => ((n % y.lines.length) + 1) % y.lines.length)}
                   className="-my-2.5 -mr-2.5 grid size-11 place-items-center rounded-full text-stone-500 active:bg-stone-100 md:hover:bg-stone-100"
                 >
@@ -541,20 +549,20 @@ export default function YearInBooks({ session, books, activity, summary, notice 
             </div>
             <blockquote className={`mt-3 ${T.lead} italic`}>{quote.text}</blockquote>
             <figcaption className={`mt-4 text-pretty ${T.body}`}>
-              From {title(quote.book)}, {y.highlights === 1 ? 'the one passage' : `one of ${plural(y.highlights, 'passage')}`} you underlined.
+              {t('year.quoteFrom', { count: y.highlights, title: title(quote.book) })}
             </figcaption>
           </figure>
         </Card>
       )}
 
       {n > 0 && (
-        <Chapter lead={<>Your <Em>{year} books</Em>.</>}>
+        <Chapter lead={<Trans i18nKey="year.yourBooks" components={{ em: <Em /> }} values={{ year }} />}>
           <Wall session={session} books={y.finished} onPick={() => { left = { year, top: window.scrollY } }} />
         </Chapter>
       )}
 
       <footer className="mt-6">
-        <p className={`${T.lead} italic`}>On to {year + 1}.</p>
+        <p className={`${T.lead} italic`}>{t('year.onTo', { year: year + 1 })}</p>
       </footer>
       </>
       )}

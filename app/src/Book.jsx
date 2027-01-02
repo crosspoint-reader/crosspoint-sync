@@ -1,27 +1,31 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { ArrowLeft, CalendarDays, ChevronRight, ChevronsUpDown, MoreHorizontal, PenLine, Split, Trash2, Image as ImageIcon, Laptop, Loader2, Merge, Quote, Search, Smartphone, Star } from 'lucide-react'
+import { impactFeedback } from '@tauri-apps/plugin-haptics'
+import { ArrowLeft, CalendarDays, ChevronRight, ChevronsUpDown, Copy, MoreHorizontal, PenLine, Split, Trash2, Image as ImageIcon, Laptop, Loader2, Merge, Quote, Search, Smartphone, Star } from 'lucide-react'
 import { api, isApp, readerKey, untitled } from './api.js'
 import { isIosApp, renderCard, renderProgressCard } from './shareCard.js'
 import { android } from './navIcons.js'
 import { crossPaperCredit } from './crossPaperAttribution.js'
-import { isPace, moodEmoji } from './moods.js'
+import { genreLabel, isPace, moodEmoji, moodLabel } from './moods.js'
+import { locale, t, translateError } from './i18n.js'
 import ShareSheet from './ShareSheet.jsx'
 import ClippingNoteEditor, { AddNote, SavedNote } from './ClippingNoteEditor.jsx'
 import { useNativeBack, useNativeButton } from './tabbar.js'
-import { nativeSheets, useDataUrls, useNativeSheet } from './nativeSheet.js'
+import { nativeSheets, useDataUrls, useNativeMenu, useNativeSheet } from './nativeSheet.js'
 import { ReadButton, ReaderSheet, TopRead, bookFiles, catalogSearchHref, fileBook, isCopyOf, rememberCover, removeFiles, useLocalEpub, useNewFile, usePhoneFiles } from './ReadBook.jsx'
 import { savedPlace } from './epub/position.js'
 import SpotifyCard from './SpotifyCard.jsx'
 import AbsCard from './AbsCard.jsx'
 import { isOff, Picker, useMatchPicker } from './Settings.jsx'
-import { STATUS, ActionSheet, Card, Chip, Cover, EmptyState, ErrorNote, MenuList, OfflineNote, ProgressBar, ShareIcon, Sheet, Spinner, ViaHardcover, ago, duration, notify, pct, useLoad } from './ui.jsx'
+import { STATUS, ActionSheet, Card, Chip, Cover, EmptyState, ErrorNote, MenuList, OfflineNote, ProgressBar, ShareIcon, Sheet, Spinner, ViaHardcover, ago, copyText, duration, haptic, notify, pct, useLoad } from './ui.jsx'
 
 const date = (unix, opts) =>
-  unix ? new Date(unix * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric', ...opts }) : null
+  unix ? new Date(unix * 1000).toLocaleDateString(locale, { month: 'short', day: 'numeric', year: 'numeric', ...opts }) : null
 // CrossInk stats dates are calendar dates sent as UTC midnight: show them in UTC so they don't slip a day.
 const calendarDate = (unix) => date(unix, { timeZone: 'UTC' })
 
-export const RATING_WORDS = ['Not for me', 'It was okay', 'Liked it', 'Really liked it', 'Loved it']
+export const decimal = (n) => n.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+
+export const RATING_WORDS = [1, 2, 3, 4, 5].map((n) => t(`book.rating.words.${n}`))
 
 // One queue per book, outside the component: closing and reopening a rating sheet must not
 // let a newer save overtake an older one, since the server keeps whichever arrives last.
@@ -78,16 +82,16 @@ export function useRating(session, book, onChange) {
       const { latest, here } = outcome()
       if (!latest) return // a later tap owns the outcome
       if (here) setValue(next)
-      if (here) setAnnounce(next ? `Rated ${next} star${next > 1 ? 's' : ''}, ${RATING_WORDS[next - 1]}` : 'Rating cleared')
+      if (here) setAnnounce(next ? t('book.rating.saved', { count: next, words: RATING_WORDS[next - 1] }) : t('book.rating.cleared'))
       onChange?.(next, here)
     } catch (err) {
       const { latest, here } = outcome()
       if (!latest) return
       // A save from a closed sheet may have landed since this sheet opened.
       const back = accepted.has(key) ? accepted.get(key) : confirmed.current
-      if (here) { setValue(back); setError(err.message) }
+      if (here) { setValue(back); setError(translateError(err.message)) }
       if (accepted.has(key)) onChange?.(back, false)
-      notify({ error: true, title: "Couldn't save your rating", detail: err.message })
+      notify({ error: true, title: t('book.rating.saveFailed'), detail: translateError(err.message) })
     }
   }
   return { value, whole, announce, error, rate }
@@ -116,13 +120,13 @@ export function StarRating({ session, book, onChange, centered = false }) {
     e.preventDefault()
     stars.current[Math.min(5, Math.max(1, to)) - 1]?.focus()
   }
-  const words = hover ? RATING_WORDS[hover - 1] : whole ? RATING_WORDS[whole - 1] : 'Tap to rate'
+  const words = hover ? RATING_WORDS[hover - 1] : whole ? RATING_WORDS[whole - 1] : t('book.rating.tap')
   return (
     // The label moves under the stars when they fill the line.
     <div className={`flex flex-wrap items-center gap-x-1 max-[479px]:-mt-1.5 ${centered ? 'max-md:flex-col' : ''}`}>
       {/* Read first, so VoiceOver hears the saved rating without finding the checked star. */}
-      <span className="sr-only">{value ? `Your rating: ${value} of 5 stars, ${RATING_WORDS[whole - 1]}` : 'Not rated yet'}</span>
-      <div role="radiogroup" aria-label="Your rating" className={`-ml-2.5 flex ${centered ? 'max-md:ml-0' : ''}`} onMouseLeave={() => setHover(null)} onKeyDown={onKeyDown}>
+      <span className="sr-only">{value ? t('book.rating.yours', { value: value.toLocaleString(locale), words: RATING_WORDS[whole - 1] }) : t('book.rating.none')}</span>
+      <div role="radiogroup" aria-label={t('book.rating.label')} className={`-ml-2.5 flex ${centered ? 'max-md:ml-0' : ''}`} onMouseLeave={() => setHover(null)} onKeyDown={onKeyDown}>
         {[1, 2, 3, 4, 5].map((n) => {
           const fill = Math.min(1, Math.max(0, shown - (n - 1)))
           return (
@@ -133,7 +137,7 @@ export function StarRating({ session, book, onChange, centered = false }) {
               role="radio"
               tabIndex={n === (whole ?? 1) ? 0 : -1}
               aria-checked={whole === n}
-              aria-label={whole === n ? `${n} star${n > 1 ? 's' : ''}, ${RATING_WORDS[n - 1]}, tap again to clear` : `Rate ${n} star${n > 1 ? 's' : ''}, ${RATING_WORDS[n - 1]}`}
+              aria-label={t(whole === n ? 'book.rating.clear' : 'book.rating.rate', { count: n, words: RATING_WORDS[n - 1] })}
               onMouseEnter={() => setHover(n)}
               onClick={() => tap(n)}
               className={`relative grid size-11 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-brand-500/60 motion-safe:transition motion-safe:active:scale-90`}
@@ -171,7 +175,7 @@ function StatusPicker({ session, book, onChange, children }) {
       await api.setStatus(session, book.document, id)
       onChange()
     } catch (err) {
-      setError(err.message || "Couldn’t update reading status. Try again.")
+      setError(translateError(err.message) || t('book.status.failed'))
     } finally {
       setBusy(null)
     }
@@ -181,20 +185,20 @@ function StatusPicker({ session, book, onChange, children }) {
       <div className="flex items-center justify-between gap-4">
         <span className="relative flex shrink-0 items-center">
           <select
-            aria-label="Reading status"
+            aria-label={t('book.status.label')}
             value={book.status ?? ''}
             disabled={busy !== null}
             onChange={(e) => pick(e.target.value)}
             className="field-sizing-content min-h-11 appearance-none rounded-lg bg-transparent pr-5 text-base font-semibold text-brand-700 disabled:opacity-60"
           >
-            {!book.status && <option value="">Not started</option>}
+            {!book.status && <option value="">{t('book.status.none')}</option>}
             {STATUS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
           </select>
           <ChevronsUpDown aria-hidden="true" className="pointer-events-none absolute right-0 size-4 text-stone-500" />
         </span>
         <span className="min-w-0 truncate text-sm text-stone-500 tabular-nums">{children}</span>
       </div>
-      {busy && <p role="status" className="mb-2 text-sm text-stone-500">Saving status…</p>}
+      {busy && <p role="status" className="mb-2 text-sm text-stone-500">{t('book.status.saving')}</p>}
       {error && <p role="alert" className="mb-2 text-sm text-red-700">{error}</p>}
     </>
   )
@@ -220,20 +224,20 @@ function Stats({ session, doc, aliases, activity: a, wide = false, revision = 0 
   let cells
   if (c?.sessions) {
     cells = [
-      ['Time read', duration(c.seconds)],
-      ['Sessions', c.sessions],
-      ['Pages turned', c.pages],
+      [t('book.stats.timeRead'), duration(c.seconds)],
+      [t('book.stats.sessions'), c.sessions.toLocaleString(locale)],
+      [t('book.stats.pagesTurned'), c.pages && c.pages.toLocaleString(locale)],
       // Dates set by hand win over the device's; without a device date, the synced one.
-      ['Started', a?.start_manual || !c.start_date ? date(a?.started_at) : calendarDate(c.start_date)],
-      ['Finished', a?.finish_manual || !c.finished_date ? date(a?.finished_at) : calendarDate(c.finished_date)],
+      [t('book.stats.started'), a?.start_manual || !c.start_date ? date(a?.started_at) : calendarDate(c.start_date)],
+      [t('book.stats.finished'), a?.finish_manual || !c.finished_date ? date(a?.finished_at) : calendarDate(c.finished_date)],
     ]
   } else if (a) {
     const days = a.days_to_finish ?? (a.started_at && (!a.completed || a.finished_at) ? Math.max(1, Math.round(((a.finished_at ?? Date.now() / 1000) - a.started_at) / 86400)) : null)
     cells = [
-      ['Print pages', a.page_count && a.pages_read != null ? `${a.pages_read} of ${a.page_count}` : 'Unknown'],
-      [a.completed || a.finished_at ? 'Took' : 'Reading for', days == null ? null : `${days} ${days === 1 ? 'day' : 'days'}`],
-      [a.start_manual ? 'Started' : 'First synced', date(a.started_at)],
-      ['Finished', date(a.finished_at)],
+      [t('book.stats.printPages'), a.page_count && a.pages_read != null ? t('book.stats.pagesRead', { read: a.pages_read, total: a.page_count }) : t('book.stats.unknown')],
+      [a.completed || a.finished_at ? t('book.stats.took') : t('book.stats.readingFor'), days == null ? null : t('book.stats.days', { count: days })],
+      [a.start_manual ? t('book.stats.started') : t('book.stats.firstSynced'), date(a.started_at)],
+      [t('book.stats.finished'), date(a.finished_at)],
     ]
   } else return null
   cells = cells.filter(([, v]) => v)
@@ -251,10 +255,10 @@ function Stats({ session, doc, aliases, activity: a, wide = false, revision = 0 
 
 // A clipping's share card: the quote with its book's cover, title and author.
 export function ClipShare({ session, book, clip, onClose }) {
-  const meta = { quote: clip.text, title: book.title || book.filename || 'Untitled book', author: book.author, chapter: clip.chapter, note: clip.note, ...(clip.source ? { source: clip.source } : {}) }
+  const meta = { quote: clip.text, title: book.title || book.filename || t('common.untitledBook'), author: book.author, chapter: clip.chapter, note: clip.note, ...(clip.source ? { source: clip.source } : {}) }
   return (
     <ShareSheet
-      heading="Share clipping"
+      heading={t('clippings.shareOne')}
       clipping
       meta={meta}
       renderKey={clip.id}
@@ -284,39 +288,39 @@ export function progressCard(book, a, stats) {
   const end = finished ? deviceEnd || a?.finished_at : Date.now() / 1000
   const days = started && end ? Math.max(1, Math.round((end - started) / 86400)) : null
   const tiles = [
-    c?.seconds > 0 && ['time read', duration(c.seconds)],
-    days && [finished ? 'days to finish' : 'days reading', days.toLocaleString()],
-    c?.sessions > 0 && ['sessions', c.sessions.toLocaleString()],
-    c?.avg_fwd > 0 && ['per page', c.avg_fwd < 60 ? `${c.avg_fwd}s` : duration(c.avg_fwd)],
-    !c?.sessions && started && ['started', date(started, { year: undefined })],
+    c?.seconds > 0 && [t('book.card.timeRead'), duration(c.seconds)],
+    days && [t(finished ? 'book.card.daysToFinish' : 'book.card.daysReading', { count: days }), days.toLocaleString(locale)],
+    c?.sessions > 0 && [t('book.card.sessions', { count: c.sessions }), c.sessions.toLocaleString(locale)],
+    c?.avg_fwd > 0 && [t('book.card.perPage'), c.avg_fwd < 60 ? t('book.card.seconds', { seconds: c.avg_fwd }) : duration(c.avg_fwd)],
+    !c?.sessions && started && [t('book.card.started'), date(started, { year: undefined })],
   ].filter(Boolean)
   return {
-    title: book.title || book.filename || 'Untitled book',
+    title: book.title || book.filename || t('common.untitledBook'),
     author: book.author,
     series: seriesLabel(book),
     progress,
-    ...(finished ? { label: 'Finished', caption: end ? `on ${deviceEnd ? calendarDate(end) : date(end)}` : '' } : {}),
-    pages: !total ? null : finished ? `${total.toLocaleString()} pages` : `Page ${Math.min(read, total).toLocaleString()} of ${total.toLocaleString()}`,
-    left: eta && !finished ? `${duration(eta)} left` : null,
+    ...(finished ? { label: t('status.finished'), caption: end ? t('book.card.finishedOn', { date: deviceEnd ? calendarDate(end) : date(end) }) : '' } : {}),
+    pages: !total ? null : finished ? t('book.card.pages', { count: total }) : t('book.card.page', { page: Math.min(read, total), total }),
+    left: eta && !finished ? t('book.card.left', { time: duration(eta) }) : null,
     tiles,
-    moods: (book.moods ?? []).filter((m) => !isPace(m)).slice(0, 3),
+    moods: (book.moods ?? []).filter((m) => !isPace(m)).slice(0, 3).map(moodLabel),
   }
 }
 
 // A reading or finished book's progress card, straight to the native share sheet where it can.
 function ProgressShare({ session, book, activity, onClose }) {
-  const title = book.title || book.filename || 'Untitled book'
+  const title = book.title || book.filename || t('common.untitledBook')
   const finished = book.status === 'finished'
   const meta = {
     title,
     author: book.author,
-    postTitle: `${finished ? 'Finished' : 'Currently reading'} ${title}`,
+    postTitle: t(finished ? 'book.share.finishedTitle' : 'book.share.readingTitle', { title }),
     fileName: `${title} ${finished ? 'finished' : 'progress'}.png`,
-    text: `${finished ? 'Finished' : `${pct(book.percentage ?? 0)} through`} ${title}${book.author ? ` by ${book.author}` : ''}. Tracked with CrossPoint Sync.`,
+    text: t(`book.share.${finished ? 'finished' : 'progress'}Text${book.author ? 'By' : ''}`, { title, author: book.author, percent: pct(book.percentage ?? 0) }),
   }
   return (
     <ShareSheet
-      heading={finished ? 'Share your finished book' : 'Share your progress'}
+      heading={finished ? t('book.share.finishedHeading') : t('book.share.progressHeading')}
       meta={meta}
       renderKey={`${book.document}-${book.status}-${book.percentage}`}
       onClose={onClose}
@@ -332,14 +336,18 @@ function ProgressShare({ session, book, activity, onClose }) {
   )
 }
 
-// Touch: press and hold a clipping to delete it (desktop uses ClipMenu). One press at a time, so one timer.
+const copyEntry = (clip) => ({ id: 'copy', title: t('common.copy'), Icon: Copy, sfSymbol: 'doc.on.doc', run: () => copyText(clip.text, t('clippings.textCopied')) })
+
+// Touch: press and hold. fn gets where the finger is, pressing whether one is down. One press at a time, so one timer.
 let holdTimer
-export function hold(fn) {
-  const stop = () => clearTimeout(holdTimer)
+export function hold(fn, pressing) {
+  const stop = () => { clearTimeout(holdTimer); pressing?.(false) }
   return {
-    onPointerDown: (e) => {
+    onPointerDown: ({ pointerType, clientX: x, clientY: y, currentTarget: target }) => {
       stop()
-      if (e.pointerType !== 'mouse') holdTimer = setTimeout(fn, 500)
+      if (pointerType === 'mouse') return
+      pressing?.(true)
+      holdTimer = setTimeout(() => { pressing?.(false); fn({ x, y, target }) }, 500)
     },
     onPointerUp: stop,
     onPointerLeave: stop,
@@ -347,14 +355,47 @@ export function hold(fn) {
   }
 }
 
-// Desktop: a ⋯ button on hover with the clip's actions.
-export function ClipMenu({ onDelete }) {
+// Touch: hold a clipping for its menu (see ClipMenu for the other ways).
+export function ClipCard({ clip, onShare, onDelete, children }) {
+  const [menu, setMenu] = useState(null) // where the finger is while open, from the corner of the card too
+  const [held, setHeld] = useState(false)
+  const close = () => setMenu(null)
+  const open = ({ x, y, target }) => {
+    const card = target.getBoundingClientRect()
+    haptic(() => impactFeedback('medium'))
+    // Centered under the finger, as far as the card goes.
+    setMenu({ x, y, top: y - card.top, right: Math.max(0, Math.min(card.width - 176, card.right - x - 88)) })
+  }
+  const entries = [
+    copyEntry(clip),
+    { id: 'share', title: t('common.share'), Icon: ShareIcon, sfSymbol: 'square.and.arrow.up', run: () => onShare(clip) },
+    { id: 'delete', title: t('common.delete'), Icon: Trash2, sfSymbol: 'trash', destructive: true, run: () => onDelete(clip) },
+  ]
+  const native = useNativeMenu(menu && { x: menu.x, y: menu.y, width: 1, height: 1 }, entries, close)
+  return (
+    <article
+      // Shrinks while held and springs back as the menu opens. The delay leaves out taps and scrolls.
+      className={`group relative flex flex-col rounded-xl bg-surface motion-safe:transition-[scale] pointer-coarse:select-none [-webkit-touch-callout:none] ${menu ? 'z-10' : ''} ${held ? 'motion-safe:scale-[0.96] delay-150 duration-350 ease-out' : 'duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]'}`}
+      {...(!menu && hold(open, setHeld))}
+    >
+      {children}
+      {menu && !native && (
+        <div className="absolute" style={{ top: menu.top, right: menu.right }}>
+          <MenuList entries={entries} onClose={close} width="w-44" place={menu.y > window.innerHeight / 2 ? 'bottom-4' : 'top-4'} />
+        </div>
+      )}
+    </article>
+  )
+}
+
+// A ⋯ button with the clip's actions: on hover on desktop, for screen readers and the keyboard on phones, where a hold opens the menu.
+export function ClipMenu({ clip, onDelete }) {
   const [open, setOpen] = useState(false)
   return (
-    <div className={`relative hidden md:block ${open ? '' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'}`}>
+    <div className={open ? 'relative' : 'sr-only opacity-0 group-hover:opacity-100 focus-within:not-sr-only focus-within:opacity-100 md:not-sr-only pointer-fine:not-sr-only'}>
       <button
         type="button"
-        aria-label="Clip actions"
+        aria-label={t('clippings.actions')}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
@@ -362,24 +403,7 @@ export function ClipMenu({ onDelete }) {
       >
         <MoreHorizontal className="size-5" />
       </button>
-      {open && (
-        <>
-          <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
-          <div role="menu" className="absolute top-9 right-0 z-30 w-44 overflow-hidden rounded-xl bg-surface shadow-lg ring-1 ring-stone-950/10">
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false)
-                onDelete()
-              }}
-              className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-medium text-red-600 hover:bg-stone-50"
-            >
-              <Trash2 className="size-4" /> Delete clip
-            </button>
-          </div>
-        </>
-      )}
+      {open && <MenuList entries={[copyEntry(clip), { id: 'delete', title: t('clippings.delete.menu'), Icon: Trash2, destructive: true, run: onDelete }]} onClose={() => setOpen(false)} width="w-44" place="top-9" />}
     </div>
   )
 }
@@ -395,29 +419,29 @@ export function DeleteClip({ session, clip, document, onDone, onClose }) {
       onDone()
     } catch (e) {
       setBusy(false)
-      setError(e.message)
-      notify({ error: true, title: "Couldn't delete the clip", detail: e.message })
+      setError(translateError(e.message))
+      notify({ error: true, title: t('clippings.delete.failed'), detail: translateError(e.message) })
     }
   }
   const native = useNativeSheet(useId(), {
-    title: 'Delete this clip?',
+    title: t('clippings.delete.title'),
     rows: [
       { id: 'clip', kind: 'text', label: clip.text.length > 160 ? clip.text.slice(0, 160).trimEnd() + '…' : clip.text },
       error && { id: 'error', kind: 'text', label: error, destructive: true },
-      { id: 'delete', kind: 'submit', label: 'Delete', destructive: true, disabled: busy },
-      { id: 'cancel', label: 'Cancel', button: true },
+      { id: 'delete', kind: 'submit', label: t('common.delete'), destructive: true, disabled: busy },
+      { id: 'cancel', label: t('common.cancel'), button: true },
     ].filter(Boolean),
   }, { onSubmit: remove, onRow: onClose, onDismiss: onClose })
   if (native) return null
   return (
-    <Sheet title="Delete this clip?" onClose={onClose}>
+    <Sheet title={t('clippings.delete.title')} onClose={onClose}>
       <blockquote className="mt-3 line-clamp-3 border-l-2 border-brand-300 pl-3 font-serif text-[0.95rem]/relaxed text-stone-600 italic">{clip.text}</blockquote>
       <div className="mt-5 grid gap-2">
         <button disabled={busy} onClick={remove} className="h-12 rounded-xl bg-red-600 text-base font-semibold text-white active:bg-red-700 disabled:opacity-60">
-          Delete
+          {t('common.delete')}
         </button>
         <button onClick={onClose} className="h-12 rounded-xl bg-surface text-base font-semibold text-stone-700 ring-1 ring-stone-950/10 active:bg-stone-100">
-          Cancel
+          {t('common.cancel')}
         </button>
       </div>
     </Sheet>
@@ -449,8 +473,8 @@ function Clippings({ session, book, revision = 0 }) {
   if (!items) return <Spinner />
   if (!items.length) {
     return (
-      <EmptyState compact icon={Quote} title="No clippings from this book yet">
-        Highlight passages on your reader and they collect here.
+      <EmptyState compact icon={Quote} title={t('clippings.emptyBook.title')}>
+        {t('clippings.emptyBook.text')}
       </EmptyState>
     )
   }
@@ -468,13 +492,13 @@ function Clippings({ session, book, revision = 0 }) {
           {chapter && <p className="mt-5 mb-2 text-sm font-medium text-stone-500">{chapter}</p>}
           <div className="grid gap-4 md:grid-cols-2 md:gap-5">
             {clips.map((c) => (
-              <article key={c.id} className="group relative flex flex-col rounded-xl bg-surface pointer-coarse:select-none [-webkit-touch-callout:none]" {...hold(() => setDeleting(c))}>
+              <ClipCard key={c.id} clip={c} onShare={setSharing} onDelete={setDeleting}>
                 <div className="p-5">
                 <div className="-mt-3 -mr-3 flex items-center justify-between gap-2">
                   <p className="min-w-0 py-3 text-xs text-pretty text-stone-500">{[c.source && crossPaperCredit(c.source), date(c.created_at)].filter(Boolean).join(' · ')}</p>
                   <div className="flex shrink-0 items-center">
-                    <ClipMenu onDelete={() => setDeleting(c)} />
-                    <button onClick={() => setSharing(c)} className="grid size-11 place-items-center rounded-full text-brand-600 active:bg-stone-100" aria-label="Share clipping" title="Share clipping">
+                    <ClipMenu clip={c} onDelete={() => setDeleting(c)} />
+                    <button onClick={() => setSharing(c)} className="grid size-11 place-items-center rounded-full text-brand-600 active:bg-stone-100" aria-label={t('clippings.shareOne')} title={t('clippings.shareOne')}>
                       <ShareIcon className="size-4.5" />
                     </button>
                   </div>
@@ -488,7 +512,7 @@ function Clippings({ session, book, revision = 0 }) {
                   {editing?.id === c.id && editing.document === book.document ? <ClippingNoteEditor key={editing.instance} session={session} clip={editing} onClose={() => setEditing((current) => current?.instance === editing.instance ? null : current)} onDone={(saved) => savedNote(saved, editing)} />
                     : c.note && <SavedNote note={c.note} onEdit={() => openNoteEditor(c)} />}
                 </div>
-              </article>
+              </ClipCard>
             ))}
           </div>
         </div>
@@ -555,8 +579,8 @@ function CoverPicker({ session, book, onDone, onClose }) {
       rememberCover(book.document, patch.cover_url)
       onDone()
     } catch (e) {
-      setFailed(e.message)
-      notify({ error: true, title: "Couldn't change the cover", detail: e.message })
+      setFailed(translateError(e.message))
+      notify({ error: true, title: t('book.cover.failed'), detail: translateError(e.message) })
     } finally {
       setBusy(false)
     }
@@ -565,14 +589,14 @@ function CoverPicker({ session, book, onDone, onClose }) {
   const images = useDataUrls(items?.map((c) => c.url) ?? [])
   const loaded = items?.filter((c) => images[c.url]) ?? []
   const native = useNativeSheet(useId(), {
-    title: 'Choose a cover',
+    title: t('book.cover.title'),
     rows: [
-      { id: 'q', kind: 'search', label: `Search a different title (${book.title})`, placeholder: `Search a different title (${book.title})`, value: q, keyboard: 'plain' },
-      (failed || error) && { id: 'error', kind: 'text', label: failed || error.message || "Couldn't load covers", destructive: true },
-      items?.length === 0 && { id: 'empty', kind: 'text', label: 'No covers found', detail: 'Try another search, or paste an image link.' },
-      loaded.length > 0 && { id: 'covers', kind: 'grid', label: 'Covers', items: loaded.map((c) => ({ id: `cover:${c.url}`, image: images[c.url], label: c.source })) },
-      { id: 'url', kind: 'textfield', label: 'Or paste an image link', placeholder: 'Or paste an image link', value: url, keyboard: 'url', actionLabel: 'Use' },
-      { id: 'auto', label: 'Use automatic cover', link: true, disabled: busy },
+      { id: 'q', kind: 'search', label: t('book.cover.search', { title: book.title }), placeholder: t('book.cover.search', { title: book.title }), value: q, keyboard: 'plain' },
+      (failed || error) && { id: 'error', kind: 'text', label: failed || translateError(error.message) || t('book.cover.loadFailed'), destructive: true },
+      items?.length === 0 && { id: 'empty', kind: 'text', label: t('book.cover.none'), detail: t('book.cover.noneHint') },
+      loaded.length > 0 && { id: 'covers', kind: 'grid', label: t('book.cover.covers'), items: loaded.map((c) => ({ id: `cover:${c.url}`, image: images[c.url], label: c.source })) },
+      { id: 'url', kind: 'textfield', label: t('book.cover.link'), placeholder: t('book.cover.link'), value: url, keyboard: 'url', actionLabel: t('book.cover.use') },
+      { id: 'auto', label: t('book.cover.automatic'), link: true, disabled: busy },
     ].filter(Boolean),
   }, {
     onField: (id, v) => (id === 'q' ? setQ(v) : setUrl(v)),
@@ -587,7 +611,7 @@ function CoverPicker({ session, book, onDone, onClose }) {
   }, [native, q])
   if (native) return null
   return (
-    <Sheet title="Choose a cover" onClose={onClose}>
+    <Sheet title={t('book.cover.title')} onClose={onClose}>
       <form
         className="mt-4 flex gap-2"
         onSubmit={(e) => {
@@ -595,15 +619,15 @@ function CoverPicker({ session, book, onDone, onClose }) {
           setSearch(q.trim())
         }}
       >
-        <input className={field} value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search a different title (${book.title})`} enterKeyHint="search" />
+        <input className={field} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('book.cover.search', { title: book.title })} enterKeyHint="search" />
       </form>
       {error ? (
-        <p className="mt-4 text-sm text-red-600">{error.message}</p>
+        <p className="mt-4 text-sm text-red-600">{translateError(error.message)}</p>
       ) : !items ? (
         <Spinner />
       ) : items.length === 0 ? (
-        <EmptyState compact icon={ImageIcon} title="No covers found">
-          Try another search, or paste an image link.
+        <EmptyState compact icon={ImageIcon} title={t('book.cover.none')}>
+          {t('book.cover.noneHint')}
         </EmptyState>
       ) : (
         <div className="mt-4 grid grid-cols-3 gap-3 sm:grid-cols-4">
@@ -622,13 +646,13 @@ function CoverPicker({ session, book, onDone, onClose }) {
           if (/^https?:\/\//.test(url.trim())) choose({ cover_url: url.trim() })
         }}
       >
-        <input className={field} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Or paste an image link" inputMode="url" autoCapitalize="none" />
+        <input className={field} value={url} onChange={(e) => setUrl(e.target.value)} placeholder={t('book.cover.link')} inputMode="url" autoCapitalize="none" />
         <button disabled={busy} className="h-11 shrink-0 rounded-xl bg-brand-500 px-4 text-sm font-semibold text-white disabled:opacity-60">
-          Use
+          {t('book.cover.use')}
         </button>
       </form>
       <button disabled={busy} onClick={() => choose({ cover_url: null })} className="mt-3 w-full py-2 text-sm font-medium text-stone-500 active:text-stone-800">
-        Use automatic cover
+        {t('book.cover.automatic')}
       </button>
     </Sheet>
   )
@@ -650,18 +674,18 @@ function MergePicker({ session, book, books, onDone, onClose }) {
   const shown = q ? others.filter((b) => [b.title, b.author, b.filename].some((v) => norm(v).includes(q))) : others
   const covers = useDataUrls(shown.slice(0, 30).map((b) => b.cover_url).filter(Boolean)) // the first screens only
   const native = useNativeSheet(useId(), !selected && {
-    title: 'Merge duplicate books',
+    title: t('book.merge.title'),
     rows: [
-      { id: 'text', kind: 'text', label: 'Choose another copy of this book to merge. The farthest-along reading position is kept, whichever copy it comes from. Clippings and service matches are combined.' },
-      { id: 'stats', kind: 'toggle', label: 'Combine reading stats (time, pages, sessions)', on: stats },
-      { id: 'query', kind: 'search', label: 'Search books', placeholder: 'Search title, author or file', value: query, keyboard: 'plain' },
-      shown.length === 0 && { id: 'empty', kind: 'text', label: 'No book matches.' },
+      { id: 'text', kind: 'text', label: t('book.merge.intro') },
+      { id: 'stats', kind: 'toggle', label: t('book.merge.combineStats'), on: stats },
+      { id: 'query', kind: 'search', label: t('book.merge.search'), placeholder: t('book.merge.searchHint'), value: query, keyboard: 'plain' },
+      shown.length === 0 && { id: 'empty', kind: 'text', label: t('book.merge.none') },
       ...shown.map((b) => ({
         id: `book:${b.document}`,
-        label: b.title || b.filename || 'Untitled book',
-        detail: [b.author, pct(b.percentage), b.device, !b.title && !b.filename && b.timestamp && `synced ${ago(b.timestamp)}`].filter(Boolean).join(' · '),
+        label: b.title || b.filename || t('common.untitledBook'),
+        detail: [b.author, pct(b.percentage), b.device, !b.title && !b.filename && b.timestamp && t('book.merge.synced', { ago: ago(b.timestamp) })].filter(Boolean).join(' · '),
         image: covers[b.cover_url],
-        badge: looksLikeSame(book, b) ? 'Likely duplicate' : undefined,
+        badge: looksLikeSame(book, b) ? t('book.merge.likely') : undefined,
       })),
     ].filter(Boolean),
   }, {
@@ -675,47 +699,47 @@ function MergePicker({ session, book, books, onDone, onClose }) {
   })
   if (selected) {
     return (
-      <ActionSheet title={`Merge with "${selected.book.title || selected.book.filename || 'Untitled book'}"?`} actionLabel="Merge" pendingLabel="Merging…" onClose={() => setSelected(null)} onConfirm={async () => {
+      <ActionSheet title={t('book.merge.confirm', { title: selected.book.title || selected.book.filename || t('common.untitledBook') })} actionLabel={t('book.merge.action')} pendingLabel={t('book.merge.pending')} onClose={() => setSelected(null)} onConfirm={async () => {
         await api.merge(session, selected.book.document, book.document, selected.stats)
         onDone()
       }}>
-        <span className="block">The farthest-along reading position from either copy is kept. Clippings and service matches are combined.</span>
-        <span className="mt-2 block">{selected.stats ? 'Reading stats are combined too.' : 'Reading stats are not combined.'} Future syncs from either copy update this book.</span>
+        <span className="block">{t('book.merge.kept')}</span>
+        <span className="mt-2 block">{selected.stats ? t('book.merge.statsCombined') : t('book.merge.statsApart')} {t('book.merge.future')}</span>
       </ActionSheet>
     )
   }
   if (native) return null
   return (
-    <Sheet title="Merge duplicate books" onClose={onClose}>
+    <Sheet title={t('book.merge.title')} onClose={onClose}>
       <p className="mt-2 text-sm/6 text-stone-500">
-        Choose another copy of this book to merge. The farthest-along reading position is kept, whichever copy it comes from. Clippings and service matches are combined.
+        {t('book.merge.intro')}
       </p>
       <label className="mt-3 flex items-center gap-2 text-sm text-stone-600">
         <input type="checkbox" checked={stats} onChange={(e) => setStats(e.target.checked)} className="size-4 accent-brand-500" />
-        Combine reading stats (time, pages, sessions)
+        {t('book.merge.combineStats')}
       </label>
       <input
         className={`${field} mt-4 scroll-mt-4`}
         type="search"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        placeholder="Search title, author or file"
-        aria-label="Search books"
+        placeholder={t('book.merge.searchHint')}
+        aria-label={t('book.merge.search')}
         autoCapitalize="none"
         autoCorrect="off"
       />
-      {shown.length === 0 && <p className="mt-4 text-center text-sm text-stone-500">No book matches.</p>}
+      {shown.length === 0 && <p className="mt-4 text-center text-sm text-stone-500">{t('book.merge.none')}</p>}
       <Card className="mt-4 divide-y divide-stone-100">
         {shown.map((b) => (
           <button key={b.document} onClick={() => setSelected({ book: b, stats })} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-stone-50">
             <Cover session={session} book={b} small className="w-9" />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold text-stone-900">{b.title || b.filename || 'Untitled book'}</p>
+              <p className="truncate text-sm font-semibold text-stone-900">{b.title || b.filename || t('common.untitledBook')}</p>
               <p className="truncate text-xs text-stone-500">
-                {[b.author, pct(b.percentage), b.device, !b.title && !b.filename && b.timestamp && `synced ${ago(b.timestamp)}`].filter(Boolean).join(' · ')}
+                {[b.author, pct(b.percentage), b.device, !b.title && !b.filename && b.timestamp && t('book.merge.synced', { ago: ago(b.timestamp) })].filter(Boolean).join(' · ')}
               </p>
             </div>
-            {looksLikeSame(book, b) && <span className="shrink-0 rounded-full bg-brand-50 px-2 py-0.5 text-[0.65rem] font-semibold text-brand-700">Likely duplicate</span>}
+            {looksLikeSame(book, b) && <span className="shrink-0 rounded-full bg-brand-50 px-2 py-0.5 text-[0.65rem] font-semibold text-brand-700">{t('book.merge.likely')}</span>}
           </button>
         ))}
       </Card>
@@ -745,7 +769,7 @@ function DatesSheet({ session, book, activity: a, onDone, onClose }) {
       await api.setDates(session, book.document, dates)
       onDone()
     } catch (e) {
-      setError(e.message)
+      setError(translateError(e.message))
     } finally {
       setSaving(false)
     }
@@ -753,7 +777,7 @@ function DatesSheet({ session, book, activity: a, onDone, onClose }) {
   function save(e) {
     e?.preventDefault()
     if (form.start_date && form.finished_date && form.start_date > form.finished_date) {
-      return setError('The start date is after the finish date.')
+      return setError(t('book.dates.order'))
     }
     // Only what changed: untouched dates keep following the reader.
     const changed = Object.fromEntries(Object.keys(form).filter((k) => form[k] !== initial[k]).map((k) => [k, form[k] || null]))
@@ -772,17 +796,17 @@ function DatesSheet({ session, book, activity: a, onDone, onClose }) {
       />
     </label>
   )
-  const help = "Dates you set here win over your reader's. Setting a finish date marks the book finished. Only the start and finish days are added to your reading grid."
+  const help = t('book.dates.help')
   const manual = a?.start_manual || a?.finish_manual
   const native = useNativeSheet(useId(), {
-    title: 'Reading dates',
+    title: t('book.dates.title'),
     rows: [
       { id: 'help', kind: 'text', label: help },
-      { id: 'start_date', kind: 'datetime', label: 'Started', value: form.start_date },
-      { id: 'finished_date', kind: 'datetime', label: 'Finished', value: form.finished_date },
+      { id: 'start_date', kind: 'datetime', label: t('book.stats.started'), value: form.start_date },
+      { id: 'finished_date', kind: 'datetime', label: t('book.stats.finished'), value: form.finished_date },
       error && { id: 'error', kind: 'text', label: error, destructive: true },
-      manual && { id: 'reader', label: "Use reader's dates", disabled: saving },
-      { id: 'save', kind: 'submit', check: true, label: 'Save', disabled: saving },
+      manual && { id: 'reader', label: t('book.dates.useReader'), disabled: saving },
+      { id: 'save', kind: 'submit', check: true, label: t('common.save'), disabled: saving },
     ].filter(Boolean),
   }, {
     onField: (id, v) => setForm((f) => ({ ...f, [id]: v })),
@@ -792,12 +816,12 @@ function DatesSheet({ session, book, activity: a, onDone, onClose }) {
   })
   if (native) return null
   return (
-    <Sheet title="Reading dates" onClose={onClose}>
+    <Sheet title={t('book.dates.title')} onClose={onClose}>
       <p className="mt-1 text-sm text-stone-500">{help}</p>
       <form onSubmit={save} className="mt-4 space-y-3">
         <div className="grid grid-cols-2 gap-3">
-          {input('start_date', 'Started')}
-          {input('finished_date', 'Finished')}
+          {input('start_date', t('book.stats.started'))}
+          {input('finished_date', t('book.stats.finished'))}
         </div>
         {error && (
           <p role="alert" className="text-sm text-red-600">
@@ -812,11 +836,11 @@ function DatesSheet({ session, book, activity: a, onDone, onClose }) {
               onClick={() => send({ start_date: null, finished_date: null })}
               className="h-11 rounded-xl px-4 text-sm font-semibold text-stone-700 ring-1 ring-stone-950/10 active:bg-stone-100 disabled:opacity-60"
             >
-              Use reader&apos;s dates
+              {t('book.dates.useReader')}
             </button>
           )}
           <button disabled={saving} className="ml-auto h-11 shrink-0 rounded-xl bg-brand-500 px-5 text-sm font-semibold text-white disabled:opacity-60">
-            Save
+            {t('common.save')}
           </button>
         </div>
       </form>
@@ -826,9 +850,9 @@ function DatesSheet({ session, book, activity: a, onDone, onClose }) {
 
 // Lists Hardcover fills in, with the server's limits (API.md: PUT /documents/{document}/info).
 const LIST_FIELDS = [
-  { key: 'genres', label: 'Genres', max: 10, placeholder: 'Add a genre' },
-  { key: 'moods', label: 'Moods', max: 12, placeholder: 'Add a mood' },
-  { key: 'content_warnings', label: 'Content warnings', max: 12, placeholder: 'Add a warning' },
+  { key: 'genres', label: t('book.edit.genres'), max: 10, placeholder: t('book.edit.addGenre') },
+  { key: 'moods', label: t('book.edit.moods'), max: 12, placeholder: t('book.edit.addMood') },
+  { key: 'content_warnings', label: t('book.edit.warnings'), max: 12, placeholder: t('book.edit.addWarning') },
 ]
 
 function ChipField({ label, items, onChange, max, placeholder }) {
@@ -862,13 +886,13 @@ function ChipField({ label, items, onChange, max, placeholder }) {
           }}
           onBlur={add}
           disabled={full}
-          placeholder={full ? `Up to ${max}` : placeholder}
+          placeholder={full ? t('book.edit.upTo', { max }) : placeholder}
           aria-label={placeholder}
           enterKeyHint="done"
           className={field}
         />
         <button type="button" onClick={add} disabled={full || !draft.trim()} className="h-11 shrink-0 rounded-xl px-4 text-sm font-semibold text-brand-600 ring-1 ring-stone-950/10 disabled:opacity-40">
-          Add
+          {t('common.add')}
         </button>
       </div>
     </div>
@@ -899,13 +923,13 @@ function EditDetailsSheet({ session, book: current, onDone, onClose }) {
   async function save(e) {
     e?.preventDefault()
     const titleChanged = title.trim() !== (book.title ?? '')
-    if (titleChanged && !title.trim()) return fail('A title is needed')
+    if (titleChanged && !title.trim()) return fail(t('book.edit.titleNeeded'))
     const n = String(position).trim() === '' ? null : Number(String(position).replace(',', '.'))
-    if (n !== null && !(n >= 0 && n <= 10000)) return fail('The series number is from 0 to 10000')
+    if (n !== null && !(n >= 0 && n <= 10000)) return fail(t('book.edit.numberRange'))
     const y = String(year).trim() === '' ? null : parseInt(year, 10)
-    if (y !== null && !(y >= 1 && y <= 9999)) return fail('Enter a release year')
+    if (y !== null && !(y >= 1 && y <= 9999)) return fail(t('book.edit.yearNeeded'))
     const p = String(pages).trim() === '' ? null : parseInt(pages, 10)
-    if (p !== null && !(p > 0 && p <= 100000)) return fail('Enter the number of pages')
+    if (p !== null && !(p > 0 && p <= 100000)) return fail(t('book.edit.pagesNeeded'))
 
     const patch = {}
     if (titleChanged) patch.title = title.trim()
@@ -921,10 +945,10 @@ function EditDetailsSheet({ session, book: current, onDone, onClose }) {
     setError(null)
     try {
       await api.setInfo(session, book.document, patch)
-      notify(patch.title !== undefined || patch.author !== undefined ? { title: 'Saved', detail: 'Looking up the cover and details again.' } : { title: 'Saved' })
+      notify(patch.title !== undefined || patch.author !== undefined ? { title: t('book.edit.saved'), detail: t('book.edit.lookingUp') } : { title: t('book.edit.saved') })
       onDone()
     } catch (err) {
-      fail("Couldn't save", err.message)
+      fail(t('book.edit.failed'), translateError(err.message))
       setSaving(false)
     }
   }
@@ -940,19 +964,19 @@ function EditDetailsSheet({ session, book: current, onDone, onClose }) {
     pages: (v) => setPages(v.replace(/\D/g, '')),
   }
   const native = useNativeSheet(useId(), {
-    title: 'Edit details',
+    title: t('book.edit.heading'),
     full: true,
     rows: [
-      { id: 'title', kind: 'textfield', label: 'Title', value: title },
-      { id: 'author', kind: 'textfield', label: 'Author', value: author },
+      { id: 'title', kind: 'textfield', label: t('book.edit.title'), value: title },
+      { id: 'author', kind: 'textfield', label: t('book.edit.author'), value: author },
       ...LIST_FIELDS.map((f) => ({ id: f.key, kind: 'chips', label: f.label, value: JSON.stringify(lists[f.key]), max: f.max, placeholder: f.placeholder })),
-      { id: 'description', kind: 'textarea', label: 'Description', value: shownDescription, max: 6000 },
-      { id: 'series', kind: 'textfield', label: 'Series', value: series, max: 200 },
-      { id: 'position', kind: 'textfield', label: 'Number', value: String(position), placeholder: 'e.g. 2', keyboard: 'decimal' },
-      { id: 'year', kind: 'textfield', label: 'Release year', value: String(year), placeholder: 'e.g. 1945', keyboard: 'number', max: 4 },
-      { id: 'pages', kind: 'textfield', label: 'Print pages', value: String(pages), placeholder: 'e.g. 384', keyboard: 'number' },
+      { id: 'description', kind: 'textarea', label: t('book.edit.description'), value: shownDescription, max: 6000 },
+      { id: 'series', kind: 'textfield', label: t('book.edit.series'), value: series, max: 200 },
+      { id: 'position', kind: 'textfield', label: t('book.edit.number'), value: String(position), placeholder: t('book.edit.example', { value: 2 }), keyboard: 'decimal' },
+      { id: 'year', kind: 'textfield', label: t('book.edit.year'), value: String(year), placeholder: t('book.edit.example', { value: 1945 }), keyboard: 'number', max: 4 },
+      { id: 'pages', kind: 'textfield', label: t('book.stats.printPages'), value: String(pages), placeholder: t('book.edit.example', { value: 384 }), keyboard: 'number' },
       error && { id: 'error', kind: 'text', label: error, destructive: true },
-      { id: 'save', kind: 'submit', check: true, label: 'Save', disabled: saving },
+      { id: 'save', kind: 'submit', check: true, label: t('common.save'), disabled: saving },
     ].filter(Boolean),
   }, {
     onField: (id, v) => {
@@ -968,45 +992,45 @@ function EditDetailsSheet({ session, book: current, onDone, onClose }) {
 
   const label = 'block text-sm font-medium text-stone-700'
   return (
-    <Sheet title="Edit details" onClose={onClose}>
+    <Sheet title={t('book.edit.heading')} onClose={onClose}>
       <form onSubmit={save} className="mt-4 space-y-4">
         <label className={label}>
-          Title
+          {t('book.edit.title')}
           <input value={title} onChange={(e) => setTitle(e.target.value)} className={`${field} mt-1.5`} />
         </label>
         <label className={label}>
-          Author
+          {t('book.edit.author')}
           <input value={author} onChange={(e) => setAuthor(e.target.value)} className={`${field} mt-1.5`} />
         </label>
         {LIST_FIELDS.map((f) => (
           <ChipField key={f.key} label={f.label} max={f.max} placeholder={f.placeholder} items={lists[f.key]} onChange={(items) => setLists({ ...lists, [f.key]: items })} />
         ))}
         <label className={label}>
-          Description
+          {t('book.edit.description')}
           <textarea value={shownDescription} onChange={(e) => setDescription(e.target.value.slice(0, 6000))} rows={6} className={`${field} mt-1.5 h-auto py-2.5 leading-6`} />
         </label>
         <div className="grid grid-cols-[1fr_6rem] gap-3">
           <label className={label}>
-            Series
+            {t('book.edit.series')}
             <input value={series} onChange={(e) => setSeries(e.target.value)} maxLength={200} className={`${field} mt-1.5`} />
           </label>
           <label className={label}>
-            Number
-            <input value={position} onChange={(e) => setPosition(e.target.value.replace(/[^\d.,]/g, ''))} inputMode="decimal" placeholder="e.g. 2" className={`${field} mt-1.5`} />
+            {t('book.edit.number')}
+            <input value={position} onChange={(e) => setPosition(e.target.value.replace(/[^\d.,]/g, ''))} inputMode="decimal" placeholder={t('book.edit.example', { value: 2 })} className={`${field} mt-1.5`} />
           </label>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <label className={label}>
-            Release year
-            <input value={year} onChange={(e) => setYear(e.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" placeholder="e.g. 1945" className={`${field} mt-1.5`} />
+            {t('book.edit.year')}
+            <input value={year} onChange={(e) => setYear(e.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" placeholder={t('book.edit.example', { value: 1945 })} className={`${field} mt-1.5`} />
           </label>
           <label className={label}>
-            Print pages
-            <input value={pages} onChange={(e) => setPages(e.target.value.replace(/\D/g, ''))} inputMode="numeric" placeholder="e.g. 384" className={`${field} mt-1.5`} />
+            {t('book.stats.printPages')}
+            <input value={pages} onChange={(e) => setPages(e.target.value.replace(/\D/g, ''))} inputMode="numeric" placeholder={t('book.edit.example', { value: 384 })} className={`${field} mt-1.5`} />
           </label>
         </div>
         <button disabled={saving} className="flex h-11 w-full items-center justify-center rounded-xl bg-brand-500 text-sm font-semibold text-white disabled:opacity-60">
-          {saving ? <Loader2 className="size-4 animate-spin" /> : 'Save'}
+          {saving ? <Loader2 className="size-4 animate-spin" /> : t('common.save')}
         </button>
       </form>
     </Sheet>
@@ -1027,35 +1051,35 @@ function BookMenu({ session, book, books, activity, onChange, onFileRemoved, onR
   // One list for the iPhone's native menu and the HTML menu elsewhere.
   const entries = [
     // A finished book's card needs no synced position, so history-only ones share too.
-    (book.status === 'finished' || (book.status === 'reading' && !book.history_only)) && { id: 'share', title: 'Share', Icon: ShareIcon, sfSymbol: 'square.and.arrow.up', run: () => setOpen('share') },
+    (book.status === 'finished' || (book.status === 'reading' && !book.history_only)) && { id: 'share', title: t('common.share'), Icon: ShareIcon, sfSymbol: 'square.and.arrow.up', run: () => setOpen('share') },
     ...STATUS.filter((s) => s.id !== book.status).map((s) => ({
       id: s.id,
-      title: `Move to ${s.label}`,
+      title: t('book.menu.moveTo', { status: s.label }),
       Icon: s.icon,
       sfSymbol: s.sfSymbol,
-      run: () => api.setStatus(session, book.document, s.id).then(onChange, (err) => notify({ error: true, title: "Couldn’t update reading status", detail: err.message })),
+      run: () => api.setStatus(session, book.document, s.id).then(onChange, (err) => notify({ error: true, title: t('book.menu.statusFailed'), detail: translateError(err.message) })),
     })),
-    { id: 'edit', title: 'Edit details', Icon: PenLine, sfSymbol: 'pencil', run: () => setOpen('edit') },
-    { id: 'cover', title: 'Change cover', Icon: ImageIcon, sfSymbol: 'photo', run: () => setOpen('cover') },
-    { id: 'dates', title: 'Reading dates', Icon: CalendarDays, sfSymbol: 'calendar', run: () => setOpen('dates') },
-    { id: 'merge', title: 'Merge a duplicate', Icon: Merge, sfSymbol: 'arrow.triangle.merge', badge: dupes > 0 ? `${dupes} likely` : null, run: () => setOpen('merge') },
+    { id: 'edit', title: t('book.edit.heading'), Icon: PenLine, sfSymbol: 'pencil', run: () => setOpen('edit') },
+    { id: 'cover', title: t('book.menu.cover'), Icon: ImageIcon, sfSymbol: 'photo', run: () => setOpen('cover') },
+    { id: 'dates', title: t('book.dates.title'), Icon: CalendarDays, sfSymbol: 'calendar', run: () => setOpen('dates') },
+    { id: 'merge', title: t('book.menu.merge'), Icon: Merge, sfSymbol: 'arrow.triangle.merge', badge: dupes > 0 ? t('book.menu.likely', { count: dupes }) : null, run: () => setOpen('merge') },
     separate > 0 && {
       id: 'separate',
-      title: separate === 1 ? 'Separate merged copy' : `Separate ${separate} merged copies`,
+      title: t('book.menu.separate', { count: separate }),
       Icon: Split,
       sfSymbol: 'arrow.triangle.branch',
       run: () => setAction({ kind: 'separate', aliases: [...book.aliases] }),
     },
     // Without a status the file is all there is of the book.
-    onPhone && book.status && { id: 'remove-file', title: `Remove from ${here}`, Icon: computer ? Laptop : Smartphone, sfSymbol: 'iphone.slash', run: () => setAction({ kind: 'file' }) },
-    { id: 'remove', title: 'Remove from library', Icon: Trash2, sfSymbol: 'trash', destructive: true, run: async () => setAction({ kind: 'remove', document: book.document, title: book.title, unread: !book.status, files: isApp ? await bookFiles(book, books) : [] }) },
+    onPhone && book.status && { id: 'remove-file', title: t('book.menu.removeFile', { context: here }), Icon: computer ? Laptop : Smartphone, sfSymbol: 'iphone.slash', run: () => setAction({ kind: 'file' }) },
+    { id: 'remove', title: t('book.menu.remove'), Icon: Trash2, sfSymbol: 'trash', destructive: true, run: async () => setAction({ kind: 'remove', document: book.document, title: book.title, unread: !book.status, files: isApp ? await bookFiles(book, books) : [] }) },
   ].filter(Boolean)
   useNativeButton(
     'more',
     {
       sfSymbol: 'ellipsis',
       anchor: 'topTrailing',
-      label: 'More',
+      label: t('common.more'),
       menu: entries.map(({ id, title, sfSymbol, badge, destructive }) => ({ id, title, sfSymbol, ...(badge ? { subtitle: badge } : {}), ...(destructive ? { destructive } : {}) })),
     },
     () => setMenu((m) => !m),
@@ -1070,7 +1094,7 @@ function BookMenu({ session, book, books, activity, onChange, onFileRemoved, onR
     <div className="relative ml-auto">
       <button
         type="button"
-        aria-label="More"
+        aria-label={t('common.more')}
         aria-haspopup="menu"
         aria-expanded={menu}
         onClick={() => setMenu(!menu)}
@@ -1081,9 +1105,9 @@ function BookMenu({ session, book, books, activity, onChange, onFileRemoved, onR
       {menu && <MenuList entries={entries} onClose={() => setMenu(false)} />}
       {action && (
         <ActionSheet
-          title={action.kind === 'separate' ? 'Separate merged copies?' : action.kind === 'file' ? `Remove "${book.title || 'this book'}" from this ${here}?` : `Remove "${action.title || 'this book'}" from your library?`}
-          actionLabel={action.kind === 'separate' ? 'Separate' : 'Remove'}
-          pendingLabel={action.kind === 'separate' ? 'Separating…' : 'Removing…'}
+          title={action.kind === 'separate' ? t('book.separate.title') : action.kind === 'file' ? t('book.removeFile.title', { context: here, title: book.title || t('book.thisBook') }) : t('book.remove.title', { title: action.title || t('book.thisBook') })}
+          actionLabel={action.kind === 'separate' ? t('book.separate.action') : t('common.remove')}
+          pendingLabel={action.kind === 'separate' ? t('book.separate.pending') : t('book.remove.pending')}
           danger={action.kind !== 'separate'}
           onClose={() => setAction(null)}
           onConfirm={async () => {
@@ -1107,9 +1131,9 @@ function BookMenu({ session, book, books, activity, onChange, onFileRemoved, onR
           }}
         >
           {action.kind === 'separate'
-            ? 'Future syncs from the separated copies will show as their own books.'
-            : action.kind === 'file' ? `${computer ? 'Its file is deleted from the folder Books/CrossPoint Sync. ' : ''}It stays in your library with its progress, clippings and stats. To read it here again, you need to add the file again.`
-            : `${action.files.length ? `Its file on this ${here}, progress` : 'Its progress'}, clippings and stats are deleted. A reader that still has it will sync it again.`}
+            ? t('book.separate.text')
+            : action.kind === 'file' ? t('book.removeFile.text', { context: here })
+            : action.files.length ? t('book.remove.fileText', { context: here }) : t('book.remove.text')}
         </ActionSheet>
       )}
       {open === 'share' && <ProgressShare session={session} book={book} activity={activity} onClose={() => setOpen(null)} />}
@@ -1132,7 +1156,7 @@ function Details({ book }) {
     <Card className="mt-4 grid grid-cols-2 gap-x-8 gap-y-4 p-4 md:col-span-2">
       {moods.length > 0 && (
         <div className={`col-span-2 ${genres.length ? 'md:col-span-1' : ''}`}>
-          <p className="text-xs font-medium text-stone-500">Moods{pace ? ` · ${pace.toLowerCase()} ${moodEmoji(pace)}` : ''}</p>
+          <p className="text-xs font-medium text-stone-500">{t('book.edit.moods')}{pace ? ` · ${moodLabel(pace.toLowerCase())} ${moodEmoji(pace)}` : ''}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             {moods.map((m) => (
               <span
@@ -1140,7 +1164,7 @@ function Details({ book }) {
                 className="inline-flex items-center gap-1 rounded-full border-[1.5px] border-stone-900 bg-surface px-2.5 py-1 text-xs font-semibold text-stone-900 shadow-[2px_2px_0_var(--color-stone-900)]"
               >
                 <span aria-hidden="true">{moodEmoji(m)}</span>
-                {m}
+                {moodLabel(m)}
               </span>
             ))}
           </div>
@@ -1148,28 +1172,28 @@ function Details({ book }) {
       )}
       {genres.length > 0 && (
         <div className={`col-span-2 ${moods.length ? 'md:col-span-1' : ''}`}>
-          <p className="text-xs font-medium text-stone-500">Genres</p>
-          <p className="mt-1 text-base text-stone-800">{genres.join(' · ')}</p>
+          <p className="text-xs font-medium text-stone-500">{t('book.edit.genres')}</p>
+          <p className="mt-1 text-base text-stone-800">{genres.map(genreLabel).join(' · ')}</p>
         </div>
       )}
       {warnings.length > 0 && (
         <details className="col-span-2 text-xs text-stone-500">
-          <summary className="cursor-pointer font-medium">Content warnings ({warnings.length})</summary>
+          <summary className="cursor-pointer font-medium">{t('book.details.warnings', { number: warnings.length })}</summary>
           <p className="mt-1.5 text-stone-600">{warnings.join(', ')}</p>
         </details>
       )}
       {book.release_year && (
         <div>
-          <p className="text-xs font-medium text-stone-500">Published</p>
+          <p className="text-xs font-medium text-stone-500">{t('book.details.published')}</p>
           <p className="mt-1 text-base text-stone-800">{book.release_year}</p>
         </div>
       )}
       {book.rating > 0 && (
         <div>
-          <p className="text-xs font-medium text-stone-500">Hardcover rating</p>
+          <p className="text-xs font-medium text-stone-500">{t('book.details.rating')}</p>
           <p className="mt-1 text-base text-stone-800">
             <Star aria-hidden className="-mt-1 mr-1 inline size-4 fill-current text-amber-500" strokeWidth={0} />
-            {book.rating.toFixed(1)}
+            {decimal(book.rating)}
           </p>
         </div>
       )}
@@ -1179,18 +1203,18 @@ function Details({ book }) {
 
 // Readwise's two services share one row and one sheet.
 const partName = (m) => m.id === 'readwise-reader' ? 'Reader' : 'Books'
-const matchStatus = (m) => m.matched ? (m.match_by === 'document' ? 'Linked by document' : m.source === 'manual' ? 'Matched by you' : 'Matched') : isOff(m) ? 'Not syncing' : 'Not matched'
+const matchStatus = (m) => m.matched ? (m.match_by === 'document' ? t('book.match.byDocument') : m.source === 'manual' ? t('book.match.byYou') : t('book.match.matched')) : isOff(m) ? t('book.match.off') : t('book.match.none')
 
 // A book's match on a service. list: the services to choose from first; picked: the one that is open.
 function MatchSheet({ session, book, list, picked, onPick, onBack, onDone, onClose }) {
   const title = picked ? picked.name : 'Readwise'
-  const status = (m) => `${matchStatus(m)}${m.sync?.enabled === false ? ' · Sync unavailable' : ''}`
+  const status = (m) => `${matchStatus(m)}${m.sync?.enabled === false ? ` · ${t('book.match.unavailable')}` : ''}`
   // The web sheet's Picker finds its own matches.
   const match = useMatchPicker({ session, id: nativeSheets() ? picked?.id : undefined, name: title, book, off: isOff(picked), onDone })
   const typing = useRef()
   useEffect(() => () => clearTimeout(typing.current), [picked?.id])
   const choices = [
-    ...(match.reading ?? []).map((c) => ({ pick: c, id: `reading:${c.externalId}`, badge: 'Currently reading' })),
+    ...(match.reading ?? []).map((c) => ({ pick: c, id: `reading:${c.externalId}`, badge: t('book.match.reading') })),
     ...(match.results ?? []).map((c) => ({ pick: c, id: `result:${c.externalId}` })),
   ]
   const error = match.failed || match.searchError
@@ -1198,10 +1222,10 @@ function MatchSheet({ session, book, list, picked, onPick, onBack, onDone, onClo
     title,
     back: !!(picked && list),
     rows: picked ? [
-      { id: 'q', kind: 'search', label: `Search ${title}`, placeholder: `Search ${title}`, value: match.q, keyboard: 'plain' },
-      error && { id: 'error', kind: 'text', label: error, destructive: true },
+      { id: 'q', kind: 'search', label: t('book.match.search', { name: title }), placeholder: t('book.match.search', { name: title }), value: match.q, keyboard: 'plain' },
+      error && { id: 'error', kind: 'text', label: translateError(error), destructive: true },
       ...choices.map(({ id, pick, badge }) => ({ id, label: pick.title, detail: pick.author || undefined, badge, on: false, disabled: match.busy })),
-      match.q.trim() && !match.searchError && !match.results?.length && { id: 'status', kind: 'text', label: match.results ? 'No matches found.' : 'Searching…' },
+      match.q.trim() && !match.searchError && !match.results?.length && { id: 'status', kind: 'text', label: match.results ? t('book.match.noResults') : t('book.match.searching') },
       { id: 'none', label: match.toggle, link: true, disabled: match.busy },
     ].filter(Boolean) : list.map((m) => ({ id: m.id, label: partName(m), detail: status(m) })),
   }, {
@@ -1230,7 +1254,7 @@ function MatchSheet({ session, book, list, picked, onPick, onBack, onDone, onClo
       ) : (
         <Card className="mt-4 divide-y divide-stone-100">
           {list.map((m) => (
-            <button key={m.id} type="button" aria-label={`${m.name} match`} onClick={() => onPick(m.id)}
+            <button key={m.id} type="button" aria-label={t('book.match.label', { name: m.name })} onClick={() => onPick(m.id)}
               className="flex min-h-12 w-full items-center gap-1 px-4 text-sm text-stone-500 active:bg-stone-50">
               <span className="flex-1 text-left font-medium text-stone-900">{partName(m)}</span>
               {status(m)}
@@ -1262,7 +1286,7 @@ function Services({ session, book, onSync }) {
     : { id: m.id, name: m.name, parts: [m], targets: m.matched && canSync(m) ? [m] : [] })
   function rowStatus(parts) {
     if (new Set(parts.map(matchStatus)).size === 1) return matchStatus(parts[0])
-    return parts.filter((m) => !m.matched).map((m) => `${partName(m)} ${matchStatus(m).toLowerCase()}`).join(' · ') || 'Matched'
+    return parts.filter((m) => !m.matched).map((m) => t(isOff(m) ? 'book.match.partOff' : 'book.match.partNone', { name: partName(m) })).join(' · ') || t('book.match.matched')
   }
   async function sync({ id, targets }) {
     setSyncing(id)
@@ -1276,18 +1300,18 @@ function Services({ session, book, onSync }) {
       try {
         results.push({ target, ...await api.syncBook(session, target.id, book.document) })
       } catch (err) {
-        errors.push({ target, text: err.message || 'Couldn’t sync this book. Try again.' })
+        errors.push({ target, text: translateError(err.message) || t('book.services.failed') })
       }
     }
     if (results.length) {
       const text = [
-        results.some((r) => r.target.sync.read && r.matched !== false) && 'Updated.',
-        results.some((r) => r.queued) && 'Sending your changes.',
-        results.some((r) => r.history_pending) && 'More history remains, sync again.',
+        results.some((r) => r.target.sync.read && r.matched !== false) && t('book.services.updated'),
+        results.some((r) => r.queued) && t('book.services.sending'),
+        results.some((r) => r.history_pending) && t('book.services.moreHistory'),
         // Books adds a missing book itself once it has sessions to send.
-        ...results.filter((r) => r.matched === false && !(r.queued && r.target.id === 'readwise-books')).map((r) => `No ${partName(r.target)} match found.`),
+        ...results.filter((r) => r.matched === false && !(r.queued && r.target.id === 'readwise-books')).map((r) => t('book.services.noMatch', { name: partName(r.target) })),
       ].filter(Boolean).join(' ')
-      setSyncResult({ id, text: text || 'No updates to send.' })
+      setSyncResult({ id, text: text || t('book.services.nothing') })
       onSync()
     }
     if (id === 'readwise') reload() // the server keeps a new match even when the sync after it failed
@@ -1307,19 +1331,19 @@ function Services({ session, book, onSync }) {
         {series?.next && <NextInSeries book={book} data={series} />}
         {data?.length > 0 && (
           <div className="py-2">
-            <p className="px-4 pt-2 text-xs font-medium text-stone-500">Connected services</p>
+            <p className="px-4 pt-2 text-xs font-medium text-stone-500">{t('book.services.title')}</p>
             {rows.map((row) => {
               const { id, name, parts, targets } = row
               const result = syncResult?.id === id && syncResult.text
               const error = syncError?.id === id && syncError.text
-              const notes = parts.filter((m) => m.push_note).map((m) => `${parts.length > 1 ? `${partName(m)}: ` : ''}${m.push_note}`).join(' ')
+              const notes = parts.filter((m) => m.push_note).map((m) => `${parts.length > 1 ? `${partName(m)}: ` : ''}${translateError(m.push_note)}`).join(' ')
               return (
                 <div key={id} className="relative mx-4 flex min-h-16 items-center gap-3 border-t border-stone-100 py-2 first-of-type:border-t-0">
                   <img src={`${session.server}/icons/${id}.png`} alt="" className="size-8 shrink-0 rounded-lg" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} />
                   <div className="min-w-0 flex-1">
                     {parts[0].match_by === 'document' ? <p className="truncate text-sm font-semibold text-stone-900">{name}</p> : (
                       // The whole row opens the match, except Sync now, which lies above it.
-                      <button type="button" aria-label={`${name} match`} aria-haspopup="dialog" onClick={() => setPicking(parts.length > 1 ? id : parts[0].id)}
+                      <button type="button" aria-label={t('book.match.label', { name })} aria-haspopup="dialog" onClick={() => setPicking(parts.length > 1 ? id : parts[0].id)}
                         className="flex max-w-full items-center gap-0.5 text-sm font-semibold text-stone-900 after:absolute after:inset-0">
                         <span className="truncate">{name}</span>
                         <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-stone-400" />
@@ -1333,7 +1357,7 @@ function Services({ session, book, onSync }) {
                     <button type="button" disabled={!!syncing} onClick={() => sync(row)}
                       className="relative inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold text-brand-600 ring-1 ring-brand-200 before:absolute before:inset-x-0 before:-inset-y-1 active:bg-brand-50 disabled:opacity-60">
                       {syncing === id && <Loader2 aria-hidden="true" className="size-4 animate-spin" />}
-                      {syncing === id ? 'Syncing…' : 'Sync now'}
+                      {syncing === id ? t('book.services.syncing') : t('book.services.syncNow')}
                     </button>
                   )}
                 </div>
@@ -1370,13 +1394,13 @@ function About({ session, book, revision }) {
   return (
     <Card className="relative mt-4 p-4">
       {!data.manual && <ViaHardcover slug={book.hardcover_slug} />}
-      <p className="text-xs font-medium text-stone-500">About this book</p>
+      <p className="text-xs font-medium text-stone-500">{t('book.about.title')}</p>
       <p ref={text} className={`mt-1.5 text-sm/6 whitespace-pre-line text-stone-700 ${open ? '' : 'line-clamp-6'}`}>
         {description}
       </p>
       {(long || open) && (
         <button type="button" onClick={() => setOpen(!open)} className="mt-1 text-sm font-semibold text-brand-600">
-          {open ? 'Show less' : 'Read more'}
+          {open ? t('book.about.less') : t('book.about.more')}
         </button>
       )}
     </Card>
@@ -1392,7 +1416,7 @@ function NextInSeries({ book, data }) {
   const query = next.title
   return (
     <div className="px-4 py-3">
-      <p className="text-xs font-medium text-stone-500">Next in {data.series ?? book.series}</p>
+      <p className="text-xs font-medium text-stone-500">{t('book.next.title', { series: data.series ?? book.series })}</p>
       <div className="mt-2 flex gap-3">
         {next.cover ? (
           <img src={next.cover} alt="" loading="lazy" className="aspect-[2/3] w-14 shrink-0 rounded-md object-cover shadow-sm ring-1 ring-stone-950/10" />
@@ -1402,7 +1426,7 @@ function NextInSeries({ book, data }) {
         <div className="min-w-0 flex-1">
           <p className="text-base/tight font-semibold text-stone-900">{next.title}</p>
           <p className="mt-0.5 text-xs text-stone-500">
-            Book {Number.isInteger(next.position) ? next.position : next.position.toFixed(1)}
+            {t('book.next.position', { position: Number.isInteger(next.position) ? next.position : decimal(next.position) })}
             {next.year ? ` · ${next.year}` : ''}
           </p>
           {isApp && (
@@ -1410,7 +1434,7 @@ function NextInSeries({ book, data }) {
               href={catalogSearchHref(query)}
               className="mt-2 inline-flex h-9 items-center gap-1.5 rounded-full bg-brand-500 px-3.5 text-xs font-semibold text-white transition active:scale-[0.98]"
             >
-              <Search className="size-3.5" strokeWidth={2.25} /> Find it in your catalogs
+              <Search className="size-3.5" strokeWidth={2.25} /> {t('book.next.find')}
             </a>
           )}
         </div>
@@ -1429,11 +1453,11 @@ function titleSize(title) {
 }
 
 const seriesLabel = (b) =>
-  b.series ? `${b.series}${b.series_position ? ` · Book ${Number.isInteger(b.series_position) ? b.series_position : b.series_position.toFixed(1)}` : ''}` : null
+  b.series ? `${b.series}${b.series_position ? ` · ${t('book.next.position', { position: Number.isInteger(b.series_position) ? b.series_position : decimal(b.series_position) })}` : ''}` : null
 
 // id: the document in the address. Without a book it can be a file on this phone that you have not read yet:
 // opening its page adds it to the account, which looks up its details.
-export default function Book({ session, id, book: known, books, activity, back = { href: '#/', label: 'Library' }, onChange }) {
+export default function Book({ session, id, book: known, books, activity, back = { href: '#/', label: t('book.library') }, onChange }) {
   const wide = useWide()
   const [revision, setRevision] = useState(0)
   const [naming, setNaming] = useState(false)
@@ -1467,10 +1491,10 @@ export default function Book({ session, id, book: known, books, activity, back =
   if (!known && isApp && id && file === undefined) return null
   // Read without a connection, its place is only on this phone.
   const book = known ?? (file && { ...fileBook(file, details?.document === id ? details : undefined), percentage: savedPlace(readerKey(session, id))?.percentage ?? 0 })
-  if (!book) return <p className="py-16 text-center text-sm text-stone-500">Book not found.</p>
-  const title = book.title || book.filename || 'Untitled book'
+  if (!book) return <p className="py-16 text-center text-sm text-stone-500">{t('book.notFound')}</p>
+  const title = book.title || book.filename || t('common.untitledBook')
   // Where the progress comes from; a finished book needs no bar.
-  const source = book.history_only ? 'Historical reading · No synced position' : known ? `${book.device || book.device_id} · ${ago(book.timestamp)}` : 'On this phone'
+  const source = book.history_only ? t('book.source.history') : known ? `${book.device || book.device_id} · ${ago(book.timestamp)}` : t('book.source.phone')
   const progress = !book.history_only && book.status !== 'finished'
   return (
     <div className="book-page px-4 pt-6 pb-6 md:px-8 md:pt-6 lg:px-12">
@@ -1482,7 +1506,7 @@ export default function Book({ session, id, book: known, books, activity, back =
           <div className="absolute inset-0 bg-black/65" />
         </div>
         <div className="relative flex h-11 items-center">
-          <a href={back.href} aria-label={`Back to ${back.label}`} className="native-hide grid size-11 place-items-center rounded-full bg-surface text-brand-600">
+          <a href={back.href} aria-label={t('book.backTo', { page: back.label })} className="native-hide grid size-11 place-items-center rounded-full bg-surface text-brand-600">
             <ArrowLeft className="size-6" strokeWidth={2} />
           </a>
           <div className="ml-auto flex items-center gap-2 [&_.native-hide]:bg-surface">
@@ -1500,14 +1524,14 @@ export default function Book({ session, id, book: known, books, activity, back =
             {untitled(book) && (
               <div className="mt-2">
                 <p className="text-xs text-stone-700">
-                  Synced without a title or author <span className="font-mono">({book.document.slice(0, 12)}…)</span>
+                  {t('book.untitled.text')} <span className="font-mono">({book.document.slice(0, 12)}…)</span>
                 </p>
                 <button
                   type="button"
                   onClick={() => setNaming(true)}
                   className="mt-2 inline-flex h-9 items-center gap-1.5 rounded-full bg-brand-500 px-3.5 text-xs font-semibold text-white transition active:scale-[0.98]"
                 >
-                  <PenLine className="size-3.5" strokeWidth={2.25} /> Add title &amp; author
+                  <PenLine className="size-3.5" strokeWidth={2.25} /> {t('book.untitled.action')}
                 </button>
               </div>
             )}
@@ -1540,7 +1564,7 @@ export default function Book({ session, id, book: known, books, activity, back =
         </div>
 
         <section>
-          <h2 className="mt-8 mb-3 font-display text-xl font-semibold text-stone-900 md:mt-6 md:text-2xl">Clippings</h2>
+          <h2 className="mt-8 mb-3 font-display text-xl font-semibold text-stone-900 md:mt-6 md:text-2xl">{t('clippings.title')}</h2>
           <Clippings session={session} book={book} revision={revision} />
         </section>
       </div>

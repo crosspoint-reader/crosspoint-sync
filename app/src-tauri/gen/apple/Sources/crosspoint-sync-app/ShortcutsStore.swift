@@ -35,10 +35,10 @@ enum ShortcutsDataError: LocalizedError {
   case unavailable, booksMissing, clippingsMissing, bookMissing
   var errorDescription: String? {
     switch self {
-    case .unavailable: return "Open CrossPoint Sync and sign in to make your offline data available to Shortcuts."
-    case .booksMissing: return "Open the Library in CrossPoint Sync to save books for offline Shortcuts."
-    case .clippingsMissing: return "Open Clippings in CrossPoint Sync to save clippings for offline Shortcuts."
-    case .bookMissing: return "This book is no longer in the saved library. Select it again in Shortcuts."
+    case .unavailable: return String(localized: "Open CrossPoint Sync and sign in to make your offline data available to Shortcuts.")
+    case .booksMissing: return String(localized: "Open the Library in CrossPoint Sync to save books for offline Shortcuts.")
+    case .clippingsMissing: return String(localized: "Open Clippings in CrossPoint Sync to save clippings for offline Shortcuts.")
+    case .bookMissing: return String(localized: "This book is no longer in the saved library. Select it again in Shortcuts.")
     }
   }
 }

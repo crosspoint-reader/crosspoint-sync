@@ -2,6 +2,7 @@ import SparkMD5 from 'spark-md5'
 import { publishShortcuts, supportsShortcuts } from './shortcutsCache.js'
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http'
 import { plainError } from './connection.js'
+import { t, translateError } from './i18n.js'
 
 // In the app, requests go through Rust (plain-http LAN servers, any CORS_ORIGINS);
 // in a plain browser, the webview fetch.
@@ -96,7 +97,7 @@ const latestBookReads = new Map()
 function finishClippingRead(version, sequence, document, fresh) {
   if (version !== sessionVersion) return
   const latest = document === undefined ? latestClippingRead : Math.max(latestHubRead, latestBookReads.get(document) ?? 0)
-  if (sequence < latest) throw Object.assign(new Error('Reading data changed while loading'), { stale: true })
+  if (sequence < latest) throw Object.assign(new Error(t('api.dataChanged')), { stale: true })
   // Cached fallbacks do not supersede a still-pending online refresh.
   if (!fresh) return
   latestClippingRead = Math.max(latestClippingRead, sequence)
@@ -106,7 +107,7 @@ function finishClippingRead(version, sequence, document, fresh) {
 
 function assertReadingVersion(session, reading) {
   if (session === sessionVersion && reading !== readingVersion) {
-    throw Object.assign(new Error('Reading data changed while loading'), { stale: true })
+    throw Object.assign(new Error(t('api.dataChanged')), { stale: true })
   }
 }
 const offlineCopies = new WeakSet()
@@ -139,6 +140,8 @@ export function withServerCovers(session, data) {
   return data
 }
 
+const serverError = (message, status) => message ? translateError(message) : t('api.serverError', { status })
+
 // store: false keeps the offline fallback but leaves saving to the caller.
 async function call(session, path, init = {}, keepOffline = true, { offlineFallback = true, timestampSaved = false, store = true, cachePath = path } = {}) {
   const version = sessionVersion
@@ -169,11 +172,11 @@ async function call(session, path, init = {}, keepOffline = true, { offlineFallb
     offlineCopies.add(data)
     return data
   }
-  if (res.status === 401) throw Object.assign(new Error('Signed out'), { status: 401 })
+  if (res.status === 401) throw Object.assign(new Error(t('api.signedOut')), { status: 401 })
   if (!res.ok) {
     // Keep the server's reason (e.g. "Hardcover key is missing the read:me permission").
     const body = await res.json().catch(() => null)
-    throw Object.assign(new Error(body?.message || `Server error ${res.status}`), { status: res.status })
+    throw Object.assign(new Error(serverError(body?.message, res.status)), { status: res.status })
   }
   const data = withServerCovers(session, await res.json())
   if (readingGet) assertReadingVersion(version, reading)
@@ -474,7 +477,7 @@ async function allProgress(session) {
   const items = [...first.items]
   for (let next = first.next, seen = new Set(); next; ) {
     // A loop would otherwise end early and save a short list as the whole library.
-    if (seen.has(next)) throw new Error('Server repeated a page cursor')
+    if (seen.has(next)) throw new Error(t('api.repeatedPage'))
     seen.add(next)
     const page = await call(session, `${PROGRESS}&include_history=1&cursor=${encodeURIComponent(next)}`, {}, false)
     items.push(...page.items)
@@ -483,7 +486,7 @@ async function allProgress(session) {
   assertReadingVersion(version, reading)
   const all = { items, next: null }
   if (version === sessionVersion) {
-    if (sequence < latestLibraryRead) throw Object.assign(new Error('Reading data changed while loading'), { stale: true })
+    if (sequence < latestLibraryRead) throw Object.assign(new Error(t('api.dataChanged')), { stale: true })
     if (!offlineCopies.has(first)) latestLibraryRead = sequence
     const key = `${OFFLINE}${session.username}@${session.server}${PROGRESS}`
     const savedAt = offlineCopies.has(first)
@@ -504,7 +507,7 @@ export function serverCandidates(input) {
 
 async function readHealth(base) {
   const res = await http(`${base}/healthz`, { cache: 'no-store', signal: AbortSignal.timeout(6000) })
-  if (!res.ok) throw new Error(`Server error ${res.status}`)
+  if (!res.ok) throw new Error(serverError(null, res.status))
   return res.json()
 }
 
@@ -517,7 +520,7 @@ async function resolveServer(input) {
       // unreachable over this scheme; try the next
     }
   }
-  throw new Error(`Could not reach a CrossPoint Sync server at ${input.trim()}.`)
+  throw new Error(t('api.serverNotFound', { address: input.trim() }))
 }
 
 /** Create a sync account (the same registration a reader does), then sign in to it. */
@@ -531,7 +534,7 @@ export async function register(server, username, password) {
   if (res.status !== 201) {
     const body = await res.json().catch(() => null)
     throw new Error(
-      res.status === 402 ? 'That username is taken.' : body?.message === 'Registration is disabled' ? 'This server does not allow new accounts.' : body?.message || `Server error ${res.status}`
+      res.status === 402 ? t('api.usernameTaken') : body?.message === 'Registration is disabled' ? t('api.registrationClosed') : serverError(body?.message, res.status)
     )
   }
   return login(base, username, password)
@@ -549,7 +552,7 @@ export async function recover(server, token, password) {
     body: JSON.stringify({ token: token.trim(), key: SparkMD5.hash(password) }),
   })
   const body = await res.json().catch(() => null)
-  if (!res.ok) throw new Error(body?.error || `Server error ${res.status}`)
+  if (!res.ok) throw new Error(serverError(body?.error, res.status))
   // The token is already replaced: if signing in fails, still return the new one so it is not lost.
   try {
     return { session: await login(base, body.username, password), token: body.token ?? null, username: body.username }
@@ -664,7 +667,7 @@ const GOALS_CACHE = '/api/v1/account/reading-goals'
 async function changeReadingGoal(s, year, init) {
   const version = sessionVersion, revision = ++goalsVersion
   const result = await call(s, `/api/v1/account/reading-goals/${year}?tz=${new Date().getTimezoneOffset()}`, init, false)
-  if (version !== sessionVersion || revision !== goalsVersion) throw Object.assign(new Error('Reading goals changed while saving'), { stale: true })
+  if (version !== sessionVersion || revision !== goalsVersion) throw Object.assign(new Error(t('api.goalsChangedSaving')), { stale: true })
   keep(`${OFFLINE}${s.username}@${s.server}${goalsPath()}`, result)
   keep(`${OFFLINE}${s.username}@${s.server}${GOALS_CACHE}`, result)
   window.dispatchEvent(new Event('crosspoint-goals-changed'))
@@ -714,7 +717,7 @@ export const api = {
       offlineCopies.add(fallback)
       result = fallback
     }
-    if (version !== sessionVersion || revision !== goalsVersion) throw Object.assign(new Error('Reading goals changed while loading'), { stale: true })
+    if (version !== sessionVersion || revision !== goalsVersion) throw Object.assign(new Error(t('api.goalsChangedLoading')), { stale: true })
     // A delayed response must not replace a newer successful account snapshot.
     // Failed reads and offline copies leave pending online refreshes eligible.
     if (!offlineCopies.has(result) && sequence > (latestGoalReads.get(account) ?? 0)) {
@@ -774,7 +777,10 @@ export const api = {
       cache: 'no-store',
       headers: { 'x-auth-user': s.username, 'x-auth-key': s.key },
     })
-    if (!res.ok) throw new Error((await res.json().catch(() => null))?.message || `Server error ${res.status}`)
+    if (!res.ok) {
+      const cause = (await res.json().catch(() => null))?.message // English, for code that compares it
+      throw new Error(serverError(cause, res.status), { cause })
+    }
     const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'CrossPaper.epub'
     return new File([await res.blob()], name, { type: 'application/epub+zip' })
   },
@@ -785,7 +791,7 @@ export const api = {
       cache: 'no-store',
       headers: { 'x-auth-user': s.username, 'x-auth-key': s.key },
     })
-    if (!res.ok) throw new Error((await res.json().catch(() => null))?.message || `Server error ${res.status}`)
+    if (!res.ok) throw new Error(serverError((await res.json().catch(() => null))?.message, res.status))
     return res.text()
   },
   // Connected services (same endpoints as the web dashboard).
@@ -815,7 +821,7 @@ export const api = {
     const first = await call(s, url)
     const books = [...first.books]
     for (let next = first.next, seen = new Set(); next; ) {
-      if (seen.has(next)) throw new Error('Server repeated a page cursor')
+      if (seen.has(next)) throw new Error(t('api.repeatedPage'))
       seen.add(next)
       const page = await call(s, `${url}?cursor=${encodeURIComponent(next)}`, {}, false)
       books.push(...page.books)
@@ -825,7 +831,7 @@ export const api = {
   },
   candidates: (s, id) => call(s, `/api/v1/connectors/${id}/candidates`).then((r) => r.books ?? []),
   searchConnector: (s, id, q) => call(s, `/api/v1/connectors/${id}/search?q=${encodeURIComponent(q)}`).then((r) => {
-    if (r.error) throw new Error(r.error)
+    if (r.error) throw new Error(translateError(r.error))
     return r.books ?? []
   }),
   bookMatches: (s, doc) => call(s, `/api/v1/documents/${doc}/matches`).then((r) => r.services),
@@ -927,12 +933,12 @@ export const api = {
     const version = sessionVersion
     const source = readerKey(s, document)
     const target = readerKey(s, into)
-    if (read(source)?.pending) throw Error('Sync your reading position in the source book before merging.')
+    if (read(source)?.pending) throw Error(t('api.mergePosition'))
     if (!stats && read(source + ':time')?.length) {
-      if (!localStorage.getItem('crosspoint-reader-id')) throw Error('Sync your reading time in the source book before merging.')
+      if (!localStorage.getItem('crosspoint-reader-id')) throw Error(t('api.mergeTime'))
       const { syncTime } = await import('./epub/annotations.js')
       await syncTime({ key: source, session: s })
-      if (read(source + ':time')?.length) throw Error('Sync your reading time in the source book before merging.')
+      if (read(source + ':time')?.length) throw Error(t('api.mergeTime'))
     }
     const result = await call(s, '/api/v1/documents/merge', { method: 'POST', body: JSON.stringify({ document, into, stats }) })
     if (version === sessionVersion) {

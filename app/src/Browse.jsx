@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { impactFeedback, selectionFeedback } from '@tauri-apps/plugin-haptics'
 import { BookOpen, ChevronRight, Download, GripVertical, Loader2, Pencil, Plus, Search, Send as SendIcon, Server, Trash2 } from 'lucide-react'
 import { isApp } from './api.js'
+import { t } from './i18n.js'
 import { loadDevicePrefs } from './device.js'
 import { browseRetryKey, checkCatalog, download, downloadAuthor, downloads, feed as fetchFeed, image, loadCatalogs, moveCatalog, navRows, needsAuthedImage, pendingBrowseCopy, person, pullCatalogs, pushCatalogs, readable, rememberBrowseCopy, saveCatalogs, search, sendBook } from './catalogs.js'
 import { bookSentNotice, progressLabel } from './Send.jsx'
@@ -10,7 +11,7 @@ import ConversionLog from './ConversionLog.jsx'
 import { useNativeButton } from './tabbar.js'
 import { transferProgress } from './epub/log.js'
 import { uuid } from './ids.js'
-import { BackBar, Card, ConnectionLine, EmptyAction, EmptyState, lostConnection, OfflineNote, plainError, PageSearch, Sheet, Spinner, notify, segment, segments } from './ui.jsx'
+import { BackBar, Card, ConnectionLine, EmptyAction, EmptyState, haptic, lostConnection, OfflineNote, plainError, PageSearch, Sheet, Spinner, notify, segment, segments } from './ui.jsx'
 import { useNativeSheet } from './nativeSheet.js'
 import { ReaderSheet, localEpubs, preloadReader } from './ReadBook.jsx'
 
@@ -45,7 +46,7 @@ function describe(raw) {
     else if (!SHOWN.has(m[1])) details.push([m[1], m[2]])
   }
   // With a real summary, loose lines ("This edition had all images removed.") are notes.
-  if (summary) return { about: [summary], details: [...about.map((a) => ['Note', a]), ...details] }
+  if (summary) return { about: [summary], details: [...about.map((a) => [t('catalogs.book.note'), a]), ...details] }
   return { about, details }
 }
 const input =
@@ -142,7 +143,7 @@ function Rail({ title, more, children }) {
         <h3 className="min-w-0 truncate font-display text-xl font-semibold text-stone-900">{title}</h3>
         {more && (
           <a href={more} className="shrink-0 text-sm font-semibold text-brand-600">
-            See all
+            {t('catalogs.seeAll')}
           </a>
         )}
       </div>
@@ -239,7 +240,7 @@ function BookPage({ cat, entryKey, session }) {
     return (
       <div className="px-4 pt-6 md:px-8 md:pt-6 lg:px-12">
         <BackBar back={href(cat)} label={cat.name} />
-        <p className="py-16 text-center text-sm text-stone-500">Open this book again from the catalog.</p>
+        <p className="py-16 text-center text-sm text-stone-500">{t('catalogs.book.openAgain')}</p>
       </div>
     )
   }
@@ -261,7 +262,7 @@ function BookPage({ cat, entryKey, session }) {
       setReading(book)
     } catch (e) {
       setJob((j) => ({ ...j, state: 'error', error: plainError(String(e)) }))
-      notify({ error: true, title: "Couldn't open that book", detail: String(e) })
+      notify({ error: true, title: t('catalogs.book.openFailed'), detail: String(e) })
     }
   }
   async function run(alsoSend) {
@@ -279,11 +280,11 @@ function BookPage({ cat, entryKey, session }) {
       notify(
         alsoSend
           ? bookSentNotice(result, prefs.folder)
-          : { title: 'Downloaded', detail: `${entry.title} is on your shelf in Send` }
+          : { title: t('catalogs.book.downloaded'), detail: t('catalogs.book.onShelf', { title: entry.title }) }
       )
     } catch (e) {
       setJob((j) => ({ ...j, state: 'error', error: plainError(String(e)) }))
-      notify({ error: true, title: alsoSend ? "Couldn't send that book" : "Couldn't download that book", detail: String(e) })
+      notify({ error: true, title: alsoSend ? t('catalogs.book.sendFailed') : t('catalogs.book.downloadFailed'), detail: String(e) })
     }
   }
 
@@ -294,7 +295,7 @@ function BookPage({ cat, entryKey, session }) {
 
   return (
     <div className="px-4 pt-6 pb-8 md:px-8 md:pt-6 lg:px-12">
-      <BackBar back="history" label="Back" />
+      <BackBar back="history" label={t('common.back')} />
       {reading && <ReaderSheet session={session} file={reading} onClose={() => setReading(null)} />}
       <div className="mt-3 md:grid md:grid-cols-[15rem_1fr] md:items-start md:gap-10 lg:grid-cols-[18rem_1fr] lg:gap-14">
         <aside className="md:sticky md:top-8">
@@ -311,13 +312,13 @@ function BookPage({ cat, entryKey, session }) {
             <Spinner />
           ) : formats.length === 0 ? (
             <Card className="mt-6 p-4 text-sm/6 text-stone-600">
-              This catalog doesn&apos;t offer this book as EPUB, Markdown, text or ACSM.
+              {t('catalogs.book.noFormat')}
             </Card>
           ) : (
             <div className="mt-6">
               {formats.length > 1 && (
                 <label className="mb-4 flex min-h-11 items-center justify-between gap-4 border-y border-stone-200 text-sm text-stone-500">
-                  Format
+                  {t('catalogs.book.format')}
                   <select
                     value={chosen?.href}
                     onChange={(e) => setFormat(formats.find((f) => f.href === e.target.value))}
@@ -333,7 +334,7 @@ function BookPage({ cat, entryKey, session }) {
                   onClick={() => run(true)}
                   className="flex h-14 min-w-0 items-center justify-center gap-2 rounded-2xl bg-brand-500 px-4 text-base font-semibold whitespace-nowrap text-white shadow-sm active:scale-[0.98] disabled:opacity-60"
                 >
-                  {job?.state === 'working' && job.sent ? <Loader2 className="size-5 animate-spin" /> : <SendIcon className="size-5" />} Send to CrossPoint
+                  {job?.state === 'working' && job.sent ? <Loader2 className="size-5 animate-spin" /> : <SendIcon className="size-5" />} {t('catalogs.book.send')}
                 </button>
                 <div className={`grid gap-2 ${canRead ? 'grid-cols-2' : ''}`}>
                   <button
@@ -341,7 +342,7 @@ function BookPage({ cat, entryKey, session }) {
                     onClick={() => run(false)}
                     className={secondary}
                   >
-                    {job?.state === 'working' && !job.sent && !job.reading ? <Loader2 className="size-5 animate-spin" /> : <Download className="size-5" />} Download
+                    {job?.state === 'working' && !job.sent && !job.reading ? <Loader2 className="size-5 animate-spin" /> : <Download className="size-5" />} {t('catalogs.book.download')}
                   </button>
                   {canRead && (
                     <button
@@ -349,7 +350,7 @@ function BookPage({ cat, entryKey, session }) {
                       onClick={read}
                       className={secondary}
                     >
-                      {job?.state === 'working' && job.reading ? <Loader2 className="size-5 animate-spin" /> : <BookOpen className="size-5" />} Read
+                      {job?.state === 'working' && job.reading ? <Loader2 className="size-5 animate-spin" /> : <BookOpen className="size-5" />} {t('catalogs.book.read')}
                     </button>
                   )}
                 </div>
@@ -359,11 +360,11 @@ function BookPage({ cat, entryKey, session }) {
                   <p className={`mt-3 flex items-center justify-center text-sm ${job.state === 'error' ? 'text-red-600' : 'text-stone-600'}`}>
                     <span>
                       {job.state === 'working'
-                        ? !job.sent && !job.progress ? 'Downloading…' : progressLabel(job.progress)
+                        ? !job.sent && !job.progress ? t('catalogs.book.downloading') : progressLabel(job.progress)
                         : job.state === 'done'
                           ? job.sent
-                            ? job.skipped || 'On your reader.'
-                            : 'Downloaded. Send it any time from Reader.'
+                            ? job.skipped || t('catalogs.book.onReader')
+                            : t('catalogs.book.sendLater')
                           : job.error}
                     </span>
                     {details}
@@ -375,7 +376,7 @@ function BookPage({ cat, entryKey, session }) {
 
           {about.length > 0 && (
             <section className="mt-8">
-              <h2 className="font-display text-xl font-semibold text-stone-900">About This Book</h2>
+              <h2 className="font-display text-xl font-semibold text-stone-900">{t('catalogs.book.about')}</h2>
               {about.map((p, i) => (
                 <p key={i} className="mt-2 text-[0.95rem]/7 text-stone-700">
                   {p}
@@ -396,7 +397,7 @@ function BookPage({ cat, entryKey, session }) {
 
           {details.length > 0 && (
             <section className="mt-8">
-              <h2 className="font-display text-xl font-semibold text-stone-900">Details</h2>
+              <h2 className="font-display text-xl font-semibold text-stone-900">{t('catalogs.book.details')}</h2>
               <Card className="mt-3 divide-y divide-stone-100">
                 {details.map(([label, value], i) => (
                   <div key={i} className="px-4 py-3 sm:grid sm:grid-cols-[9rem_1fr] sm:gap-4">
@@ -411,7 +412,7 @@ function BookPage({ cat, entryKey, session }) {
 
           {related.length > 0 && (
             <section className="mt-8">
-              <h2 className="font-display text-xl font-semibold text-stone-900">More Like This</h2>
+              <h2 className="font-display text-xl font-semibold text-stone-900">{t('catalogs.book.related')}</h2>
               <Card className="mt-3 divide-y divide-stone-100">
                 {related.map((l) => (
                   <a key={l.href} href={href(cat, 'f', l.href)} className="flex min-h-12 items-center gap-3 px-4 py-2.5 active:bg-stone-50">
@@ -442,7 +443,7 @@ function SectionRail({ cat, link }) {
       live = false
     }
   }, [cat, link.href])
-  const title = link.title ?? 'Browse'
+  const title = link.title ?? t('catalogs.browse')
   const more = href(cat, 'f', link.href)
   if (failed) return null
   if (!feed) return <SkeletonRail title={title} />
@@ -468,10 +469,10 @@ function SectionRail({ cat, link }) {
 
 // named: the page shows several catalogs, so say whose error it is.
 function CatalogError({ cat, error, named, className = 'mt-3' }) {
-  if (lostConnection(error)) return <ConnectionLine role="alert" className={className}>Can’t connect to {cat.name}.</ConnectionLine>
+  if (lostConnection(error)) return <ConnectionLine role="alert" className={className}>{t('catalogs.cantConnect', { name: cat.name })}</ConnectionLine>
   const status = /HTTP status .*?\((\d+)/.exec(error)?.[1]
-  if (status) return <p role="alert" className={`text-sm text-stone-500 ${className}`}>{cat.name} has a problem right now (error {status}).</p>
-  return <p role="alert" className={`text-sm text-red-600 ${className}`}>{named && `${cat.name}: `}{error.replace(/^Error: /, '')}</p>
+  if (status) return <p role="alert" className={`text-sm text-stone-500 ${className}`}>{t('catalogs.problem', { name: cat.name, status })}</p>
+  return <p role="alert" className={`text-sm text-red-600 ${className}`}>{named && `${cat.name}: `}{plainError(error.replace(/^Error: /, ''))}</p>
 }
 
 // A catalog on the storefront: its root feed fanned out into rails (common-stacks' Library layout).
@@ -491,7 +492,7 @@ function CatalogBlock({ cat }) {
 
   let body
   if (error) body = <CatalogError cat={cat} error={error} />
-  else if (!root) body = <SkeletonRail title="Loading…" />
+  else if (!root) body = <SkeletonRail title={t('common.loading')} />
   else if (root.entries.length && !root.groups.length) {
     body = <CoverRail cat={cat} title={root.title} more={href(cat)} entries={root.entries.slice(0, 24)} onOpen={openBook(cat)} />
   } else {
@@ -541,13 +542,13 @@ const searchAll = (q) => (location.hash = `#/browse/search/${encodeURIComponent(
 function Storefront({ catalogs }) {
   return (
     <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
-      <h1 className="font-display text-[2.125rem]/11 font-semibold text-title">Online Catalogs</h1>
+      <h1 className="font-display text-[2.125rem]/11 font-semibold text-title">{t('catalogs.online')}</h1>
       <OfflineNote stale={false} />
-      <SearchBox className="right-14" label="Search all catalogs" onSubmit={searchAll} />
+      <SearchBox className="right-14" label={t('catalogs.search.all')} onSubmit={searchAll} />
       {catalogs.length === 0 && (
         <div className="mt-6 md:max-w-2xl">
-          <EmptyState icon={Server} note="Find your next book" title="No catalogs yet" action={<EmptyAction href="#/browse/manage">Add a catalog</EmptyAction>}>
-            Add an OPDS catalog, like Project Gutenberg or your own library, to browse books and send them to your reader.
+          <EmptyState icon={Server} note={t('catalogs.empty.note')} title={t('catalogs.empty.title')} action={<EmptyAction href="#/browse/manage">{t('catalogs.add')}</EmptyAction>}>
+            {t('catalogs.empty.storefront')}
           </EmptyState>
         </div>
       )}
@@ -559,8 +560,8 @@ function Storefront({ catalogs }) {
 }
 
 const NoMatches = () => (
-  <EmptyState compact icon={Search} title="No matches">
-    Check the spelling, or search only for the title or the author.
+  <EmptyState compact icon={Search} title={t('catalogs.search.none')}>
+    {t('catalogs.search.noneHint')}
   </EmptyState>
 )
 
@@ -599,17 +600,17 @@ function SearchAll({ catalogs, query, home }) {
   return (
     <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
       <BackBar {...home} />
-      <h1 className="mt-2 font-display text-3xl/tight font-semibold tracking-tight text-title">“{query}”</h1>
-      <SearchBox value={query} label="Search all catalogs" onSubmit={searchAll} noMatches={noMatches} />
+      <h1 className="mt-2 font-display text-3xl/tight font-semibold tracking-tight text-title">{t('catalogs.search.query', { query })}</h1>
+      <SearchBox value={query} label={t('catalogs.search.all')} onSubmit={searchAll} noMatches={noMatches} />
       {/* Keeps its height while empty, so an error doesn't push the books down. */}
       <div className="mt-1 flex min-h-5 items-center justify-between gap-4">
         <div className="min-w-0">
           {errors.map(({ cat, error }) => <CatalogError key={cat.id} cat={cat} error={error} named className="" />)}
         </div>
-        {errors.length > 0 && <button type="button" onClick={retry} className="-my-3 min-h-11 shrink-0 text-sm font-semibold text-brand-600">Retry</button>}
+        {errors.length > 0 && <button type="button" onClick={retry} className="-my-3 min-h-11 shrink-0 text-sm font-semibold text-brand-600">{t('common.retry')}</button>}
       </div>
       {entries.length > 0 && (
-        <ul aria-label="Search results" className={`mt-3 ${gridClass}`}>
+        <ul aria-label={t('catalogs.search.results')} className={`mt-3 ${gridClass}`}>
           {entries.map(({ cat, entry }, i) => (
             <li key={`${cat.id}-${entry.id}-${i}`} className="min-w-0">
               <Tile cat={cat} entry={entry} onOpen={openBook(cat)} />
@@ -618,12 +619,14 @@ function SearchAll({ catalogs, query, home }) {
           ))}
         </ul>
       )}
-      {loading && <Spinner>{results.length ? 'Still searching' : 'Searching'} {waiting.length === 1 ? waiting[0].name : `${waiting.length} catalogs`}…</Spinner>}
+      {loading && <Spinner>{waiting.length === 1
+        ? t(results.length ? 'catalogs.search.stillOne' : 'catalogs.search.one', { name: waiting[0].name })
+        : t(results.length ? 'catalogs.search.stillMany' : 'catalogs.search.many', { count: waiting.length })}</Spinner>}
       {noMatches && <NoMatches />}
       <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2">
         {results.filter((r) => r.next).map(({ cat }) => (
           <a key={cat.id} href={href(cat, 's', query)} className="flex min-h-11 items-center text-sm font-semibold text-brand-600">
-            More results from {cat.name}
+            {t('catalogs.search.more', { name: cat.name })}
           </a>
         ))}
       </div>
@@ -669,15 +672,15 @@ function FeedView({ cat, url, query, home }) {
 
   return (
     <div className="px-4 pt-6 pb-6 md:px-8 md:pt-6 lg:px-12">
-      <BackBar {...(url || query ? { back: 'history', label: 'Back' } : home)} />
+      <BackBar {...(url || query ? { back: 'history', label: t('common.back') } : home)} />
       <h1 className="mt-2 font-display text-3xl/tight font-semibold tracking-tight text-title">
-        {query ? `“${query}”` : (feed?.title ?? cat.name)}
+        {query ? t('catalogs.search.query', { query }) : (feed?.title ?? cat.name)}
       </h1>
       {(query || (feed && feed.title !== cat.name)) && <p className="mt-1 text-sm text-stone-500">{cat.name}</p>}
-      <SearchBox value={query} label={`Search ${cat.name}`} onSubmit={(q) => (location.hash = href(cat, 's', q))} noMatches={noMatches} />
+      <SearchBox value={query} label={t('catalogs.search.catalog', { name: cat.name })} onSubmit={(q) => (location.hash = href(cat, 's', q))} noMatches={noMatches} />
 
       {error && <CatalogError cat={cat} error={error} className="mt-1" />}
-      {!feed && !error && <Spinner>{query && 'Searching…'}</Spinner>}
+      {!feed && !error && <Spinner>{query && t('catalogs.search.busy')}</Spinner>}
 
       {feed && (
         <>
@@ -721,8 +724,8 @@ function FeedView({ cat, url, query, home }) {
 
           {noMatches && <NoMatches />}
           {empty && !query && (
-            <EmptyState compact icon={BookOpen} title="This shelf is empty">
-              Nothing is listed here yet. Try another section of the catalog.
+            <EmptyState compact icon={BookOpen} title={t('catalogs.emptyFeed.title')}>
+              {t('catalogs.emptyFeed.body')}
             </EmptyState>
           )}
 
@@ -732,7 +735,7 @@ function FeedView({ cat, url, query, home }) {
               disabled={more}
               className="mx-auto mt-6 flex h-12 items-center gap-2 rounded-full bg-surface px-6 text-sm font-semibold text-stone-700 ring-1 ring-stone-950/10 active:bg-stone-100"
             >
-              {more ? <Loader2 className="size-4 animate-spin" /> : 'Load more'}
+              {more ? <Loader2 className="size-4 animate-spin" /> : t('catalogs.loadMore')}
             </button>
           )}
         </>
@@ -763,13 +766,13 @@ function CatalogForm({ initial, onSave, onCancel }) {
 
   return (
     <form onSubmit={submit} className="mt-4 space-y-3">
-      <input className={input} placeholder="Catalog address (OPDS)" value={c.url} onChange={(e) => setC({ ...c, url: e.target.value })} inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
-      <input className={input} placeholder="Name (optional)" value={c.name} onChange={(e) => setC({ ...c, name: e.target.value })} />
+      <input className={input} placeholder={t('catalogs.form.address')} value={c.url} onChange={(e) => setC({ ...c, url: e.target.value })} inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
+      <input className={input} placeholder={t('catalogs.form.name')} value={c.name} onChange={(e) => setC({ ...c, name: e.target.value })} />
       <div className={segments}>
         {[
-          ['none', 'No login'],
-          ['basic', 'Password'],
-          ['bearer', 'Token'],
+          ['none', t('catalogs.form.noLogin')],
+          ['basic', t('catalogs.form.password')],
+          ['bearer', t('catalogs.form.token')],
         ].map(([kind, label]) => (
           <button
             type="button"
@@ -783,26 +786,23 @@ function CatalogForm({ initial, onSave, onCancel }) {
       </div>
       {c.auth.kind === 'basic' && (
         <>
-          <input className={input} placeholder="Username or email" value={c.auth.username ?? ''} onChange={(e) => auth({ username: e.target.value })} autoCapitalize="none" autoCorrect="off" />
-          <input className={input} placeholder="Password (can be empty)" type="password" value={c.auth.password ?? ''} onChange={(e) => auth({ password: e.target.value })} />
+          <input className={input} placeholder={t('catalogs.form.username')} value={c.auth.username ?? ''} onChange={(e) => auth({ username: e.target.value })} autoCapitalize="none" autoCorrect="off" />
+          <input className={input} placeholder={t('catalogs.form.passwordOptional')} type="password" value={c.auth.password ?? ''} onChange={(e) => auth({ password: e.target.value })} />
         </>
       )}
-      {c.auth.kind === 'bearer' && <input className={input} placeholder="Token" value={c.auth.token ?? ''} onChange={(e) => auth({ token: e.target.value })} autoCapitalize="none" autoCorrect="off" />}
+      {c.auth.kind === 'bearer' && <input className={input} placeholder={t('catalogs.form.token')} value={c.auth.token ?? ''} onChange={(e) => auth({ token: e.target.value })} autoCapitalize="none" autoCorrect="off" />}
       {error && <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
       <div className="flex gap-2">
         <button disabled={busy} className="flex h-12 flex-1 items-center justify-center rounded-2xl bg-brand-500 font-semibold text-white disabled:opacity-60">
-          {busy ? <Loader2 className="size-5 animate-spin" /> : 'Check and save'}
+          {busy ? <Loader2 className="size-5 animate-spin" /> : t('catalogs.form.save')}
         </button>
         <button type="button" onClick={onCancel} className="h-12 rounded-2xl px-5 font-semibold text-stone-600 active:bg-stone-200">
-          Cancel
+          {t('common.cancel')}
         </button>
       </div>
     </form>
   )
 }
-
-// Haptics need the app (iOS/Android); elsewhere the call just fails quietly.
-const haptic = (fn) => isApp && fn().catch(() => {})
 
 function Manage({ session, catalogs, setCatalogs, onAccountCatalogs }) {
   const [editing, setEditing] = useState(null) // catalog | 'new' | null
@@ -812,18 +812,18 @@ function Manage({ session, catalogs, setCatalogs, onAccountCatalogs }) {
     setRemoving(null)
   }
   const nativeRemove = useNativeSheet('remove-catalog', removing && {
-    title: `Remove ${removing.name}?`,
+    title: t('catalogs.remove.title', { name: removing.name }),
     rows: [
-      { id: 'text', kind: 'text', label: 'You can add this catalog again later. Downloaded books are kept.' },
-      { id: 'remove', kind: 'submit', label: 'Remove', destructive: true },
-      { id: 'cancel', label: 'Cancel', button: true },
+      { id: 'text', kind: 'text', label: t('catalogs.remove.body') },
+      { id: 'remove', kind: 'submit', label: t('common.remove'), destructive: true },
+      { id: 'cancel', label: t('common.cancel'), button: true },
     ],
   }, { onSubmit: remove, onRow: () => setRemoving(null), onDismiss: () => setRemoving(null) })
   const add = () => {
     setEditing('new')
     window.scrollTo(0, 0) // the form opens at the top
   }
-  useNativeButton('add-catalog', { sfSymbol: 'plus', anchor: 'topTrailing', label: 'Add a catalog' }, add)
+  useNativeButton('add-catalog', { sfSymbol: 'plus', anchor: 'topTrailing', label: t('catalogs.add') }, add)
   const latest = useRef(catalogs) // the list can change while a catalog is being checked
   latest.current = catalogs
   const save = (cat, old) => {
@@ -910,23 +910,23 @@ function Manage({ session, catalogs, setCatalogs, onAccountCatalogs }) {
   }, [catalogs])
   return (
     <div className="px-4 pt-6 pb-4 md:px-8 md:pt-6 lg:px-12">
-      <BackBar back="history" label="Back" />
-      <h1 className="mt-2 font-display text-[2.125rem]/11 font-semibold text-title">Catalogs</h1>
+      <BackBar back="history" label={t('common.back')} />
+      <h1 className="mt-2 font-display text-[2.125rem]/11 font-semibold text-title">{t('catalogs.title')}</h1>
       <OfflineNote stale={false} />
-      <button type="button" onClick={add} aria-label="Add a catalog" className="native-hide absolute top-6 right-3 z-20 grid size-11 place-items-center rounded-full text-stone-600 active:bg-stone-200/70 md:right-8 lg:right-12">
+      <button type="button" onClick={add} aria-label={t('catalogs.add')} className="native-hide absolute top-6 right-3 z-20 grid size-11 place-items-center rounded-full text-stone-600 active:bg-stone-200/70 md:right-8 lg:right-12">
         <Plus className="size-6" strokeWidth={1.75} />
       </button>
-      <p className="mt-2 max-w-xl text-sm/6 text-stone-500">OPDS catalogs: public libraries like Project Gutenberg, or your own Calibre, Kavita or Mayberry server.</p>
+      <p className="mt-2 max-w-xl text-sm/6 text-stone-500">{t('catalogs.intro')}</p>
 
       {editing === 'new' ? (
         <Card className="mt-6 p-4 md:max-w-xl">
-          <h2 className="font-semibold text-stone-900">Add a Catalog</h2>
+          <h2 className="font-semibold text-stone-900">{t('catalogs.form.title')}</h2>
           <CatalogForm onSave={save} onCancel={() => setEditing(null)} />
         </Card>
       ) : catalogs.length === 0 && (
         <div className="mt-6">
-          <EmptyState icon={Server} note="Find your next book" title="No catalogs yet" action={<EmptyAction onClick={add}>Add a catalog</EmptyAction>}>
-            Add one to browse its books and send them to your reader.
+          <EmptyState icon={Server} note={t('catalogs.empty.note')} title={t('catalogs.empty.title')} action={<EmptyAction onClick={add}>{t('catalogs.add')}</EmptyAction>}>
+            {t('catalogs.empty.manage')}
           </EmptyState>
         </div>
       )}
@@ -944,7 +944,7 @@ function Manage({ session, catalogs, setCatalogs, onAccountCatalogs }) {
             >
               {catalogs.length > 1 && (
                 <button
-                  aria-label={`Drag to reorder ${c.name}`}
+                  aria-label={t('catalogs.reorder', { name: c.name })}
                   onPointerDown={(e) => dragStart(e, c.id)}
                   onPointerMove={dragMove}
                   onPointerUp={dragEnd}
@@ -963,13 +963,13 @@ function Manage({ session, catalogs, setCatalogs, onAccountCatalogs }) {
                   <p className="truncate font-mono text-xs text-stone-500">{new URL(c.url).host}</p>
                 </div>
               </a>
-              <button onClick={() => setEditing(c)} className="grid size-10 place-items-center rounded-full text-stone-400 active:bg-stone-100" aria-label={`Edit ${c.name}`}>
+              <button onClick={() => setEditing(c)} className="grid size-10 place-items-center rounded-full text-stone-400 active:bg-stone-100" aria-label={t('catalogs.edit', { name: c.name })}>
                 <Pencil className="size-4" />
               </button>
               <button
                 onClick={() => setRemoving(c)}
                 className="grid size-10 place-items-center rounded-full text-stone-400 active:bg-stone-100"
-                aria-label={`Remove ${c.name}`}
+                aria-label={t('ui.removeName', { name: c.name })}
               >
                 <Trash2 className="size-4" />
               </button>
@@ -979,17 +979,17 @@ function Manage({ session, catalogs, setCatalogs, onAccountCatalogs }) {
       </div>
       {session && <div className="mt-8 grid gap-3 lg:grid-cols-2"><div><CrossPointOpds session={session} onCatalogs={onAccountCatalogs} /></div></div>}
       {removing && !nativeRemove && (
-        <Sheet title={`Remove ${removing.name}?`} onClose={() => setRemoving(null)}>
-          <p className="mt-3 text-sm/6 text-stone-600">You can add this catalog again later. Downloaded books are kept.</p>
+        <Sheet title={t('catalogs.remove.title', { name: removing.name })} onClose={() => setRemoving(null)}>
+          <p className="mt-3 text-sm/6 text-stone-600">{t('catalogs.remove.body')}</p>
           <div className="mt-5 grid gap-2">
             <button
               onClick={remove}
               className="h-12 rounded-xl bg-red-600 text-base font-semibold text-white active:bg-red-700"
             >
-              Remove
+              {t('common.remove')}
             </button>
             <button onClick={() => setRemoving(null)} className="h-12 rounded-xl bg-surface text-base font-semibold text-stone-700 ring-1 ring-stone-950/10 active:bg-stone-100">
-              Cancel
+              {t('common.cancel')}
             </button>
           </div>
         </Sheet>
@@ -1002,7 +1002,7 @@ export default function Browse({ parts, session }) {
   const [catalogs, setState] = useState(loadCatalogs)
   const [linked] = useState(catalogs)
   // Signed in, catalogs open from the foot of the Library; a guest has only this page.
-  const home = session ? { back: '#/', label: 'Library' } : { back: '#/browse', label: 'Catalogs' }
+  const home = session ? { back: '#/', label: t('library.title') } : { back: '#/browse', label: t('catalogs.title') }
   const setCatalogs = (list) => {
     setState(list)
     saveCatalogs(list)
@@ -1018,7 +1018,7 @@ export default function Browse({ parts, session }) {
   if (!isApp) {
     return (
       <div className="px-4 pt-6">
-        <Card className="p-4 text-sm/6 text-stone-600">Browsing catalogs needs the CrossPoint Sync app.</Card>
+        <Card className="p-4 text-sm/6 text-stone-600">{t('catalogs.needsApp')}</Card>
       </div>
     )
   }

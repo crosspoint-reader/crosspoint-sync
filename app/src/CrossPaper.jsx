@@ -6,6 +6,7 @@ import { bookSyncReaderId, rememberSentBook } from './bookSync.js'
 import { loadDevicePrefs } from './device.js'
 import { addImport, listImports, readImport, removeImport, trackQueuedCrossPaper } from './importQueue.js'
 import { importKind } from './importTypes.js'
+import { locale, t, translateError } from './i18n.js'
 import { EmptyState, ErrorNote, Eyebrow, OfflineNote, notify } from './ui.jsx'
 
 // A few places to start; any RSS feed or site address works in the box below.
@@ -22,6 +23,8 @@ const SUGGESTED = [
 const button = 'inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-brand-500 px-4 text-sm font-semibold text-white transition active:scale-[0.98] disabled:opacity-50 md:hover:bg-brand-600'
 const remove = '-mr-2 grid size-10 shrink-0 place-items-center rounded-full text-stone-400 active:bg-stone-100'
 const FEW = 6 // today's articles shown before "Show all"
+// The server's name for pages saved by hand.
+const sectionName = (section) => section === 'Saved' ? t('crosspaper.saved') : section
 const bare = (url) => url.replace(/^https?:\/\/(www\.)?/, '')
 
 function UrlForm({ label, placeholder, action, onSubmit, className = '' }) {
@@ -135,32 +138,32 @@ function KagiNews({ session, settings, run }) {
   return (
     <div className="mt-4 rounded-xl border border-stone-200 p-4">
       <h2 className="font-display text-lg text-stone-900">Kagi News</h2>
-      <p className="text-sm text-stone-600">Include a daily briefing in your paper.</p>
+      <p className="text-sm text-stone-600">{t('crosspaper.includeBriefing')}</p>
       {!editing && categoryCount > 0 && (
-        <p className="text-sm text-stone-600">{categoryCount} {categoryCount === 1 ? 'category' : 'categories'} selected</p>
+        <p className="text-sm text-stone-600">{t('crosspaper.categoriesSelected', { count: categoryCount })}</p>
       )}
-      {settings.lastIncluded && <p className="text-xs text-stone-600">Last included in the {settings.lastIncluded} edition.</p>}
+      {settings.lastIncluded && <p className="text-xs text-stone-600">{t('crosspaper.lastIncluded', { date: settings.lastIncluded })}</p>}
       {settings.missing.length > 0 && (
-        <p className="text-xs text-stone-600">Unavailable for today’s briefing: {settings.missing.join(', ')}.</p>
+        <p className="text-xs text-stone-600">{t('crosspaper.missingToday', { names: settings.missing.join(', ') })}</p>
       )}
       {!editing ? (
         <button type="button" className={`${button} mt-3`} onClick={open}>
-          {settings.categories.length ? 'Edit categories' : 'Add Kagi News'}
+          {settings.categories.length ? t('crosspaper.editCategories') : t('crosspaper.addKagi')}
         </button>
       ) : (
         <div className="mt-3 space-y-3">
-          {loading && <p role="status" className="text-sm">Loading categories…</p>}
+          {loading && <p role="status" className="text-sm">{t('crosspaper.loadingCategories')}</p>}
           {catalog?.length === 0 && (
-            <p role="status" className="text-sm">Categories are unavailable. <button type="button" onClick={load} className="underline">Retry</button></p>
+            <p role="status" className="text-sm">{t('crosspaper.categoriesUnavailable')} <button type="button" onClick={load} className="underline">{t('common.retry')}</button></p>
           )}
           {catalog?.length > 0 && (
             <>
-              <input aria-label="Search Kagi News categories" placeholder="Search categories" value={query}
+              <input aria-label={t('crosspaper.searchKagi')} placeholder={t('crosspaper.searchCategories')} value={query}
                 onChange={(event) => setQuery(event.target.value)} className="w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" />
-              <div className="max-h-56 overflow-y-auto" role="group" aria-label="Kagi News categories">
+              <div className="max-h-56 overflow-y-auto" role="group" aria-label={t('crosspaper.kagiCategories')}>
                 {missing.map((id) => (
                   <label key={id} className="flex gap-2 py-1 text-sm">
-                    <input type="checkbox" checked onChange={() => setSelected(selected.filter((value) => value !== id))} /> {id} (unavailable)
+                    <input type="checkbox" checked onChange={() => setSelected(selected.filter((value) => value !== id))} /> {t('crosspaper.unavailable', { name: id })}
                   </label>
                 ))}
                 {available.map(({ id, name }) => (
@@ -171,16 +174,16 @@ function KagiNews({ session, settings, run }) {
                   </label>
                 ))}
               </div>
-              <p className="text-xs text-stone-600">{selected.length} of 5 categories selected</p>
+              <p className="text-xs text-stone-600">{t('crosspaper.selectedOfFive', { selected: selected.length })}</p>
             </>
           )}
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" className={button} disabled={busy || !catalog?.length || !selected.length} onClick={() => save(selected)}>
-              {settings.categories.length ? 'Save changes' : 'Add to paper'}
+              {settings.categories.length ? t('crosspaper.saveChanges') : t('crosspaper.addToPaper')}
             </button>
-            <button type="button" disabled={busy} onClick={() => setEditing(false)} className="text-sm">Cancel</button>
+            <button type="button" disabled={busy} onClick={() => setEditing(false)} className="text-sm">{t('common.cancel')}</button>
             {settings.categories.length > 0 && (
-              <button type="button" disabled={busy} onClick={() => save([])} className="text-sm underline">Remove from paper</button>
+              <button type="button" disabled={busy} onClick={() => save([])} className="text-sm underline">{t('crosspaper.removeFromPaper')}</button>
             )}
           </div>
         </div>
@@ -197,11 +200,11 @@ export async function sendEdition(session, file) {
     const sent = await sendFile(file, prefs, undefined, connection)
     const deviceId = bookSyncReaderId(prefs, connection.status)
     rememberSentBook({ ...prefs, deviceId }, file.name, sent)
-    notify({ title: 'Sent to your CrossPoint', detail: file.name })
+    notify({ title: t('crosspaper.sent'), detail: file.name })
   } catch {
     const queued = await addImport(file)
     trackQueuedCrossPaper(session, file.name, queued.id)
-    notify({ error: true, title: "Couldn't reach your reader", detail: 'This edition is waiting in Send. Open File Transfer on your reader, then send it from there.' })
+    notify({ error: true, title: t('crosspaper.unreachable'), detail: t('crosspaper.waiting') })
     location.hash = '#/send'
   }
 }
@@ -232,8 +235,8 @@ export default function CrossPaper({ session }) {
   if (!session) {
     return (
       <div className="max-w-3xl">
-        <EmptyState icon={Newspaper} title="CrossPaper needs an account">
-          Sign in to save web pages and follow feeds, then read them as a daily paper on your reader.
+        <EmptyState icon={Newspaper} title={t('crosspaper.needsAccount')}>
+          {t('crosspaper.needsAccountHint')}
         </EmptyState>
       </div>
     )
@@ -247,11 +250,11 @@ export default function CrossPaper({ session }) {
       if (done) notify({ title: done(result) })
       return true
     } catch (e) {
-      notify({ error: true, title: e.message || 'Something went wrong' })
+      notify({ error: true, title: translateError(e.message) || t('crosspaper.failed') })
       return false
     }
   }
-  const save = (url) => run(() => api.saveArticle(session, url), (r) => `Added "${r.title}"`)
+  const save = (url) => run(() => api.saveArticle(session, url), (r) => t('crosspaper.added', { title: r.title }))
   const answer = async (link, add) => {
     if (add && !(await save(link.url))) return
     await removeImport(link.id).catch(() => {})
@@ -271,7 +274,7 @@ export default function CrossPaper({ session }) {
       }
       await load()
     } catch (e) {
-      notify({ error: true, title: e.message || "Couldn't build that edition" })
+      notify({ error: true, title: translateError(e.message) || t('crosspaper.buildFailed') })
     }
     setBuilding(null)
   }
@@ -281,10 +284,10 @@ export default function CrossPaper({ session }) {
   const byDate = {}
   for (const a of data?.articles ?? []) if (a.issue) (byDate[a.issue] ??= []).push(a)
   const editions = Object.entries(byDate).sort(([a], [b]) => b.localeCompare(a))
-  const dayName = (date) => new Date(`${date}T00:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
+  const dayName = (date) => new Date(`${date}T00:00:00`).toLocaleDateString(locale, { weekday: 'long', month: 'long', day: 'numeric' })
   const feedCount = (data?.feeds.length ?? 0) + (data?.kagi?.categories.length ? 1 : 0)
   const followed = new Set(data?.feeds.map((f) => f.url))
-  const follow = (url) => run(() => api.addFeed(session, url), (f) => `Following ${f.title}`)
+  const follow = (url) => run(() => api.addFeed(session, url), (f) => t('crosspaper.following', { title: f.title }))
   const suggested = SUGGESTED.filter(([, url]) => !followed.has(url))
   const SendOrSave = isApp ? SendIcon : Download
   return (
@@ -292,8 +295,8 @@ export default function CrossPaper({ session }) {
       {links.map((link) => (
         <div key={link.id} className="mb-5 flex items-center gap-1 rounded-xl bg-brand-50 py-1.5 pr-1.5 pl-4">
           <p className="min-w-0 flex-1 truncate text-sm text-stone-700">{bare(link.url)}</p>
-          <button onClick={() => answer(link, true)} className="h-9 rounded-lg bg-brand-500 px-3 text-sm font-semibold text-white active:bg-brand-600">Add</button>
-          <button onClick={() => answer(link, false)} aria-label="Not now" className="grid size-9 place-items-center rounded-full text-stone-500 active:bg-brand-100">
+          <button onClick={() => answer(link, true)} className="h-9 rounded-lg bg-brand-500 px-3 text-sm font-semibold text-white active:bg-brand-600">{t('common.add')}</button>
+          <button onClick={() => answer(link, false)} aria-label={t('crosspaper.notNow')} className="grid size-9 place-items-center rounded-full text-stone-500 active:bg-brand-100">
             <X className="size-4" />
           </button>
         </div>
@@ -304,36 +307,36 @@ export default function CrossPaper({ session }) {
           <Eyebrow>CrossPaper</Eyebrow>
         </div>
         <div className="mt-1 flex items-center gap-1 pb-3">
-          <h1 className="font-display text-2xl tracking-tight text-title md:text-4xl">{new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} Edition</h1>
+          <h1 className="font-display text-2xl tracking-tight text-title md:text-4xl">{t('crosspaper.edition', { date: new Date().toLocaleDateString(locale, { month: 'short', day: 'numeric' }) })}</h1>
           <button
             onClick={() => setHelp(!help)}
             aria-expanded={help}
             aria-controls="crosspaper-help"
-            aria-label="How CrossPaper works"
+            aria-label={t('crosspaper.howItWorks')}
             className={`grid size-10 place-items-center rounded-full active:bg-stone-100 ${help ? 'text-brand-600' : 'text-stone-400'}`}
           >
             <CircleQuestionMark className="size-[1.125rem]" />
           </button>
           <button onClick={() => fetchEdition('today')} disabled={!!building} className={`${button} ml-auto`}>
             {building === 'today' ? <Loader2 className="size-4 animate-spin" /> : <SendOrSave className="size-4" />}
-            {building === 'today' ? 'Building…' : isApp ? 'Send' : 'Download'}
+            {building === 'today' ? t('crosspaper.building') : isApp ? t('crosspaper.send') : t('crosspaper.download')}
           </button>
         </div>
         <OfflineNote className="pb-3" error={!data && error} />
         {help && (
           <div id="crosspaper-help" className="max-w-prose space-y-2 border-b border-stone-200 py-4 text-sm/6 text-stone-600">
             <p>
-              A daily paper for your reader, made from pages you save and feeds you follow. {isApp ? 'Send' : 'Download'} turns today&apos;s articles into one book; tomorrow starts a new edition.
+              {isApp ? t('crosspaper.helpSend') : t('crosspaper.helpDownload')}
             </p>
-            {isApp && <p>You can also share a page to CrossPoint from any app.</p>}
+            {isApp && <p>{t('crosspaper.helpShare')}</p>}
             <p>
-              Without the app, add this OPDS catalog on your reader and sign in with your sync account:
+              {t('crosspaper.helpOpds')}
               <span className="mt-1 block font-mono text-xs break-all text-stone-800">{session.server}/opds/crosspaper</span>
             </p>
           </div>
         )}
         <nav aria-label="CrossPaper" className="mt-3 flex gap-6 border-b border-stone-200">
-          {[['today', 'Today', waiting.length], ['feeds', 'Feeds', feedCount], ['editions', 'Editions', editions.length]].map(([id, label, count]) => (
+          {[['today', t('crosspaper.today'), waiting.length], ['feeds', t('crosspaper.feeds'), feedCount], ['editions', t('crosspaper.editions'), editions.length]].map(([id, label, count]) => (
             <button
               key={id}
               onClick={() => setView(id)}
@@ -349,17 +352,17 @@ export default function CrossPaper({ session }) {
 
       {view === 'today' && (
       <section>
-        <UrlForm className="mt-4" label="Page address" placeholder="Paste a link to save a page" action="Save" onSubmit={save} />
+        <UrlForm className="mt-4" label={t('crosspaper.pageAddress')} placeholder={t('crosspaper.pagePlaceholder')} action={t('common.save')} onSubmit={save} />
         {waiting.length > 0 ? (
-          <ul aria-label="Waiting articles" className="mt-1 divide-y divide-stone-200">
+          <ul aria-label={t('crosspaper.waitingArticles')} className="mt-1 divide-y divide-stone-200">
             {(all ? waiting : waiting.slice(0, FEW)).map((a) => (
               <li key={a.id} className="flex items-center gap-3 py-2.5">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[0.95rem] text-stone-900">{a.title}</p>
-                  <p className="truncate text-xs text-stone-500">{a.section}</p>
+                  <p className="truncate text-xs text-stone-500">{sectionName(a.section)}</p>
                 </div>
                 {a.removable !== false && (
-                  <button onClick={() => run(() => api.removeArticle(session, a.id))} aria-label={`Remove ${a.title}`} className={remove}>
+                  <button onClick={() => run(() => api.removeArticle(session, a.id))} aria-label={t('crosspaper.removeArticle', { title: a.title })} className={remove}>
                     <X className="size-4" />
                   </button>
                 )}
@@ -367,11 +370,11 @@ export default function CrossPaper({ session }) {
             ))}
           </ul>
         ) : (
-          data && <p className="mt-4 text-sm text-stone-500">Nothing in it yet. Save a page or follow a feed.</p>
+          data && <p className="mt-4 text-sm text-stone-500">{t('crosspaper.empty')}</p>
         )}
         {!all && waiting.length > FEW && (
           <button onClick={() => setAll(true)} className="h-10 text-sm font-semibold text-brand-600">
-            Show all {waiting.length}
+            {t('crosspaper.showAll', { total: waiting.length })}
           </button>
         )}
       </section>
@@ -381,16 +384,16 @@ export default function CrossPaper({ session }) {
 
       {view === 'feeds' && (
       <section>
-        <UrlForm className="mt-4" label="Feed address" placeholder="Feed or site address" action="Follow" onSubmit={follow} />
+        <UrlForm className="mt-4" label={t('crosspaper.feedAddress')} placeholder={t('crosspaper.feedPlaceholder')} action={t('crosspaper.follow')} onSubmit={follow} />
         {data?.feeds.length > 0 && (
-          <ul aria-label="Feeds" className="mt-1 divide-y divide-stone-200">
+          <ul aria-label={t('crosspaper.feeds')} className="mt-1 divide-y divide-stone-200">
             {data.feeds.map((f) => (
               <li key={f.id} className="flex items-center gap-3 py-2.5">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-stone-900">{f.title}</p>
                   <p className="truncate text-xs text-stone-500">{bare(f.url)}</p>
                 </div>
-                <button onClick={() => run(() => api.removeFeed(session, f.id))} aria-label={`Unfollow ${f.title}`} className={remove}>
+                <button onClick={() => run(() => api.removeFeed(session, f.id))} aria-label={t('crosspaper.unfollow', { title: f.title })} className={remove}>
                   <X className="size-4" />
                 </button>
               </li>
@@ -399,7 +402,7 @@ export default function CrossPaper({ session }) {
         )}
         {suggested.length > 0 && (
           <p className="mt-3 flex flex-wrap items-center gap-x-4 text-sm text-stone-400">
-            Try
+            {t('crosspaper.try')}
             {suggested.map(([name, url]) => (
               <button key={url} onClick={() => follow(url)} className="h-9 font-medium text-stone-700 underline decoration-stone-300 underline-offset-4 active:text-brand-600 md:hover:decoration-stone-500">
                 {name}
@@ -414,21 +417,21 @@ export default function CrossPaper({ session }) {
       {view === 'editions' && (
       <section>
         {editions.length === 0 ? data && (
-          <p className="mt-4 text-sm text-stone-500">No past editions yet. Each day&apos;s paper is kept for two weeks.</p>
+          <p className="mt-4 text-sm text-stone-500">{t('crosspaper.noEditions')}</p>
         ) : (
-          <ul aria-label="Editions" className="mt-1 divide-y divide-stone-200">
+          <ul aria-label={t('crosspaper.editions')} className="mt-1 divide-y divide-stone-200">
             {editions.map(([date, articles]) => (
               <li key={date} className="py-2">
                 <details>
                   <summary className="flex cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden">
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[0.95rem] text-stone-900">{dayName(date)}</p>
-                      <p className="text-xs tabular-nums text-stone-500">{articles.length} {articles.length === 1 ? 'article' : 'articles'}</p>
+                      <p className="text-xs tabular-nums text-stone-500">{t('crosspaper.articles', { count: articles.length })}</p>
                     </div>
                     <button
                       onClick={(e) => { e.preventDefault(); fetchEdition(date) }}
                       disabled={!!building}
-                      aria-label={`${isApp ? 'Send' : 'Download'} the ${dayName(date)} edition`}
+                      aria-label={t(isApp ? 'crosspaper.sendEdition' : 'crosspaper.downloadEdition', { date: dayName(date) })}
                       className="-mr-2 grid size-10 shrink-0 place-items-center rounded-full text-brand-600 active:bg-stone-100 disabled:opacity-50"
                     >
                       {building === date ? <Loader2 className="size-4 animate-spin" /> : <SendOrSave className="size-4" />}
@@ -438,7 +441,7 @@ export default function CrossPaper({ session }) {
                     {articles.map((a) => (
                       <li key={a.id} className="text-sm">
                         <a href={a.url} target="_blank" rel="noreferrer" className="text-stone-800 underline-offset-2 hover:underline">{a.title}</a>
-                        <span className="text-stone-500"> · {a.section}</span>
+                        <span className="text-stone-500"> · {sectionName(a.section)}</span>
                       </li>
                     ))}
                   </ul>
@@ -447,7 +450,7 @@ export default function CrossPaper({ session }) {
             ))}
           </ul>
         )}
-        {editions.length > 0 && <p className="mt-3 text-xs text-stone-400">Kept for two weeks</p>}
+        {editions.length > 0 && <p className="mt-3 text-xs text-stone-400">{t('crosspaper.kept')}</p>}
       </section>
       )}
     </div>

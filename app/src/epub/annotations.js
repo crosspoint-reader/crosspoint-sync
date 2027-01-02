@@ -2,6 +2,7 @@ import { api } from '../api.js'
 import { sha256 } from '../ids.js'
 import { activeSession } from './position.js'
 import { locate } from './read.js'
+import { t } from '../i18n.js'
 
 export function marks(key) {
   return JSON.parse(localStorage.getItem(key) || '[]')
@@ -32,12 +33,12 @@ async function sync(state, kind) {
   let local = marks(key)
   const pending = local.filter(m => m.pending)
   let page = await api.readerChanges(session, kind, document, 0)
-  if (page.sync_version !== 2) throw Error('Update the server to sync ' + kind + '.')
+  if (page.sync_version !== 2) throw Error(t('reading.sync.updateServer.' + kind))
   for (let i = 0; i < pending.length; i += 10) {
     if (!activeSession(session) || localStorage.getItem(key) !== before) return
     const batch = pending.slice(i, i + 10)
     const response = await api.saveReaderItems(session, kind, document, batch)
-    if (response.accepted !== batch.length) throw Error('Could not sync all ' + kind + '.')
+    if (response.accepted !== batch.length) throw Error(t('reading.sync.incomplete.' + kind))
     // Not sent again if the next request fails: another device may have changed it by then.
     if (!activeSession(session) || localStorage.getItem(key) !== before) return
     // The server may still keep another device's note, so this one stays as a draft until the list shows it.
@@ -55,7 +56,7 @@ async function sync(state, kind) {
       else merged.set(item.id, drafts.get(item.id) && drafts.get(item.id) !== item.note ? { ...item, draft: drafts.get(item.id) } : item)
     }
     if (!page.more) break
-    if (!(page.cursor > cursor)) throw Error('Could not load ' + kind + '.')
+    if (!(page.cursor > cursor)) throw Error(t('reading.sync.loadFailed.' + kind))
     cursor = page.cursor
     page = await api.readerChanges(session, kind, document, cursor)
   }
@@ -75,6 +76,6 @@ export async function syncTime(state) {
     if (ids.size && activeSession(state.session)) window.dispatchEvent(new CustomEvent('crosspoint-reading-time-saved', {
       detail: { server: state.session.server, username: state.session.username },
     }))
-    if (!batch.every(item => ids.has(item.session_id))) throw Error('Reading time is waiting to sync.')
+    if (!batch.every(item => ids.has(item.session_id))) throw Error(t('reading.sync.timeWaiting'))
   }
 }

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 
 test.use({ viewport: { width: 390, height: 844 } })
@@ -1143,6 +1144,131 @@ test('names the contents entry of the page when a chapter file has several', asy
   }
 })
 
+const chapterTitle = page => page.locator('.reader-status > span').first()
+async function openContents(page) {
+  await page.getByRole('button', { name: 'Reading tools' }).click()
+  await page.getByRole('button', { name: 'Contents' }).click()
+}
+async function goToPercentage(page, percentage) {
+  await openContents(page)
+  await page.getByRole('spinbutton', { name: 'Book percentage' }).fill(percentage)
+  await page.getByRole('button', { name: 'Go to %' }).click()
+}
+
+for (const continuous of [false, true]) test(`names the chapter that goes on from the file before, not the one that comes later in the file${continuous ? ' with Continuous scroll' : ''}`, async ({ page }) => {
+  const book = await openReader(page, { query: '?late-entries', prefs: { continuous } })
+  const title = chapterTitle(page), heading = book.getByRole('heading', { name: 'Chapter two' })
+  await goToPercentage(page, '55')
+  await expect(heading).toBeAttached()
+  await expect(heading).not.toBeInViewport()
+  await expect(title).toHaveText('Chapter one')
+  await openContents(page)
+  await expect(page.getByRole('button', { name: 'Chapter one' })).toHaveAttribute('aria-current', 'true')
+  await expect(page.getByRole('button', { name: 'Chapter two' })).toHaveAttribute('aria-current', 'false')
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  // The name changes on the page with the heading, and back again.
+  await book.focus()
+  for (const [key, before, after] of [['PageDown', 'Chapter one', 'Chapter two'], ['PageUp', 'Chapter two', 'Chapter one']]) {
+    await expect(async () => {
+      await expect(title).toHaveText(before, { timeout: 100 })
+      await book.press(key)
+      await expect(title).toHaveText(after, { timeout: 500 })
+    }).toPass()
+    if (after === 'Chapter two') await expect(heading).toBeInViewport()
+    else await expect(heading).not.toBeInViewport()
+  }
+})
+
+test('names a chapter from the page with its heading when the text box has a fractional width', async ({ page }) => {
+  const book = await openReader(page, { query: '?late-entries' })
+  await book.evaluate(el => { el.parentElement.style.paddingRight = '20.2px' })
+  await goToPercentage(page, '55')
+  const title = chapterTitle(page), heading = book.getByRole('heading', { name: 'Chapter two' })
+  await expect(heading).toBeAttached()
+  await settled(page)
+  // How many pages the heading is away.
+  const away = () => heading.evaluate(el => {
+    const box = el.closest('article')
+    return Math.round((el.getBoundingClientRect().left - box.getBoundingClientRect().left) / parseFloat(getComputedStyle(box).width))
+  })
+  const pages = await away()
+  expect(pages).toBeGreaterThan(0)
+  for (let left = pages; left >= 0; left--) {
+    await expect.poll(away).toBe(left)
+    await expect(title).toHaveText(left ? 'Chapter one' : 'Chapter two')
+    await book.press('PageDown')
+  }
+})
+
+test('never shows the name of a chapter further on while a file loads', async ({ page }) => {
+  await page.addInitScript(() => {
+    const names = window.names = []
+    new MutationObserver(() => {
+      const name = document.querySelector('.reader-status > span')?.textContent
+      if (name !== undefined && name !== names.at(-1)) names.push(name)
+    }).observe(document, { childList: true, characterData: true, subtree: true })
+  })
+  const book = await openReader(page, { query: '?late-entries' })
+  const names = () => page.evaluate(() => window.names)
+  await expect.poll(names).toEqual(['', 'Chapter 1'])
+  await goToPercentage(page, '55')
+  await expect.poll(names).toEqual(['', 'Chapter 1', 'Chapter one'])
+  await loaded(page, book)
+  await book.press('PageDown') // saves the place
+  await expect.poll(() => guestKey(page)).toBeTruthy()
+  await page.reload()
+  await page.getByRole('button', { name: 'Read Book.epub' }).click()
+  await expect.poll(names).toEqual(['', 'Chapter one'])
+})
+
+test('names a chapter that cannot be shown', async ({ page }) => {
+  await openReader(page, { query: '?broken' })
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(chapterTitle(page)).toHaveText('Chapter 1')
+})
+
+test('names no contents entry before the first one', async ({ page }) => {
+  const book = await openReader(page, { query: '?late-entries' })
+  await goToPercentage(page, '5')
+  await expect(book.getByRole('heading', { name: 'Chapter one' })).toBeAttached()
+  await expect(book.getByRole('heading', { name: 'Chapter one' })).not.toBeInViewport()
+  await expect(chapterTitle(page)).toHaveText('Chapter 2')
+  await selectWords(book, 'Words to read')
+  await page.getByRole('button', { name: 'Add clipping' }).click()
+  await expect.poll(() => clippings(page)).toMatchObject([{ spine: 1, chapter: '' }])
+  await openContents(page)
+  for (const name of ['Chapter one', 'Chapter two', 'Chapter three']) await expect(page.getByRole('button', { name })).toHaveAttribute('aria-current', 'false')
+})
+
+for (const focus of [false, true]) test(`names a chapter on the picture before its heading${focus ? ' with Focus Reading' : ''}`, async ({ page }) => {
+  const book = await openReader(page, { query: '?late-entries', prefs: { focus } })
+  await openContents(page)
+  await page.getByRole('button', { name: 'Chapter three' }).click()
+  await loaded(page, book.getByRole('heading', { name: 'Chapter three' }))
+  await book.press('PageUp')
+  await expect(book.getByRole('img', { name: 'Plate' })).toBeInViewport()
+  await expect(book.getByRole('heading', { name: 'Chapter three' })).not.toBeInViewport()
+  await expect(chapterTitle(page)).toHaveText('Chapter three')
+  await book.press('PageUp')
+  await expect(chapterTitle(page)).toHaveText('Chapter two')
+})
+
+test('saves a clipping under the chapter it is in, not the one that starts below it', async ({ page }) => {
+  const book = await openReader(page, { query: '?late-entries' })
+  await openContents(page)
+  await page.getByRole('button', { name: 'Chapter two' }).click()
+  await expect(chapterTitle(page)).toHaveText('Chapter two')
+  for (const [side, length] of [['previousElementSibling', 13], ['nextElementSibling', 5]]) {
+    await book.locator('h2').evaluate((el, [side, length]) => {
+      const node = el[side].firstChild
+      window.getSelection().setBaseAndExtent(node, 0, node, length)
+    }, [side, length])
+    await page.getByRole('button', { name: 'Add clipping' }).click()
+    await expect(page.getByRole('toolbar', { name: 'Clipping' })).toHaveCount(0)
+  }
+  expect(await clippings(page)).toMatchObject([{ text: 'Words to read', spine: 2, chapter: 'Chapter one' }, { text: 'Words', spine: 2, chapter: 'Chapter two' }])
+})
+
 for (const focus of [false, true]) test(`opens a link to an empty anchor at the text or picture after it${focus ? ' with Focus Reading' : ''}`, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   const book = await openReader(page, { query: '?anchors', prefs: { focus } })
@@ -1954,6 +2080,187 @@ for (const move of ['turn', 'scroll']) {
   })
 }
 
+test('draws the name of an imported font in that font, also when the page shows another', async ({ page }) => {
+  await importFont(page, 'geist-mono')
+  await openReader(page)
+  await page.evaluate(() => window.fontArrives())
+  const [failed, drawn, replaced, fallback, left] = await page.evaluate(async () => {
+    const { fontLabels } = await import('/src/epub/preferences.jsx')
+    let labels
+    const { read } = window.importedFont
+    window.importedFont.read = () => Promise.reject(new Error('Not readable'))
+    await fontLabels(['Imported'], next => { labels = next })
+    const failed = labels.Imported
+    window.importedFont.read = read
+    await fontLabels(['Imported'], next => { labels = next })
+    const drawn = labels.Imported
+    // Another font saved under the same name.
+    const { saveFont } = await import('/src/fonts/saved.js')
+    await saveFont('Imported', [{ name: 'Regular.woff2', data: await (await fetch('/src/epub/fonts/open_dyslexic_regular.otf')).arrayBuffer() }], true)
+    await fontLabels(['Imported'], next => { labels = next })
+    const replaced = labels.Imported
+    window.importedFont.list = []
+    await fontLabels(['Imported'], next => { labels = next })
+    return [failed, drawn, replaced, labels.Imported, [...document.fonts].some(face => face.family.includes('Label'))]
+  })
+  expect(drawn).toMatch(/^data:image/)
+  expect(drawn).not.toBe(fallback)
+  expect([drawn, fallback]).not.toContain(replaced)
+  // Tried again after it could not be read.
+  expect(failed).toBe(fallback)
+  expect(left).toBe(false)
+})
+
+test('reads an imported font once for its name, and no more of them after the sheet is closed', async ({ page }) => {
+  await importFont(page, 'geist-mono')
+  await openReader(page)
+  await page.evaluate(() => window.fontArrives())
+  expect(await page.evaluate(async () => {
+    const { fontLabels } = await import('/src/epub/preferences.jsx')
+    const { saveFont } = await import('/src/fonts/saved.js')
+    const { list: [{ files }], read } = window.importedFont
+    window.importedFont.list = ['One', 'Two', '__proto__'].map(family => ({ family, files }))
+    let reads = 0, shown = 0
+    window.importedFont.read = () => { reads++; return read() }
+    const steps = []
+    await fontLabels(['One', 'Two', '__proto__'], () => { if (reads) shown++ }, () => !reads)
+    steps.push(reads, shown)
+    await fontLabels(['One', 'Two', '__proto__'], () => {})
+    steps.push(reads)
+    await saveFont('Another', [{ name: 'Another-Regular.ttf', data: new Uint8Array(1) }])
+    let names
+    await fontLabels(['One', 'Two', '__proto__'], labels => { names = Object.keys(labels) })
+    return [...steps, reads, names.includes('__proto__')]
+  })).toEqual([1, 0, 3, 3, true])
+})
+
+// A font to add, called "MineDyslexic" inside: the app has OpenDyslexic itself.
+const ownFont = style => {
+  const wide = text => text.replace(/./g, '\0$&') // as the names are written in the file
+  const font = readFileSync(`src/epub/fonts/open_dyslexic_${style}.otf`, 'latin1').replaceAll(wide('OpenDys'), wide('MineDys'))
+  return { name: `file_${style}.otf`, mimeType: 'font/otf', buffer: Buffer.from(font, 'latin1') }
+}
+
+test('adds a font from a file in the Appearance sheet and shows the book in it', async ({ page }) => {
+  const book = await openReader(page)
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  const picker = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Add your own font' }).click()
+  await (await picker).setFiles(ownFont('regular'))
+  await expect(book).toHaveCSS('font-family', /^"?MineDyslexic"?/)
+  await expect(page.getByRole('radio').first()).toHaveText('MineDyslexic')
+  await expect.poll(() => page.evaluate(() => [...document.fonts].some(f => /^"?MineDyslexic"?$/.test(f.family) && f.status === 'loaded'))).toBe(true)
+})
+
+test('opens the font row at the font in use, and shows the whole name of the one chosen next', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.addInitScript(() => {
+    window.importedFont = { list: ['Imported one', 'Imported two', 'Imported three', 'Imported four'].map(family => ({ family, files: ['Regular.ttf'] })), read: () => new Promise(() => {}) }
+  })
+  await openReader(page, { prefs: { family: 'Inter Variable' } })
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  const font = name => page.getByRole('radio', { name, exact: true })
+  await expect(font('Inter')).toBeInViewport({ ratio: 1 })
+  await expect(font('Imported one')).not.toBeInViewport()
+  // Tapped where the row cuts it off.
+  await font('Imported two').evaluate(el => {
+    const row = el.parentElement.parentElement
+    row.scrollLeft += el.getBoundingClientRect().left + el.offsetWidth / 2
+  })
+  await expect(font('Imported two')).not.toBeInViewport({ ratio: .9 })
+  await font('Imported two').evaluate(el => el.click())
+  await expect(font('Imported two')).toBeInViewport({ ratio: 1 })
+})
+
+test('keeps the book open when no font is picked after all', async ({ page }) => {
+  await openReader(page)
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  await page.getByLabel('Choose font files').evaluate(input => input.dispatchEvent(new Event('cancel', { bubbles: true }))) // as browsers do
+  await expect(page.getByRole('dialog', { name: 'Appearance' })).toBeVisible()
+  await expect(page.getByRole('article', { name: 'Book text' })).toBeVisible()
+})
+
+test('says in the Appearance sheet which file is not a font', async ({ page }) => {
+  await openReader(page)
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  const files = page.getByLabel('Choose font files'), alert = page.getByRole('dialog', { name: 'Appearance' }).getByRole('alert')
+  await files.setInputFiles({ name: 'Broken.ttf', mimeType: 'font/ttf', buffer: Buffer.from('no font') })
+  await expect(alert).toHaveText('Broken.ttf is not a font that a book can use.')
+  await files.setInputFiles({ name: 'Notes.txt', mimeType: 'text/plain', buffer: Buffer.from('text') })
+  await expect(alert).toHaveText('Choose .ttf or .otf files.')
+  await page.getByRole('radio', { name: 'Sans', exact: true }).click()
+  await expect(alert).toHaveCount(0)
+  // It does not stay on the page either.
+  await files.setInputFiles({ name: 'Broken.ttf', mimeType: 'font/ttf', buffer: Buffer.from('no font') })
+  await expect(alert).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: 'Appearance' })).toHaveCount(0)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  await expect(page.getByRole('dialog', { name: 'Appearance' })).toBeVisible()
+  await expect(alert).toHaveCount(0)
+})
+
+test('keeps your own font in the page while another file is refused', async ({ page }) => {
+  await importFont(page, 'geist-mono')
+  await openReader(page, { prefs: { family: 'Imported' } })
+  await page.evaluate(() => window.fontArrives())
+  const faces = () => page.evaluate(() => {
+    const now = [...document.fonts].filter(face => /Imported/.test(face.family))
+    window.first ??= now
+    return [now.length, now.every(face => window.first.includes(face))]
+  })
+  await page.waitForFunction(() => [...document.fonts].filter(face => /Imported/.test(face.family)).length === 2)
+  await faces()
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  await page.getByLabel('Choose font files').setInputFiles({ name: 'Broken.ttf', mimeType: 'font/ttf', buffer: Buffer.from('no font') })
+  await expect(page.getByRole('dialog', { name: 'Appearance' }).getByRole('alert')).toBeVisible()
+  await page.evaluate(() => new Promise(done => setTimeout(done, 200)))
+  expect(await faces()).toEqual([2, true])
+})
+
+test('keeps settings that change while a font is saved', async ({ page }) => {
+  const book = await openReader(page)
+  await page.evaluate(() => {
+    const { invoke } = window.__TAURI_INTERNALS__
+    window.__TAURI_INTERNALS__.invoke = async (cmd, ...rest) => {
+      if (cmd === 'save_font_file') await new Promise((resolve, reject) => { window.finishSaving = resolve; window.failSaving = reject })
+      return invoke(cmd, ...rest)
+    }
+  })
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  await page.getByLabel('Choose font files').setInputFiles(ownFont('regular'))
+  await page.waitForFunction(() => window.finishSaving)
+  await expect(page.getByRole('button', { name: 'Add your own font' })).toBeDisabled()
+  await page.getByRole('button', { name: /^Larger text/ }).click()
+  await expect(book).toHaveCSS('font-size', '22px')
+  await page.evaluate(() => window.finishSaving())
+  await expect(book).toHaveCSS('font-family', /^"?MineDyslexic"?/)
+  await expect(book).toHaveCSS('font-size', '22px')
+  // Another font chosen meanwhile stays.
+  await page.evaluate(() => { window.finishSaving = null })
+  await page.getByLabel('Choose font files').setInputFiles(ownFont('bold'))
+  await page.waitForFunction(() => window.finishSaving)
+  await page.getByRole('radio', { name: 'Sans', exact: true }).click()
+  // The sheet still knows it when it is opened again.
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: 'Appearance' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  await expect(page.getByRole('button', { name: 'Add your own font' })).toBeDisabled()
+  await expect(page.getByText('Adding your font')).toBeAttached()
+  await page.evaluate(() => window.finishSaving())
+  await expect(page.getByRole('button', { name: 'Add your own font' })).toBeEnabled()
+  await expect(book).toHaveCSS('font-family', /^"?Noto Sans"?/)
+  // With the sheet closed, the page tells what went wrong.
+  await page.evaluate(() => { window.finishSaving = null })
+  await page.getByLabel('Choose font files').setInputFiles(ownFont('bold'))
+  await page.waitForFunction(() => window.finishSaving)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: 'Appearance' })).toHaveCount(0)
+  await page.evaluate(() => window.failSaving('Storage full'))
+  await expect(page.getByRole('alert')).toHaveText('Storage full')
+})
+
 // One wider than the font shown first, and one narrower: then the chapter gets too short for the old offset.
 for (const [font, part] of [['geist-mono', .5], ['caveat', 1]]) {
   test(`keeps the place when the imported font ${font} arrives ${part < 1 ? 'before the scrolling pauses' : 'near the end of a chapter'}`, async ({ page }) => {
@@ -2123,6 +2430,97 @@ test('leaves the letters of a drawing as they are in bold text', async ({ page }
   await page.getByRole('switch', { name: 'Bold text' }).click()
   await expect(book.getByText('Before')).toHaveCSS('font-weight', '400')
   expect(await letters()).toEqual(weights)
+})
+
+for (const scheme of ['light', 'dark']) test(`reads on a paper of its own, with the sheets and menus in the app's ${scheme} colors`, async ({ page }) => {
+  await page.emulateMedia({ colorScheme: scheme })
+  const root = page.locator('html')
+  const colors = locator => locator.evaluate(el => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color])
+  const luminance = color => color.match(/[\d.]+/g).slice(0, 3).map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+    .reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0)
+  const contrast = (a, b) => { const [x, y] = [luminance(a), luminance(b)].sort((a, b) => b - a); return (x + .05) / (y + .05) }
+  const book = await openReader(page)
+  await page.evaluate(async () => (await import('/src/theme.js')).applyTheme('system')) // as App.jsx does
+  const reader = page.getByRole('dialog', { name: 'EPUB reader' })
+  const pageColors = async () => [(await colors(reader))[0], (await colors(book))[1]]
+  const own = await pageColors()
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Appearance' })
+  const app = async () => [await colors(sheet), await colors(sheet.locator('div').first()), await colors(page.locator('.reader-glass').first()), await root.getAttribute('data-theme')]
+  const before = await app()
+  for (const name of ['White', 'Cream', 'Sand', 'Slate', 'Black']) {
+    await sheet.getByRole('button', { name, exact: true }).click()
+    const [paper, ink] = await pageColors()
+    // The sample shows what the page gets.
+    expect(await colors(sheet.getByRole('button', { name, exact: true }))).toEqual([paper, ink])
+    expect(contrast(paper, ink)).toBeGreaterThan(7)
+    // Small text, links and warnings.
+    for (const text of await book.evaluate(el => ['stone-500', 'brand-700', 'red-700'].map(token => {
+      const text = el.appendChild(document.createElement('i'))
+      text.style.color = `var(--color-${token})`
+      const { color } = getComputedStyle(text)
+      text.remove()
+      return color
+    }))) expect(contrast(paper, text)).toBeGreaterThan(4.5)
+    // Clippings, with the line under a note.
+    const [marked, back, line, ...rooted] = await book.evaluate(el => {
+      const text = el.appendChild(document.createElement('p')), { color, backgroundColor, textDecorationColor } = getComputedStyle(text, '::highlight(clipping-notes)')
+      text.remove()
+      const token = (el, name) => getComputedStyle(el).getPropertyValue(`--color-highlight${name}`)
+      return [color, backgroundColor, textDecorationColor, ...[document.documentElement, el].map(el => token(el, '') + token(el, '-note'))]
+    })
+    expect(contrast(marked, back)).toBeGreaterThan(7)
+    expect(contrast(line, back)).toBeGreaterThan(3)
+    expect(rooted[0]).toBe(rooted[1])
+    // The status bar and the space around the page.
+    expect(await root.evaluate(el => el.style.background)).toBe(paper)
+    // Around the keyboard, a sheet has its own color.
+    expect(await root.evaluate(async el => {
+      const { hidePage } = await import('/src/theme.js')
+      hidePage(true)
+      const { backgroundColor } = getComputedStyle(el)
+      hidePage(false)
+      return backgroundColor
+    })).toBe(scheme === 'dark' ? 'rgb(0, 0, 0)' : 'rgb(246, 246, 248)')
+    expect(await app()).toEqual(before)
+  }
+  // The native sheet's samples.
+  const samples = await page.evaluate(async () => {
+    const { preferenceRows, preferences } = await import('/src/epub/preferences.jsx')
+    return preferenceRows(preferences(), []).find(row => row.id === 'paper').options.map(({ value, page, ink }) => [value, page, ink])
+  })
+  expect(samples[0]).toEqual(['Automatic', undefined, undefined])
+  expect(samples[4]).toEqual(['Slate', '#2e3136', '#d9dadd'])
+  // The next book opens on the same paper.
+  await page.reload()
+  await page.getByRole('button', { name: 'Read Book.epub' }).click()
+  await expect(book).toHaveAttribute('data-paper', 'Black')
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  await sheet.getByRole('button', { name: 'Automatic' }).click()
+  await expect(book).not.toHaveAttribute('data-paper')
+  expect(await pageColors()).toEqual(own)
+  // A paper that cannot be saved changes nothing, not only the space around the text.
+  await page.evaluate(() => { Storage.prototype.setItem = () => { throw new Error('Storage is full') } })
+  await sheet.getByRole('button', { name: scheme === 'dark' ? 'White' : 'Black', exact: true }).click()
+  expect(await pageColors()).toEqual(own)
+})
+
+test('opens a book on a paper chosen in another tab meanwhile', async ({ page }) => {
+  await page.goto('/tests/reader.html')
+  const read = page.getByRole('button', { name: 'Read Book.epub' })
+  await read.waitFor()
+  await page.evaluate(() => {
+    const { invoke } = window.__TAURI_INTERNALS__
+    window.__TAURI_INTERNALS__.invoke = async (cmd, ...rest) => {
+      if (cmd === 'read_import') await new Promise(resolve => { window.opened = resolve })
+      return invoke(cmd, ...rest)
+    }
+  })
+  await read.click()
+  await page.waitForFunction(() => window.opened)
+  await page.evaluate(() => { localStorage.setItem('crosspoint-reading-preferences', '{"paper":"Slate"}'); window.opened() })
+  await expect(page.getByLabel('Book text')).toHaveAttribute('data-paper', 'Slate')
+  await expect(page.getByRole('dialog', { name: 'EPUB reader' })).toHaveCSS('background-color', 'rgb(46, 49, 54)')
 })
 
 test('renders publisher initials, first lines and emphasis without changing the book text', async ({ page }) => {

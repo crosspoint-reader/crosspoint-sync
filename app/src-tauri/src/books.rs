@@ -5,7 +5,7 @@ use crate::opds::{self, feed::Feed, Auth};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::ipc::{Channel, InvokeBody, Request};
 use tauri::{AppHandle, Manager};
@@ -554,6 +554,72 @@ mod tests {
   }
 
   #[test]
+  fn a_family_of_fonts_is_replaced_whole_or_not_at_all() {
+    let dir = std::env::temp_dir().join(format!("crosspoint-fonts-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let files = || {
+      let mut all: Vec<_> = fs::read_dir(&dir).unwrap().flatten().map(|f| (f.file_name().into_string().unwrap(), fs::read(f.path()).unwrap_or_default())).collect();
+      all.sort();
+      all
+    };
+    let file = |name: &str, bytes: &[u8]| (name.to_string(), bytes.to_vec());
+    let old = [file("Bold.ttf", b"old"), file("Regular.ttf", b"old")];
+    stage_font(&dir, "Regular.ttf", b"old", true, false).unwrap();
+    stage_font(&dir, "Bold.ttf", b"old", false, true).unwrap();
+    assert_eq!(files(), old);
+    // A name in a folder that isn't there fails as a full disk does.
+    stage_font(&dir, "Regular.ttf", b"new", true, false).unwrap();
+    assert!(stage_font(&dir, "missing/Bold.ttf", b"new", false, true).is_err());
+    assert_eq!(files(), old);
+    // The app was closed after the first file, so the next save starts over.
+    stage_font(&dir, "Regular.ttf", b"new", true, false).unwrap();
+    stage_font(&dir, "Bold.ttf", b"new", true, true).unwrap();
+    assert_eq!(files(), [file("Bold.ttf", b"new"), file("Regular.ttf", b"old")]);
+    // Closed while they were put in place.
+    fs::create_dir(dir.join(".ready")).unwrap();
+    fs::write(dir.join(".ready/Regular.ttf"), b"new").unwrap();
+    finish_font(&dir).unwrap();
+    assert_eq!(files(), [file("Bold.ttf", b"new"), file("Regular.ttf", b"new")]);
+    fs::remove_dir_all(&dir).unwrap();
+  }
+
+  #[test]
+  fn only_fonts_with_the_alphabet_are_for_books() {
+    let fonts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/epub/fonts");
+    for file in ["noto_serif_regular.ttf", "open_dyslexic_regular.otf"] {
+      assert_eq!(has_letters(&fs::read(fonts.join(file)).unwrap()), Some(true), "{file}");
+    }
+    // One table, with one map of one range of characters.
+    let font = |map: &[u8]| [b"\0\x01\0\0\0\x01\0\0\0\0\0\0cmap\0\0\0\0\0\0\0\x1c\0\0\0\0\0\0\0\x01\0\x03\0\x01\0\0\0\x0c", map].concat();
+    let range = |first: u8, last: u8| [b"\0\x0c\0\0\0\0\0\0\0\0\0\0\0\0\0\x01\0\0\0".as_slice(), &[first, 0, 0, 0, last, 0, 0, 0, 1]].concat();
+    assert_eq!(has_letters(&font(&range(b' ', b'~'))), Some(true));
+    assert_eq!(has_letters(&font(&range(b'0', b'9'))), Some(false)); // AndroidClock.ttf
+    // The other kind of map: one range from space to ~, with the glyph of each character in a list.
+    let listed = |has: fn(u8) -> bool| {
+      let glyphs: Vec<u8> = (b' '..=b'~').flat_map(|c| [0, has(c) as u8]).collect();
+      font(&[b"\0\x04\0\0\0\0\0\x02\0\0\0\0\0\0\0~\0\0\0 \0\0\0\x02".as_slice(), &glyphs].concat())
+    };
+    assert_eq!(has_letters(&listed(|_| true)), Some(true));
+    assert_eq!(has_letters(&listed(|c| c.is_ascii_digit())), Some(false));
+    assert_eq!(has_letters(&font(b"\0\x0c")), Some(false));
+    assert_eq!(has_letters(b"not a font"), None);
+  }
+
+  #[test]
+  fn a_font_save_cut_short_leaves_nothing_behind() {
+    let fonts = std::env::temp_dir().join(format!("crosspoint-unfinished-{}", std::process::id()));
+    for file in ["New/.new/Regular.ttf", "Saved/.new/Bold.ttf", "Saved/Regular.ttf", "Ready/.ready/Regular.ttf"] {
+      let path = fonts.join(file);
+      fs::create_dir_all(path.parent().unwrap()).unwrap();
+      fs::write(path, b"font").unwrap();
+    }
+    drop_unfinished(&fonts);
+    let left = ["New", "Saved/.new", "Saved/Regular.ttf", "Ready/.ready/Regular.ttf"].map(|f| fonts.join(f).exists());
+    fs::remove_dir_all(&fonts).unwrap();
+    assert_eq!(left, [false, false, true, true]);
+  }
+
+  #[test]
   fn keeping_a_downloaded_file_again_keeps_its_cover_and_source() {
     let mut index = HashMap::new();
     index.insert("Dune.epub".to_string(), BookMeta { title: "Dune".into(), cover: Some("c".into()), source: Some("s".into()), ..BookMeta::default() });
@@ -613,6 +679,7 @@ pub fn list_saved_fonts(app: AppHandle) -> Res<Vec<SavedFont>> {
     if !entry.path().is_dir() {
       continue;
     }
+    let _ = finish_font(&entry.path());
     let mut files: Vec<String> = fs::read_dir(entry.path())
       .map_err(err)?
       .flatten()
@@ -628,11 +695,127 @@ pub fn list_saved_fonts(app: AppHandle) -> Res<Vec<SavedFont>> {
   Ok(out)
 }
 
+// Returns the name it is saved under.
 #[tauri::command]
-pub async fn save_font_file(app: AppHandle, request: Request<'_>) -> Res<()> {
+pub async fn save_font_file(app: AppHandle, request: Request<'_>) -> Res<String> {
   let header = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).and_then(urlencoding_decode).ok_or("missing header");
   let dir = fonts_dir(&app, Some(&header("x-family")?))?;
-  fs::write(dir.join(safe_name(&header("x-name")?)?), body_bytes(&request)?).map_err(err)
+  let name = safe_name(&header("x-name")?)?;
+  // "2/4": the second of the four files saved together.
+  let file = header("x-file")?;
+  let (number, count) = file.split_once('/').ok_or("invalid header")?;
+  stage_font(&dir, &name, &body_bytes(&request)?, number == "1", number == count).map_err(err)?;
+  Ok(name)
+}
+
+/// Keeps the files of a family aside in `.new` until the last one is there, so one that doesn't fit leaves all older ones as they were.
+/// Then they are `.ready`, which is finished later if the app is closed meanwhile. Fonts are saved one family at a time (saved.js).
+fn stage_font(dir: &Path, name: &str, bytes: &[u8], first: bool, last: bool) -> std::io::Result<()> {
+  let new = dir.join(".new");
+  if first {
+    finish_font(dir)?;
+    let _ = fs::remove_dir_all(&new); // from a save that was cut short
+  }
+  let stage = || {
+    fs::create_dir_all(&new)?;
+    fs::write(new.join(name), bytes)?;
+    if last { fs::rename(&new, dir.join(".ready")) } else { Ok(()) }
+  };
+  stage().inspect_err(|_| {
+    let _ = fs::remove_dir_all(&new);
+  })?;
+  if last { finish_font(dir) } else { Ok(()) }
+}
+
+/// Removes what a save left behind when the app was closed in the middle of it. Only for startup, when nothing is being saved.
+pub fn drop_unfinished_fonts(app: &AppHandle) {
+  if let Ok(dir) = fonts_dir(app, None) {
+    drop_unfinished(&dir);
+  }
+}
+
+fn drop_unfinished(fonts: &Path) {
+  for family in fs::read_dir(fonts).into_iter().flatten().flatten() {
+    let _ = fs::remove_dir_all(family.path().join(".new"));
+    let _ = fs::remove_dir(family.path()); // fails, as it should, when there are files in it
+  }
+}
+
+/// Puts the files that are ready in place of the older ones.
+fn finish_font(dir: &Path) -> std::io::Result<()> {
+  let ready = dir.join(".ready");
+  // Two calls at once can each move some of them.
+  let gone = |e: std::io::Error| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) };
+  let files = match fs::read_dir(&ready) {
+    Ok(files) => files.collect::<Result<Vec<_>, _>>()?,
+    Err(e) => return gone(e),
+  };
+  for file in files {
+    fs::rename(file.path(), dir.join(file.file_name())).or_else(gone)?;
+  }
+  fs::remove_dir(&ready).or_else(gone)
+}
+
+// Where an Android phone keeps its own fonts. Other systems have none of these folders.
+const SYSTEM_FONTS: [&str; 5] = ["/system/fonts", "/product/fonts", "/system_ext/fonts", "/vendor/fonts", "/odm/fonts"];
+
+/// The files of the phone's own fonts that have letters to read a book in.
+#[tauri::command]
+pub async fn list_system_fonts() -> Vec<String> {
+  let mut names: Vec<String> = SYSTEM_FONTS.iter()
+    .flat_map(|dir| fs::read_dir(dir).into_iter().flatten().flatten())
+    // Not the links from an older name to another font.
+    .filter(|file| file.file_type().is_ok_and(|t| t.is_file()))
+    .filter_map(|file| Some((file.file_name().into_string().ok()?, file.path())))
+    // Noto Serif and Noto Sans are in the app, and the other 190 are for one script each, which Android uses by itself.
+    .filter(|(name, _)| !name.starts_with("Noto"))
+    .filter(|(name, path)| [".ttf", ".otf"].iter().any(|end| name.to_lowercase().ends_with(end)) && fs::read(path).is_ok_and(|font| has_letters(&font) == Some(true)))
+    .map(|(name, _)| name)
+    .collect();
+  names.sort();
+  names.dedup();
+  names
+}
+
+#[tauri::command]
+pub async fn read_system_font(name: String) -> Res<tauri::ipc::Response> {
+  let name = safe_name(&name)?;
+  let path = SYSTEM_FONTS.iter().map(|dir| Path::new(dir).join(&name)).find(|path| path.is_file()).ok_or("This font is not on this phone.")?;
+  fs::read(path).map(tauri::ipc::Response::new).map_err(err)
+}
+
+/// Whether a font has the Latin alphabet, as its table of characters ("cmap") tells. None: it is not laid out as a font.
+fn has_letters(font: &[u8]) -> Option<bool> {
+  let short = |at: usize| Some(u16::from_be_bytes(font.get(at..at + 2)?.try_into().ok()?) as usize);
+  let long = |at: usize| Some(u32::from_be_bytes(font.get(at..at + 4)?.try_into().ok()?) as usize);
+  let table = (0..short(4)?).map(|i| 12 + i * 16).find(|&at| font.get(at..at + 4) == Some(b"cmap".as_slice()))?;
+  let cmap = long(table + 8)?;
+  for i in 0..short(cmap + 2)? {
+    let map = cmap + long(cmap + 8 + i * 8)?;
+    // Each has ranges of characters. One in a range can still be without a glyph, which is glyph 0.
+    let format = short(map)?;
+    let glyph = |c: usize| match format {
+      4 => {
+        let size = short(map + 6)?;
+        let last = (map + 14..map + 14 + size).step_by(2).find(|&at| short(at).is_some_and(|last| last >= c))?;
+        let first = last + 2 + size;
+        let (delta, list) = (short(first + size)?, first + 2 * size);
+        let index = c.checked_sub(short(first)?)?;
+        match short(list)? {
+          0 => Some((c + delta) % 0x10000),
+          offset => short(list + offset + index * 2),
+        }
+      }
+      12 => (0..long(map + 12)?).map_while(|i| Some((long(map + 16 + i * 12)?, long(map + 20 + i * 12)?, long(map + 24 + i * 12)?)))
+        .find(|(first, last, _)| (first..=last).contains(&&c))
+        .map(|(first, _, glyph)| glyph + c - first),
+      _ => None,
+    };
+    if ('A'..='Z').chain('a'..='z').all(|c| glyph(c as usize).is_some_and(|glyph| glyph != 0)) {
+      return Some(true);
+    }
+  }
+  Some(false)
 }
 
 #[tauri::command]
@@ -642,6 +825,10 @@ pub async fn read_font_file(app: AppHandle, family: String, name: String) -> Res
 }
 
 #[tauri::command]
-pub fn delete_saved_font(app: AppHandle, family: String) -> Res<()> {
-  fs::remove_dir_all(fonts_dir(&app, Some(&family))?).map_err(err)
+pub fn delete_saved_font(app: AppHandle, family: String, name: Option<String>) -> Res<()> {
+  let dir = fonts_dir(&app, Some(&family))?;
+  match name {
+    Some(name) => fs::remove_file(dir.join(safe_name(&name)?)).map_err(err),
+    None => fs::remove_dir_all(dir).map_err(err),
+  }
 }
