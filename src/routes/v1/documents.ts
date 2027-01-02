@@ -4,13 +4,14 @@ import { kosyncError, type AppEnv } from '../../auth/middleware.js';
 import { isValidDocument, languageTag, listCursor, parseListCursor, parseMetadata, saveDocumentMetadata, type DocumentMetadata } from '../kosync.js';
 import { nowSeconds } from '../../models/sync.js';
 import { mergeDocuments, resolveDocument, unmergeDocument } from '../../models/merge.js';
-import { coverCandidates, documentInfo } from '../../models/cover.js';
+import { coverCandidates, documentInfo, fetchCoverImage } from '../../models/cover.js';
 import { nextAfter, seriesBooks, tidy } from '../../models/hardcover-catalog.js';
 import { extractTitleAuthor } from '../../connectors/matching.js';
 import { documentMeta } from '../../connectors/store.js';
 import { fanOutProgress, fanOutStatus } from '../../connectors/fanout.js';
 import type { HttpTransport } from '../../connectors/types.js';
 import { fetchTransport } from '../../connectors/registry.js';
+import { streamingGet } from '../../safe-fetch.js';
 import { MANUAL_DETAILS, type ManualFlag } from '../../models/manual-details.js';
 import { isValidRating } from '../../models/tracker-import.js';
 
@@ -230,6 +231,24 @@ export function documentRoutes(db: DB, http?: HttpTransport): Hono<AppEnv> {
     // Midday UTC on the chosen day, so services that take a date get that day.
     if (markFinished) fanOutProgress(db, user.id, document, 1, finished! + 12 * 3600);
     return c.json({ document, start_date: start, finished_date: finished, status: markFinished ? 'finished' : (stored?.status ?? null) });
+  });
+
+  // Image bytes for a cover already saved on one of the signed-in user's books. Share
+  // images need them when the image host answers without CORS headers; an arbitrary URL
+  // is never proxied.
+  app.get('/cover-image', async (c) => {
+    const source = c.req.query('url') ?? '';
+    if (!/^https?:\/\/\S{1,2000}$/.test(source)) return c.notFound();
+    const user = c.get('user');
+    const saved = db.prepare('SELECT 1 FROM documents WHERE user_id = ? AND cover_url = ? LIMIT 1').get(user.id, source);
+    if (!saved) return c.notFound();
+    const image = await fetchCoverImage(http ?? streamingGet(false), source);
+    if (!image) return c.notFound();
+    return c.body(new Uint8Array(image.data), 200, {
+      'Content-Type': image.contentType,
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, max-age=86400',
+    });
   });
 
   app.get('/documents/:document/cover', async (c) => {

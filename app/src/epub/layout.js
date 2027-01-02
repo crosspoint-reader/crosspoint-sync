@@ -221,11 +221,25 @@ function placeAt({ readable, count }, fraction) {
   return entry && placeRect(entry.node, at - entry.start)
 }
 
+const firstText = ({ readable }) => readable.find(({ node }) => drawnBox(placeRect(node, 0)))
+
 function firstLine(chapter) {
-  for (const { node } of chapter.readable) {
-    const box = drawnBox(placeRect(node, 0))
-    if (box) return box
-  }
+  const first = firstText(chapter)
+  return first && placeRect(first.node, 0)
+}
+
+// Whether an anchor comes before a place in the text.
+export function startsBefore(anchor, node, offset) {
+  const range = document.createRange()
+  if (anchor instanceof Range) range.setStart(anchor.startContainer, anchor.startOffset)
+  else range.setStartBefore(anchor)
+  return range.comparePoint(node, offset) >= 0
+}
+
+// Whether a chapter file has no text before an anchor, only pictures or space.
+export function opensFile(chapter, anchor) {
+  const first = firstText(chapter)
+  return !first || startsBefore(anchor, pieces(first.node).find(([, piece]) => piece.data.trim())[1], 0)
 }
 
 // Whether the space or picture before a chapter's first line is on the page. Less than a line of it counts as scrolled away.

@@ -2,7 +2,7 @@ import parseTweet from 'twitter-text/dist/parseTweet.js'
 import tweetConfigs from 'twitter-text/dist/configs.js'
 import { invoke } from '@tauri-apps/api/core'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { http, ipcBytes, isApp } from './api.js'
+import { http, ipcBytes, isApp, loadSession } from './api.js'
 import { crossPaperCredit } from './crossPaperAttribution.js'
 import { t } from './i18n.js'
 
@@ -27,12 +27,27 @@ const C = {
 const NOTE_FONT = '500 46px Caveat'
 const NOTE_LH = 64
 
-async function loadImage(url, viaApp) {
-  try {
-    // Remote covers go through Rust: a cross-origin image would taint the canvas.
-    const res = await (viaApp ? http : fetch)(url)
+export async function loadImage(url, viaApp) {
+  const image = async (res) => {
     if (!res.ok) return null
-    return await createImageBitmap(await res.blob())
+    return createImageBitmap(await res.blob())
+  }
+  const get = viaApp ? http : fetch
+  try {
+    // Remote covers go through Rust in the app: a cross-origin image would taint the canvas.
+    const direct = await image(await get(url))
+    if (direct) return direct
+  } catch {
+    // In a browser the image can still be visible in <img> while CORS keeps its bytes unreadable.
+  }
+  if (!/^https?:\/\//.test(url)) return null
+  const session = loadSession()
+  if (!session) return null
+  try {
+    return await image(await get(`${session.server}/api/v1/cover-image?url=${encodeURIComponent(url)}`, {
+      credentials: 'omit',
+      headers: { 'x-auth-user': session.username, 'x-auth-key': session.key },
+    }))
   } catch {
     return null
   }
