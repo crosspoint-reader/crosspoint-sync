@@ -1831,9 +1831,9 @@
     "mineInBooks": {
       "week": "Hetem könyvekben",
       "lastWeek": "Múlt hetem könyvekben",
-      "weekOf": "A(z) {{period}} hetem könyvekben",
-      "month": "A(z) {{period}} időszakom könyvekben",
-      "year": "A(z) {{period}} évem könyvekben"
+      "weekOf": "Heti olvasmányaim: {{period}}",
+      "month": "Olvasmányaim: {{period}}",
+      "year": "Olvasmányaim: {{period}}"
     },
     "finishedIn": {
       "week": "ezen a héten befejezve",
@@ -1858,7 +1858,7 @@
     "timelineEmpty": "Az idővonalad hamarosan elindul",
     "timelineHint": "Minden olvasási nap itt jelenik meg könyvenként, ahogy az olvasóeszközöd szinkronizál.",
     "showEarlier": "Korábbi napok megjelenítése",
-    "dataFrom": "Adatok megjelenítése <time>{{date}}</time> óta.",
+    "dataFrom": "Az adatok utolsó frissítése: <time>{{date}}</time>.",
     "savedActivity": "Mentett aktivitás megjelenítése.",
     "activityUnavailable": "Az olvasási aktivitás nem érhető el.",
     "retrying": "Újrapróbálkozás…",
@@ -2018,7 +2018,7 @@
     "calendarStreak_other": "{{year}} naptára: {{count, number}} olvasási nap, a leghosszabb sorozat {{from}} és {{to}} között.",
     "coversOf": "A következő könyvek borítói: {{books}}.",
     "otherCovers": "Többi borító megjelenítése",
-    "weekday": "A(z) <em>{{day}}</em> volt az olvasási napod.",
+    "weekday": "A <em>{{day}}</em> volt az olvasási napod.",
     "averageDays_one": "Egy könyv általában körülbelül {{count, number}} napig tartott.",
     "averageDays_other": "Egy könyv általában körülbelül {{count, number}} napig tartott.",
     "fastest_one": "A(z) {{title}} mindössze {{count, number}} napig tartott.",
