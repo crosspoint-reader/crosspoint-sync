@@ -962,6 +962,7 @@ private struct BoxField: View {
   @Binding var text: String
   let done: () -> Void
   @FocusState private var focused: Bool
+  @State private var selects = false
 
   var body: some View {
     HStack(spacing: 8) {
@@ -983,7 +984,17 @@ private struct BoxField: View {
     .frame(minHeight: 48)
     .boxed(look)
     .contentShape(.rect).onTapGesture { focused = true }
-    .onAppear { if row.focus == true { focused = true } }
+    .onAppear {
+      guard row.focus == true else { return }
+      selects = row.kind == .search && !text.isEmpty
+      focused = true
+    }
+    .onChange(of: focused) {
+      // Search opened with Command-F: typing replaces the words of last time.
+      guard selects else { return }
+      selects = false
+      DispatchQueue.main.async { UIApplication.shared.sendAction(#selector(UIResponder.selectAll(_:)), to: nil, from: nil, for: nil) }
+    }
   }
 }
 

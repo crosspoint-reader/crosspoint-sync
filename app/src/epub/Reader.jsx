@@ -616,9 +616,8 @@ function Pages({ book, close, setPaper }) {
   useEffect(() => {
     const key = e => {
       if (e.detail === 'back' || e.key === 'Escape') { e.preventDefault(); return back() }
-      // Not while a bookmark is renamed, which would be lost.
-      const other = panel && panel !== 'Search' && e.target.closest?.('input')
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key?.toLowerCase() === 'f' && !noting && !conflict && !other) {
+      // Not over another panel, where the new name of a bookmark would be lost.
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key?.toLowerCase() === 'f' && !noting && !conflict && (!panel || panel === 'Search')) {
         e.preventDefault()
         byKey.current = true
         flushSync(() => {

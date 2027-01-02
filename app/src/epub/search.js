@@ -6,10 +6,12 @@ const LIMIT = 300
 
 // Capitals, accents and the kind of quote or dash do not matter. Each letter stays one letter, so places in the text stay the same.
 const same = { '‘': "'", '’': "'", '“': '"', '”': '"', '‐': '-', '‑': '-', '–': '-', '—': '-', ς: 'σ' }
+// These are letters of their own, not accented ones. A book can write each as two characters.
+const own = Object.fromEntries(Array.from('йїўѓќ', letter => [letter, letter.normalize('NFD')]))
 const folded = { __proto__: null }
 const foldLetter = letter => folded[letter] ??= (() => {
   const [base, mark] = letter.normalize('NFD')
-  const plain = (/[\u0300-\u036f]/.test(mark) ? base : letter).toLowerCase()
+  const plain = (/[\u0300-\u036f]/.test(mark) && !own[letter.toLowerCase()] ? base : letter).toLowerCase()
   return same[plain] ?? plain
 })()
 export const fold = text => text.replace(/[^\0-\x7f]/g, foldLetter).toLowerCase()
@@ -17,10 +19,12 @@ export const fold = text => text.replace(/[^\0-\x7f]/g, foldLetter).toLowerCase(
 // Soft hyphens, separate accents and the unseen marks that allow or forbid a line break can be between the letters of the book,
 // and a line break or a hyphen between its words.
 const unseen = '\\u00ad\\u200b\\u2060'
+const letterPattern = letter => own[letter] ? `(?:${letter}|${own[letter]})`
+  : letter.replace(/[\\^$.*+?()[\]{}|/]/, '\\$&') + Object.values(own).map(([base, mark]) => base === letter ? `(?!${mark})` : '').join('')
 function pattern(query) {
   const hidden = `[${unseen}\\u0300-\\u036f]*`
   const words = Array.from(fold(query.normalize()).replace(new RegExp(hidden, 'g'), '')).slice(0, 200).join('').split(/[\s-]+/).filter(Boolean)
-  return words.length ? new RegExp(words.map(word => Array.from(word, c => c.replace(/[\\^$.*+?()[\]{}|/]/, '\\$&')).join(hidden)).join(`${hidden}(?:[\\s-]${hidden})+`) + '[\\u0300-\\u036f]*', 'gu') : null
+  return words.length ? new RegExp(words.map(word => Array.from(word, letterPattern).join(hidden)).join(`${hidden}(?:[\\s-]${hidden})+`) + '[\\u0300-\\u036f]*', 'gu') : null
 }
 
 // Cut off, a text can start or end with half an emoji.

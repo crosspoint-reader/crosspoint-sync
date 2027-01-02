@@ -22,6 +22,15 @@ const find = async (epub, query) => {
 }
 const matches = async (body, query) => (await find(await book(body), query)).map(hit => hit.match)
 
+it('keeps letters apart that only look accented, also when the book writes them as two characters', async () => {
+  const text = '<p>Мой, мои, МОИ\u0306, мои\u0301. Її, іі, і\u0308і\u0308.</p>'
+  expect(await matches(text, 'мой')).toEqual(['Мой', 'МОИ\u0306'])
+  expect(await matches(text, 'мои\u0306')).toEqual(['Мой', 'МОИ\u0306'])
+  expect(await matches(text, 'мои')).toEqual(['мои', 'мои\u0301'])
+  expect(await matches(text, 'її')).toEqual(['Її', 'і\u0308і\u0308'])
+  expect(await matches(text, 'іі')).toEqual(['іі'])
+})
+
 it('finds words whatever their capitals, accents, quotes, line breaks and styles', async () => {
   expect(await matches('<p>Café, CAFE\u0301 and ca\u00adfe</p>', 'cafe')).toEqual(['Café', 'CAFE\u0301', 'cafe'])
   expect(await matches('<p>It’s “so”—there</p>', 'it\'s "so"-there')).toEqual(['It’s “so”—there'])

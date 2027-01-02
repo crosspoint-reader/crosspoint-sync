@@ -1357,6 +1357,7 @@ test('opens the search with the keyboard ready to type other words, but not over
   const name = page.getByRole('textbox')
   await name.fill('Half a na')
   await name.press('ControlOrMeta+f')
+  await page.getByRole('button', { name: 'Save', exact: true }).press('ControlOrMeta+f')
   await expect(name).toHaveValue('Half a na')
 })
 
