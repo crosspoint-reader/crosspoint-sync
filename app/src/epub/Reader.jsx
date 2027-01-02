@@ -76,10 +76,18 @@ function Pages({ book, close, setPaper }) {
   const lastOffset = useRef(0)
   const lastLayout = useRef('')
   const lastExtent = useRef(0)
-  // A continuous-scroll place, saved by finish() once the scrolling pauses: { finish, timer, place }. Closing and a new layout save
-  // it at once: the text goes, or moves.
+  // A continuous-scroll place, saved by finish() once the scrolling pauses: { finish, timer, place }. Closing, leaving the app and
+  // a new layout save it at once: the text goes, the app can be stopped, or the text moves.
   const scrolling = useRef(null)
-  useLayoutEffect(() => () => scrolling.current?.finish(), [])
+  useLayoutEffect(() => {
+    // Before usePosition uploads the place.
+    const left = () => { if (document.hidden) scrolling.current?.finish() }
+    document.addEventListener('visibilitychange', left)
+    return () => {
+      document.removeEventListener('visibilitychange', left)
+      scrolling.current?.finish()
+    }
+  }, [])
   const lastDuoPages = useRef(false)
   const history = useRef([])
   const touch = useRef(null)
@@ -135,7 +143,8 @@ function Pages({ book, close, setPaper }) {
   const duoPages = box => duo && getComputedStyle(box).columnCount === '2'
   const currentPlace = (box, chapter) => visiblePlace(box, chapter, index, ends, duoPages(box))
   // Two pages can show a bookmark that was added when its page was on the other side, or alone.
-  const marked = bookmarks.find(b => b.xpath === page.progress) ?? bookmarks.find(b => b.xpath === page.left)
+  const bookmarkAt = ({ progress, left }) => bookmarks.find(b => b.xpath === progress) ?? bookmarks.find(b => b.xpath === left)
+  const marked = bookmarkAt(page)
   active.current = !panel && !loading && !!current.current && !conflict
   useReadingTime(state, active)
   useEffect(() => { window.dispatchEvent(new Event('reader-active')) }, [panel, loading, conflict, error])
@@ -152,6 +161,9 @@ function Pages({ book, close, setPaper }) {
     visible.current = place
     lastOffset.current = null // unknown: a bounce can end where the page was before
     save(place)
+    const position = { ...place, left: place.progress }
+    setPage(page => ({ ...page, ...position }))
+    return position
   }
 
   // Place the current chapter again at the place being read, e.g. after its layout changed.
@@ -212,6 +224,7 @@ function Pages({ book, close, setPaper }) {
     setPage({ ...info, ...position, left, entry, index })
     // A book new to the library is saved on opening, so it shows in the Library before a page turn.
     if (moved || (!place.current && state.session && state.metadata)) save(position)
+    return { ...position, left }
   }
 
   // A chapter that loads. ahead: before it is opened.
@@ -710,11 +723,14 @@ function Pages({ book, close, setPaper }) {
   }
 
   function bookmark() {
-    if (marked) return edit({ id: marked.id, deleted: 1 })
-    const xpath = page.progress
+    // While the text still scrolls, the page and the button are from before. The button only removes its own bookmark.
+    const at = scrolling.current?.finish() ?? page
+    const found = bookmarkAt(at)
+    if (found) return found === marked && edit({ id: found.id, deleted: 1 })
+    const xpath = at.progress
     if (!xpath || xpath.length > 512) return warn(t('reading.cannotBookmark'))
-    const summary = bookmarkSummary(current.current, page)
-    edit({ id: itemId(xpath), xpath, percentage: page.percentage, si: index, ...summary })
+    const summary = bookmarkSummary(current.current, at)
+    edit({ id: itemId(xpath), xpath, percentage: at.percentage, si: index, ...summary })
   }
 
   async function syncClips() {
@@ -901,7 +917,7 @@ function Pages({ book, close, setPaper }) {
               if (!steady()) return saveScrolled()
               // The text can have moved on since the last event.
               drop()
-              if (moved()) updatePage(true)
+              if (moved()) return updatePage(true)
             }
             scrolling.current = { finish, timer: setTimeout(finish, 200), place }
           }}
