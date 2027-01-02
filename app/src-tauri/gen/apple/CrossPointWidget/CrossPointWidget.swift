@@ -14,6 +14,13 @@ private let ink = adaptive(0x1C1917, 0xF3F0ED)
 private let soft = adaptive(0x78716C, 0xA09993)
 private let brand = adaptive(0x4A7A62, 0x8FB9A6)
 
+// Plural messages include the count; some views draw the number separately, so drop it.
+private func labelWithoutCount(_ count: Int, _ text: String) -> String {
+  let prefix = String(count)
+  guard text.hasPrefix(prefix) else { return text }
+  return String(text.dropFirst(prefix.count).drop(while: { $0.isWhitespace }))
+}
+
 struct ReadingEntry: TimelineEntry {
   let date: Date
   let data: ReadingData?
@@ -409,7 +416,7 @@ struct ReadingWidgetView: View {
   }
   private func readingTotals(_ data: ReadingData) -> some View {
     HStack(spacing: 14) {
-      if let streak = data.streak(at: entry.date) { Metric(value: "\(streak)", label: String(localized: "day streak")) }
+      if let streak = data.streak(at: entry.date) { Metric(value: "\(streak)", label: labelWithoutCount(streak, String(localized: "\(streak) day streak"))) }
       if let pages = data.pages_read { Metric(value: pages.formatted(), label: String(localized: "pages read")) }
       if let finished = data.finished_this_year { Metric(value: "\(finished)", label: String(localized: "finished this year")) }
     }
@@ -421,7 +428,7 @@ struct ReadingWidgetView: View {
           VStack(alignment: .leading, spacing: 18) {
             Eyebrow(text: String(localized: "READING STREAK"))
             Text("\(current)").font(.system(size: 72, weight: .semibold, design: .serif)).foregroundStyle(brand)
-            Text(current == 1 ? "consecutive reading day" : "consecutive reading days").font(.system(.title3, design: .serif)).foregroundStyle(ink)
+            Text(labelWithoutCount(current, String(localized: "\(current) consecutive reading days"))).font(.system(.title3, design: .serif)).foregroundStyle(ink)
             Metric(value: "\(data.longest_streak ?? current)", label: String(localized: "longest streak"))
             Spacer(minLength: 0)
             readingTotals(data)
@@ -434,7 +441,7 @@ struct ReadingWidgetView: View {
         Eyebrow(text: String(localized: "READING STREAK"))
         HStack(alignment: .firstTextBaseline, spacing: 8) {
           Text("\(current)").font(.system(size: small ? 46 : 58, weight: .semibold, design: .serif)).foregroundStyle(brand).minimumScaleFactor(0.6)
-          Text(current == 1 ? "day" : "days").font(.system(.title3, design: .serif)).foregroundStyle(soft)
+          Text(labelWithoutCount(current, String(localized: "\(current) days"))).font(.system(.title3, design: .serif)).foregroundStyle(soft)
           if !small { Spacer(); Metric(value: "\(data.longest_streak ?? current)", label: String(localized: "longest streak")).frame(maxWidth: 110) }
         }
         if expanded { HistoryGrid(data: data, now: entry.date, count: family == .systemExtraLarge ? 70 : 42) }
@@ -469,7 +476,7 @@ struct ReadingWidgetView: View {
             Spacer(minLength: 0)
             goalCovers(data, limit: 1)
           }
-          Text("of \(goal.target) books").font(.system(size: 16, weight: .semibold, design: .serif)).foregroundStyle(ink)
+          Text(String(localized: "of \(goal.target) books")).font(.system(size: 16, weight: .semibold, design: .serif)).foregroundStyle(ink)
           Spacer(minLength: 0)
           ReadingProgress(fraction: goal.fraction)
         } else {
