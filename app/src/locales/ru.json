@@ -955,7 +955,7 @@
     "ios": {
       "widget": {
         "goalOfYear": "ЦЕЛЬ ЧТЕНИЯ НА {{year}} ГОД",
-        "percent": "{{percent, number}} процентов",
+        "percent": "{{percent, number}} %",
         "percentSign": "{{percent, number}}%",
         "bookProgress": "Прогресс книги",
         "chooseGoal": "Если хотите цель на год, выберите её в настройках.",

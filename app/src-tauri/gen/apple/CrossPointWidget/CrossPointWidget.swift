@@ -15,10 +15,13 @@ private let soft = adaptive(0x78716C, 0xA09993)
 private let brand = adaptive(0x4A7A62, 0x8FB9A6)
 
 // Plural messages include the count; some views draw the number separately, so drop it.
+// String(localized:) may format the count with locale-aware grouping.
 private func labelWithoutCount(_ count: Int, _ text: String) -> String {
-  let prefix = String(count)
-  guard text.hasPrefix(prefix) else { return text }
-  return String(text.dropFirst(prefix.count).drop(while: { $0.isWhitespace }))
+  let prefixes = [count.formatted(), String(count)]
+  if let prefix = prefixes.first(where: { text.hasPrefix($0) }) {
+    return String(text.dropFirst(prefix.count).drop(while: { $0.isWhitespace }))
+  }
+  return text
 }
 
 struct ReadingEntry: TimelineEntry {

@@ -686,7 +686,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld процентов"
+            "value": "%lld %%"
           }
         }
       }
