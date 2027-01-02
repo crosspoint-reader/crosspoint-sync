@@ -11,6 +11,7 @@ const start = async languages => {
 
 it('uses the language of the device, a choice on the web, and English for the rest', async () => {
   expect((await start(['de-AT', 'en'])).t('common.cancel')).toBe('Abbrechen')
+  expect((await start(['hu-HU', 'en'])).t('common.cancel')).toBe('Mégse')
   expect((await start(['ja', 'de'])).language).toBe('de')
   expect((await start(['ja'])).t('common.cancel')).toBe('Cancel')
   localStorage.setItem('crosspoint-language', 'en')
@@ -21,6 +22,12 @@ it('tells the weekdays apart in the German calendar', async () => {
   await start(['de'])
   const { WEEKDAYS, dayLabel } = await import('./WeekGrid.jsx')
   expect(WEEKDAYS.map(dayLabel)).toEqual(['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'])
+})
+
+it('tells the weekdays apart in Hungarian', async () => {
+  await start(['hu-HU'])
+  const { WEEKDAYS, dayLabel } = await import('./WeekGrid.jsx')
+  expect(WEEKDAYS.map(dayLabel)).toEqual(['H', 'K', 'Sze', 'Cs', 'P', 'Szo', 'V'])
 })
 
 it('closes a shared French quote once, before the note', async () => {

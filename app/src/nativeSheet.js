@@ -36,7 +36,7 @@ const look = () => {
   const dark = document.documentElement.dataset.theme === 'dark'
   const [background, box, border] = dark ? ['surface', 'stone-100', 'stone-300'] : ['stone-50', 'surface', 'stone-200']
   return {
-    dark, tint: hex('brand-500'), background: hex(background), box: hex(box), border: hex(border), text: hex('stone-900'),
+    dark, tint: hex('brand-500'), found: hex('brand-700'), background: hex(background), box: hex(box), border: hex(border), text: hex('stone-900'),
     secondary: hex('stone-500'), destructive: hex('red-600'), rating: hex('amber-500'),
   }
 }
@@ -54,7 +54,8 @@ async function present(sheet, wanted) {
   const fonts = fontsSent ? undefined
     : await Promise.all([inter, interExt].map(async (url) => blobUrl(await (await fetch(url)).blob()))).catch(() => undefined)
   if (!wanted()) return
-  await invoke('present_sheet', { sheet: JSON.stringify({ look: look(), fonts, ...sheet }) })
+  // Swift reads no half emoji, such as at the end of a text that was cut off. A backslash in a text is written as two.
+  await invoke('present_sheet', { sheet: JSON.stringify({ look: look(), fonts, ...sheet }).replace(/(\\\\)|\\ud[89a-f][\da-f]{2}/g, (_, backslash) => backslash ?? '\\ufffd') })
   fontsSent ||= !!fonts
 }
 

@@ -47,6 +47,13 @@ it('presents, routes events by sheet id and dismisses on unmount', async () => {
   await waitFor(() => expect(dismissed()).toEqual(['a']))
 })
 
+it('replaces half an emoji, which Swift cannot read, and nothing that only looks like one', async () => {
+  const { unmount } = renderHook(() => useNativeSheet('a', { title: 'cut \ud83c', rows: [{ id: 'x', label: '\\ud83c \\\ud83c 🌊' }] }))
+  await waitFor(() => expect(sheet()).toMatchObject({ title: 'cut \ufffd', rows: [{ label: '\\ud83c \\\ufffd 🌊' }] }))
+  unmount()
+  await waitFor(() => expect(dismissed()).toEqual(['a']))
+})
+
 it('follows a switch to dark, lighter than the black page', async () => {
   tokens.setProperty('--color-surface', '#1c1c1e')
   const { unmount } = renderHook(() => useNativeSheet('d', { rows: [] }))

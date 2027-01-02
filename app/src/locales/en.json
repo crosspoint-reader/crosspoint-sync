@@ -1159,6 +1159,15 @@
     "anotherDevice": "Another device",
     "keepPlace": "Keep my place",
     "resumeThere": "Resume there",
+    "search": {
+      "field": "Search this book",
+      "busy": "Searching…",
+      "results_one": "{{count, number}} result",
+      "results_other": "{{count, number}} results",
+      "none": "No results",
+      "limit": "The first {{limit, number}} results. Type more to find fewer.",
+      "unread": "{{results}}. Part of the book could not be searched."
+    },
     "sync": {
       "now": "Sync now",
       "syncing": "Syncing…",

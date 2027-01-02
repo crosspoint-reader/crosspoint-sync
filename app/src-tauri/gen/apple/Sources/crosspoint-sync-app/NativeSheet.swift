@@ -48,7 +48,7 @@ private struct Anchor: Decodable { let x, y, width, height: CGFloat }
 
 private struct Look: Decodable {
   let dark: Bool
-  let tint, background, box, border, text, secondary, destructive, rating: Hex
+  let tint, found, background, box, border, text, secondary, destructive, rating: Hex
   /// Behind the font size buttons.
   var gray: AnyShapeStyle { AnyShapeStyle(border.opacity(0.7)) }
 }
@@ -82,6 +82,10 @@ private struct Row: Decodable, Identifiable {
   let id: String
   /// None: a row to tap.
   let kind: Kind?
+  /// The label in three parts, with the middle one bold: words that were searched for.
+  let parts: [String]?
+  /// Scrolled to when the sheet opens.
+  let show: Bool?
   let label: String?
   let detail, value, placeholder, image, sfSymbol, badge, copyValue, keyboard: String?
   /// A field: title of a button after it.
@@ -301,6 +305,7 @@ private final class SheetHost: UIHostingController<SheetView>, UIAdaptivePresent
     }
     update(sheet)
     if sheet.full == true {
+      model.largeTitle = true // not once the rows get long, which would move a field while it is typed in
       sheetPresentationController?.detents = [.large()]
       return
     }
@@ -323,7 +328,7 @@ private final class SheetHost: UIHostingController<SheetView>, UIAdaptivePresent
     var sheet = sheet
     if Self.isPad { sheet.rows.removeAll { $0.fold == true } }
     let old = model.sheet
-    if old.title != sheet.title { model.largeTitle = false }
+    if old.title != sheet.title { model.largeTitle = sheet.full == true }
     model.sheet = sheet
     overrideUserInterfaceStyle = sheet.look.dark ? .dark : .light
     view.backgroundColor = UIColor(sheet.look.background.color)
@@ -419,6 +424,7 @@ private struct SheetView: View {
       .onChange(of: sheet.rows.first { $0.destructive == true && $0.kind == .text }?.id) { _, error in
         if let error { withAnimation { reader.scrollTo(error) } }
       }
+      .onAppear { if let row = sheet.rows.first(where: { $0.show == true }) { reader.scrollTo(row.id, anchor: .center) } }
     }
     .ignoresSafeArea(.container, edges: below ? .horizontal : [])
     .environment(model)
@@ -541,6 +547,7 @@ private struct BlockView: View {
 @available(iOS 26.0, *)
 private struct RowView: View {
   let row: Row
+  @Environment(\.dynamicTypeSize) private var textSize
   @Environment(SheetModel.self) private var model
   private var look: Look { model.sheet.look }
   private var ink: AnyShapeStyle { row.destructive == true ? AnyShapeStyle(look.destructive) : AnyShapeStyle(look.text) }
@@ -615,7 +622,12 @@ private struct RowView: View {
             Image(uiImage: cover).resizable().scaledToFill().frame(width: 36, height: 54).clipShape(.rect(cornerRadius: 4))
           }
           VStack(alignment: .leading, spacing: 2) {
-            Text(row.name).font(SheetFont.of(16, row.image == nil ? .regular : .semibold)).foregroundStyle(ink)
+            if let parts = row.parts, parts.count == 3 {
+              Text("\(Text(parts[0]))\(Text(parts[1]).font(SheetFont.of(16, .bold)).foregroundStyle(look.found))\(Text(parts[2]))")
+                .font(SheetFont.of(16)).foregroundStyle(ink).lineLimit(textSize.isAccessibilitySize ? nil : 3)
+            } else {
+              Text(row.name).font(SheetFont.of(16, row.image == nil ? .regular : .semibold)).foregroundStyle(ink)
+            }
             if let detail = row.detail { Text(detail).font(SheetFont.of(14)).foregroundStyle(look.secondary) }
           }
           .multilineTextAlignment(.leading)
@@ -950,6 +962,7 @@ private struct BoxField: View {
   @Binding var text: String
   let done: () -> Void
   @FocusState private var focused: Bool
+  @State private var selects = false
 
   var body: some View {
     HStack(spacing: 8) {
@@ -971,7 +984,17 @@ private struct BoxField: View {
     .frame(minHeight: 48)
     .boxed(look)
     .contentShape(.rect).onTapGesture { focused = true }
-    .onAppear { if row.focus == true { focused = true } }
+    .onAppear {
+      guard row.focus == true else { return }
+      selects = row.kind == .search && !text.isEmpty
+      focused = true
+    }
+    .onChange(of: focused) {
+      // Search opened with Command-F: typing replaces the words of last time.
+      guard selects else { return }
+      selects = false
+      DispatchQueue.main.async { UIApplication.shared.sendAction(#selector(UIResponder.selectAll(_:)), to: nil, from: nil, for: nil) }
+    }
   }
 }
 
@@ -1118,20 +1141,20 @@ private enum Pictures {
 
 /// The app's text font, sent once by the page; the system font until then.
 private enum SheetFont {
-  private static var app: UIFontDescriptor?
+  private static var faces: [UIFontDescriptor] = []
 
   /// Font files as data: URLs. The later ones fill in characters missing from the first.
   static func load(_ files: [String]) {
-    let faces = files.compactMap { file in
+    faces = files.compactMap { file in
       Data(base64Encoded: String(file.drop { $0 != "," }.dropFirst())).flatMap { CTFontManagerCreateFontDescriptorFromData($0 as CFData) as UIFontDescriptor? }
     }
-    app = faces.first?.addingAttributes([.cascadeList: Array(faces.dropFirst())])
   }
 
   static func of(_ size: CGFloat, _ weight: UIFont.Weight = .regular) -> Font {
     let axis = UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String)
-    let wght = 0x7767_6874, value = weight == .semibold ? 600 : weight == .medium ? 500 : 400
-    let font = app.map { UIFont(descriptor: $0.addingAttributes([axis: [wght: value]]), size: size) } ?? .systemFont(ofSize: size, weight: weight)
+    let wght = 0x7767_6874, value = weight == .bold ? 700 : weight == .semibold ? 600 : weight == .medium ? 500 : 400
+    let weighted = faces.map { $0.addingAttributes([axis: [wght: value]]) }
+    let font = weighted.first.map { UIFont(descriptor: $0.addingAttributes([.cascadeList: Array(weighted.dropFirst())]), size: size) } ?? .systemFont(ofSize: size, weight: weight)
     return Font(UIFontMetrics.default.scaledFont(for: font))
   }
 }

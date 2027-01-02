@@ -9,7 +9,7 @@ import ShareSheet from './ShareSheet.jsx'
 import { Card, Cover, FadeIn, OfflineNote, ShareIcon, arrowButton, useLoad } from './ui.jsx'
 import { useNativeBack, useNativeButton } from './tabbar.js'
 import { language, locale, t } from './i18n.js'
-import WeekGrid, { FALLBACK_PAGES, SHADES, ShadeLegend } from './WeekGrid.jsx'
+import WeekGrid, { FALLBACK_PAGES, SHADES, ShadeLegend, WEEKDAYS, dayLabel } from './WeekGrid.jsx'
 
 const dayOf = (unix) => localDay(new Date(unix * 1000))
 
@@ -482,7 +482,7 @@ export default function YearInBooks({ session, books, activity, summary, notice 
             {y.weekdays.map((v, i) => (
               <div key={i} className="flex w-7 flex-col items-center gap-2">
                 <div className={`w-full rounded-[3px] ${i === y.bestWeekday ? TONE.high : TONE.on}`} style={{ height: Math.max(6, (v / maxWeekday) * 72) }} />
-                <span className={i === y.bestWeekday ? 'text-xs font-semibold text-brand-700' : T.meta}>{weekdayName(i).slice(0, 2)}</span>
+                <span className={i === y.bestWeekday ? 'text-xs font-semibold text-brand-700' : T.meta}>{dayLabel(WEEKDAYS[i])}</span>
               </div>
             ))}
           </div>
