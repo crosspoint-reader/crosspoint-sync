@@ -1,7 +1,8 @@
 # Localization
 
 One file per language: `en.json` is the source, `de.json` and the others follow it.
-A text that is missing in a language shows in English.
+A text that is missing in a language shows in English. `npm run i18n:missing` in `app/`
+lists those texts.
 
 The words we use are in `glossary.md`, for all languages side by side. Each language also
 has its own rules at the end of this file. Read both before you write a text.
@@ -10,8 +11,8 @@ has its own rules at the end of this file. Read both before you write a text.
 - No visible text in the code: use `t('library.empty.title')` from `src/i18n.js`.
   That includes `aria-label`, `alt`, `placeholder`, `title` and error messages.
 - Name a key after the place, not the words. Reuse `common` and `status`.
-- Add the text to every language in the same change. Translate it yourself, with
-  the words from `glossary.md` and the rules of each language.
+- Only English is required. Add another language if someone who speaks it can check the
+  text, with the words from `glossary.md` and the rules of the language.
 - Never change a translation that exists, unless it is wrong or the human asks.
 - If the meaning of an English text changes, give it a new key. The old
   translations would be wrong otherwise.
@@ -80,9 +81,9 @@ fails if you forget it.
 
 ## Messages from the server and the Rust code
 They stay English in the code. Their translation is in `errors` in the language file,
-with the exact English message as the key. If you add or change a message, do the same
-there. In `en.json` both sides are the same. A message with a changing name or number in
-it can't be translated this way.
+with the exact English message as the key. If you add or change a message, add it to
+`en.json` with the same text on both sides. A message with a changing name or number in it
+can't be translated this way.
 
 ## German
 - Always "du", never "Sie". "du", "dein" and "dir" in lower case.

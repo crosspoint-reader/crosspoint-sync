@@ -14,7 +14,7 @@ const flat = (texts, path = []) => Object.entries(texts ?? {}).flatMap(([key, va
   typeof value === 'object' ? flat(value, [...path, key]) : [[[...path, key].join('.'), value]])
 
 // { days_one, days_other } becomes one text with two forms.
-function group(texts) {
+export function group(texts) {
   const out = new Map()
   for (const [path, value] of flat(texts)) {
     const [, key, form = ''] = path.match(/^(.*?)(?:_(zero|one|two|few|many|other))?$/)

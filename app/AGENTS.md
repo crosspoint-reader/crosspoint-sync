@@ -4,8 +4,8 @@
   If old code breaks a rule here, follow the rule, but don't clean up the rest.
 - Use the color names in `src/index.css`. No hex values in JSX and no `dark:`
   classes: dark mode changes the same names.
-- Every visible text goes through `t()` from `src/i18n.js`, in English and German.
-  Read `src/locales/AGENTS.md` before you add or change one.
+- Every visible text goes through `t()` from `src/i18n.js`, in English. Other
+  languages are welcome. Read `src/locales/AGENTS.md` before you add or change one.
 - Runs on iOS, Android, desktop and web. `isApp` is also true on desktop, so
   check the platform for phone-only features.
 - `src-tauri/gen/` contains handwritten native code. Don't regenerate it. Only
