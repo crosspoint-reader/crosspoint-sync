@@ -3,6 +3,7 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import { connect, joinPath, readBytes } from './device.js'
 import { api, ipcBytes } from './api.js'
 import { lostConnection } from './connection.js'
+import { t } from './i18n.js'
 import { destinationKey, forgetImport, fulfillAcsm, previousJob, readerKey } from './protectedContent.js'
 import { documentId } from './epub/documentId.js'
 import { optimizeEpub } from './epub/optimize.js'
@@ -166,7 +167,7 @@ export async function checkCatalog(cat) {
   if (!await stuck(direct)) return direct
   await pulling
   if (!account || owner !== asked) return direct.catch((error) => {
-    throw account === false && lostConnection(String(error)) ? new Error('Can’t connect. If only your sync server can reach this catalog, turn on CrossPoint OPDS at the bottom of this page.') : error
+    throw account === false && lostConnection(String(error)) ? new Error(t('catalogs.error.onlyServer')) : error
   })
   try {
     // The login is also sent the way servers before `auth` take it.
@@ -342,6 +343,7 @@ export async function readerConnection(prefs) {
   if (cached && cached.host === prefs.host && Date.now() - cached.at < 60_000) return cached
   let base, status
   try { ({ base, status } = await connect(prefs.host)) } catch (error) {
+    // In English: bookSync.js looks for it, and plainError translates it.
     throw new Error(`Couldn't reach your reader: ${error.message ?? error}`, { cause: error })
   }
   cached = { host: prefs.host, base, status, at: Date.now() }
@@ -448,7 +450,7 @@ async function uploadAcsm(file, prefs, connection, progress, previous) {
   }
   const bytes = new Uint8Array(await file.arrayBuffer())
   if (resident.length !== bytes.length || !bytes.every((byte, i) => byte === resident[i])) {
-    throw new Error(`A different ${file.name} is already on your reader. Rename or delete it there, then send again.`)
+    throw new Error(t('catalogs.error.differentFile', { name: file.name }))
   }
   return path
 }
@@ -473,12 +475,12 @@ export async function sendBook(source, prefs, progress = () => {}, importId, rec
   const previous = saved?.fingerprint === fingerprint ? saved : null
   const sameReader = previous?.reader === reader
   if (previous && !sameReader && previous.final?.state !== 'error') {
-    throw new Error(`The reader at ${previous.reader} may still be fetching this book. Connect to that reader and send again.`)
+    throw new Error(t('catalogs.error.otherReader', { reader: previous.reader }))
   }
   const target = destinationKey(reader, joinPath(prefs.folder, name))
   const prior = sameReader ? destinationKey(reader, previous.path) : target
   if (sendingAcsm.has(owner) || [...sendingAcsm.values()].some(paths => paths.includes(target) || paths.includes(prior))) {
-    throw new Error('This ACSM file is already being sent.')
+    throw new Error(t('catalogs.error.sending'))
   }
   sendingAcsm.set(owner, [target, prior])
   try {
@@ -492,7 +494,7 @@ export async function sendBook(source, prefs, progress = () => {}, importId, rec
       onPhase: phase => progress({ stage: 'fulfilling', phase, since }),
     }).catch(e => {
       log(e.message, 'ERROR')
-      throw new Error(`Sent the .acsm, but the reader couldn't fetch the book: ${e.message}`)
+      throw new Error(t('catalogs.error.notFetched', { reason: e.message }))
     })
     if (shelf) {
       forgetImport(owner)

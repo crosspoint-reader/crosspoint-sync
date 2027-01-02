@@ -1,6 +1,8 @@
 import { invoke } from '@tauri-apps/api/core'
 import { http, isApp } from './api.js'
+import { plainError } from './connection.js'
 import { DEFAULT_QUALITY } from './epub/optimize.js'
+import { t } from './i18n.js'
 
 // CrossPoint's on-device file server (File Transfer screen). Same protocol
 // common-stacks uses: GET /api/status, GET /api/files?path=, POST /upload?path=.
@@ -23,7 +25,7 @@ async function baseUrl(host) {
 export async function connect(host) {
   const base = await baseUrl(host)
   const res = await http(`${base}/api/status?plugin=crosspoint-sync`, { signal: AbortSignal.timeout(6000) })
-  if (!res.ok) throw new Error(`${host} answered, but it doesn't look like a CrossPoint reader.`)
+  if (!res.ok) throw new Error(t('device.notAReader', { host }))
   return { base, status: await res.json() }
 }
 
@@ -54,7 +56,7 @@ export function saveDevicePrefs(p) {
 // File manager: the same endpoints CrossPoint's own web page uses.
 export async function listFiles(base, path = '/', includeHidden = false) {
   const res = await http(`${base}/api/files?path=${encodeURIComponent(path)}`, { signal: AbortSignal.timeout(10000) })
-  if (!res.ok) throw new Error(`Couldn't open ${path}`)
+  if (!res.ok) throw new Error(t('device.openFailed', { path }))
   return (await res.json())
     .filter((f) => includeHidden || !f.name.startsWith('.'))
     .sort((a, b) => Number(b.isDirectory) - Number(a.isDirectory) || a.name.localeCompare(b.name, undefined, { numeric: true }))
@@ -66,7 +68,7 @@ async function post(base, endpoint, fields) {
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams(fields).toString(),
   })
-  if (!res.ok) throw new Error((await res.text()).trim() || `${endpoint} failed`)
+  if (!res.ok) throw new Error(plainError((await res.text()).trim()) || t(`device.failed.${endpoint}`))
 }
 
 export const joinPath = (dir, name) => (dir === '/' ? `/${name}` : `${dir}/${name}`)
@@ -84,7 +86,7 @@ export async function uploadFont(base, family, file) {
   body.append('family', family)
   body.append('file', new Blob([file.data]), file.name)
   const res = await http(`${base}/api/fonts/upload`, { method: 'POST', body })
-  if (!res.ok) throw new Error((await res.text()).trim() || `Couldn't upload ${file.name}`)
+  if (!res.ok) throw new Error(plainError((await res.text()).trim()) || t('device.uploadFailed', { name: file.name }))
 }
 export async function deleteFont(base, family) {
   const res = await http(`${base}/api/fonts/delete`, {
@@ -92,7 +94,7 @@ export async function deleteFont(base, family) {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ family }),
   })
-  if (!res.ok) throw new Error((await res.text()).trim() || `Couldn't delete ${family}`)
+  if (!res.ok) throw new Error(plainError((await res.text()).trim()) || t('device.deleteFailed', { name: family }))
 }
 
 // TrueType families go straight into /fonts/<family>/ (readers with external RAM load them as-is).
@@ -107,12 +109,12 @@ export async function uploadTo(base, path, data) {
   const body = new FormData()
   body.append('file', new Blob([data]), name)
   const res = await http(`${base}/upload?path=${encodeURIComponent(`/${parts.join('/')}`)}&overwrite=1`, { method: 'POST', body })
-  if (!res.ok) throw new Error((await res.text()).trim() || `Couldn't upload ${name}`)
+  if (!res.ok) throw new Error(plainError((await res.text()).trim()) || t('device.uploadFailed', { name }))
 }
 
 async function downloadFile(base, path) {
   const res = await http(`${base}/download?path=${encodeURIComponent(path)}`, { signal: AbortSignal.timeout(8000) })
-  if (!res.ok) throw Object.assign(new Error(`Couldn't read ${path}`), { status: res.status })
+  if (!res.ok) throw Object.assign(new Error(t('device.readFailed', { path })), { status: res.status })
   return res
 }
 
@@ -128,10 +130,10 @@ export async function readText(base, path) {
 export async function listReaderSettings(base) {
   const res = await http(`${base}/api/settings`, { signal: AbortSignal.timeout(20000) })
   if (res.status === 404) return null
-  if (!res.ok) throw new Error(`Couldn't load reader settings (${res.status})`)
+  if (!res.ok) throw new Error(t('device.settingsLoadFailed', { status: res.status }))
   const items = await res.json()
   if (!Array.isArray(items) || !items.every(item => item && typeof item.key === 'string' && typeof item.name === 'string' && typeof item.type === 'string')) {
-    throw new Error('Reader returned invalid settings')
+    throw new Error(t('device.settingsInvalid'))
   }
   return items
 }
@@ -141,5 +143,5 @@ export async function updateReaderSettings(base, patch) {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch),
     signal: AbortSignal.timeout(20000),
   })
-  if (!res.ok) throw new Error((await res.text()).trim() || `Couldn't update reader settings (${res.status})`)
+  if (!res.ok) throw new Error(plainError((await res.text()).trim()) || t('device.settingsSaveFailed', { status: res.status }))
 }

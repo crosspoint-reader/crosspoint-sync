@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Trans } from 'react-i18next'
 import HistoryImport from './HistoryImport.jsx'
 import ManageFonts from './ManageFonts.jsx'
 import ReaderStats from './ReaderStats.jsx'
@@ -10,6 +11,7 @@ import { onOpenUrl } from '@tauri-apps/plugin-deep-link'
 import { ArrowLeft, ChevronRight, Copy, KeyRound, ListChecks, Loader2, LogOut, Monitor, Moon, RefreshCw, Search, Server, ShieldCheck, Sun, Trash2, UserX } from 'lucide-react'
 import SparkMD5 from 'spark-md5'
 import { api, isApp, setShowUntitled, showUntitled } from './api.js'
+import { languages, savedLanguage, setLanguage, t, translateError } from './i18n.js'
 import { pullCatalogs } from './catalogs.js'
 import { setShowCrossPaper, showCrossPaper } from './CrossPaper.jsx'
 import { setIncludeCrossPaperInFinishedBooks, useIncludeCrossPaperInFinishedBooks } from './crossPaperCounts.js'
@@ -35,15 +37,30 @@ function LinkRow({ href, children, value }) {
   )
 }
 
+// The apps follow the system settings instead.
+function Language() {
+  return (
+    <Card className="mt-4">
+      <label className={row}>
+        <span className="min-w-0 flex-1">{t('settings.language.title')}</span>
+        <select value={savedLanguage()} onChange={(e) => setLanguage(e.target.value)} className="-my-3 min-h-13 min-w-0 truncate bg-transparent text-right text-stone-500">
+          <option value="">{t('settings.language.browser')}</option>
+          {languages.map((code) => <option key={code} value={code}>{new Intl.DisplayNames(code, { type: 'language' }).of(code)}</option>)}
+        </select>
+      </label>
+    </Card>
+  )
+}
+
 // Appearance: follow the system, or force light or dark.
 const THEMES = [
-  ['system', 'System', Monitor],
-  ['light', 'Light', Sun],
-  ['dark', 'Dark', Moon],
+  ['system', t('settings.theme.system'), Monitor],
+  ['light', t('settings.theme.light'), Sun],
+  ['dark', t('settings.theme.dark'), Moon],
 ]
 function Appearance({ theme: [pref, setPref] }) {
   return (
-    <div className={segments} role="radiogroup" aria-label="Appearance">
+    <div className={segments} role="radiogroup" aria-label={t('settings.appearance')}>
       {THEMES.map(([v, label, Icon]) => (
         <button
           key={v}
@@ -63,28 +80,28 @@ function Appearance({ theme: [pref, setPref] }) {
 
 // What each service does, as on the web dashboard.
 const HINTS = {
-  hardcover: 'Syncs your reading progress and shelf status to Hardcover, and your highlights if you turn them on.',
-  microblog: 'Keeps your Currently reading and Finished reading bookshelves in sync. Optional clipping sync publishes one post per book and updates its generated content on later syncs, replacing edits made on Micro.blog.',
-  readwise: 'Syncs your highlights to Readwise.',
-  'readwise-reader': 'Syncs reading progress both ways for matched books, adds your clippings as highlights, and archives finished books. Clippings on a book that is not in Reader go to their own Readwise book. Does not import your Reader library or highlights.',
-  kosync: 'Syncs your reading progress both ways with another KOReader-compatible (KOSync) server. For Calibre-Web, use your library URL ending in /kosync.',
-  bookfusion: 'Syncs reading progress with BookFusion. You approve the request on bookfusion.com.',
-  audiobookshelf: 'Keeps your place between the ebook and the audiobook. Create an API key in Audiobookshelf under Settings, Users, API Keys.',
-  jellyfin: 'Syncs reading progress with your Jellyfin book library (Jellyfin 12.0 or newer). Sign in with your Jellyfin username and password.',
-  bookorbit: 'Syncs progress and bookmarks both ways, adds clippings as highlights, and exchanges reading sessions for matched books. Imports BookOrbit history and exports sessions recorded by newer CrossInk firmware. Includes other BookOrbit reader history alongside your device stats. Repeated sessions are counted once.',
-  seekquel: 'Logs your reading in your Seekquel library: where you are in each book, the books you finish, your reading time, and your highlights. If you read further in Seekquel, that place comes back to your reader. You approve the request in the Seekquel app.',
-  screvi: 'Sends your clippings to your Screvi library as highlights, on the matching book. Books you downloaded from Screvi over OPDS can match by file when your reader uses binary document matching; everything else matches by title and author. You approve the request on app.screvi.com.',
-  readest: 'Syncs your reading progress with Readest and brings your place back when you read further in a Readest app. Clippings become Readest highlights, and Readest highlights become clippings, for books in your Readest cloud library. Use this instead of signing in to the Readest plugin\'s progress sync, which moves your reader off CrossPoint Sync and stops clipping sync. You approve the request on readest.com.',
-  spotify: 'Moves your progress forward when you listen ahead in the Spotify audiobook, and resumes it there. Audiobooks are in the US, UK, Canada, Ireland, Australia and New Zealand.',
-  kindle: 'Linking needs the CrossPoint Kindle Link browser extension.',
+  hardcover: t('services.hints.hardcover'),
+  microblog: t('services.hints.microblog'),
+  readwise: t('services.hints.readwise'),
+  'readwise-reader': t('services.hints.readwise-reader'),
+  kosync: t('services.hints.kosync'),
+  bookfusion: t('services.hints.bookfusion'),
+  audiobookshelf: t('services.hints.audiobookshelf'),
+  jellyfin: t('services.hints.jellyfin'),
+  bookorbit: t('services.hints.bookorbit'),
+  seekquel: t('services.hints.seekquel'),
+  screvi: t('services.hints.screvi'),
+  readest: t('services.hints.readest'),
+  spotify: t('services.hints.spotify'),
+  kindle: t('services.hints.kindle'),
 }
 // Where to get a token, for the services that use one.
 const TOKEN_HELP = {
-  hardcover: ['Or use an API key', 'https://hardcover.app/account/api/keys/new?scope=read:me+read:library+read:catalog+write:library'],
-  microblog: ['Get an app token', 'https://micro.blog/account/apps'],
-  readwise: ['Get your access token', 'https://readwise.io/access_token'],
-  'readwise-reader': ['Get your access token', 'https://readwise.io/access_token'],
-  'readwise-books': ['Get your access token', 'https://readwise.io/access_token'],
+  hardcover: [t('services.token.apiKey'), 'https://hardcover.app/account/api/keys/new?scope=read:me+read:library+read:catalog+write:library'],
+  microblog: [t('services.token.app'), 'https://micro.blog/account/apps'],
+  readwise: [t('services.token.access'), 'https://readwise.io/access_token'],
+  'readwise-reader': [t('services.token.access'), 'https://readwise.io/access_token'],
+  'readwise-books': [t('services.token.access'), 'https://readwise.io/access_token'],
 }
 
 const open = (url) => (isApp ? openUrl(url) : window.open(url, '_blank', 'noopener'))
@@ -112,7 +129,7 @@ export function ClientIdSetup({ session, conn, onSaved, onCancel }) {
     try {
       onSaved((await api.setClientId(session, conn.id, id)).client_id)
     } catch (err) {
-      setError(err.message)
+      setError(translateError(err.message))
     } finally {
       setBusy(false)
     }
@@ -120,40 +137,37 @@ export function ClientIdSetup({ session, conn, onSaved, onCancel }) {
   async function copy() {
     try {
       await navigator.clipboard.writeText(redirect)
-      notify({ title: 'Redirect URI copied' })
+      notify({ title: t('services.clientId.copied') })
     } catch {
-      notify({ error: true, title: "Couldn't copy", detail: 'Select the text and copy it instead.' })
+      notify({ error: true, title: t('services.clientId.copyError'), detail: t('services.clientId.copyByHand') })
     }
   }
 
   const step = 'grid size-6 shrink-0 place-items-center rounded-full bg-brand-50 text-xs font-semibold text-brand-700'
   return (
     <div className="space-y-3 text-sm/6 text-stone-600">
-      <p>{conn.name} sign-in uses your own free {conn.name} developer app. It takes a couple of minutes, once.</p>
+      <p>{t('services.clientId.intro', { name: conn.name })}</p>
       <ol className="space-y-3">
         <li className="flex gap-2.5">
           <span className={step}>1</span>
           <div className="min-w-0">
-            <p className="font-semibold text-stone-900">Create an app</p>
+            <p className="font-semibold text-stone-900">{t('services.clientId.step1')}</p>
             <p>
-              Open the {conn.name} developer dashboard, sign in with the {conn.name} account you&apos;ll link, and choose{' '}
-              <b>Create app</b>. Any name and description. That account needs Premium, and as the app&apos;s owner it&apos;s
-              allowed in automatically. {conn.name} gives each account one app, so if you already have one, open it and choose{' '}
-              <b>Edit</b> instead.
+              <Trans i18nKey="services.clientId.step1Text" values={{ name: conn.name }} components={{ b: <b /> }} />
             </p>
             <button type="button" onClick={() => open(DASHBOARD)} className="mt-1 font-medium text-brand-600">
-              Open the developer dashboard
+              {t('services.clientId.dashboard')}
             </button>
           </div>
         </li>
         <li className="flex gap-2.5">
           <span className={step}>2</span>
           <div className="min-w-0 flex-1">
-            <p className="font-semibold text-stone-900">Add this redirect URI</p>
-            <p>Paste it under <b>Redirect URIs</b> and choose Add, tick <b>Web API</b>, agree to the terms, then Save.</p>
+            <p className="font-semibold text-stone-900">{t('services.clientId.step2')}</p>
+            <p><Trans i18nKey="services.clientId.step2Text" components={{ b: <b /> }} /></p>
             <div className="mt-1.5 flex items-center gap-2 rounded-xl bg-stone-50 p-2 ring-1 ring-stone-950/10">
               <code className="min-w-0 flex-1 font-mono text-xs break-all text-stone-900 select-all">{redirect}</code>
-              <button type="button" onClick={copy} aria-label="Copy redirect URI" className="shrink-0 rounded-lg p-1.5 text-stone-500 active:bg-stone-100">
+              <button type="button" onClick={copy} aria-label={t('services.clientId.copy')} className="shrink-0 rounded-lg p-1.5 text-stone-500 active:bg-stone-100">
                 <Copy className="size-4" />
               </button>
             </div>
@@ -162,8 +176,8 @@ export function ClientIdSetup({ session, conn, onSaved, onCancel }) {
         <li className="flex gap-2.5">
           <span className={step}>3</span>
           <div className="min-w-0 flex-1">
-            <p className="font-semibold text-stone-900">Paste the Client ID</p>
-            <p>Open the app&apos;s <b>Settings</b> and copy its <b>Client ID</b>. No client secret needed.</p>
+            <p className="font-semibold text-stone-900">{t('services.clientId.step3')}</p>
+            <p><Trans i18nKey="services.clientId.step3Text" components={{ b: <b /> }} /></p>
             <form onSubmit={save} className="mt-1.5 space-y-2">
               <input
                 className={`${field} font-mono`}
@@ -174,13 +188,13 @@ export function ClientIdSetup({ session, conn, onSaved, onCancel }) {
                 autoComplete="off"
                 spellCheck={false}
               />
-              {id && !valid && <p className="text-xs text-amber-700">A Client ID is 32 letters and numbers.</p>}
+              {id && !valid && <p className="text-xs text-amber-700">{t('services.clientId.invalid')}</p>}
               <button
                 type="submit"
                 disabled={!valid || busy}
                 className="flex h-11 w-full items-center justify-center rounded-xl bg-brand-500 text-sm font-semibold text-white transition active:scale-[0.98] disabled:opacity-50"
               >
-                {busy ? <Loader2 className="size-4 animate-spin" /> : 'Save Client ID'}
+                {busy ? <Loader2 className="size-4 animate-spin" /> : t('services.clientId.save')}
               </button>
             </form>
           </div>
@@ -189,7 +203,7 @@ export function ClientIdSetup({ session, conn, onSaved, onCancel }) {
       {error && <p className="text-sm text-red-700">{error}</p>}
       {onCancel && (
         <button type="button" onClick={onCancel} className="text-sm font-medium text-stone-500">
-          Cancel
+          {t('common.cancel')}
         </button>
       )}
     </div>
@@ -221,7 +235,7 @@ export function LinkForm({ session, conn, onLinked }) {
       await api.linkConnector(session, conn.id, credential)
       onLinked()
     } catch (e) {
-      setError(e.message)
+      setError(translateError(e.message))
     } finally {
       setBusy(false)
     }
@@ -236,16 +250,16 @@ export function LinkForm({ session, conn, onLinked }) {
       const deadline = Date.now() + (d.expires_in ?? 900) * 1000
       const tick = async () => {
         if (!live.current) return
-        if (Date.now() > deadline) return (setError('The code expired. Start again.'), setDevice(null))
+        if (Date.now() > deadline) return (setError(t('services.codeExpired')), setDevice(null))
         const p = await api.pollLink(session, conn.id, d.device_code).catch((e) => ({ status: 'error', error: e.message }))
         if (p.status === 'ok') return onLinked()
         if (p.status === 'pending') return setTimeout(tick, Math.max(2, d.interval ?? 5) * 1000)
-        setError(p.error || 'Linking failed. Start again.')
+        setError(translateError(p.error) || t('services.linkFailed'))
         setDevice(null)
       }
       setTimeout(tick, Math.max(2, d.interval ?? 5) * 1000)
     } catch (e) {
-      setError(e.message)
+      setError(translateError(e.message))
     } finally {
       setBusy(false)
     }
@@ -269,7 +283,7 @@ export function LinkForm({ session, conn, onLinked }) {
         stop()
         const q = Object.fromEntries(u.searchParams)
         api.oauthComplete(session, conn.id, { state: q.state, code: q.code, error: q.error }).then(onLinked, (e) => {
-          setError(e.message)
+          setError(translateError(e.message))
           setBusy(false)
         })
       })
@@ -292,7 +306,7 @@ export function LinkForm({ session, conn, onLinked }) {
       await open(authorize_url)
     } catch (e) {
       stop()
-      setError(e.message)
+      setError(translateError(e.message))
       setBusy(false)
     }
   }
@@ -308,7 +322,7 @@ export function LinkForm({ session, conn, onLinked }) {
       await api.removeClientId(session, conn.id)
       setClientId(null)
     } catch (e) {
-      setError(e.message)
+      setError(translateError(e.message))
     }
   }
 
@@ -333,8 +347,8 @@ export function LinkForm({ session, conn, onLinked }) {
           {help[0]}
         </button>
       )}
-      <input className={`${field} font-mono`} type="password" placeholder="Paste token" value={v.token ?? ''} onChange={set('token')} autoComplete="off" />
-      {submit(`Link ${conn.name}`, () => ({
+      <input className={`${field} font-mono`} type="password" placeholder={t('services.pasteToken')} value={v.token ?? ''} onChange={set('token')} autoComplete="off" />
+      {submit(t('services.linkName', { name: conn.name }), () => ({
         token: (v.token ?? '').trim().replace(/^Bearer\s+/i, ''),
       }))}
     </form>
@@ -342,11 +356,11 @@ export function LinkForm({ session, conn, onLinked }) {
 
   let body
   if (conn.id === 'kindle') {
-    body = <p className="text-sm text-stone-600">Link Kindle from the CrossPoint Sync website with the browser extension.</p>
+    body = <p className="text-sm text-stone-600">{t('services.kindleWeb')}</p>
   } else if (conn.credential_kind === 'oauth') {
     const own = clientId
     body = !conn.oauth ? (
-      <p className="text-sm text-stone-600">Update this server to link {conn.name}.</p>
+      <p className="text-sm text-stone-600">{t('services.updateServer', { name: conn.name })}</p>
     ) : setup || (!own && !conn.oauth.shared) ? (
       <ClientIdSetup
         session={session}
@@ -364,28 +378,28 @@ export function LinkForm({ session, conn, onLinked }) {
           onClick={startOAuth} // stays tappable: an abandoned browser sign-in just starts over
           className="flex h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-brand-500 text-sm font-semibold text-white transition active:scale-[0.98] disabled:opacity-50"
         >
-          {busy ? <><Loader2 className="size-4 animate-spin" /> Waiting for {conn.name}…</> : `Sign in with ${conn.name}`}
+          {busy ? <><Loader2 className="size-4 animate-spin" /> {t('services.waitingFor', { name: conn.name })}</> : t('services.signIn', { name: conn.name })}
         </button>
         {own ? (
           <>
             <p className="text-xs text-stone-500">
-              If {conn.name} shows &ldquo;INVALID_CLIENT: Invalid redirect URI&rdquo;, add the redirect URI from step 2 to your app.
+              {t('services.clientId.redirectHint', { name: conn.name })}
             </p>
             <p className="flex flex-wrap items-center gap-x-3 text-xs text-stone-500">
               <span>
-                Your app&apos;s Client ID <span className="font-mono">…{own.slice(-4)}</span>
+                <Trans i18nKey="services.clientId.own" values={{ end: own.slice(-4) }} components={{ id: <span className="font-mono" /> }} />
               </span>
               <button type="button" onClick={() => setSetup(true)} className="font-medium text-brand-600">
-                Change
+                {t('services.change')}
               </button>
               <button type="button" onClick={removeClientId} className="font-medium text-brand-600">
-                Remove
+                {t('common.remove')}
               </button>
             </p>
           </>
         ) : (
           <button type="button" onClick={() => setSetup(true)} className="text-xs font-medium text-brand-600">
-            Use your own {conn.name} app
+            {t('services.clientId.useOwn', { name: conn.name })}
           </button>
         )}
       </div>
@@ -399,19 +413,19 @@ export function LinkForm({ session, conn, onLinked }) {
             onClick={() => open(device.verification_uri_complete)}
             className="flex h-11 w-full items-center justify-center rounded-xl bg-brand-500 text-sm font-semibold text-white"
           >
-            Approve on {conn.name}
+            {t('services.approveOn', { name: conn.name })}
           </button>
         )}
         <p className="text-xs text-stone-500">
-          Or go to{' '}
-          <button type="button" onClick={() => open(device.verification_uri)} className="font-medium text-brand-600">
-            {device.verification_uri.replace(/^https?:\/\//, '')}
-          </button>{' '}
-          and enter
+          <Trans
+            i18nKey="services.enterCode"
+            values={{ address: device.verification_uri.replace(/^https?:\/\//, '') }}
+            components={{ open: <button type="button" onClick={() => open(device.verification_uri)} className="font-medium text-brand-600" /> }}
+          />
         </p>
         <p className="font-mono text-2xl tracking-[0.2em] text-stone-900">{device.user_code}</p>
         <p className="flex items-center justify-center gap-1.5 text-xs text-stone-500">
-          <Loader2 className="size-3.5 animate-spin" /> Waiting for approval…
+          <Loader2 className="size-3.5 animate-spin" /> {t('services.waitingApproval')}
         </p>
       </div>
     ) : (
@@ -422,7 +436,7 @@ export function LinkForm({ session, conn, onLinked }) {
           onClick={startDevice}
           className="flex h-11 w-full items-center justify-center rounded-xl bg-brand-500 text-sm font-semibold text-white transition active:scale-[0.98] disabled:opacity-50"
         >
-          {busy ? <Loader2 className="size-4 animate-spin" /> : `Sign in with ${conn.name}`}
+          {busy ? <Loader2 className="size-4 animate-spin" /> : t('services.signIn', { name: conn.name })}
         </button>
         {conn.id === 'hardcover' && tokenForm}
       </div>
@@ -431,7 +445,7 @@ export function LinkForm({ session, conn, onLinked }) {
     body = (
       <form className="space-y-2">
         <p className="text-sm text-stone-600">
-          In BookOrbit, open Settings → API keys and create a Read and write key for CrossPoint Sync. Needs BookOrbit 3.8 or newer.
+          {t('services.bookorbitKey')}
         </p>
         <input
           className={`${field} font-mono`}
@@ -441,8 +455,8 @@ export function LinkForm({ session, conn, onLinked }) {
           inputMode="url"
           autoCapitalize="none"
         />
-        <input className={`${field} font-mono`} type="password" placeholder="API key (bok_…)" value={v.apiKey ?? ''} onChange={set('apiKey')} autoComplete="off" />
-        {submit('Connect', () => ({
+        <input className={`${field} font-mono`} type="password" placeholder={t('services.apiKeyBok')} value={v.apiKey ?? ''} onChange={set('apiKey')} autoComplete="off" />
+        {submit(t('services.connect'), () => ({
           server: (v.server ?? '').trim(),
           apiKey: (v.apiKey ?? '').trim(),
         }))}
@@ -459,9 +473,9 @@ export function LinkForm({ session, conn, onLinked }) {
           inputMode="url"
           autoCapitalize="none"
         />
-        <input className={field} placeholder="Username" value={v.username ?? ''} onChange={set('username')} autoCapitalize="none" autoComplete="off" />
-        <input className={field} type="password" placeholder="Password" value={v.password ?? ''} onChange={set('password')} autoComplete="off" />
-        {submit(conn.id === 'jellyfin' ? 'Connect Jellyfin' : 'Connect', () => ({
+        <input className={field} placeholder={t('settings.username')} value={v.username ?? ''} onChange={set('username')} autoCapitalize="none" autoComplete="off" />
+        <input className={field} type="password" placeholder={t('settings.password')} value={v.password ?? ''} onChange={set('password')} autoComplete="off" />
+        {submit(conn.id === 'jellyfin' ? t('services.connectJellyfin') : t('services.connect'), () => ({
           server: (v.server ?? '').trim(),
           username: (v.username ?? '').trim(),
           password: v.password ?? '',
@@ -479,8 +493,8 @@ export function LinkForm({ session, conn, onLinked }) {
           inputMode="url"
           autoCapitalize="none"
         />
-        <input className={`${field} font-mono`} type="password" placeholder="API key" value={v.token ?? ''} onChange={set('token')} autoComplete="off" />
-        {submit('Connect', () => ({
+        <input className={`${field} font-mono`} type="password" placeholder={t('services.apiKey')} value={v.token ?? ''} onChange={set('token')} autoComplete="off" />
+        {submit(t('services.connect'), () => ({
           server: (v.server ?? '').trim(),
           token: (v.token ?? '').trim(),
         }))}
@@ -490,7 +504,7 @@ export function LinkForm({ session, conn, onLinked }) {
     body = tokenForm
   } else {
     // A sign-in this build doesn't know: never guess a token form for it.
-    body = <p className="text-sm text-stone-600">Update the CrossPoint Sync app to link {conn.name}.</p>
+    body = <p className="text-sm text-stone-600">{t('services.updateApp', { name: conn.name })}</p>
   }
   return (
     <div className="mt-3 space-y-2">
@@ -504,8 +518,8 @@ function MatchAndSync({ name, href, busy, onSync }) {
   const button = 'grid size-9 place-items-center rounded-full text-stone-500 active:bg-stone-100 md:hover:bg-stone-100'
   return (
     <>
-      {href && <a href={href} aria-label={`${name} matches`} className={button}><ListChecks className="size-4" /></a>}
-      <button type="button" aria-label={`Sync ${name} now`} disabled={!!busy} onClick={onSync} className={button}>
+      {href && <a href={href} aria-label={t('services.match.title', { name })} className={button}><ListChecks className="size-4" /></a>}
+      <button type="button" aria-label={t('services.syncNow', { name })} disabled={!!busy} onClick={onSync} className={button}>
         {busy === 'sync' ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
       </button>
     </>
@@ -514,8 +528,8 @@ function MatchAndSync({ name, href, busy, onSync }) {
 
 // Readwise's services share one token: they are one entry here, with a switch for each.
 const READWISE = {
-  'readwise-reader': 'Your place in the book, both ways, and your clippings as highlights. Finished books are archived.',
-  'readwise-books': 'Your reading sessions, from when you turn it on.',
+  'readwise-reader': t('services.readwiseParts.readwise-reader'),
+  'readwise-books': t('services.readwiseParts.readwise-books'),
 }
 
 function Readwise({ session, conns, onChange }) {
@@ -532,7 +546,7 @@ function Readwise({ session, conns, onChange }) {
       if (next) await api.linkConnector(session, conn.id)
       else await api.unlinkConnector(session, conn.id, true)
     } catch (e) {
-      notify({ error: true, title: `${conn.name}: that didn't work`, detail: e.message })
+      notify({ error: true, title: t('services.failed', { name: conn.name }), detail: translateError(e.message) })
     } finally {
       setBusy(null)
       onChange()
@@ -545,8 +559,8 @@ function Readwise({ session, conns, onChange }) {
     const failed = results.findIndex((r) => r.status === 'rejected')
     const queued = results.reduce((sum, r) => sum + (r.value?.queued ?? 0), 0)
     notify(failed >= 0
-      ? { error: true, title: `${on[failed].name}: that didn't work`, detail: results[failed].reason.message }
-      : { title: 'Syncing to Readwise', detail: queued ? `${queued} item${queued === 1 ? '' : 's'} queued` : 'No synced items to queue' })
+      ? { error: true, title: t('services.failed', { name: on[failed].name }), detail: translateError(results[failed].reason.message) }
+      : { title: t('services.syncing', { name: 'Readwise' }), detail: queued ? t('services.queued', { count: queued }) : t('services.nothingQueued') })
     setBusy(null)
     onChange()
   }
@@ -559,26 +573,26 @@ function Readwise({ session, conns, onChange }) {
           <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold text-stone-900">Readwise</p>
             <p className={`text-xs ${stale.length ? 'text-red-700' : 'text-stone-500'}`}>
-              {stale.length ? 'Needs to be linked again' : on.length ? 'Linked' : 'Syncs your place in the book, highlights and reading sessions.'}
+              {stale.length ? t('services.relinkNeeded') : on.length ? t('services.linked') : t('services.readwiseHint')}
             </p>
           </div>
           {on.length > 0 && !stale.length ? (
             <div className="flex shrink-0 items-center gap-1">
               <MatchAndSync name="Readwise" href={`#/settings/${on[0].id}`} busy={busy} onSync={sync} />
               <button type="button" onClick={() => setUnlinking(true)} className="h-9 rounded-full px-3 text-sm font-medium text-red-600 active:bg-stone-100 md:hover:bg-stone-100">
-                Unlink
+                {t('services.unlink')}
               </button>
             </div>
           ) : (
             <button type="button" onClick={() => setOpenForm(!openForm)} className="h-9 shrink-0 rounded-full px-3.5 text-sm font-semibold text-brand-600 ring-1 ring-brand-200 active:bg-brand-50">
-              {openForm ? 'Cancel' : stale.length ? 'Relink' : 'Link'}
+              {openForm ? t('common.cancel') : stale.length ? t('services.relink') : t('services.link')}
             </button>
           )}
         </div>
         {openForm && (
           <LinkForm session={session} conn={stale[0] ?? conns[0]} onLinked={() => {
             setOpenForm(false)
-            notify({ title: 'Readwise linked' })
+            notify({ title: t('services.readwiseLinked') })
             onChange()
           }} />
         )}
@@ -588,15 +602,15 @@ function Readwise({ session, conns, onChange }) {
           part={<Toggle label={conn.name} checked={conn.linked} disabled={!!busy} onChange={(next) => toggle(conn, next)} />} />
       ))}
       {unlinking && (
-        <ActionSheet title="Unlink Readwise?" actionLabel="Unlink" pendingLabel="Unlinking…" danger onClose={() => setUnlinking(false)} onConfirm={async () => {
+        <ActionSheet title={t('services.unlinkReadwise')} actionLabel={t('services.unlink')} pendingLabel={t('services.unlinking')} danger onClose={() => setUnlinking(false)} onConfirm={async () => {
           try {
             for (const c of conns) await api.unlinkConnector(session, c.id)
-            notify({ title: 'Readwise unlinked' })
+            notify({ title: t('services.readwiseUnlinked') })
           } finally {
             onChange()
           }
         }}>
-          Its book matches and any queued syncs are removed.
+          {t('services.unlinkText')}
         </ActionSheet>
       )}
     </>
@@ -621,8 +635,8 @@ function Service({ session, conn, onChange, part }) {
     } catch (e) {
       notify({
         error: true,
-        title: `${conn.name}: that didn't work`,
-        detail: e.message,
+        title: t('services.failed', { name: conn.name }),
+        detail: translateError(e.message),
       })
     } finally {
       setBusy(null)
@@ -636,10 +650,10 @@ function Service({ session, conn, onChange, part }) {
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-2 text-sm font-semibold text-stone-900">
             {conn.name}
-            {conn.beta && <span className="rounded-full bg-stone-100 px-1.5 py-0.5 text-[0.6rem] font-medium text-stone-500">Beta</span>}
+            {conn.beta && <span className="rounded-full bg-stone-100 px-1.5 py-0.5 text-[0.6rem] font-medium text-stone-500">{t('services.beta')}</span>}
           </p>
           <p className={`text-xs ${part ? '' : 'truncate'} ${needsRelink ? 'text-red-700' : 'text-stone-500'}`}>
-            {part ? READWISE[conn.id] : needsRelink ? 'Needs to be linked again' : conn.linked ? `Linked${conn.account ? ` as ${conn.account}` : ''}` : (HINTS[conn.id] ?? HINTS[conn.credential_kind] ?? 'Not linked')}
+            {part ? READWISE[conn.id] : needsRelink ? t('services.relinkNeeded') : conn.linked ? conn.account ? t('services.linkedAs', { account: conn.account }) : t('services.linked') : (HINTS[conn.id] ?? HINTS[conn.credential_kind] ?? t('services.notLinked'))}
           </p>
         </div>
         {part ?? (conn.linked && !needsRelink ? (
@@ -647,10 +661,11 @@ function Service({ session, conn, onChange, part }) {
             <MatchAndSync name={conn.name} href={conn.matches !== false && `#/settings/${conn.id}`} busy={busy} onSync={() =>
               act('sync', async () => {
                 const r = await api.syncConnector(session, conn.id)
-                const queued = r?.queued ? `${r.queued} item${r.queued === 1 ? '' : 's'} queued` : conn.id === 'readwise-reader' ? 'No eligible books to send. Sync a book from your device and check its Reader match in Connected services.' : 'No synced items to queue'
+                const pulled = r?.pulled !== undefined
+                const queued = r?.queued ? t('services.queued', { count: r.queued }) : t(`services.${conn.id === 'readwise-reader' ? 'noReaderBooks' : 'nothingQueued'}${pulled ? 'Pulled' : ''}`)
                 notify({
-                  title: `Syncing to ${conn.name}`,
-                  detail: r?.pulled === undefined ? queued : `${r.pulled} position${r.pulled === 1 ? '' : 's'} pulled, ${queued.toLowerCase()}`,
+                  title: t('services.syncing', { name: conn.name }),
+                  detail: pulled ? t('services.pulled', { count: r.pulled, queued }) : queued,
                 })
               })
             } />
@@ -660,7 +675,7 @@ function Service({ session, conn, onChange, part }) {
                 onClick={() => setOpenForm(!openForm)}
                 className="h-9 rounded-full px-3 text-sm font-medium text-brand-600 active:bg-stone-100 md:hover:bg-stone-100"
               >
-                {openForm ? 'Cancel' : 'Use API key'}
+                {openForm ? t('common.cancel') : t('services.useApiKey')}
               </button>
             )}
             {!(canUpgrade && openForm) && (
@@ -670,7 +685,7 @@ function Service({ session, conn, onChange, part }) {
                 onClick={() => setUnlinking(true)}
                 className="h-9 rounded-full px-3 text-sm font-medium text-red-600 active:bg-stone-100 md:hover:bg-stone-100"
               >
-                {busy === 'unlink' ? <Loader2 className="size-4 animate-spin" /> : 'Unlink'}
+                {busy === 'unlink' ? <Loader2 className="size-4 animate-spin" /> : t('services.unlink')}
               </button>
             )}
           </div>
@@ -680,45 +695,45 @@ function Service({ session, conn, onChange, part }) {
             onClick={() => setOpenForm(!openForm)}
             className="h-9 shrink-0 rounded-full px-3.5 text-sm font-semibold text-brand-600 ring-1 ring-brand-200 active:bg-brand-50"
           >
-            {openForm ? 'Cancel' : needsRelink ? 'Relink' : 'Link'}
+            {openForm ? t('common.cancel') : needsRelink ? t('services.relink') : t('services.link')}
           </button>
         ))}
       </div>
       {unlinking && (
-        <ActionSheet title={`Unlink ${conn.name}?`} actionLabel="Unlink" pendingLabel="Unlinking…" danger onClose={() => setUnlinking(false)} onConfirm={async () => {
+        <ActionSheet title={t('services.unlinkName', { name: conn.name })} actionLabel={t('services.unlink')} pendingLabel={t('services.unlinking')} danger onClose={() => setUnlinking(false)} onConfirm={async () => {
           setBusy('unlink')
           try {
             await api.unlinkConnector(session, conn.id)
-            notify({ title: `${conn.name} unlinked` })
+            notify({ title: t('services.unlinkedName', { name: conn.name }) })
             onChange()
           } finally {
             setBusy(null)
           }
         }}>
-          Its book matches and any queued syncs are removed.
+          {t('services.unlinkText')}
         </ActionSheet>
       )}
       {conn.linked && (conn.queue?.pending > 0 || conn.queue?.dead > 0) && (
         <p role="status" className="mt-2 text-xs text-stone-500">
-          {[conn.queue.pending > 0 && `${conn.queue.pending} item${conn.queue.pending === 1 ? '' : 's'} waiting to sync`,
-            conn.queue.dead > 0 && `${conn.queue.dead} item${conn.queue.dead === 1 ? '' : 's'} failed`].filter(Boolean).join(' · ')}
+          {[conn.queue.pending > 0 && t('services.waiting', { count: conn.queue.pending }),
+            conn.queue.dead > 0 && t('services.dead', { count: conn.queue.dead })].filter(Boolean).join(' · ')}
         </p>
       )}
       {conn.linked && conn.queue_errors?.length > 0 && (
         <div className="mt-2 space-y-1 text-xs">
           {conn.queue_errors.map((e) => {
-            const noun = { clipping: 'clipping', book: 'book', progress: 'progress update', finished: 'progress update' }[e.kind] ?? e.kind
-            const what = `${e.count} ${noun}${e.count === 1 ? '' : 's'}`
+            const noun = { clipping: 'clipping', book: 'book', progress: 'progress', finished: 'progress', 'reading session': 'session' }[e.kind] ?? 'other'
+            const what = t(`services.items.${noun}`, { count: e.count, kind: e.kind })
             // Older servers send no titles.
-            const titles = e.titles?.length ? ` (${e.titles.slice(0, 3).join(', ')}${e.titles.length > 3 ? `, +${e.titles.length - 3} more` : ''})` : ''
+            const titles = e.titles?.length ? ` (${e.titles.slice(0, 3).join(', ')}${e.titles.length > 3 ? `, ${t('services.moreTitles', { count: e.titles.length - 3 })}` : ''})` : ''
             // Not an error: the service just doesn't have that book.
             return e.message === 'no book match' ? (
               <p key={`${e.kind}:${e.message}`} className="text-stone-500">
-                {what} not found in {conn.name}{titles}
+                {t('services.notFound', { what, name: conn.name })}{titles}
               </p>
             ) : (
               <p key={`${e.kind}:${e.message}`} role="alert" className="text-red-700">
-                {what}: {e.message}{titles}
+                {what}: {translateError(e.message)}{titles}
               </p>
             )
           })}
@@ -729,7 +744,7 @@ function Service({ session, conn, onChange, part }) {
       )}
       {conn.id === 'microblog' && conn.linked && !needsRelink && <MicroblogPosting session={session} onChange={onChange} />}
       {canUpgrade && !openForm && (
-        <p className="mt-2 text-xs text-stone-500">Linked with a password. Switching to an API key keeps your matches.</p>
+        <p className="mt-2 text-xs text-stone-500">{t('services.legacyLogin')}</p>
       )}
       {openForm && (!conn.linked || needsRelink || canUpgrade) && (
         <LinkForm
@@ -737,7 +752,7 @@ function Service({ session, conn, onChange, part }) {
           conn={conn}
           onLinked={() => {
             setOpenForm(false)
-            notify({ title: `${conn.name} linked` })
+            notify({ title: t('services.linkedName', { name: conn.name }) })
             onChange()
           }}
         />
@@ -757,15 +772,15 @@ function Options({ conn, save }) {
     <div className="mt-3 space-y-3">
       {conn.options.map((o) => (
         <label key={o.key} className="flex items-center justify-between gap-3 text-sm text-stone-700">
-          {o.label}
+          {translateError(o.label)}
           {o.choices ? (
             <select value={values[o.key]} onChange={(e) => set(o.key, e.target.value)} className="h-9 rounded-lg bg-stone-50 px-2 text-sm text-stone-900 ring-1 ring-stone-950/10 outline-none">
               {o.choices.map((ch) => (
-                <option key={ch.value} value={ch.value}>{ch.label}</option>
+                <option key={ch.value} value={ch.value}>{translateError(ch.label)}</option>
               ))}
             </select>
           ) : (
-            <Toggle checked={values[o.key] === true} onChange={(v) => set(o.key, v)} label={o.label} />
+            <Toggle checked={values[o.key] === true} onChange={(v) => set(o.key, v)} label={translateError(o.label)} />
           )}
         </label>
       ))}
@@ -784,16 +799,17 @@ function Services({ session, sub }) {
     const timer = setTimeout(() => reloadRef.current(), 5000)
     return () => clearTimeout(timer)
   }, [pending, loading, data])
-  if (error && !data) return <p className="py-4 text-sm text-stone-500">Couldn&apos;t load services{reason(error)}.</p>
+  if (error && !data) return <p className="py-4 text-sm text-stone-500">{t('services.loadError', { reason: reason(error) })}</p>
   if (!data) return <Loader2 className="mx-auto my-6 size-5 animate-spin text-stone-400" />
   if (data.encryption === 'disabled') {
-    return <p className="py-4 text-sm text-stone-500">This server can&apos;t store service logins (no TOKEN_ENC_KEY is set).</p>
+    return <p className="py-4 text-sm text-stone-500">{t('services.noEncryption')}</p>
   }
   // Linked services first and always in view; the rest wait behind one row, open only
   // while nothing is linked yet.
   // An older server has no Readwise Books and can't share the token: its services stay apart.
-  const readwise = data.connectors.some((c) => c.id === 'readwise-books') ? data.connectors.filter((c) => READWISE[c.id]) : []
-  const shown = data.connectors.filter((c) => !readwise.includes(c) || c === readwise[0])
+  const connectors = data.connectors.map((c) => ({ ...c, name: translateError(c.name) }))
+  const readwise = connectors.some((c) => c.id === 'readwise-books') ? connectors.filter((c) => READWISE[c.id]) : []
+  const shown = connectors.filter((c) => !readwise.includes(c) || c === readwise[0])
   const isLinked = (c) => c.linked || (readwise.includes(c) && readwise.some((r) => r.linked))
   const linked = shown.filter(isLinked)
   const rest = shown.filter((c) => !isLinked(c))
@@ -808,14 +824,14 @@ function Services({ session, sub }) {
     <>
       {linked.length > 0 && (
         <>
-          <h2 className={sub}>Connected</h2>
+          <h2 className={sub}>{t('services.connected')}</h2>
           {cards(linked)}
         </>
       )}
       {rest.length > 0 && (
         <details className="group" open={more ?? linked.length === 0} onToggle={(e) => setMore(e.currentTarget.open)}>
           <summary className={`${sub} flex min-h-11 cursor-pointer list-none items-center gap-1 [&::-webkit-details-marker]:hidden`}>
-            <span className="flex-1">{linked.length ? 'Add a service' : 'Services'} ({rest.length})</span>
+            <span className="flex-1">{linked.length ? t('services.add') : t('services.title')} ({rest.length})</span>
             <ChevronRight className="size-4 transition-transform group-open:rotate-90" />
           </summary>
           {cards(rest)}
@@ -830,10 +846,10 @@ function UntitledBooks() {
   const [on, setOn] = useState(showUntitled)
   return (
     <label className={row}>
-      <span className="flex-1">Show books without metadata</span>
+      <span className="flex-1">{t('settings.untitled')}</span>
       <Toggle
         checked={on}
-        label="Show books without metadata"
+        label={t('settings.untitled')}
         onChange={(next) => {
           setShowUntitled(next)
           setOn(next)
@@ -851,10 +867,10 @@ function CrossPaperShown({ session }) {
   return (
     <>
       <label className={row}>
-        <span className="flex-1">Show CrossPaper</span>
+        <span className="flex-1">{t('settings.crossPaper.show')}</span>
         <Toggle
           checked={on}
-          label="Show CrossPaper"
+          label={t('settings.crossPaper.show')}
           onChange={(next) => {
             setShowCrossPaper(next)
             setOn(next)
@@ -862,15 +878,15 @@ function CrossPaperShown({ session }) {
         />
       </label>
       {on && <label className={row}>
-        <span className="flex-1">Count CrossPaper editions as books</span>
-        <Toggle checked={countFinished} label="Count CrossPaper editions as books" onChange={async (next) => {
+        <span className="flex-1">{t('settings.crossPaper.count')}</span>
+        <Toggle checked={countFinished} label={t('settings.crossPaper.count')} onChange={async (next) => {
           if (saving) return
           setSaving(true)
           try {
             await api.setCrossPaperCounts(session, next)
             setIncludeCrossPaperInFinishedBooks(next, session)
           } catch (error) {
-            notify({ error: true, title: "Couldn't save CrossPaper count setting", detail: error.message })
+            notify({ error: true, title: t('settings.crossPaper.error'), detail: translateError(error.message) })
           } finally { setSaving(false) }
         }} />
       </label>}
@@ -883,7 +899,7 @@ function AutoPause({ session }) {
   const [data, error, reload] = useLoad(() => api.autoPause(session), [session], `auto-pause ${session.username}@${session.server}`)
   const [draft, setDraft] = useState(null) // the typed days while editing, else the saved value shows
   const [busy, setBusy] = useState(false)
-  if (error && !data) return <p className="py-4 text-sm text-stone-500">Couldn&apos;t load this setting{reason(error)}.</p>
+  if (error && !data) return <p className="py-4 text-sm text-stone-500">{t('settings.autoPause.loadError', { reason: reason(error) })}</p>
   if (!data) return <Loader2 className="mx-auto my-6 size-5 animate-spin text-stone-400" />
   const save = async (next) => {
     setDraft(null)
@@ -893,7 +909,7 @@ function AutoPause({ session }) {
       await api.setAutoPause(session, next)
       reload()
     } catch (e) {
-      notify({ error: true, title: "That didn't work", detail: e.message })
+      notify({ error: true, title: t('settings.failed'), detail: translateError(e.message) })
     } finally {
       setBusy(false)
     }
@@ -906,22 +922,22 @@ function AutoPause({ session }) {
   return (
     <Card className="mt-3 divide-y divide-stone-100">
       <label className={row}>
-        <span className="flex-1">Auto-pause idle books</span>
+        <span className="flex-1">{t('settings.autoPause.title')}</span>
         {busy ? (
           <Loader2 className="size-5 animate-spin text-stone-400" />
         ) : (
-          <Toggle checked={data.days > 0} label="Auto-pause idle books" onChange={(on) => save(on ? 30 : 0)} />
+          <Toggle checked={data.days > 0} label={t('settings.autoPause.title')} onChange={(on) => save(on ? 30 : 0)} />
         )}
       </label>
       {data.days > 0 && (
         <label className={row}>
-          <span className="flex-1">Days without progress</span>
+          <span className="flex-1">{t('settings.autoPause.days')}</span>
           <input
             type="number"
             inputMode="numeric"
             min="1"
             max="365"
-            aria-label="Days without progress"
+            aria-label={t('settings.autoPause.days')}
             value={draft ?? String(data.days)}
             disabled={busy}
             onChange={(e) => setDraft(e.target.value)}
@@ -940,7 +956,7 @@ function Profile({ session }) {
   const [data, error, reload] = useLoad(() => api.profile(session), [session], `profile ${session.username}@${session.server}`)
   const [busy, setBusy] = useState(false)
   const [name, setName] = useState(null) // the typed name while editing, else the saved one shows
-  if (error && !data) return <p className="py-4 text-sm text-stone-500">Couldn&apos;t load your profile{reason(error)}.</p>
+  if (error && !data) return <p className="py-4 text-sm text-stone-500">{t('settings.profile.loadError', { reason: reason(error) })}</p>
   if (!data) return <Loader2 className="mx-auto my-6 size-5 animate-spin text-stone-400" />
   const saveName = async () => {
     const next = name?.trim() || null
@@ -951,26 +967,26 @@ function Profile({ session }) {
       await api.setDisplayName(session, next)
       reload()
     } catch (e) {
-      notify({ error: true, title: "That didn't work", detail: e.message })
+      notify({ error: true, title: t('settings.failed'), detail: translateError(e.message) })
     } finally {
       setBusy(false)
     }
   }
   const url = data.slug && `${session.server.replace(/\/$/, '')}/u/${data.slug}`
-  const copy = async (text, what) => {
+  const copy = async (text, title) => {
     await navigator.clipboard.writeText(text)
-    notify({ title: `${what} copied` })
+    notify({ title })
   }
   const button = 'flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-stone-100 text-sm font-semibold text-stone-800 active:bg-stone-200'
   return (
     <Card className="mt-3 divide-y divide-stone-100">
       <label className={row}>
-        <span className="shrink-0">Display name</span>
+        <span className="shrink-0">{t('settings.profile.name')}</span>
         <input
           type="text"
           maxLength={64}
           autoComplete="name"
-          aria-label="Display name"
+          aria-label={t('settings.profile.name')}
           placeholder={session.username}
           value={name ?? data.display_name ?? ''}
           disabled={busy}
@@ -981,20 +997,20 @@ function Profile({ session }) {
         />
       </label>
       <label className={row}>
-        <span className="flex-1">Public profile</span>
+        <span className="flex-1">{t('settings.profile.public')}</span>
         {busy ? (
           <Loader2 className="size-5 animate-spin text-stone-400" />
         ) : (
           <Toggle
             checked={!!data.slug}
-            label="Public profile"
+            label={t('settings.profile.public')}
             onChange={async (on) => {
               setBusy(true)
               try {
                 await api.setProfile(session, on)
                 reload()
               } catch (e) {
-                notify({ error: true, title: "That didn't work", detail: e.message })
+                notify({ error: true, title: t('settings.failed'), detail: translateError(e.message) })
               } finally {
                 setBusy(false)
               }
@@ -1008,11 +1024,11 @@ function Profile({ session }) {
             {url}
           </a>
           <div className="flex gap-2">
-            <button type="button" className={button} onClick={() => copy(url, 'Link')}>
-              <Copy className="size-4" /> Copy link
+            <button type="button" className={button} onClick={() => copy(url, t('settings.profile.linkCopied'))}>
+              <Copy className="size-4" /> {t('settings.profile.copyLink')}
             </button>
-            <button type="button" className={button} onClick={() => copy(`<iframe src="${url}" width="100%" height="600" style="border:0"></iframe>`, 'Embed code')}>
-              <Copy className="size-4" /> Copy embed
+            <button type="button" className={button} onClick={() => copy(`<iframe src="${url}" width="100%" height="600" style="border:0"></iframe>`, t('settings.profile.embedCopied'))}>
+              <Copy className="size-4" /> {t('settings.profile.copyEmbed')}
             </button>
           </div>
         </div>
@@ -1029,9 +1045,9 @@ export function AccountTransfer({ session }) {
   const [saved, setSaved] = useState(null)
   const input = useRef(null)
   const button = 'min-h-11 rounded-xl bg-stone-100 px-4 text-sm font-semibold text-stone-800 disabled:opacity-50'
-  const intro = `Import into ${session.username} on ${session.server}. Your destination login and connected service credentials stay the same. Public profiles get a link on this server.`
-  const replaceLabel = 'Replace existing reading data and book matches'
-  const replaceDetail = 'Export a backup first. Without this, importing requires an empty library.'
+  const intro = t('settings.transfer.intro', { username: session.username, server: session.server })
+  const replaceLabel = t('settings.transfer.replace')
+  const replaceDetail = t('settings.transfer.replaceNote')
   async function download() {
     setBusy(true)
     setError(null)
@@ -1039,7 +1055,7 @@ export function AccountTransfer({ session }) {
     try {
       const data = await api.exportAccount(session)
       setSaved(savedMessage(await saveFile(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), 'crosspoint-sync-account.json')))
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
+    } catch (e) { setError(translateError(e instanceof Error ? e.message : String(e))) }
     finally { setBusy(false) }
   }
   async function select(e) {
@@ -1050,26 +1066,26 @@ export function AccountTransfer({ session }) {
     setReplace(false)
     setBusy(true)
     try {
-      if (file.size > 50 * 1024 * 1024) throw new Error('Choose an archive smaller than 50 MB.')
+      if (file.size > 50 * 1024 * 1024) throw new Error(t('settings.transfer.tooLarge'))
       const data = JSON.parse(await file.text())
-      if (data?.format !== 'crosspoint-sync-account' || data.version !== 1 || !data.data) throw new Error('Choose a CrossPoint Sync account export (version 1).')
+      if (data?.format !== 'crosspoint-sync-account' || data.version !== 1 || !data.data) throw new Error(t('settings.transfer.wrongFile'))
       setArchive(data)
-    } catch (e) { setError(e.message) }
+    } catch (e) { setError(translateError(e.message)) }
     finally { setBusy(false) }
   }
   return (
     <Card className="mt-3 space-y-3 p-4">
-      <p className="text-sm text-stone-500">Move your library, progress, bookmarks, clippings, device reading history and account preferences between servers. Sign in to the destination account before importing.</p>
-      <p className="text-sm text-stone-500">Passwords, linked services and their imported history, and device-only settings are excluded. Keep the export private: it contains your reading data.</p>
+      <p className="text-sm text-stone-500">{t('settings.transfer.text')}</p>
+      <p className="text-sm text-stone-500">{t('settings.transfer.excluded')}</p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={button} disabled={busy || !!archive} onClick={download}>{busy ? 'Working…' : 'Export account data'}</button>
-        <button type="button" className={button} disabled={busy || !!archive} onClick={() => input.current.click()}>Import data</button>
-        <input ref={input} type="file" accept=".json,application/json" aria-label="Account archive" className="hidden" onChange={select} />
+        <button type="button" className={button} disabled={busy || !!archive} onClick={download}>{busy ? t('settings.transfer.working') : t('settings.transfer.export')}</button>
+        <button type="button" className={button} disabled={busy || !!archive} onClick={() => input.current.click()}>{t('settings.transfer.import')}</button>
+        <input ref={input} type="file" accept=".json,application/json" aria-label={t('settings.transfer.archive')} className="hidden" onChange={select} />
       </div>
       {saved && <p role="status" className="text-sm text-stone-600">{saved}</p>}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {archive && (
-        <ActionSheet title="Import account data?" actionLabel="Import data" pendingLabel="Importing…" danger={replace}
+        <ActionSheet title={t('settings.transfer.confirm')} actionLabel={t('settings.transfer.import')} pendingLabel={t('history.importing')} danger={replace}
           rows={[
             { id: 'text', kind: 'text', label: intro },
             { id: 'replace', kind: 'toggle', label: replaceLabel, detail: replaceDetail, on: replace },
@@ -1078,7 +1094,7 @@ export function AccountTransfer({ session }) {
           onClose={() => setArchive(null)}
           onConfirm={async () => {
             await api.importAccount(session, archive, replace ? 'replace' : 'empty')
-            notify({ title: 'Account data imported' })
+            notify({ title: t('settings.transfer.imported') })
             location.hash = '#/'
             location.reload()
           }}>
@@ -1106,35 +1122,35 @@ function RecoveryToken({ session }) {
     try {
       setToken((await api.newRecoveryToken(session)).token)
     } catch (e) {
-      notify({ error: true, title: "That didn't work", detail: e.message })
+      notify({ error: true, title: t('settings.failed'), detail: translateError(e.message) })
     } finally {
       setBusy(false)
     }
   }
-  const copy = () => copyText(token, 'Recovery token copied')
+  const copy = () => copyText(token, t('settings.recovery.copied'))
   const button = 'flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-stone-100 text-sm font-semibold text-stone-800 active:bg-stone-200 disabled:opacity-50'
   return (
     <div className="space-y-2 px-4 py-3">
       <p className="flex items-center gap-3 text-sm font-medium text-stone-800">
-        <ShieldCheck className="size-4 text-stone-400" /> Recovery token
+        <ShieldCheck className="size-4 text-stone-400" /> {t('settings.recovery.title')}
       </p>
-      <p className="text-xs/5 text-stone-500">Resets a forgotten password, under Recover account on the sign-in screen. Keep it safe.</p>
+      <p className="text-xs/5 text-stone-500">{t('settings.recovery.text')}</p>
       {token === undefined ? (
         <Loader2 className="size-4 animate-spin text-stone-400" />
       ) : token ? (
         <>
           <code className="block select-all break-all rounded-xl bg-stone-100 px-3 py-2 font-mono text-xs text-stone-800">{token}</code>
           <div className="flex gap-2">
-            <button type="button" onClick={copy} className={button}><Copy className="size-4" /> Copy</button>
+            <button type="button" onClick={copy} className={button}><Copy className="size-4" /> {t('common.copy')}</button>
             <button type="button" disabled={busy} onClick={() => setConfirming(true)} className={button}>
-              {busy ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} Replace
+              {busy ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} {t('settings.recovery.replace')}
             </button>
           </div>
           {confirming && (
             <ActionSheet
-              title="Replace recovery token?"
-              actionLabel="Replace token"
-              pendingLabel="Replacing…"
+              title={t('settings.recovery.confirm')}
+              actionLabel={t('settings.recovery.replaceToken')}
+              pendingLabel={t('settings.recovery.replacing')}
               danger
               onClose={() => setConfirming(false)}
               onConfirm={async () => {
@@ -1142,13 +1158,13 @@ function RecoveryToken({ session }) {
                 setConfirming(false)
               }}
             >
-              The current token stops working. Save the new one somewhere safe.
+              {t('settings.recovery.confirmText')}
             </ActionSheet>
           )}
         </>
       ) : (
         <button type="button" disabled={busy} onClick={create} className={`${button} w-full`}>
-          {busy ? <Loader2 className="size-4 animate-spin" /> : 'Create recovery token'}
+          {busy ? <Loader2 className="size-4 animate-spin" /> : t('settings.recovery.create')}
         </button>
       )}
     </div>
@@ -1169,15 +1185,15 @@ function Account({ session, onSession, onLogout }) {
     try {
       await fn()
     } catch (e) {
-      notify({ error: true, title: "That didn't work", detail: e.message })
+      notify({ error: true, title: t('settings.failed'), detail: translateError(e.message) })
     } finally {
       setBusy(null)
     }
   }
   const savePassword = (e) => {
     e.preventDefault()
-    if (pw.next.length < 4) return notify({ error: true, title: 'Use at least 4 characters' })
-    if (pw.next !== pw.again) return notify({ error: true, title: "The passwords don't match" })
+    if (pw.next.length < 4) return notify({ error: true, title: t('settings.account.tooShort') })
+    if (pw.next !== pw.again) return notify({ error: true, title: t('settings.account.mismatch') })
     run('password', async () => {
       const { token } = await api.changePassword(session, pw.next)
       onSession({ ...session, key: SparkMD5.hash(pw.next) })
@@ -1185,8 +1201,8 @@ function Account({ session, onSession, onLogout }) {
       setEditing(false)
       setPw({ next: '', again: '' })
       notify({
-        title: 'Password changed',
-        detail: 'Enter the new one in CrossPoint Sync on your reader too.',
+        title: t('settings.account.changed'),
+        detail: t('settings.account.changedNote'),
       })
     })
   }
@@ -1197,7 +1213,7 @@ function Account({ session, onSession, onLogout }) {
       <RecoveryToken session={session} />
       <button type="button" disabled={!!busy || !!action} onClick={() => setEditing(!editing)} className={`${row} text-stone-800`}>
         <KeyRound className="size-4 text-stone-400" />
-        <span className="flex-1">Change sync password</span>
+        <span className="flex-1">{t('settings.account.change')}</span>
         <ChevronRight className={`size-4 text-stone-400 transition ${editing ? 'rotate-90' : ''}`} />
       </button>
       {editing && (
@@ -1205,7 +1221,7 @@ function Account({ session, onSession, onLogout }) {
           <input
             className={field}
             type="password"
-            placeholder="New password"
+            placeholder={t('settings.account.new')}
             value={pw.next}
             onChange={(e) => setPw({ ...pw, next: e.target.value })}
             autoComplete="new-password"
@@ -1213,7 +1229,7 @@ function Account({ session, onSession, onLogout }) {
           <input
             className={field}
             type="password"
-            placeholder="New password again"
+            placeholder={t('settings.account.newAgain')}
             value={pw.again}
             onChange={(e) => setPw({ ...pw, again: e.target.value })}
             autoComplete="new-password"
@@ -1222,26 +1238,26 @@ function Account({ session, onSession, onLogout }) {
             disabled={!!busy || !!action}
             className="flex h-11 w-full items-center justify-center rounded-xl bg-brand-500 text-sm font-semibold text-white transition active:scale-[0.98] disabled:opacity-50"
           >
-            {busy === 'password' ? <Loader2 className="size-4 animate-spin" /> : 'Save password'}
+            {busy === 'password' ? <Loader2 className="size-4 animate-spin" /> : t('settings.account.save')}
           </button>
         </form>
       )}
       <button type="button" disabled={!!busy || !!action} onClick={() => setAction('clear')} className={`${row} text-red-600`}>
         {busy === 'clear' ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
-        Clear reading data
+        {t('settings.account.clear')}
       </button>
       <button type="button" disabled={!!busy || !!action} onClick={() => setAction('delete')} className={`${row} text-red-600`}>
         {busy === 'delete' ? <Loader2 className="size-4 animate-spin" /> : <UserX className="size-4" />}
-        Delete account
+        {t('settings.account.delete')}
       </button>
       {action && (
         <ActionSheet
           key={action}
-          title={action === 'clear' ? 'Clear reading data?' : 'Delete account?'}
-          actionLabel={action === 'clear' ? 'Clear reading data' : 'Delete account'}
-          pendingLabel={action === 'clear' ? 'Clearing…' : 'Deleting…'}
+          title={action === 'clear' ? t('settings.account.clearTitle') : t('settings.account.deleteTitle')}
+          actionLabel={action === 'clear' ? t('settings.account.clear') : t('settings.account.delete')}
+          pendingLabel={action === 'clear' ? t('settings.account.clearing') : t('settings.account.deleting')}
           danger
-          inputLabel={action === 'delete' ? 'Username' : undefined}
+          inputLabel={action === 'delete' ? t('settings.username') : undefined}
           isValid={(value) => action !== 'delete' || value === session.username}
           onClose={() => setAction(null)}
           onConfirm={async () => {
@@ -1249,7 +1265,7 @@ function Account({ session, onSession, onLogout }) {
             try {
               if (action === 'clear') {
                 await api.clearData(session)
-                notify({ title: 'Reading data cleared' })
+                notify({ title: t('settings.account.cleared') })
                 location.hash = '#/'
                 location.reload()
               } else {
@@ -1262,8 +1278,8 @@ function Account({ session, onSession, onLogout }) {
           }}
         >
           {action === 'clear'
-            ? 'Progress, clippings, stats and linked services are deleted. Your account stays, and readers sync again from scratch.'
-            : `This deletes the account and everything in it, for good. Type ${session.username} to confirm.`}
+            ? t('settings.account.clearText')
+            : t('settings.account.deleteText', { username: session.username })}
         </ActionSheet>
       )}
     </Card>
@@ -1271,12 +1287,12 @@ function Account({ session, onSession, onLogout }) {
 }
 
 // Every settings page: a back button in line with the title, as on the rest of the phone.
-function Page({ title, back = '#/', label = 'Library', children }) {
+function Page({ title, back = '#/', label = t('settings.backToLibrary'), children }) {
   useNativeBack(back)
   return (
     <div className="settings-page max-w-2xl px-4 pt-4 pb-8 md:px-8 md:pt-6 lg:px-12">
       <div className="settings-header flex min-h-11 items-center gap-3">
-        <a href={back} aria-label={`Back to ${label}`} className={`native-hide -ml-2 grid size-11 shrink-0 place-items-center rounded-full text-brand-600 transition active:bg-stone-200/70 ${back === '#/' ? 'md:hidden' : ''}`}>
+        <a href={back} aria-label={label} className={`native-hide -ml-2 grid size-11 shrink-0 place-items-center rounded-full text-brand-600 transition active:bg-stone-200/70 ${back === '#/' ? 'md:hidden' : ''}`}>
           <ArrowLeft className="size-6" strokeWidth={2} />
         </a>
         <h1 className="font-display text-[2.125rem]/11 font-semibold text-title">{title}</h1>
@@ -1289,8 +1305,8 @@ function Page({ title, back = '#/', label = 'Library', children }) {
 
 function ServicesPage({ session }) {
   return (
-    <Page title="Services" back="#/settings" label="Settings">
-      <p className="mt-3 text-sm/6 text-stone-500">Link a service once and it stays up to date as you read.</p>
+    <Page title={t('services.title')} back="#/settings" label={t('settings.backToSettings')}>
+      <p className="mt-3 text-sm/6 text-stone-500">{t('services.intro')}</p>
       <Services session={session} sub={section} />
     </Page>
   )
@@ -1298,22 +1314,22 @@ function ServicesPage({ session }) {
 
 function AccountPage({ session, onSession, onLogout }) {
   return (
-    <Page title="Account" back="#/settings" label="Settings">
+    <Page title={t('settings.account.title')} back="#/settings" label={t('settings.backToSettings')}>
       <p className="mt-3 truncate font-mono text-xs text-stone-500">{session.username} · {new URL(session.server).host}</p>
-      <h2 className={section}>Profile</h2>
+      <h2 className={section}>{t('settings.profile.title')}</h2>
       <Profile session={session} />
-      <p className={note}>A public page with your reading stats and shelves. Turning it off and on makes a new link.</p>
+      <p className={note}>{t('settings.profile.note')}</p>
 
-      <h2 className={section}>Security</h2>
+      <h2 className={section}>{t('settings.security')}</h2>
       <Account session={session} onSession={onSession} onLogout={onLogout} />
 
-      <h2 className={section}>Your Data</h2>
-      <Fold title="Import reading history"><HistoryImport session={session} /></Fold>
-      <Fold title="Reading history on your reader"><ReaderStats session={session} /></Fold>
-      <Fold title="Move to another server"><AccountTransfer session={session} /></Fold>
+      <h2 className={section}>{t('settings.yourData')}</h2>
+      <Fold title={t('history.title')}><HistoryImport session={session} /></Fold>
+      <Fold title={t('settings.readerHistory')}><ReaderStats session={session} /></Fold>
+      <Fold title={t('settings.transfer.title')}><AccountTransfer session={session} /></Fold>
 
       <button type="button" onClick={onLogout} className="mt-8 flex h-13 w-full items-center justify-center gap-2 rounded-xl bg-surface text-base font-medium text-red-600 active:bg-stone-100">
-        <LogOut className="size-4" /> Sign out
+        <LogOut className="size-4" /> {t('settings.signOut')}
       </button>
     </Page>
   )
@@ -1323,8 +1339,8 @@ export default function Settings({ session, theme, onSession, onLogout, onSignIn
   useEffect(() => { if (focusGoals) document.getElementById('reading-goals')?.scrollIntoView?.({ block: 'start' }) }, [focusGoals])
   if (page === 'fonts' && isApp) return (
     <div className="max-w-2xl px-4 pt-4 pb-8 md:px-8 md:pt-6 lg:px-12">
-      <BackBar back="#/settings" label="Settings" />
-      <h1 className="font-display text-[2.125rem]/11 font-semibold text-title">Fonts</h1>
+      <BackBar back="#/settings" label={t('common.settings')} />
+      <h1 className="font-display text-[2.125rem]/11 font-semibold text-title">{t('fonts.title')}</h1>
       <ManageFonts />
     </div>
   )
@@ -1332,48 +1348,49 @@ export default function Settings({ session, theme, onSession, onLogout, onSignIn
   if (page === 'account') return <AccountPage session={session} onSession={onSession} onLogout={onLogout} />
   if (page === 'services') return <ServicesPage session={session} />
   return (
-    <Page title="Settings">
+    <Page title={t('common.settings')}>
       <Card className="mt-5">
         <a href="#/settings/account" className="flex items-center gap-3 px-5 py-4 active:bg-stone-100">
           <span className="min-w-0 flex-1">
             <span className="block truncate text-base font-semibold text-stone-900">{session.username}</span>
-            <span className="block truncate text-sm text-stone-500">Account, profile and your data</span>
+            <span className="block truncate text-sm text-stone-500">{t('settings.accountHint')}</span>
           </span>
           <ChevronRight className="size-4 text-stone-400" />
         </a>
       </Card>
-      {isApp && <Card className="mt-4"><LinkRow href="#/reader/settings">E-reader settings</LinkRow></Card>}
+      {isApp && <Card className="mt-4"><LinkRow href="#/reader/settings">{t('settings.readerSettings')}</LinkRow></Card>}
 
-      <h2 className={section}>Appearance</h2>
+      <h2 className={section}>{t('settings.appearance')}</h2>
       <div className="mt-3"><Appearance theme={theme} /></div>
+      {!isApp && <Language />}
 
-      <h2 className={section}>Library</h2>
+      <h2 className={section}>{t('settings.library')}</h2>
       <Card className="mt-3 divide-y divide-stone-100">
         <UntitledBooks />
-        {isApp && <LinkRow href="#/browse/manage">Catalogs</LinkRow>}
+        {isApp && <LinkRow href="#/browse/manage">{t('settings.catalogs')}</LinkRow>}
       </Card>
       <AutoPause session={session} />
-      <p className={note}>Books with no progress for this long are marked Paused.</p>
+      <p className={note}>{t('settings.autoPause.note')}</p>
 
       {isApp && <ReadingSettings />}
 
-      <h2 id="reading-goals" className={section}>Reading Goal</h2>
+      <h2 id="reading-goals" className={section}>{t('settings.readingGoal')}</h2>
       <ReadingGoals session={session} />
 
       {isApp && <>
-        <h2 className={section}>Sending</h2>
+        <h2 className={section}>{t('settings.sending')}</h2>
         <SendingOptions session={session} />
       </>}
 
       <h2 className={section}>CrossPaper</h2>
       <Card className="mt-3 divide-y divide-stone-100"><CrossPaperShown session={session} /></Card>
 
-      <h2 className={section}>Sync</h2>
-      <Card className="mt-3"><LinkRow href="#/settings/services">Connected services</LinkRow></Card>
+      <h2 className={section}>{t('settings.sync')}</h2>
+      <Card className="mt-3"><LinkRow href="#/settings/services">{t('settings.connectedServices')}</LinkRow></Card>
       {!isApp && <CrossPointOpds session={session} />}
 
-      <h2 className={section}>Legal</h2>
-      <Card className="mt-3"><LinkRow href="#/settings/licenses">Font licenses</LinkRow></Card>
+      <h2 className={section}>{t('settings.legal')}</h2>
+      <Card className="mt-3"><LinkRow href="#/settings/licenses">{t('settings.fontLicenses')}</LinkRow></Card>
 
       <Versions server={session.server} />
     </Page>
@@ -1386,7 +1403,7 @@ export function CrossPointOpds({ session, onCatalogs }) {
   const [data, error, reload] = useLoad(() => api.opdsSources(session), [session], `opds-sources ${session.username}@${session.server}`)
   const [v, setV] = useState(null) // the form while adding
   const [busy, setBusy] = useState(false)
-  if (error && !data) return <p className="py-4 text-sm text-stone-500">Couldn&apos;t load your catalogs{reason(error)}.</p>
+  if (error && !data) return <p className="py-4 text-sm text-stone-500">{t('settings.opds.loadError', { reason: reason(error) })}</p>
   if (!data) return <Loader2 className="mx-auto my-6 size-5 animate-spin text-stone-400" />
   const run = async (work) => {
     setBusy(true)
@@ -1395,7 +1412,7 @@ export function CrossPointOpds({ session, onCatalogs }) {
       setV(null)
       reload()
     } catch (e) {
-      notify({ error: true, title: "That didn't work", detail: e.message })
+      notify({ error: true, title: t('settings.failed'), detail: translateError(e.message) })
     } finally {
       setBusy(false)
     }
@@ -1411,14 +1428,14 @@ export function CrossPointOpds({ session, onCatalogs }) {
     <Card className="mt-3 divide-y divide-stone-100">
       <label className={row}>
         <span className="flex-1">
-          Enable CrossPoint OPDS
-          <span className="block text-xs/5 text-stone-500">Combines all your catalogs into one OPDS feed you can access anywhere via CrossPoint Sync. Catalog logins are stored encrypted.</span>
+          {t('settings.opds.enable')}
+          <span className="block text-xs/5 text-stone-500">{t('settings.opds.text')}</span>
         </span>
-        {busy && !v ? <Loader2 className="size-5 animate-spin text-stone-400" /> : <Toggle checked={data.enabled} label="Enable CrossPoint OPDS" onChange={turn} />}
+        {busy && !v ? <Loader2 className="size-5 animate-spin text-stone-400" /> : <Toggle checked={data.enabled} label={t('settings.opds.enable')} onChange={turn} />}
       </label>
       {data.enabled && (
         <p className="px-5 py-3 text-sm text-stone-500">
-          On your reader, add this OPDS server and sign in with your sync login:
+          {t('settings.opds.onReader')}
           <span className="mt-1 block font-mono text-xs break-all text-stone-800">{session.server}/opds</span>
         </p>
       )}
@@ -1428,27 +1445,27 @@ export function CrossPointOpds({ session, onCatalogs }) {
             <p className="truncate text-sm font-medium text-stone-800">{source.name}</p>
             <p className="truncate font-mono text-xs text-stone-500">{source.url}</p>
           </div>
-          <button type="button" disabled={busy} aria-label={`Remove ${source.name}`} onClick={() => run(() => api.removeOpdsSource(session, source.id))} className="grid size-11 shrink-0 place-items-center rounded-full text-stone-500 active:bg-stone-100 disabled:opacity-50">
+          <button type="button" disabled={busy} aria-label={t('settings.opds.remove', { name: source.name })} onClick={() => run(() => api.removeOpdsSource(session, source.id))} className="grid size-11 shrink-0 place-items-center rounded-full text-stone-500 active:bg-stone-100 disabled:opacity-50">
             <Trash2 className="size-4" />
           </button>
         </div>
       ))}
       {!data.enabled || isApp ? null : v ? (
         <form className="space-y-3 p-4" onSubmit={(e) => { e.preventDefault(); run(() => api.addOpdsSource(session, { ...v, url: v.url.trim() })) }}>
-          <input className={`${field} font-mono`} aria-label="Catalog address" placeholder="https://library.example.com/opds" value={v.url} onChange={set('url')} inputMode="url" autoCapitalize="none" autoComplete="off" required />
-          <input className={field} aria-label="Catalog username" placeholder="Username (if the catalog needs one)" value={v.username} onChange={set('username')} autoCapitalize="none" autoComplete="off" />
-          <input className={field} aria-label="Catalog password" type="password" placeholder="Password" value={v.password} onChange={set('password')} autoComplete="off" />
+          <input className={`${field} font-mono`} aria-label={t('settings.opds.address')} placeholder="https://library.example.com/opds" value={v.url} onChange={set('url')} inputMode="url" autoCapitalize="none" autoComplete="off" required />
+          <input className={field} aria-label={t('settings.opds.username')} placeholder={t('settings.opds.usernameOptional')} value={v.username} onChange={set('username')} autoCapitalize="none" autoComplete="off" />
+          <input className={field} aria-label={t('settings.opds.password')} type="password" placeholder={t('settings.password')} value={v.password} onChange={set('password')} autoComplete="off" />
           <div className="flex items-center gap-3">
             <button type="submit" disabled={busy} className="flex h-11 flex-1 items-center justify-center rounded-xl bg-brand-500 text-sm font-semibold text-white transition active:scale-[0.98] disabled:opacity-50">
-              {busy ? <Loader2 className="size-4 animate-spin" /> : 'Add catalog'}
+              {busy ? <Loader2 className="size-4 animate-spin" /> : t('settings.opds.add')}
             </button>
-            <button type="button" disabled={busy} onClick={() => setV(null)} className="h-11 px-3 text-sm font-medium text-stone-600">Cancel</button>
+            <button type="button" disabled={busy} onClick={() => setV(null)} className="h-11 px-3 text-sm font-medium text-stone-600">{t('common.cancel')}</button>
           </div>
         </form>
       ) : (
         <button type="button" onClick={() => setV({ url: '', username: '', password: '' })} className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-medium text-brand-600 active:bg-stone-50">
           <Server className="size-5" strokeWidth={1.75} />
-          Add a catalog
+          {t('settings.opds.addNew')}
         </button>
       )}
     </Card>
@@ -1471,15 +1488,15 @@ function Fold({ title, children }) {
 function Versions({ server }) {
   const [app] = useLoad(() => (isApp ? getVersion() : Promise.resolve(null)), [])
   const [health] = useLoad(() => (server ? api.health(server) : Promise.resolve(null)), [server], server && `health ${server}`)
-  const text = [app && `App Version ${app}`, health?.version && `Server Version ${health.version}`].filter(Boolean).join(', ')
+  const text = [app && t('settings.appVersion', { version: app }), health?.version && t('settings.serverVersion', { version: health.version })].filter(Boolean).join(', ')
   return text && <p className="mt-8 text-center text-xs/5 text-stone-500">{text}</p>
 }
 
 function ReadingSettings() {
   return (
     <>
-      <h2 className={section}>Reading</h2>
-      <Card className="mt-3"><LinkRow href="#/settings/fonts">Fonts</LinkRow></Card>
+      <h2 className={section}>{t('settings.reading')}</h2>
+      <Card className="mt-3"><LinkRow href="#/settings/fonts">{t('fonts.title')}</LinkRow></Card>
     </>
   )
 }
@@ -1488,31 +1505,32 @@ function ReadingSettings() {
 function GuestSettings({ theme, onSignIn }) {
   return (
     <div className="settings-page max-w-2xl px-4 pt-4 pb-8 md:px-8 md:pt-6 lg:px-12">
-      <h1 className="flex min-h-11 items-center font-display text-[2.125rem]/11 font-semibold text-title md:text-4xl">Settings</h1>
+      <h1 className="flex min-h-11 items-center font-display text-[2.125rem]/11 font-semibold text-title md:text-4xl">{t('common.settings')}</h1>
       <Card className="mt-6 p-4">
-        <p className="font-semibold text-stone-900">Not signed in</p>
-        <p className="mt-1 text-sm/6 text-stone-500">Sign in or create an account to sync reading progress, clippings and stats from your reader.</p>
+        <p className="font-semibold text-stone-900">{t('settings.guest.title')}</p>
+        <p className="mt-1 text-sm/6 text-stone-500">{t('settings.guest.text')}</p>
         <button type="button" onClick={onSignIn} className="mt-4 h-12 w-full rounded-2xl bg-brand-500 text-sm font-semibold text-white active:bg-brand-600">
-          Sign in or create an account
+          {t('settings.guest.signIn')}
         </button>
       </Card>
 
       {isApp && <Card className="mt-4 divide-y divide-stone-100">
-        <LinkRow href="#/reader/settings">E-reader settings</LinkRow>
-        <LinkRow href="#/browse/manage">Catalogs</LinkRow>
+        <LinkRow href="#/reader/settings">{t('settings.readerSettings')}</LinkRow>
+        <LinkRow href="#/browse/manage">{t('settings.catalogs')}</LinkRow>
       </Card>}
 
-      <h2 className={section}>Appearance</h2>
+      <h2 className={section}>{t('settings.appearance')}</h2>
       <div className="mt-3"><Appearance theme={theme} /></div>
+      {!isApp && <Language />}
 
       {isApp && <>
         <ReadingSettings />
-        <h2 className={section}>Sending</h2>
+        <h2 className={section}>{t('settings.sending')}</h2>
         <SendingOptions />
       </>}
 
-      <h2 className={section}>Legal</h2>
-      <Card className="mt-3"><LinkRow href="#/settings/licenses">Font licenses</LinkRow></Card>
+      <h2 className={section}>{t('settings.legal')}</h2>
+      <Card className="mt-3"><LinkRow href="#/settings/licenses">{t('settings.fontLicenses')}</LinkRow></Card>
 
       <Versions />
     </div>
@@ -1527,7 +1545,7 @@ export function Matches({ session, id }) {
   const [books, error, reload] = useLoad(() => api.review(session, id), [session, id])
   const [picking, setPicking] = useState(null)
   const conn = conns?.connectors.find((c) => c.id === id)
-  const name = conn?.name ?? id
+  const name = translateError(conn?.name) ?? id
   const service = READWISE[id] ? 'Readwise' : name
   const readwise = READWISE[id] ? conns?.connectors.filter((c) => READWISE[c.id] && c.linked) ?? [] : []
 
@@ -1535,16 +1553,16 @@ export function Matches({ session, id }) {
     <div className="max-w-2xl px-4 pt-6 pb-8 md:px-8 md:pt-6 lg:px-12">
       <div className="back-bar mb-6 flex h-11 items-center md:mb-0">
         <a href="#/settings/services" className="native-hide flex h-11 items-center gap-1.5 text-sm font-medium text-stone-500">
-          <ArrowLeft className="size-4" /> Services
+          <ArrowLeft className="size-4" /> {t('services.title')}
         </a>
       </div>
-      <h1 className="font-display text-[2.125rem]/11 font-semibold text-title md:mt-3 md:text-4xl">{service} matches</h1>
-      <p className="mt-1 text-sm/6 text-stone-500">Which book on {service} each title you read maps to. Fix any that matched wrong.</p>
+      <h1 className="font-display text-[2.125rem]/11 font-semibold text-title md:mt-3 md:text-4xl">{t('services.match.title', { name: service })}</h1>
+      <p className="mt-1 text-sm/6 text-stone-500">{t('services.match.intro', { name: service })}</p>
       {books && <OfflineNote />}
       {readwise.length > 1 && <Tabs route="settings" tabs={readwise.map((c) => [c.id, c.name])} tab={id} />}
 
       {error && !books ? (
-        error.unreachable ? <ErrorNote error={error} /> : <p className="py-6 text-sm text-stone-500">Couldn&apos;t load matches ({error.message}).</p>
+        error.unreachable ? <ErrorNote error={error} /> : <p className="py-6 text-sm text-stone-500">{t('services.match.loadError', { reason: translateError(error.message) })}</p>
       ) : !books ? (
         <Card className="mt-4 divide-y divide-stone-100">
           {[0, 1, 2, 3].map((i) => (
@@ -1555,7 +1573,7 @@ export function Matches({ session, id }) {
           ))}
         </Card>
       ) : !books.length ? (
-        <EmptyState icon={ListChecks} title="Nothing to match yet" note="Read something on your reader and it shows up here." />
+        <EmptyState icon={ListChecks} title={t('services.match.empty')} note={t('services.match.emptyNote')} />
       ) : (
         <Card className="mt-4 divide-y divide-stone-100">
           {books.map((b) => (
@@ -1566,21 +1584,21 @@ export function Matches({ session, id }) {
                   <p className="truncate text-xs text-stone-500">
                     {b.author && `${b.author} · `}
                     {b.matched ? (
-                      <span className="text-emerald-700">{b.source === 'manual' ? 'Matched by you' : 'Matched'}</span>
+                      <span className="text-emerald-700">{b.source === 'manual' ? t('services.match.manual') : t('services.match.matched')}</span>
                     ) : isOff(b) ? (
-                      'Not syncing'
+                      t('services.match.off')
                     ) : (
-                      <span className="text-amber-700">Not matched</span>
+                      <span className="text-amber-700">{t('services.match.none')}</span>
                     )}
                   </p>
-                  {b.push_note && <p className="mt-1 text-xs text-amber-700">{b.push_note}</p>}
+                  {b.push_note && <p className="mt-1 text-xs text-amber-700">{translateError(b.push_note)}</p>}
                 </div>
                 <button
                   type="button"
                   onClick={() => setPicking(picking === b.document ? null : b.document)}
                   className="h-8 shrink-0 rounded-full px-3 text-sm font-semibold text-brand-600 ring-1 ring-brand-200 active:bg-brand-50"
                 >
-                  {picking === b.document ? 'Cancel' : b.matched ? 'Change' : 'Match'}
+                  {picking === b.document ? t('common.cancel') : b.matched ? t('services.change') : t('services.match.action')}
                 </button>
               </div>
               {picking === b.document && (
@@ -1636,7 +1654,7 @@ export function useMatchPicker({ session, id, name, book, off, onDone }) {
       if (run === latest.current) setResults(found)
     } catch (error) {
       if (run !== latest.current) return
-      setSearchError(error.message)
+      setSearchError(translateError(error.message))
       setResults([])
     }
   }
@@ -1654,21 +1672,21 @@ export function useMatchPicker({ session, id, name, book, off, onDone }) {
     try {
       await (off && !pick ? api.clearMatch(session, id, book.document) : api.setMatch(session, id, book.document, pick))
       notify({
-        title: pick ? `Matched to ${pick.title}` : off ? `${book.title || 'Book'} syncs to ${name} again` : `${book.title || 'Book'} won't sync to ${name}`,
+        title: pick ? t('services.match.saved', { title: pick.title }) : t(off ? 'services.match.turnedOn' : 'services.match.turnedOff', { title: book.title || t('services.match.book'), name }),
       })
       onDone()
     } catch (e) {
       notify({
         error: true,
-        title: "Couldn't save the match",
-        detail: e.message,
+        title: t('services.match.saveError'),
+        detail: translateError(e.message),
       })
       if (run !== saves.current) return // another service is open by now
-      setFailed(e.message)
+      setFailed(translateError(e.message))
       setBusy(false)
     }
   }
-  return { reading, q, setQ, search, searchError, results, busy, failed, choose, toggle: off ? 'Sync this book again' : "Don't sync this book" }
+  return { reading, q, setQ, search, searchError, results, busy, failed, choose, toggle: off ? t('services.match.turnOn') : t('services.match.turnOff') }
 }
 
 export function Picker({ session, id, name, book, off, onDone }) {
@@ -1686,7 +1704,7 @@ export function Picker({ session, id, name, book, off, onDone }) {
           <span className="block truncate text-sm text-stone-900">{c.title}</span>
           {c.author && <span className="block truncate text-xs text-stone-500">{c.author}</span>}
         </span>
-        <span className="text-xs font-semibold text-brand-600">Use</span>
+        <span className="text-xs font-semibold text-brand-600">{t('services.match.use')}</span>
       </button>
     ))
   const group = 'mt-3 px-2 text-[0.65rem] font-semibold tracking-wider text-stone-400 uppercase'
@@ -1695,11 +1713,11 @@ export function Picker({ session, id, name, book, off, onDone }) {
     <div className="mt-3 rounded-xl bg-stone-50 p-2">
       {reading?.length > 0 && (
         <>
-          <p className={group}>Currently reading</p>
+          <p className={group}>{t('services.match.reading')}</p>
           {rows(reading)}
         </>
       )}
-      <p className={group}>Results</p>
+      <p className={group}>{t('services.match.results')}</p>
       {searchError ? (
         <p role="alert" className="px-2 py-2 text-sm text-red-700">{searchError}</p>
       ) : results === null ? (
@@ -1707,7 +1725,7 @@ export function Picker({ session, id, name, book, off, onDone }) {
       ) : results.length ? (
         rows(results)
       ) : (
-        <p className="px-2 py-2 text-sm text-stone-500">No matches found.</p>
+        <p className="px-2 py-2 text-sm text-stone-500">{t('services.match.noResults')}</p>
       )}
       <form
         className="mt-2 flex gap-2"
@@ -1716,8 +1734,8 @@ export function Picker({ session, id, name, book, off, onDone }) {
           search(q)
         }}
       >
-        <input className={`${field} bg-surface`} placeholder={`Search ${name}`} value={q} onChange={(e) => setQ(e.target.value)} />
-        <button aria-label="Search" className="grid size-11 shrink-0 place-items-center rounded-xl bg-brand-500 text-white">
+        <input className={`${field} bg-surface`} placeholder={t('services.match.search', { name })} value={q} onChange={(e) => setQ(e.target.value)} />
+        <button aria-label={t('common.search')} className="grid size-11 shrink-0 place-items-center rounded-xl bg-brand-500 text-white">
           <Search className="size-4" />
         </button>
       </form>

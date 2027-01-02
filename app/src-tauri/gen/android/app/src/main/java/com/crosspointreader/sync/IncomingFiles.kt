@@ -35,11 +35,11 @@ internal object IncomingFiles {
     if (!destination.isDirectory) {
       val staging = File(root, ".$id")
       staging.deleteRecursively()
-      check(staging.mkdir()) { "Couldn't create import folder" }
+      check(staging.mkdir()) { context.getString(R.string.import_folder) }
       File(staging, "link.url").writeText(url)
-      check(staging.renameTo(destination)) { "Couldn't save link" }
+      check(staging.renameTo(destination)) { context.getString(R.string.import_save_link) }
     }
-    check(delivered.edit().putBoolean(id, true).commit()) { "Couldn't record shared link" }
+    check(delivered.edit().putBoolean(id, true).commit()) { context.getString(R.string.import_record_link) }
   }
 
   fun copy(context: Context, uri: Uri, id: String) {
@@ -52,7 +52,7 @@ internal object IncomingFiles {
     val destination = File(root, id)
     // A prior process may have died after publish but before recording delivery.
     if (destination.isDirectory) {
-      check(delivered.edit().putBoolean(id, true).commit()) { "Couldn't record imported file" }
+      check(delivered.edit().putBoolean(id, true).commit()) { context.getString(R.string.import_record_file) }
       return
     }
     val resolver = context.contentResolver
@@ -62,18 +62,18 @@ internal object IncomingFiles {
         if (column >= 0 && cursor.moveToFirst()) cursor.getString(column) else null
       }
     } else null
-    val name = displayName ?: uri.lastPathSegment ?: throw IllegalArgumentException("Missing file name")
-    require(validName(name)) { "Choose books, TTF/OTF/CPFONT fonts, or PNG/JPG/WebP/GIF/BMP sleep screens: $name" }
+    val name = displayName ?: uri.lastPathSegment ?: throw IllegalArgumentException(context.getString(R.string.import_no_name))
+    require(validName(name)) { context.getString(R.string.import_unsupported, name) }
     // Tauri PathPlugin.getDataDir resolves applicationInfo.dataDir, not filesDir.
     val staging = File(root, ".$id")
     staging.deleteRecursively() // Retry an incomplete copy after process death.
-    check(staging.mkdir()) { "Couldn't create import folder" }
+    check(staging.mkdir()) { context.getString(R.string.import_folder) }
     try {
       resolver.openInputStream(uri)?.use { input ->
         File(staging, name).outputStream().use { output -> input.copyTo(output) }
-      } ?: throw IllegalArgumentException("Couldn't read $name")
-      check(staging.renameTo(destination)) { "Couldn't save $name" }
-      check(delivered.edit().putBoolean(id, true).commit()) { "Couldn't record imported file" }
+      } ?: throw IllegalArgumentException(context.getString(R.string.import_read, name))
+      check(staging.renameTo(destination)) { context.getString(R.string.import_save, name) }
+      check(delivered.edit().putBoolean(id, true).commit()) { context.getString(R.string.import_record_file) }
     } catch (error: Exception) {
       staging.deleteRecursively()
       throw error

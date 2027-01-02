@@ -7,6 +7,7 @@ import { hex } from '../nativeSheet.js'
 import { isIos } from '../shareCard.js'
 import { papers } from '../theme.js'
 import { android, orientations } from './platform.js'
+import { t } from '../i18n.js'
 
 const iPhone = () => /iPhone/.test(navigator.userAgent)
 const app = () => '__TAURI_INTERNALS__' in window
@@ -91,7 +92,7 @@ export function useFonts(family, warn, loaded = show => show()) {
       if (!live) return
       faces = loads.flatMap(load => load.value ?? [])
       if (faces.length) onLoaded.current(() => faces.forEach(face => document.fonts.add(face)))
-      if (faces.length < font.files.length) warn('Could not load this font.')
+      if (faces.length < font.files.length) warn(t('reading.settings.fontFailed'))
     })
     return () => { live = false; faces.forEach(f => document.fonts.delete(f)) }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- font is a new object after each reload
@@ -125,8 +126,15 @@ export function typography(p) {
 const svg = children => <svg aria-hidden="true" className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">{children}</svg>
 const LinesIcon = ({ gap }) => svg([-1, 0, 1].map(i => <path key={i} d={`M6 ${12 + i * gap}h12`} />))
 // How a menu shows each value.
-const formats = { publisher: v => v === 'Ignore body font' ? 'Headings only' : v, margin: v => v + ' px', word: v => v + '%', letter: v => (v > 0 ? '+' : '') + v }
-const lineGaps = [[10, 'Tight', 3], [20, 'Normal', 5], [45, 'Relaxed', 6.5]]
+const names = {
+  Off: t('common.off'), 'Ignore body font': t('reading.settings.headingsOnly'), 'All text': t('reading.settings.allText'),
+  Device: t('reading.settings.device'), Portrait: t('reading.settings.portrait'), Landscape: t('reading.settings.landscape'), 'Inverted portrait': t('reading.settings.invertedPortrait'), 'Reversed landscape': t('reading.settings.reversedLandscape'),
+  'Previous / Next': t('reading.settings.previousNext'), 'Next / Previous': t('reading.settings.nextPrevious'), Disabled: t('reading.settings.disabled'), 'Next / Next': t('reading.settings.nextNext'), 'Previous / Previous': t('reading.settings.previousPrevious'),
+  Automatic: t('reading.settings.automatic'), White: t('reading.settings.white'), Cream: t('reading.settings.cream'), Sand: t('reading.settings.sand'), Slate: t('reading.settings.slate'), Black: t('reading.settings.black'),
+}
+const named = v => names[v] ?? String(v)
+const formats = { margin: v => v + ' px', word: v => t('reading.percent', { value: v }), letter: v => (v > 0 ? '+' : '') + v }
+const lineGaps = [[10, t('reading.settings.tight'), 3], [20, t('reading.settings.normal'), 5], [45, t('reading.settings.relaxed'), 6.5]]
 // The same icon as a 3x bitmap, for the native sheet.
 function linesImage(gap) {
   const canvas = document.createElement('canvas')
@@ -144,7 +152,7 @@ function linesImage(gap) {
 const icon = Icon => <Icon className="size-5" />
 // Each choice: [stored value, name read out, icon]. A saved value between choices marks the nearest one.
 const tiles = {
-  align: [['Justify', 'Justify', icon(TextAlignJustify)], ['Left', 'Left', icon(TextAlignStart)], ['Center', 'Center', icon(TextAlignCenter)], ['Right', 'Right', icon(TextAlignEnd)]],
+  align: [['Justify', t('reading.settings.justify'), icon(TextAlignJustify)], ['Left', t('reading.settings.left'), icon(TextAlignStart)], ['Center', t('reading.settings.center'), icon(TextAlignCenter)], ['Right', t('reading.settings.right'), icon(TextAlignEnd)]],
   line: lineGaps.map(([value, name, gap]) => [value, name, <LinesIcon key={value} gap={gap} />]),
 }
 const nearest = (options, value) => typeof value !== 'number' ? value
@@ -194,7 +202,7 @@ export function Preferences({ prefs, fonts, addFont, adding, error, change, duo 
     // One row per setting: the name on the left, its control on the right.
     const line = (name, control) => <div className="flex min-h-12 items-center gap-3 text-sm"><span className="flex-1">{name}</span>{control}</div>
     const toggle = (name, checked, onChange, disabled) => line(name, <Toggle label={name} checked={checked} onChange={onChange} disabled={disabled} />)
-    const menu = (name, key, format = String, skip = []) => {
+    const menu = (name, key, format = named, skip = []) => {
       const [, , choices] = setting(key)
       const values = (typeof choices[0] === 'number' && choices.length === 3
         ? range(choices) : choices).filter(v => !skip.includes(v))
@@ -209,68 +217,68 @@ export function Preferences({ prefs, fonts, addFont, adding, error, change, duo 
     </section>
     return <>
       {alert}
-      {group('Spacing', <>
-        {line('Line spacing', <Choices row label="Line spacing" options={tiles.line} value={prefs.line} set={v => set('line', v)} />)}
-        {menu('Margins', 'margin', formats.margin)}
-        {menu('Word spacing', 'word', formats.word)}
-        {menu('Letter spacing', 'letter', formats.letter)}
+      {group(t('reading.settings.spacing'), <>
+        {line(t('reading.settings.lineSpacing'), <Choices row label={t('reading.settings.lineSpacing')} options={tiles.line} value={prefs.line} set={v => set('line', v)} />)}
+        {menu(t('reading.settings.margins'), 'margin', formats.margin)}
+        {menu(t('reading.settings.wordSpacing'), 'word', formats.word)}
+        {menu(t('reading.settings.letterSpacing'), 'letter', formats.letter)}
       </>)}
-      {group('Paragraphs', <>
-        {toggle('Extra paragraph spacing', prefs.gap, v => set('gap', v))}
-        {menu('First-line indent', 'indent')}
+      {group(t('reading.settings.paragraphs'), <>
+        {toggle(t('reading.settings.paragraphSpacing'), prefs.gap, v => set('gap', v))}
+        {menu(t('reading.settings.indent'), 'indent')}
       </>)}
-      {group('Text', <>
-        {toggle('Bold text', boldText(prefs), v => set('bold', v), prefs.focus)}
-        {toggle('Hyphenation', hyphenates(prefs), v => set('hyphens', v), prefs.focus)}
-        {toggle('Focus Reading', prefs.focus, v => set('focus', v))}
-        {menu('Publisher fonts', 'publisher', formats.publisher)}
+      {group(t('reading.settings.text'), <>
+        {toggle(t('reading.settings.boldText'), boldText(prefs), v => set('bold', v), prefs.focus)}
+        {toggle(t('reading.settings.hyphenation'), hyphenates(prefs), v => set('hyphens', v), prefs.focus)}
+        {toggle(t('reading.settings.focusReading'), prefs.focus, v => set('focus', v))}
+        {menu(t('reading.settings.publisherFonts'), 'publisher')}
       </>)}
-      {group('Page', <>
-        {!desktop() && menu('Orientation', 'orientation', String, iPhone() ? ['Inverted portrait'] : [])}
-        {toggle('Continuous scroll', prefs.continuous, v => set('continuous', v))}
-        {twoPageSupported(duo) && toggle('Two pages in landscape', prefs.spread, v => set('spread', v))}
+      {group(t('reading.settings.page'), <>
+        {!desktop() && menu(t('reading.settings.orientation'), 'orientation', named, iPhone() ? ['Inverted portrait'] : [])}
+        {toggle(t('reading.settings.continuous'), prefs.continuous, v => set('continuous', v))}
+        {twoPageSupported(duo) && toggle(t('reading.settings.twoPages'), prefs.spread, v => set('spread', v))}
       </>)}
-      {android && group('Page turns', <>
-        {toggle('Touch page turns', prefs.touch, v => set('touch', v))}
-        {menu('Side buttons', 'keys')}
+      {android && group(t('reading.settings.pageTurns'), <>
+        {toggle(t('reading.settings.touch'), prefs.touch, v => set('touch', v))}
+        {menu(t('reading.settings.sideButtons'), 'keys')}
       </>)}
     </>
   }
   const sizeButton = 'grid h-12 flex-1 place-items-center rounded-2xl bg-stone-200/70 font-semibold text-stone-800 active:bg-stone-300/70 disabled:opacity-40'
   return <>
     <div ref={row} className="-mx-5 flex scroll-px-5 gap-2 overflow-x-auto px-5 py-1 [scrollbar-width:none]">
-      <div role="radiogroup" aria-label="Font" className="contents">
+      <div role="radiogroup" aria-label={t('reading.settings.font')} className="contents">
         {families(fonts).map(family => <button key={family} type="button" role="radio" aria-checked={prefs.family === family} onClick={() => set('family', family)}
           className={`h-11 shrink-0 rounded-2xl bg-surface px-4 text-base text-stone-800 ${prefs.family === family ? 'ring-2 ring-brand-500' : 'ring-1 ring-stone-950/10'}`} style={{ fontFamily: cssFont(family) }}>
           {fontNames[family] || family}
         </button>)}
       </div>
       {/* A browser has nowhere to keep a font. */}
-      {app() && <button type="button" aria-label="Add your own font" aria-busy={adding} disabled={adding} onClick={addFont} className="grid h-11 shrink-0 place-items-center rounded-2xl bg-surface px-4 text-stone-800 ring-1 ring-stone-950/10">
+      {app() && <button type="button" aria-label={t('reading.settings.addFont')} aria-busy={adding} disabled={adding} onClick={addFont} className="grid h-11 shrink-0 place-items-center rounded-2xl bg-surface px-4 text-stone-800 ring-1 ring-stone-950/10">
         {adding ? <Loader2 className="size-5 motion-safe:animate-spin" /> : <Plus className="size-5" />}
       </button>}
     </div>
-    <p role="status" className="sr-only">{adding && 'Adding your font'}</p>
+    <p role="status" className="sr-only">{adding && t('reading.settings.addingFont')}</p>
     {alert}
     <div className="mt-1 flex gap-2">
-      <button type="button" aria-label={`Smaller text, now ${prefs.size}`} disabled={prefs.size <= min} onClick={() => set('size', Math.max(min, prefs.size - step))} className={`${sizeButton} text-sm`}>A</button>
+      <button type="button" aria-label={t('reading.settings.smaller', { size: prefs.size })} disabled={prefs.size <= min} onClick={() => set('size', Math.max(min, prefs.size - step))} className={`${sizeButton} text-sm`}>A</button>
       {/* The number opens the system picker, for a size several steps away. */}
-      <select aria-label="Font size" value={prefs.size} onChange={e => set('size', +e.target.value)}
+      <select aria-label={t('reading.settings.fontSize')} value={prefs.size} onChange={e => set('size', +e.target.value)}
         className="h-12 w-20 shrink-0 appearance-none rounded-2xl bg-stone-200/70 text-center text-base font-semibold text-stone-800 tabular-nums [text-align-last:center]">
         {range([min, max, step]).map(size => <option key={size} value={size}>{size}</option>)}
       </select>
-      <button type="button" aria-label={`Larger text, now ${prefs.size}`} disabled={prefs.size >= max} onClick={() => set('size', Math.min(max, prefs.size + step))} className={`${sizeButton} text-2xl`}>A</button>
+      <button type="button" aria-label={t('reading.settings.larger', { size: prefs.size })} disabled={prefs.size >= max} onClick={() => set('size', Math.min(max, prefs.size + step))} className={`${sizeButton} text-2xl`}>A</button>
     </div>
-    <Choices label="Alignment" options={tiles.align} value={prefs.align} set={v => set('align', v)} />
-    <div role="group" aria-label="Paper" className="mt-7 flex gap-2">
-      {papers.map(name => <button key={name} type="button" data-paper={name} aria-label={name} aria-pressed={prefs.paper === name} onClick={() => set('paper', name)}
+    <Choices label={t('reading.settings.alignment')} options={tiles.align} value={prefs.align} set={v => set('align', v)} />
+    <div role="group" aria-label={t('reading.settings.paper')} className="mt-7 flex gap-2">
+      {papers.map(name => <button key={name} type="button" data-paper={name} aria-label={named(name)} aria-pressed={prefs.paper === name} onClick={() => set('paper', name)}
         className={`grid h-11 flex-1 place-items-center rounded-2xl bg-stone-50 text-stone-900 ${prefs.paper === name ? 'ring-2 ring-brand-500' : 'ring-1 ring-stone-950/10'}`}>
         {name === papers[0] ? <SunMoon className="size-5" /> : 'Aa'}
       </button>)}
     </div>
     <Card className="mt-7">
       <button type="button" onClick={() => setMore(true)} className="flex min-h-12 w-full items-center px-4 text-sm">
-        <span className="flex-1 text-left">More options</span>
+        <span className="flex-1 text-left">{t('reading.settings.moreOptions')}</span>
         <ChevronRight className="size-4 text-stone-400" />
       </button>
     </Card>
@@ -322,19 +330,19 @@ export async function fontLabels(fonts, show, wanted = () => true) {
 // The papers with their page and text colors, for the native sheet.
 let samples
 const paperSamples = () => samples ??= papers.map(name => {
-  if (name === papers[0]) return { value: name, label: name, sfSymbol: 'circle.lefthalf.filled' }
+  if (name === papers[0]) return { value: name, label: named(name), sfSymbol: 'circle.lefthalf.filled' }
   const element = document.body.appendChild(document.createElement('i'))
   element.dataset.paper = name
   const colors = { page: hex('stone-50', element), ink: hex('stone-900', element) }
   element.remove()
-  return { value: name, label: name, ...colors }
+  return { value: name, label: named(name), ...colors }
 })
 
 // The same settings as rows of the native iPhone sheet. labels: from fontLabels, once ready. adding: a font is being saved.
 export function preferenceRows(prefs, fonts, duo, labels = { __proto__: null }, { adding, error } = {}) {
   const setting = key => settings.find(s => s[0] === key)
   const values = key => { const [, , c] = setting(key); return typeof c[0] === 'number' && c.length === 3 ? range(c) : c }
-  const select = (id, label, format = String, skip = []) => ({ id, kind: 'select', label, value: String(prefs[id]),
+  const select = (id, label, format = named, skip = []) => ({ id, kind: 'select', label, value: String(prefs[id]),
     options: values(id).filter(v => !skip.includes(v)).map(v => ({ value: String(v), label: format(v) })) })
   const [min, max, step] = setting('size')[2]
   const toggle = (id, label) => ({ id, kind: 'toggle', label, on: !!prefs[id] })
@@ -342,34 +350,34 @@ export function preferenceRows(prefs, fonts, duo, labels = { __proto__: null }, 
   const section = id => ({ id: 'section-' + id, kind: 'section' })
   const more = [
     section('Spacing'),
-    { id: 'line', kind: 'segmented', label: 'Line spacing', value: String(nearest(tiles.line, prefs.line)),
+    { id: 'line', kind: 'segmented', label: t('reading.settings.lineSpacing'), value: String(nearest(tiles.line, prefs.line)),
       options: lineGaps.map(([v, name, gap]) => ({ value: String(v), label: name, image: linesImage(gap) })) },
-    select('margin', 'Margins', formats.margin),
-    select('word', 'Word spacing', formats.word),
-    select('letter', 'Letter spacing', formats.letter),
+    select('margin', t('reading.settings.margins'), formats.margin),
+    select('word', t('reading.settings.wordSpacing'), formats.word),
+    select('letter', t('reading.settings.letterSpacing'), formats.letter),
     section('Paragraphs'),
-    toggle('gap', 'Extra paragraph spacing'),
-    select('indent', 'First-line indent'),
+    toggle('gap', t('reading.settings.paragraphSpacing')),
+    select('indent', t('reading.settings.indent')),
     section('Text'),
-    { ...toggle('bold', 'Bold text'), on: boldText(prefs), disabled: prefs.focus },
-    { ...toggle('hyphens', 'Hyphenation'), on: hyphenates(prefs), disabled: prefs.focus },
-    toggle('focus', 'Focus Reading'),
-    select('publisher', 'Publisher fonts', formats.publisher),
+    { ...toggle('bold', t('reading.settings.boldText')), on: boldText(prefs), disabled: prefs.focus },
+    { ...toggle('hyphens', t('reading.settings.hyphenation')), on: hyphenates(prefs), disabled: prefs.focus },
+    toggle('focus', t('reading.settings.focusReading')),
+    select('publisher', t('reading.settings.publisherFonts')),
     section('Page'),
-    !desktop() && select('orientation', 'Orientation', String, iPhone() ? ['Inverted portrait'] : []),
-    toggle('continuous', 'Continuous scroll'),
-    twoPageSupported(duo) && toggle('spread', 'Two pages in landscape'),
+    !desktop() && select('orientation', t('reading.settings.orientation'), named, iPhone() ? ['Inverted portrait'] : []),
+    toggle('continuous', t('reading.settings.continuous')),
+    twoPageSupported(duo) && toggle('spread', t('reading.settings.twoPages')),
   ].filter(Boolean)
   const symbols = { Justify: 'text.justify', Left: 'text.alignleft', Center: 'text.aligncenter', Right: 'text.alignright' }
   return [
-    { id: 'family', kind: 'segmented', button: true, label: 'Font', value: prefs.family,
-      options: [...families(fonts).map(f => ({ value: f, label: fontNames[f] || f, image: labels[f] })), { value: '/add-font', label: adding ? 'Adding your font' : 'Add your own font', sfSymbol: adding ? 'hourglass' : 'plus', action: true, disabled: !!adding }] },
+    { id: 'family', kind: 'segmented', button: true, label: t('reading.settings.font'), value: prefs.family,
+      options: [...families(fonts).map(f => ({ value: f, label: fontNames[f] || f, image: labels[f] })), { value: '/add-font', label: adding ? t('reading.settings.addingFont') : t('reading.settings.addFont'), sfSymbol: adding ? 'hourglass' : 'plus', action: true, disabled: !!adding }] },
     error && { id: 'error', kind: 'text', label: error, destructive: true },
-    { id: 'size', kind: 'stepper', label: 'Font size', value: String(prefs.size), min, max, step, options: [{ value: '-', label: 'A' }, { value: '+', label: 'A' }] },
-    { id: 'align', kind: 'segmented', button: true, label: 'Alignment', value: prefs.align, options: tiles.align.map(([v, name]) => ({ value: v, label: name, sfSymbol: symbols[v] })) },
-    { id: 'paper', kind: 'segmented', button: true, label: 'Paper', value: prefs.paper, options: paperSamples() },
+    { id: 'size', kind: 'stepper', label: t('reading.settings.fontSize'), value: String(prefs.size), min, max, step, options: [{ value: '-', label: 'A' }, { value: '+', label: 'A' }] },
+    { id: 'align', kind: 'segmented', button: true, label: t('reading.settings.alignment'), value: prefs.align, options: tiles.align.map(([v, name]) => ({ value: v, label: name, sfSymbol: symbols[v] })) },
+    { id: 'paper', kind: 'segmented', button: true, label: t('reading.settings.paper'), value: prefs.paper, options: paperSamples() },
     // The sheet opens this tall; pulling it up shows the rest.
-    { id: 'more', label: 'More options', fold: true },
+    { id: 'more', label: t('reading.settings.moreOptions'), fold: true },
     ...more,
   ].filter(Boolean)
 }

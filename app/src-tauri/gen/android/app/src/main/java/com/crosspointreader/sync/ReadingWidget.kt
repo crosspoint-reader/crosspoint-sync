@@ -172,8 +172,8 @@ open class ReadingWidget : AppWidgetProvider() {
         get(session, "/api/v1/stats/overview?tz=$tz")?.let { o ->
           loaded++
           val seconds = o.optDouble("seconds", 0.0)
-          data.put("stats", if (seconds >= 60) "${o.optInt("current_streak")}-day streak · ${(seconds / 3600).roundToInt()}h read"
-            else "${NumberFormat.getIntegerInstance().format(o.optInt("pages_read"))} pages · ${o.optInt("finished_this_year")} finished this year")
+          data.put("stats", if (seconds >= 60) o.optInt("current_streak").let { context.resources.getQuantityString(R.plurals.widget_stats_time, it, it, (seconds / 3600).roundToInt()) }
+            else context.getString(R.string.widget_stats_pages, NumberFormat.getIntegerInstance().format(o.optInt("pages_read")), o.optInt("finished_this_year")))
           val dates = JSONArray()
           val bytes = Base64.decode(o.optString("history_b64"), Base64.DEFAULT)
           val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { clear(); set(2000, 0, 1); add(Calendar.DATE, o.optInt("anchor_day")) }
@@ -206,8 +206,8 @@ open class ReadingWidget : AppWidgetProvider() {
           loaded++
           val current = (0 until items.length()).map { items.getJSONObject(it) }.firstOrNull { it.optString("status") == "reading" && title(it) != null }
           val oldDocument = data.optString("book_document")
-          data.put("label", if (current == null) "CROSSPOINT SYNC" else "CONTINUE READING")
-            .put("title", current?.let { title(it) } ?: "Nothing in progress")
+          data.put("label", if (current == null) "CROSSPOINT SYNC" else context.getString(R.string.widget_continue))
+            .put("title", current?.let { title(it) } ?: context.getString(R.string.widget_nothing))
             .put("author", current?.takeUnless { it.isNull("author") }?.optString("author") ?: "")
             .put("percent", current?.let { ((it.optDouble("percentage", 0.0).takeIf { value -> value.isFinite() } ?: 0.0).coerceIn(0.0, 1.0) * 100).roundToInt() } ?: -1)
             .put("book_document", current?.optString("document") ?: JSONObject.NULL)
@@ -239,7 +239,7 @@ open class ReadingWidget : AppWidgetProvider() {
         if (loaded == 0) return false
         if (loaded == 3) data.put("updated_at", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(java.util.Date()))
       } catch (_: Unauthorized) {
-        data = JSONObject().put("label", "CROSSPOINT SYNC").put("title", "Sign in to see your reading").put("percent", -1)
+        data = JSONObject().put("label", "CROSSPOINT SYNC").put("title", context.getString(R.string.widget_signed_out)).put("percent", -1)
         changedCover = true
       }
       synchronized(lock) {
@@ -335,7 +335,7 @@ open class ReadingWidget : AppWidgetProvider() {
       views.setInt(R.id.widget_title, "setMaxLines", if (expanded) 3 else 2)
       if (!signedIn || data == null) {
         views.setTextViewText(R.id.widget_label, "CROSSPOINT SYNC")
-        views.setTextViewText(R.id.widget_title, "Open the app to sign in")
+        views.setTextViewText(R.id.widget_title, context.getString(R.string.widget_open_app))
         views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, 16f)
         views.setTextViewText(R.id.widget_stats, "")
       } else if (focus == "reading") {
@@ -364,38 +364,38 @@ open class ReadingWidget : AppWidgetProvider() {
         if (data.optBoolean("history_known")) history(context, views, data, weeks(if (expanded) 185 else 161))
       } else if (focus == "streak") {
         destination = "stats"
-        views.setTextViewText(R.id.widget_label, "READING STREAK")
+        views.setTextViewText(R.id.widget_label, context.getString(R.string.widget_streak))
         if (data.optBoolean("history_known")) {
           val streak = currentStreak(data)
-          views.setTextViewText(R.id.widget_title, "$streak ${if (streak == 1) "day" else "days"}")
-          views.setTextViewText(R.id.widget_stats, "Longest streak: ${data.optInt("longest_streak")} days")
+          views.setTextViewText(R.id.widget_title, context.resources.getQuantityString(R.plurals.widget_days, streak, streak))
+          views.setTextViewText(R.id.widget_stats, context.resources.getQuantityString(R.plurals.widget_longest, data.optInt("longest_streak"), data.optInt("longest_streak")))
           history(context, views, data, weeks(125).coerceAtLeast(1))
         } else {
-          views.setTextViewText(R.id.widget_title, "Your reading days")
+          views.setTextViewText(R.id.widget_title, context.getString(R.string.widget_reading_days))
           views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, 18f)
-          views.setTextViewText(R.id.widget_stats, "Open the app to sync your history")
+          views.setTextViewText(R.id.widget_stats, context.getString(R.string.widget_sync_history))
         }
       } else {
         val allGoals = data.optJSONArray("goals")
         val goal = if (allGoals != null) (0 until allGoals.length()).map { allGoals.getJSONObject(it) }.firstOrNull { it.optInt("year") == year() }
           else data.optJSONObject("goal")?.takeIf { it.optInt("year") == year() }
         destination = if (goal == null) "settings/goals" else "stats"
-        views.setTextViewText(R.id.widget_label, if (goal == null) "YEARLY GOAL · OPTIONAL" else "${year()} READING GOAL")
+        views.setTextViewText(R.id.widget_label, if (goal == null) context.getString(R.string.widget_no_goal) else context.getString(R.string.widget_goal, year()))
         if (goal == null) {
-          views.setTextViewText(R.id.widget_title, "Read at your own pace")
+          views.setTextViewText(R.id.widget_title, context.getString(R.string.widget_own_pace))
           views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, 18f)
-          views.setTextViewText(R.id.widget_stats, "Choose a goal in Settings if you’d like")
+          views.setTextViewText(R.id.widget_stats, context.getString(R.string.widget_choose_goal))
         } else {
           val target = goal.optInt("target", 1).coerceAtLeast(1)
           val completed = goal.optInt("completed")
           val remaining = max(0, target - completed)
-          views.setTextViewText(R.id.widget_title, "$completed of $target")
-          views.setTextViewText(R.id.widget_author, "books finished")
+          views.setTextViewText(R.id.widget_title, context.getString(R.string.widget_goal_progress, completed, target))
+          views.setTextViewText(R.id.widget_author, context.getString(R.string.widget_books_finished))
           views.setViewVisibility(R.id.widget_author, View.VISIBLE)
           views.setViewVisibility(R.id.widget_progress, View.VISIBLE)
           views.setViewVisibility(R.id.widget_progress_row, View.VISIBLE)
           views.setProgressBar(R.id.widget_progress, target, completed.coerceIn(0, target), false)
-          views.setTextViewText(R.id.widget_stats, if (remaining == 0) "Goal reached" else "$remaining ${if (remaining == 1) "book" else "books"} to go")
+          views.setTextViewText(R.id.widget_stats, if (remaining == 0) context.getString(R.string.widget_goal_reached) else context.resources.getQuantityString(R.plurals.widget_to_go, remaining, remaining))
           val covers = if (data.optInt("recent_finished_year") == year()) data.optJSONArray("goal_covers") ?: JSONArray() else JSONArray()
           val images = (0 until covers.length()).mapNotNull { index ->
             runCatching {
@@ -425,7 +425,7 @@ open class ReadingWidget : AppWidgetProvider() {
             val recent = if (data.optInt("recent_finished_year") == year()) data.optJSONArray("recent_finished") ?: JSONArray() else JSONArray()
             val lines = (0 until minOf(4, recent.length())).map { "✓  ${recent.getJSONObject(it).optString("title")}" }
             views.setViewVisibility(R.id.widget_detail, View.VISIBLE)
-            views.setTextViewText(R.id.widget_detail, if (lines.isEmpty()) "Finish a book to see it here." else "RECENTLY FINISHED\n\n" + lines.joinToString("\n\n"))
+            views.setTextViewText(R.id.widget_detail, if (lines.isEmpty()) context.getString(R.string.widget_finish_book) else context.getString(R.string.widget_recently_finished) + "\n\n" + lines.joinToString("\n\n"))
           }
         }
       }
@@ -449,7 +449,7 @@ open class ReadingWidget : AppWidgetProvider() {
           cell.setTextViewText(R.id.widget_day, cursor.get(Calendar.DAY_OF_MONTH).toString())
           cell.setTextColor(R.id.widget_day, context.getColor(if (read) R.color.widget_day_text else R.color.widget_ink))
           cell.setInt(R.id.widget_day, "setBackgroundResource", if (read) R.drawable.widget_day_read else R.drawable.widget_day_empty)
-          cell.setContentDescription(R.id.widget_day, "${day(cursor)}: ${if (read) "Read" else "No recorded reading"}")
+          cell.setContentDescription(R.id.widget_day, "${day(cursor)}: ${context.getString(if (read) R.string.widget_read else R.string.widget_not_read)}")
           row.addView(R.id.widget_history_row, cell)
         }
         views.addView(R.id.widget_history, row)

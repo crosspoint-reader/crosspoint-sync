@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, FileUp, Loader2, Search, Trash2, Type } from 'lucide-react'
+import { locale, t } from './i18n.js'
 import { deleteFont, listFonts, uploadFont, uploadTrueType } from './device.js'
 import { deleteSavedFont } from './epub/preferences.jsx'
 import { checkFonts, convert, downloadFamily, fileFamily, googleFonts, groupFontEntries, localFamily, nameFiles, savedStyle, saveFontFiles, trueTypeFiles } from './fonts/google.js'
@@ -11,7 +12,7 @@ import { ActionSheet, EmptyState, filesOnly, notify, Toggle } from './ui.jsx'
 export const loadsTrueType = (device) => !!device && !['X3', 'X4'].includes(device)
 
 const PAGE = 30 // Google Fonts rows shown at a time
-const mb = (files) => `${(files.reduce((n, f) => n + f.size, 0) / 1024 / 1024).toFixed(1)} MB`
+const mb = (files) => `${(files.reduce((n, f) => n + f.size, 0) / 1024 / 1024).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false })} MB`
 // Saved files back into styles for the converter.
 const asStyles = (files) => Object.fromEntries(files.map((f) => [savedStyle(f.name), f.data]))
 const LOCAL = 'Your files'
@@ -76,8 +77,8 @@ export default function ReaderFonts({ base, device }) {
     let live = true
     setInstalled(undefined)
     listFonts(base).then(
-      (f) => live && setInstalled(f ?? "This reader's firmware can't list fonts. Update it to manage fonts here."),
-      (e) => live && setInstalled(`Couldn't list the reader's fonts: ${e.message}`)
+      (f) => live && setInstalled(f ?? t('fonts.unsupported')),
+      (e) => live && setInstalled(t('fonts.listFailed', { reason: e.message }))
     )
     return () => {
       live = false
@@ -118,19 +119,19 @@ export default function ReaderFonts({ base, device }) {
     } finally {
       await reloadSaved()
     }
-    notify({ title: `Saved ${added.map((f) => f.family).join(', ')}`, detail: base ? 'Ready to send to your reader' : 'Send it when your reader is connected' })
+    notify({ title: t('fonts.savedFont', { name: added.map((f) => f.family).join(', ') }), detail: base ? t('fonts.readyToSend') : t('fonts.sendLater') })
     return added[0]
   }
   const addCpfonts = (files) =>
     run(LOCAL, async (set) => {
-      set('Reading files…')
+      set(t('fonts.readingFiles'))
       await saveCpfonts(files)
-    }, "Couldn't add those .cpfont files")
+    }, t('fonts.addFailed'))
 
   const saveTrueType = async (save) => {
     try {
       const added = await save()
-      notify({ title: `Saved ${added.map((f) => f.family).join(', ')}`, detail: 'Pick it in a book under Appearance' })
+      notify({ title: t('fonts.savedFont', { name: added.map((f) => f.family).join(', ') }), detail: t('fonts.pickInBook') })
       return added[0]
     } finally {
       await reloadSaved()
@@ -139,7 +140,7 @@ export default function ReaderFonts({ base, device }) {
   const saveFiles = (files) => saveTrueType(() => saveFontFiles(files))
   // Shared files, also sent when a reader is connected. Files that could not be saved stay in their list.
   const saveShared = async (files) => {
-    setJob({ family: LOCAL, label: 'Saving…' })
+    setJob({ family: LOCAL, label: t('common.saving') })
     const prebuilt = /\.cpfont$/i.test(files[0].name)
     try {
       const fonts = base ? await savedFonts() : []
@@ -165,22 +166,22 @@ export default function ReaderFonts({ base, device }) {
   // source: a Google Fonts entry, or font files picked on this device.
   const get = (source) =>
     run(source.family ?? LOCAL, async (set) => {
-      set(source.files ? 'Reading files…' : 'Downloading…')
+      set(source.files ? t('fonts.readingFiles') : t('fonts.downloading'))
       if (source.files) return saveFiles(source.files)
       await saveTrueType(async () => {
         const family = familyName(source.family) || 'CustomFont'
         await checkKind(family, false)
         return [await saveFont(family, trueTypeFiles(family, await downloadFamily(source)))]
       })
-    }, `Couldn't get ${source.family ?? 'those fonts'}`)
+    }, source.family ? t('fonts.getFailed', { name: source.family }) : t('fonts.getFilesFailed'))
 
   const getPrebuilt = (font) =>
     run(font.name, async (set) => {
       await checkKind(font.name, true)
       await saveFont(font.name, await downloadPrebuilt(prebuilt.baseUrl, font, set))
       await reloadSaved()
-      notify({ title: `Saved ${font.name}`, detail: base ? 'Ready to send to your reader' : 'Send it when your reader is connected' })
-    }, `Couldn't get ${font.name}`)
+      notify({ title: t('fonts.savedFont', { name: font.name }), detail: base ? t('fonts.readyToSend') : t('fonts.sendLater') })
+    }, t('fonts.getFailed', { name: font.name }))
 
   // Prebuilt .cpfont families go as-is; TrueType families go raw or get converted, per the toggle.
   // data: the files themselves, when they are not saved on this phone.
@@ -191,24 +192,24 @@ export default function ReaderFonts({ base, device }) {
     let files = data ?? (await readFont({ family, files: names }))
     if (!prebuilt) {
       const styles = asStyles(files)
-      if (!raw) set('Converting…')
-      if (!raw && !styles.regular) throw new Error('Add its regular style first. A .cpfont needs it.')
+      if (!raw) set(t('fonts.converting'))
+      if (!raw && !styles.regular) throw new Error(t('fonts.regularFirst'))
       files = raw ? trueTypeFiles(name, styles) : await convert(name, styles)
     }
     for (const [i, file] of files.entries()) {
-      set(`Sending ${i + 1} of ${files.length}…`)
+      set(t('fonts.sendingOf', { number: i + 1, total: files.length }))
       await (raw ? uploadTrueType : uploadFont)(base, name, file)
     }
-    notify({ title: `Sent ${family}`, detail: data ? 'Not saved here: this phone has it in another format' : 'Pick it in Settings › Reader › Font Family' })
+    notify({ title: t('fonts.sent', { name: family }), detail: data ? t('fonts.notSavedHere') : t('fonts.pickIt') })
     setTick((t) => t + 1)
   }
-  const send = (font) => run(font.family, (set) => upload(font, set), `Couldn't send ${font.family}`)
+  const send = (font) => run(font.family, (set) => upload(font, set), t('fonts.sendFailed', { name: font.family }))
 
   const status = (family, fallback) => (job?.family === family ? job.label : fallback)
 
   return (
     <section className="mt-5">
-      <ImportedAssets groupEntries={groupFontEntries} kind="fonts" title={base ? 'Waiting to Send' : 'Waiting to Save'} actionLabel={base ? 'Send' : 'Save'} onAction={(_file, _entry, files) => saveShared(files)} actionDisabled={!!job} />
+      <ImportedAssets groupEntries={groupFontEntries} kind="fonts" title={base ? t('imports.waiting') : t('imports.waitingToSave')} actionLabel={base ? t('send.send') : t('common.save')} onAction={(_file, _entry, files) => saveShared(files)} actionDisabled={!!job} />
       <div className="flex items-center gap-2">
         <input
           ref={picker}
@@ -223,7 +224,7 @@ export default function ReaderFonts({ base, device }) {
             const trueType = picked.filter((f) => /\.(ttf|otf)$/i.test(f.name))
             if (cpfonts.length) await addCpfonts(cpfonts)
             if (trueType.length) await get({ files: trueType })
-            if (!cpfonts.length && !trueType.length) notify({ error: true, title: 'Choose .ttf, .otf or .cpfont files' })
+            if (!cpfonts.length && !trueType.length) notify({ error: true, title: t('fonts.chooseFiles') })
           }}
         />
         <label className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-xl bg-surface px-3 ring-1 ring-stone-950/10 focus-within:ring-2 focus-within:ring-brand-500/60">
@@ -232,8 +233,8 @@ export default function ReaderFonts({ base, device }) {
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search fonts"
-          aria-label="Search fonts"
+          placeholder={t('fonts.search')}
+          aria-label={t('fonts.search')}
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
@@ -243,7 +244,7 @@ export default function ReaderFonts({ base, device }) {
         <button
           disabled={!!job}
           onClick={() => picker.current?.click()}
-          aria-label="Add font files"
+          aria-label={t('fonts.addFiles')}
           className="grid size-11 shrink-0 place-items-center rounded-xl bg-surface text-stone-700 ring-1 ring-stone-950/10 active:bg-stone-100 disabled:opacity-40"
         >
           {job?.family === LOCAL ? <Loader2 className="size-4 animate-spin" /> : <FileUp className="size-4" />}
@@ -253,41 +254,41 @@ export default function ReaderFonts({ base, device }) {
       <div className="mt-2 border-t border-stone-200" />
       <FontList
         title="Google Fonts"
-        note="Over 1,800 open-source families, saved as TrueType."
+        note={t('fonts.googleNote')}
         open={!!q || openGoogle}
         onToggle={setOpenGoogle}
         error={catalogError}
         loading={!catalog}
       >
         {results.length > 0 && <link rel="stylesheet" href={`https://fonts.googleapis.com/css2?${results.map((f) => `family=${encodeURIComponent(f.family)}`).join('&')}&display=swap`} />}
-        {catalog && !results.length && <p className="py-3 text-sm text-stone-500">No Google Fonts match “{query.trim()}”.</p>}
+        {catalog && !results.length && <p className="py-3 text-sm text-stone-500">{t('fonts.googleEmpty', { query: query.trim() })}</p>}
         {results.map((f) => (
           <div key={f.id} className="flex items-center gap-3 py-2.5">
             <span className="min-w-0 flex-1">
               <span className="block truncate text-lg text-stone-900" style={{ fontFamily: `'${f.family}', serif` }}>
                 {f.family}
               </span>
-              <span className="block text-xs text-stone-500 capitalize">{status(f.family, `${f.category} · ${f.styles.includes('italic') ? 'with italics' : 'no italics'}`)}</span>
+              <span className="block text-xs text-stone-500 capitalize">{status(f.family, `${t(`fonts.category.${f.category}`, f.category)} · ${f.styles.includes('italic') ? t('fonts.italics') : t('fonts.noItalics')}`)}</span>
             </span>
             {job?.family === f.family ? (
               <Loader2 className="size-5 animate-spin text-brand-500" />
             ) : (
               <button disabled={!!job} onClick={() => get(f)} className={rowButton}>
-                {isSaved(familyName(f.family), false) ? 'Saved' : 'Get'}
+                {isSaved(familyName(f.family), false) ? t('fonts.saved') : t('fonts.get')}
               </button>
             )}
           </div>
         ))}
         {matches.length > shown && (
           <button onClick={() => setShown((n) => n + PAGE)} className="w-full py-3 text-left text-sm font-semibold text-brand-600">
-            Show more ({(matches.length - shown).toLocaleString()} left)
+            {t('fonts.showMore', { left: matches.length - shown })}
           </button>
         )}
       </FontList>
 
       <FontList
-        title="CrossPoint fonts"
-        note="Ready-made .cpfont families, the same list as Manage Fonts on your reader."
+        title={t('fonts.crossPoint')}
+        note={t('fonts.crossPointNote')}
         open={!!q || openCrossPoint}
         onToggle={setOpenCrossPoint}
         error={prebuiltError}
@@ -305,7 +306,7 @@ export default function ReaderFonts({ base, device }) {
                 <Loader2 className="size-5 animate-spin text-brand-500" />
               ) : (
                 <button disabled={!!job} onClick={() => getPrebuilt(f)} className={rowButton}>
-                  {isSaved(f.name, true) ? 'Saved' : 'Get'}
+                  {isSaved(f.name, true) ? t('fonts.saved') : t('fonts.get')}
                 </button>
               )}
             </div>
@@ -314,22 +315,22 @@ export default function ReaderFonts({ base, device }) {
 
       {saved.length > 0 && (
         <>
-          <h3 className="mt-10 font-display text-xl text-stone-900">On This Phone</h3>
+          <h3 className="mt-10 font-display text-xl text-stone-900">{t('fonts.onThisPhone')}</h3>
           <div className="mt-1 divide-y divide-stone-200 border-b border-stone-200">
             {saved.map((f) => (
               <div key={f.family} className="flex items-center gap-3 py-2.5">
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium text-stone-900">{f.family}</span>
-                  <span className="block text-xs text-stone-500">{status(f.family, `${fontDetails(f)}${onReader.has(readerName(f.family).toLowerCase()) ? ' · on your reader' : ''}`)}</span>
+                  <span className="block text-xs text-stone-500">{status(f.family, `${fontDetails(f)}${onReader.has(readerName(f.family).toLowerCase()) ? ` · ${t('fonts.onReader')}` : ''}`)}</span>
                 </span>
                 {job?.family === f.family ? (
                   <Loader2 className="size-5 animate-spin text-brand-500" />
                 ) : (
                   <>
                     <button disabled={!!job || !base} onClick={() => send(f)} className={rowButton}>
-                      Send
+                      {t('send.send')}
                     </button>
-                    <button disabled={!!job} onClick={() => deleteSavedFont(f.family).then(reloadSaved)} className={iconButton} aria-label={`Remove ${f.family} from this phone`}>
+                    <button disabled={!!job} onClick={() => deleteSavedFont(f.family).then(reloadSaved)} className={iconButton} aria-label={t('fonts.removeFromPhone', { name: f.family })}>
                       <Trash2 className="size-4" />
                     </button>
                   </>
@@ -341,14 +342,14 @@ export default function ReaderFonts({ base, device }) {
       )}
 
       <div className="flex min-h-12 items-center gap-3 py-2">
-        <p className="min-w-0 flex-1 text-sm text-stone-900">Convert to .cpfont when sending</p>
-        <Toggle label="Convert to .cpfont" checked={!trueType} onChange={value => setTrueType(!value)} />
+        <p className="min-w-0 flex-1 text-sm text-stone-900">{t('fonts.convertWhenSending')}</p>
+        <Toggle label={t('fonts.convert')} checked={!trueType} onChange={value => setTrueType(!value)} />
       </div>
 
-      <h3 className="mt-8 font-display text-xl text-stone-900">On Your E-Reader</h3>
+      <h3 className="mt-8 font-display text-xl text-stone-900">{t('send.onEReader')}</h3>
       <div className="mt-1 divide-y divide-stone-200">
         {!base ? (
-          <p className="py-3 text-sm text-stone-500">Connect your reader to see its fonts. You can get fonts now and send them later.</p>
+          <p className="py-3 text-sm text-stone-500">{t('fonts.connect')}</p>
         ) : typeof installed === 'string' ? (
           <p className="py-3 text-sm text-red-600">{installed}</p>
         ) : installed === undefined ? (
@@ -356,7 +357,7 @@ export default function ReaderFonts({ base, device }) {
             <Loader2 className="mx-auto size-5 animate-spin text-stone-400" />
           </div>
         ) : installed.length === 0 ? (
-          <EmptyState compact icon={Type} title="No extra fonts yet" />
+          <EmptyState compact icon={Type} title={t('fonts.empty')} />
         ) : (
           installed.map((f) => (
             <div key={f.name} className="flex items-center gap-3 py-2.5">
@@ -365,7 +366,7 @@ export default function ReaderFonts({ base, device }) {
                 <span className="block truncate text-sm font-medium text-stone-900">{f.name}</span>
                 <span className="block text-xs text-stone-500">{f.sizes.includes(0) ? 'TrueType' : `${f.sizes.join(', ')} pt`}</span>
               </span>
-              <button disabled={!!job} onClick={() => setDeleting(f.name)} className={iconButton} aria-label={`Delete ${f.name} from your reader`}>
+              <button disabled={!!job} onClick={() => setDeleting(f.name)} className={iconButton} aria-label={t('fonts.deleteFromReader', { name: f.name })}>
                 <Trash2 className="size-4" />
               </button>
             </div>
@@ -375,14 +376,14 @@ export default function ReaderFonts({ base, device }) {
 
       {deleting && (
         <ActionSheet
-          title={`Delete ${deleting}?`}
-          actionLabel="Delete"
-          pendingLabel="Deleting…"
+          title={t('fonts.deleteTitle', { name: deleting })}
+          actionLabel={t('common.delete')}
+          pendingLabel={t('send.files.deleting')}
           danger
           onClose={() => setDeleting(null)}
           onConfirm={() => deleteFont(base, deleting).then(() => setTick((t) => t + 1))}
         >
-          Remove this font family from your reader? It stays on this phone if you saved it here.
+          {t('fonts.deleteText')}
         </ActionSheet>
       )}
     </section>

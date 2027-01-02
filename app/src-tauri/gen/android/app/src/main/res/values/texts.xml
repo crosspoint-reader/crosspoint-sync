@@ -1,0 +1,53 @@
+<!-- Written by scripts/native-texts.mjs from src/locales/en.json. -->
+<resources>
+    <string name="streak_widget_name">Reading Streak</string>
+    <string name="reading_widget_name">Continue Reading</string>
+    <string name="goal_widget_name">Yearly Goal</string>
+    <string name="widget_continue">CONTINUE READING</string>
+    <string name="widget_nothing">Nothing in progress</string>
+    <string name="widget_signed_out">Sign in to see your reading</string>
+    <string name="widget_open_app">Open the app to sign in</string>
+    <string name="widget_streak">READING STREAK</string>
+    <string name="widget_reading_days">Your reading days</string>
+    <string name="widget_no_goal">YEARLY GOAL · OPTIONAL</string>
+    <string name="widget_own_pace">Read at your own pace</string>
+    <string name="widget_goal_progress">%1$d of %2$d</string>
+    <string name="widget_books_finished">books finished</string>
+    <string name="widget_goal_reached">Goal reached</string>
+    <string name="widget_finish_book">Finish a book to see it here.</string>
+    <string name="widget_recently_finished">RECENTLY FINISHED</string>
+    <string name="widget_read">Read</string>
+    <string name="widget_not_read">No recorded reading</string>
+    <string name="widget_stats_pages">%1$s pages · %2$d finished this year</string>
+    <plurals name="widget_to_go">
+        <item quantity="one">%d book to go</item>
+        <item quantity="other">%d books to go</item>
+    </plurals>
+    <plurals name="widget_stats_time">
+        <item quantity="one">%1$d-day streak · %2$dh read</item>
+        <item quantity="other">%1$d-day streak · %2$dh read</item>
+    </plurals>
+    <string name="widget_description">Your current book and reading totals</string>
+    <string name="streak_widget_description">Your reading streak and recent reading days.</string>
+    <string name="goal_widget_description">Progress towards your optional yearly reading goal.</string>
+    <string name="widget_sync_history">Open the app to sync your history</string>
+    <string name="widget_goal">%d READING GOAL</string>
+    <string name="widget_choose_goal">Choose a goal in Settings if you’d like</string>
+    <string name="import_folder">Couldn\'t create import folder</string>
+    <string name="import_save_link">Couldn\'t save link</string>
+    <string name="import_record_link">Couldn\'t record shared link</string>
+    <string name="import_record_file">Couldn\'t record imported file</string>
+    <string name="import_no_name">Missing file name</string>
+    <string name="import_unsupported">Choose books, TTF/OTF/CPFONT fonts, or PNG/JPG/WebP/GIF/BMP sleep screens: %s</string>
+    <string name="import_read">Couldn\'t read %s</string>
+    <string name="import_save">Couldn\'t save %s</string>
+    <string name="import_failed">Couldn\'t import file</string>
+    <plurals name="widget_days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+    <plurals name="widget_longest">
+        <item quantity="one">Longest streak: %d day</item>
+        <item quantity="other">Longest streak: %d days</item>
+    </plurals>
+</resources>

@@ -8,6 +8,9 @@ import {
 import { ShareIcon, Spinner } from './ui.jsx'
 import { useSheet } from './tabbar.js'
 import { blobUrl, nativeSheets, useNativeSheet } from './nativeSheet.js'
+import { t } from './i18n.js'
+
+const FORMATS = [['Image', t('shareSheet.image')], ['Text', t('shareSheet.text')]]
 
 // Preview a generated share card, then share it natively, copy/save it, or post it
 // Used for clippings, the stats card and reading progress.
@@ -58,14 +61,14 @@ export default function ShareSheet({ heading, meta, render, renderKey, onClose, 
     ...(desktop || clipping ? PLATFORMS : []),
     ...(clipping ? CLIPPING_PLATFORMS : []),
   ]
-  const error = status?.error || (!textMode && imageError && "Couldn't make the share card.")
+  const error = status?.error || (!textMode && imageError && t('shareSheet.cardFailed'))
   async function act(fn, done) {
     setStatus({ busy: true })
     try {
       const note = await fn()
       setStatus(note ? { note: done(note) } : null)
     } catch (e) {
-      if (e?.name !== 'AbortError') setStatus({ error: "That didn't work on this device." })
+      if (e?.name !== 'AbortError') setStatus({ error: t('shareSheet.failed') })
       else setStatus(null)
     }
   }
@@ -83,7 +86,7 @@ export default function ShareSheet({ heading, meta, render, renderKey, onClose, 
       const altCopied = clipping && copyImageAltText(sharedMeta)
       await shareNatively(card.blob, sharedMeta, { imageOnly: clipping })
       return altCopied
-    }, () => 'Alt text copied to the clipboard.')
+    }, () => t('shareSheet.altCopied'))
   }
 
   function post(platform) {
@@ -99,37 +102,37 @@ export default function ShareSheet({ heading, meta, render, renderKey, onClose, 
       await postMicroblogInApp(clippingMarkdown(sharedMeta))
       return copied ? 'copied' : 'opened'
     }, (result) => {
-      if (result === 'blocked') return `Allow pop-ups to open your ${platform.name} draft.`
+      if (result === 'blocked') return t('shareSheet.allowPopups', { platform: platform.name })
       return result === 'copied'
-        ? `Image copied. Paste it into your ${platform.name} post.`
-        : `Opened ${platform.name}. Save the image to attach it.`
+        ? t('shareSheet.pasteImage', { platform: platform.name })
+        : t('shareSheet.attachImage', { platform: platform.name })
     })
   }
 
-  const copyMarkdown = () => copyText(markdown, 'Markdown copied to the clipboard.')
-  const copyCard = () => act(() => copyImage(card.blob, sharedMeta, { imageOnly: clipping }).then((ok) => (ok ? 'copied' : 'nocopy')), (r) => (r === 'copied' ? 'Image copied to the clipboard.' : "This device can't copy images; use Save instead."))
-  const saveCard = () => act(() => saveImage(card.blob, sharedMeta).then((r) => (r.photos ? 'photos' : 'saved')), (n) => (n === 'photos' ? 'Saved to your photos.' : desktop ? 'Saved to your Downloads folder.' : 'Image saved.'))
-  const copyAlt = () => copyText(shareText(sharedMeta), 'Alt text copied to the clipboard.')
+  const copyMarkdown = () => copyText(markdown, t('shareSheet.markdownCopied'))
+  const copyCard = () => act(() => copyImage(card.blob, sharedMeta, { imageOnly: clipping }).then((ok) => (ok ? 'copied' : 'nocopy')), (r) => (r === 'copied' ? t('shareSheet.imageCopied') : t('shareSheet.cannotCopy')))
+  const saveCard = () => act(() => saveImage(card.blob, sharedMeta).then((r) => (r.photos ? 'photos' : 'saved')), (n) => (n === 'photos' ? t('shareSheet.savedPhotos') : desktop ? t('shareSheet.savedDownloads') : t('shareSheet.imageSaved')))
+  const copyAlt = () => copyText(shareText(sharedMeta), t('shareSheet.altCopied'))
   const chooseFormat = (option) => { setFormat(option); setStatus(null) }
   const toggleNote = () => { setIncludeNote((current) => !current); setStatus(null) }
-  const shareLabel = clipping ? (textMode ? 'Share text' : 'Share image') : 'Share'
+  const shareLabel = clipping ? (textMode ? t('shareSheet.shareText') : t('shareSheet.shareImage')) : t('common.share')
   const busy = !!status?.busy
   const message = error || status?.note
 
   const inNative = useNativeSheet(useId(), { title: heading, rows: [
     ...(controls?.rows ?? []),
-    clipping && { id: 'format', kind: 'segmented', label: '', value: format, disabled: busy, options: ['Image', 'Text'].map((value) => ({ value, label: value })) },
-    textMode ? { id: 'markdown', kind: 'textarea', label: 'Markdown preview', placeholder: 'Markdown preview', value: markdown, disabled: true }
-      : { id: 'card', kind: 'image', label: 'Share card preview', ...(card?.data && { image: card.data }), disabled: imageError },
-    clipping && meta.note && { id: 'note', kind: 'toggle', label: 'Include note', on: includeNote, ...(!textMode && { detail: 'Long notes may be shortened on the image.' }) },
+    clipping && { id: 'format', kind: 'segmented', label: '', value: format, disabled: busy, options: FORMATS.map(([value, label]) => ({ value, label })) },
+    textMode ? { id: 'markdown', kind: 'textarea', label: t('shareSheet.markdownPreview'), placeholder: t('shareSheet.markdownPreview'), value: markdown, disabled: true }
+      : { id: 'card', kind: 'image', label: t('shareSheet.cardPreview'), ...(card?.data && { image: card.data }), disabled: imageError },
+    clipping && meta.note && { id: 'note', kind: 'toggle', label: t('shareSheet.includeNote'), on: includeNote, ...(!textMode && { detail: t('shareSheet.longNotes') }) },
     native && { id: 'share', kind: 'submit', label: shareLabel, sfSymbol: 'square.and.arrow.up', disabled: busy },
     { id: 'copy', kind: 'buttons', label: '', disabled: busy || (!textMode && !card), options: textMode
-      ? [{ value: 'copy-markdown', label: 'Copy Markdown', sfSymbol: 'doc.on.doc' }]
-      : [{ value: 'copy-image', label: 'Copy image', sfSymbol: 'doc.on.doc' }, { value: 'save-image', label: 'Save image', sfSymbol: 'square.and.arrow.down' }] },
-    clipping && !textMode && navigator.clipboard?.writeText && { id: 'alt', kind: 'buttons', label: '', disabled: busy, options: [{ value: 'copy-alt', label: 'Copy alt text', sfSymbol: 'doc.on.doc' }] },
+      ? [{ value: 'copy-markdown', label: t('shareSheet.copyMarkdown'), sfSymbol: 'doc.on.doc' }]
+      : [{ value: 'copy-image', label: t('shareSheet.copyImage'), sfSymbol: 'doc.on.doc' }, { value: 'save-image', label: t('shareSheet.saveImage'), sfSymbol: 'square.and.arrow.down' }] },
+    clipping && !textMode && navigator.clipboard?.writeText && { id: 'alt', kind: 'buttons', label: '', disabled: busy, options: [{ value: 'copy-alt', label: t('shareSheet.copyAlt'), sfSymbol: 'doc.on.doc' }] },
     message && { id: 'status', kind: 'text', label: message, destructive: !!error },
     platforms.length > 0 && { id: 'post-group', kind: 'section' },
-    platforms.length > 0 && { id: 'post-hint', kind: 'text', label: clipping && !textMode ? 'Post to: opens a draft with the clipping text and copies the image for you to paste.' : 'Post to' },
+    platforms.length > 0 && { id: 'post-hint', kind: 'text', label: clipping && !textMode ? t('shareSheet.postToHint') : t('shareSheet.postTo') },
     platforms.length > 0 && { id: 'post', kind: 'buttons', label: '', max: 3, disabled: busy || (!textMode && !card), options: platforms.map((p) => ({ value: `post-${p.id}`, label: p.name })) },
   ].filter(Boolean) }, {
     onField: (id, value) => {
@@ -148,14 +151,14 @@ export default function ShareSheet({ heading, meta, render, renderKey, onClose, 
       <div className="absolute inset-0 bg-black/40" onClick={onClose} />
       <div className="relative max-h-[92dvh] w-full overflow-y-auto overscroll-contain rounded-t-[28px] bg-stone-50 p-5 pb-[max(1.25rem,var(--safe-bottom))] md:max-w-md md:rounded-[28px] md:p-6">
         <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-stone-300 md:hidden" />
-        <button onClick={onClose} className="absolute top-3 right-3 grid size-10 place-items-center rounded-full text-stone-500 active:bg-stone-200" aria-label="Close">
+        <button onClick={onClose} className="absolute top-3 right-3 grid size-10 place-items-center rounded-full text-stone-500 active:bg-stone-200" aria-label={t('common.close')}>
           <X className="size-5" />
         </button>
         <h2 className="font-display text-xl font-semibold text-stone-900">{heading}</h2>
         {children}
         {clipping && (
-          <div role="group" aria-label="Share format" className="mt-4 grid grid-cols-2 gap-1 rounded-xl bg-stone-100 p-1">
-            {['Image', 'Text'].map((option) => (
+          <div role="group" aria-label={t('shareSheet.format')} className="mt-4 grid grid-cols-2 gap-1 rounded-xl bg-stone-100 p-1">
+            {FORMATS.map(([option, label]) => (
               <button
                 key={option}
                 aria-pressed={format === option}
@@ -163,14 +166,14 @@ export default function ShareSheet({ heading, meta, render, renderKey, onClose, 
                 onClick={() => chooseFormat(option)}
                 className="h-10 rounded-lg text-sm font-semibold text-stone-700 aria-pressed:bg-surface aria-pressed:shadow-sm"
               >
-                {option}
+                {label}
               </button>
             ))}
           </div>
         )}
         {textMode ? (
           <textarea
-            aria-label="Markdown preview"
+            aria-label={t('shareSheet.markdownPreview')}
             readOnly
             value={markdown}
             rows={6}
@@ -178,15 +181,15 @@ export default function ShareSheet({ heading, meta, render, renderKey, onClose, 
           />
         ) : (
           <div className="mx-auto mt-4 aspect-[4/5] w-full max-w-72 overflow-hidden rounded-xl shadow-lg ring-1 ring-stone-950/10">
-            {card ? <img src={card.url} alt="Share card preview" className="size-full" /> : !imageError && <div className="grid size-full place-items-center bg-cover"><Spinner /></div>}
+            {card ? <img src={card.url} alt={t('shareSheet.cardPreview')} className="size-full" /> : !imageError && <div className="grid size-full place-items-center bg-cover"><Spinner /></div>}
           </div>
         )}
         {clipping && meta.note && <div className="mt-4 px-1">
           <button type="button" aria-pressed={includeNote} onClick={toggleNote}
             className="min-h-11 text-sm font-semibold text-brand-600 underline underline-offset-2">
-            {includeNote ? 'Remove note' : 'Include note'}
+            {includeNote ? t('shareSheet.removeNote') : t('shareSheet.includeNote')}
           </button>
-          {format === 'Image' && <p className="mt-2 text-xs text-stone-500">Long notes may be shortened on the image.</p>}
+          {format === 'Image' && <p className="mt-2 text-xs text-stone-500">{t('shareSheet.longNotes')}</p>}
         </div>}
 
         {native && (
@@ -205,7 +208,7 @@ export default function ShareSheet({ heading, meta, render, renderKey, onClose, 
             onClick={copyMarkdown}
             className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-surface text-sm font-semibold text-stone-700 ring-1 ring-stone-950/10 active:bg-stone-100 disabled:opacity-50"
           >
-            <Copy className="size-4" /> Copy Markdown
+            <Copy className="size-4" /> {t('shareSheet.copyMarkdown')}
           </button>
         ) : (
           <div className="mt-3 grid grid-cols-2 gap-2">
@@ -214,14 +217,14 @@ export default function ShareSheet({ heading, meta, render, renderKey, onClose, 
               onClick={copyCard}
               className="flex h-12 items-center justify-center gap-2 rounded-2xl bg-surface text-sm font-semibold text-stone-700 ring-1 ring-stone-950/10 active:bg-stone-100 disabled:opacity-50"
             >
-              <Copy className="size-4" /> Copy image
+              <Copy className="size-4" /> {t('shareSheet.copyImage')}
             </button>
             <button
               disabled={!card || status?.busy}
               onClick={saveCard}
               className="flex h-12 items-center justify-center gap-2 rounded-2xl bg-surface text-sm font-semibold text-stone-700 ring-1 ring-stone-950/10 active:bg-stone-100 disabled:opacity-50"
             >
-              <Download className="size-4" /> Save image
+              <Download className="size-4" /> {t('shareSheet.saveImage')}
             </button>
             {clipping && navigator.clipboard?.writeText && (
               <button
@@ -229,7 +232,7 @@ export default function ShareSheet({ heading, meta, render, renderKey, onClose, 
                 onClick={copyAlt}
                 className="col-span-2 flex h-12 items-center justify-center gap-2 rounded-2xl bg-surface text-sm font-semibold text-stone-700 ring-1 ring-stone-950/10 active:bg-stone-100 disabled:opacity-50"
               >
-                <Copy className="size-4" /> Copy alt text
+                <Copy className="size-4" /> {t('shareSheet.copyAlt')}
               </button>
             )}
           </div>
@@ -237,10 +240,10 @@ export default function ShareSheet({ heading, meta, render, renderKey, onClose, 
 
         {platforms.length > 0 && (
           <>
-            <p className="mt-5 text-xs font-medium text-stone-500">Post to</p>
+            <p className="mt-5 text-xs font-medium text-stone-500">{t('shareSheet.postTo')}</p>
             {clipping && !textMode && (
               <p className="mt-1 text-sm text-stone-600">
-                Choose a destination to open a draft with the clipping text and copy the image for you to paste.
+                {t('shareSheet.chooseDestination')}
               </p>
             )}
             <div className={`mt-2 grid grid-cols-3 gap-2 ${clipping ? '' : 'sm:grid-cols-5'}`}>

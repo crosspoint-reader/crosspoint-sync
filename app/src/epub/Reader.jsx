@@ -7,6 +7,7 @@ import { isIos, isIosApp } from '../shareCard.js'
 import { paperColors, paperPage, usePaper } from '../theme.js'
 import { nativeSheets } from '../nativeSheet.js'
 import { useNativeButton, useSheet } from '../tabbar.js'
+import { t, translateError } from '../i18n.js'
 import { openEpub, sameChapter, spine } from './read.js'
 import { readerState, savedPlace } from './position.js'
 import { usePosition } from './usePosition.js'
@@ -16,7 +17,7 @@ import { ClippingMenu, NoteSheet, changedNote } from './ClippingMenu.jsx'
 import { itemId, bookmarkSummary, editMark, marks, syncMarks, syncTime } from './annotations.js'
 import { boldText, preferences, savePreferences, twoPageSupported, typography, useFonts } from './preferences.jsx'
 import { android, useBack, useDisplay, useReadingTime } from './platform.js'
-import Panels from './Panels.jsx'
+import Panels, { panelTitles } from './Panels.jsx'
 import './reader.css'
 
 // onOpen gets the opened book as { title, author, document }; document only when it is a library book.
@@ -43,12 +44,12 @@ export default function Reader({ session, file, onClose, onOpen }) {
       setBook({ ...epub, duo, title: epub.title || file.name, state, initial: savedPlace(state.key) ?? state.fallback })
       onOpen?.({ title: epub.title, author: epub.authors, document: state.metadata ? undefined : state.document })
     }
-    open().catch(e => { if (live) setError(e.message || String(e)) })
+    open().catch(e => { if (live) setError(translateError(e.message || String(e))) })
     return () => { live = false; modal.close() }
   }, [file.id, file.name, file.document, session])
-  return <dialog ref={dialog} role="dialog" aria-label="EPUB reader" onCancel={onClose} style={{ background: paperPage(paper) }} className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none bg-stone-50 reader-dialog text-stone-900 open:flex open:flex-col">
-    {!book && <button {...paperColors(paper)} aria-label="Close reader" onClick={onClose} className="grid size-11 place-items-center self-start rounded-full text-stone-500 active:bg-stone-950/5"><X className="size-5" /></button>}
-    {error ? <p {...paperColors(paper)} role="alert" className="p-5 text-red-700">{error}</p> : book ? <Pages book={book} close={onClose} setPaper={setPaper} /> : <p {...paperColors(paper)} role="status" className="m-auto pb-11 text-sm text-stone-500">Opening book…</p>}
+  return <dialog ref={dialog} role="dialog" aria-label={t('reading.readerLabel')} onCancel={onClose} style={{ background: paperPage(paper) }} className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none bg-stone-50 reader-dialog text-stone-900 open:flex open:flex-col">
+    {!book && <button {...paperColors(paper)} aria-label={t('reading.closeReader')} onClick={onClose} className="grid size-11 place-items-center self-start rounded-full text-stone-500 active:bg-stone-950/5"><X className="size-5" /></button>}
+    {error ? <p {...paperColors(paper)} role="alert" className="p-5 text-red-700">{error}</p> : book ? <Pages book={book} close={onClose} setPaper={setPaper} /> : <p {...paperColors(paper)} role="status" className="m-auto pb-11 text-sm text-stone-500">{t('reading.opening')}</p>}
   </dialog>
 }
 
@@ -130,7 +131,7 @@ function Pages({ book, close, setPaper }) {
   const { index } = target
   // Set with each page, so while another chapter loads they stay as they were. A file alone does not tell its entry.
   const { entry } = page
-  const title = entry?.label || (page.index >= 0 ? 'Chapter ' + (page.index + 1) : '')
+  const title = entry?.label || (page.index >= 0 ? t('reading.chapter', { number: page.index + 1 }) : '')
   const duoPages = box => duo && getComputedStyle(box).columnCount === '2'
   const currentPlace = (box, chapter) => visiblePlace(box, chapter, index, ends, duoPages(box))
   // Two pages can show a bookmark that was added when its page was on the other side, or alone.
@@ -541,7 +542,7 @@ function Pages({ book, close, setPaper }) {
       const position = { progress: item.xpath, percentage: item.percentage }
       item = { index: spine(position, ends), position }
     }
-    if (!Number.isInteger(item.index) || item.index < 0 || item.index >= total) return warn('This passage is missing from this edition.')
+    if (!Number.isInteger(item.index) || item.index < 0 || item.index >= total) return warn(t('reading.missingPassage'))
     setTarget({ ...item, moved: true })
     setPanel('')
   }
@@ -698,20 +699,20 @@ function Pages({ book, close, setPaper }) {
       setBookmarks(activeItems(bookmarkKey))
       await syncClips()
       await syncTime(state)
-    } catch (e) { setSyncMessage('Extra data could not sync. ' + e.message) }
+    } catch (e) { setSyncMessage(t('reading.sync.extraFailed', { reason: translateError(e.message) })) }
   }
 
   function edit(item) {
     try {
       editMark(bookmarkKey, item)
       setBookmarks(activeItems(bookmarkKey))
-    } catch { warn('Could not save. Check available storage.') }
+    } catch { warn(t('reading.saveFailed')) }
   }
 
   function bookmark() {
     if (marked) return edit({ id: marked.id, deleted: 1 })
     const xpath = page.progress
-    if (!xpath || xpath.length > 512) return warn('This passage cannot be bookmarked.')
+    if (!xpath || xpath.length > 512) return warn(t('reading.cannotBookmark'))
     const summary = bookmarkSummary(current.current, page)
     edit({ id: itemId(xpath), xpath, percentage: page.percentage, si: index, ...summary })
   }
@@ -723,12 +724,12 @@ function Pages({ book, close, setPaper }) {
     setClips(activeItems(clippingKey))
     if (localStorage.getItem(clippingKey) === before) return
     window.dispatchEvent(new Event('crosspoint-clippings-saved'))
-    if (activeItems(clippingKey).some(c => c.draft && c.draft !== c.note)) warn('Another device changed a note too. Open the note to choose which one to keep.')
+    if (activeItems(clippingKey).some(c => c.draft && c.draft !== c.note)) warn(t('reading.anotherNoteChanged'))
   }
 
   // Saved here first; without a connection it waits for the next sync.
   function saveClip(item, message, send = true) {
-    try { editMark(clippingKey, item) } catch { throw Error('Could not save. Check available storage.') }
+    try { editMark(clippingKey, item) } catch { throw Error(t('reading.saveFailed')) }
     setClips(activeItems(clippingKey))
     setClipped(message)
     if (send) syncClips().catch(() => {})
@@ -741,21 +742,21 @@ function Pages({ book, close, setPaper }) {
 
   // For a saved clipping, tapped or selected.
   const clipActions = saved => [
-    { id: 'note', title: saved.note ? 'Edit note' : 'Add note', Icon: Pencil, sfSymbol: 'pencil', run: () => { deselect(); setNoting(saved) } },
-    { id: 'remove', title: 'Remove clipping', Icon: CircleMinus, sfSymbol: 'minus.circle', destructive: true, run: () => { deselect(); try { saveClip({ id: saved.id, deleted: 1 }, 'Clipping removed.') } catch (e) { warn(e.message) } } },
+    { id: 'note', title: saved.note ? t('reading.editNote') : t('reading.addNote'), Icon: Pencil, sfSymbol: 'pencil', run: () => { deselect(); setNoting(saved) } },
+    { id: 'remove', title: t('reading.removeClipping'), Icon: CircleMinus, sfSymbol: 'minus.circle', destructive: true, run: () => { deselect(); try { saveClip({ id: saved.id, deleted: 1 }, t('reading.clippingRemoved')) } catch (e) { warn(e.message) } } },
   ]
 
   function clip({ text, start_offset, end_offset }, withNote) {
-    if (new TextEncoder().encode(text).length > 4096) return warn('This passage is too long to save. Select less text.')
+    if (new TextEncoder().encode(text).length > 4096) return warn(t('reading.tooLong'))
     const created_at = Math.floor(Date.now() / 1000)
     const start = passageRange(current.current, { text, start_offset, end_offset })
     // The page's entry can start below the passage.
     const at = start ? entryWhere(anchor => startsBefore(anchor, start.startContainer, start.startOffset)) : page.entry
-    const item = { id: itemId(created_at + text), spine: index, pages: 1, chapter: at?.label.slice(0, 64) ?? '', text, start_offset, end_offset, created_at }
+    const item = { id: itemId(created_at + text), spine: index, pages: 1, chapter: (at?.untitled ? 'Chapter ' + (at.index + 1) : at?.label ?? '').slice(0, 64), text, start_offset, end_offset, created_at }
     deselect()
     warn('')
     // With a note, both are sent together once the note is closed.
-    try { saveClip(item, 'Clipping saved.', !withNote) } catch (e) { return warn(e.message) }
+    try { saveClip(item, t('reading.clippingSaved'), !withNote) } catch (e) { return warn(e.message) }
     if (withNote) setNoting(item)
   }
 
@@ -779,7 +780,7 @@ function Pages({ book, close, setPaper }) {
 
   async function saveNote(note, again) {
     const saved = marks(clippingKey).find(c => c.id === noting.id)
-    if (!saved) throw Error('This clipping was deleted on another device.')
+    if (!saved) throw Error(t('reading.clippingDeleted'))
     if (saved.pending) return saveClip({ ...noting, ...saved, note }, '', false) // closeNote sends it
     if ((saved.note || null) !== (noting.note || null)) {
       setNoting(saved)
@@ -803,7 +804,7 @@ function Pages({ book, close, setPaper }) {
     setSaving(true)
     try { await saveNote(note) } finally { setSaving(false) }
     // Only spoken when the passage already has the focus: NativeSheet.swift sends the event then.
-    const say = () => setTimeout(() => setClipped('Note saved.'), 500)
+    const say = () => setTimeout(() => setClipped(t('reading.noteSaved')), 500)
     if (nativeSheets()) window.addEventListener('crosspoint-sheet-closed', say, { once: true })
     else say()
   }
@@ -812,13 +813,13 @@ function Pages({ book, close, setPaper }) {
 
   // On iOS the top buttons and their menus are the system ones, as on the book page;
   // the HTML ones below are hidden there.
-  const syncItem = state.session ? [{ id: 'sync', title: 'Sync now', sfSymbol: 'arrow.triangle.2.circlepath', subtitle: syncMessage || status }] : []
-  useNativeButton('reader-close', { sfSymbol: 'xmark', anchor: 'topLeading', label: 'Close reader', level: 1, hidden: !controls }, close)
-  useNativeButton('reader-back', { sfSymbol: 'arrow.uturn.backward', anchor: 'topLeading', label: 'Back to passage', level: 1, hidden: !controls || !history.current.length }, back)
-  useNativeButton('reader-tools', { sfSymbol: 'ellipsis', anchor: 'topTrailing', label: 'Reading tools', level: 1, hidden: !controls, menu: [...tools.map(([title,, sfSymbol]) => ({ id: title, title, sfSymbol })), ...syncItem] },
+  const syncItem = state.session ? [{ id: 'sync', title: t('reading.sync.now'), sfSymbol: 'arrow.triangle.2.circlepath', subtitle: syncMessage || status }] : []
+  useNativeButton('reader-close', { sfSymbol: 'xmark', anchor: 'topLeading', label: t('reading.closeReader'), level: 1, hidden: !controls }, close)
+  useNativeButton('reader-back', { sfSymbol: 'arrow.uturn.backward', anchor: 'topLeading', label: t('reading.backToPassage'), level: 1, hidden: !controls || !history.current.length }, back)
+  useNativeButton('reader-tools', { sfSymbol: 'ellipsis', anchor: 'topTrailing', label: t('reading.tools'), level: 1, hidden: !controls, menu: [...tools.map(([id,, sfSymbol]) => ({ id, title: panelTitles[id], sfSymbol })), ...syncItem] },
     () => {}, id => id === 'sync' ? manual() : setPanel(id))
-  useNativeButton('reader-appearance', { sfSymbol: 'textformat', anchor: 'topTrailing', label: 'Appearance', level: 1, hidden: !controls }, () => setPanel('Appearance'))
-  useNativeButton('reader-bookmark', { sfSymbol: marked ? 'bookmark.fill' : 'bookmark', anchor: 'topTrailing', label: marked ? 'Remove bookmark' : 'Add bookmark', level: 1, hidden: !controls },
+  useNativeButton('reader-appearance', { sfSymbol: 'textformat', anchor: 'topTrailing', label: t('reading.appearance'), level: 1, hidden: !controls }, () => setPanel('Appearance'))
+  useNativeButton('reader-bookmark', { sfSymbol: marked ? 'bookmark.fill' : 'bookmark', anchor: 'topTrailing', label: marked ? t('reading.removeBookmark') : t('reading.addBookmark'), level: 1, hidden: !controls },
     () => { if (!loading && current.current) bookmark() })
 
   return <>
@@ -827,26 +828,26 @@ function Pages({ book, close, setPaper }) {
       {/* The page keeps room for these controls, so showing them never moves the text: 3.5rem below the safe area, and at least 66px from the top, where iOS puts its buttons in landscape. */}
       {controls && <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center gap-2 px-3 pt-1">
         <div className="native-hide reader-glass pointer-events-auto flex min-w-0 rounded-full">
-          <button className={icon} aria-label="Close reader" onClick={close}><X className="size-5" /></button>
-          {!!history.current.length && <button className={icon} aria-label="Back to passage" onClick={back}><ArrowLeft className="size-5" /></button>}
+          <button className={icon} aria-label={t('reading.closeReader')} onClick={close}><X className="size-5" /></button>
+          {!!history.current.length && <button className={icon} aria-label={t('reading.backToPassage')} onClick={back}><ArrowLeft className="size-5" /></button>}
         </div>
         <div className="flex-1" />
         <div className="native-hide reader-glass pointer-events-auto flex min-w-0 rounded-full">
-          <button className={icon} aria-label={marked ? 'Remove bookmark' : 'Add bookmark'} disabled={loading || !current.current} onClick={bookmark}><Bookmark className="size-5" fill={marked ? 'currentColor' : 'none'} /></button>
-          <button className={icon} aria-label="Appearance" onClick={() => { setMenu(false); setPanel('Appearance') }}><Type className="size-5" /></button>
-          <button ref={toolsButton} className={icon} aria-label="Reading tools" aria-expanded={menu} onClick={() => setMenu(!menu)}><MoreHorizontal className="size-5" /></button>
+          <button className={icon} aria-label={marked ? t('reading.removeBookmark') : t('reading.addBookmark')} disabled={loading || !current.current} onClick={bookmark}><Bookmark className="size-5" fill={marked ? 'currentColor' : 'none'} /></button>
+          <button className={icon} aria-label={t('reading.appearance')} onClick={() => { setMenu(false); setPanel('Appearance') }}><Type className="size-5" /></button>
+          <button ref={toolsButton} className={icon} aria-label={t('reading.tools')} aria-expanded={menu} onClick={() => setMenu(!menu)}><MoreHorizontal className="size-5" /></button>
         </div>
       </div>}
       {controls && menu && <>
-        <button type="button" aria-label="Close reading tools" className="absolute inset-0 z-20" onClick={() => setMenu(false)} />
-        <div role="group" aria-label="Reading tools" className="reader-glass absolute top-14 right-3 z-20 w-64 max-w-[calc(100%-1.5rem)] overflow-hidden rounded-[22px] py-1.5">
+        <button type="button" aria-label={t('reading.closeTools')} className="absolute inset-0 z-20" onClick={() => setMenu(false)} />
+        <div role="group" aria-label={t('reading.tools')} className="reader-glass absolute top-14 right-3 z-20 w-64 max-w-[calc(100%-1.5rem)] overflow-hidden rounded-[22px] py-1.5">
           {tools.map(([name, Icon]) =>
-            <button key={name} className={item} onClick={() => { setMenu(false); setPanel(name) }}><Icon className="size-5 shrink-0" />{name}</button>)}
+            <button key={name} className={item} onClick={() => { setMenu(false); setPanel(name) }}><Icon className="size-5 shrink-0" />{panelTitles[name]}</button>)}
           {state.session && <>
             <div className="mx-4 my-1.5 border-t border-stone-950/10" />
             <button className={item} disabled={syncing} onClick={async () => { setSyncing(true); await manual(); setSyncing(false) }}>
               <RefreshCw className={`size-5 shrink-0 ${syncing ? 'motion-safe:animate-spin' : ''}`} />
-              <span className="min-w-0">Sync now<span role="status" className="block truncate text-xs text-stone-500">{syncing ? 'Syncing…' : syncMessage || status}</span></span>
+              <span className="min-w-0">{t('reading.sync.now')}<span role="status" className="block truncate text-xs text-stone-500">{syncing ? t('reading.sync.syncing') : syncMessage || status}</span></span>
             </button>
           </>}
         </div>
@@ -854,15 +855,15 @@ function Pages({ book, close, setPaper }) {
       {/* Floats over the page, clear of the top buttons, like a system banner. */}
       {conflict && <div className="pointer-events-none absolute inset-x-0 bottom-10 z-30 flex justify-center px-3">
         <div role="alert" className="reader-glass pointer-events-auto w-full max-w-sm rounded-3xl p-4 text-sm">
-          <p className="text-center">{conflict.device || 'Another device'} saved a different place ({Math.round(conflict.percentage * 100)}%).</p>
+          <p className="text-center">{t('reading.conflict', { device: conflict.device || t('reading.anotherDevice'), percent: Math.round(conflict.percentage * 100) })}</p>
           <div className="mt-3 grid grid-cols-2 gap-2 font-semibold">
-            <button className="min-h-11 rounded-full bg-stone-950/5 active:bg-stone-950/10" onClick={() => resolve(false)}>Keep my place</button>
-            <button className="min-h-11 rounded-full bg-brand-500 text-white active:bg-brand-600" onClick={() => resolve(true)}>Resume there</button>
+            <button className="min-h-11 rounded-full bg-stone-950/5 active:bg-stone-950/10" onClick={() => resolve(false)}>{t('reading.keepPlace')}</button>
+            <button className="min-h-11 rounded-full bg-brand-500 text-white active:bg-brand-600" onClick={() => resolve(true)}>{t('reading.resumeThere')}</button>
           </div>
         </div>
       </div>}
       {error && <p {...paperColors(prefs.paper)} role="alert" className="px-4 py-2 text-sm text-red-700">{error}</p>}
-      {loading && <p {...paperColors(prefs.paper)} role="status" className="absolute top-1/2 self-center text-stone-900">Loading chapter…</p>}
+      {loading && <p {...paperColors(prefs.paper)} role="status" className="absolute top-1/2 self-center text-stone-900">{t('reading.loadingChapter')}</p>}
       {/* Taps and swipes count in the margins too; reader.css makes them reach the sides of a wide window. */}
       <div className="reader-page-holder flex min-h-0 flex-1" style={{ paddingInline: prefs.margin, paddingBottom: 4 }}
         onClick={tap}
@@ -872,8 +873,8 @@ function Pages({ book, close, setPaper }) {
           touch.current = { early: loading, x: e.touches[0].clientX, y: e.touches[0].clientY, top: offset <= 0, bottom: offset + size >= extent - 1 }
         }} onTouchEnd={swipe}>
         {/* Only for TalkBack, where a swipe goes to the next paragraph instead of turning the page. */}
-        {android && <button className="sr-only" onClick={() => turnTo(-1)}>Previous page</button>}
-        <article ref={view} {...paperColors(prefs.paper)} tabIndex={0} aria-label="Book text" lang={book.language || undefined} style={typography(prefs)}
+        {android && <button className="sr-only" onClick={() => turnTo(-1)}>{t('reading.previousPage')}</button>}
+        <article ref={view} {...paperColors(prefs.paper)} tabIndex={0} aria-label={t('reading.bookText')} lang={book.language || undefined} style={typography(prefs)}
           onScroll={() => {
             const box = view.current
             // Text that gets shorter as a font arrives can scroll the page to its new end. That is no page turn either.
@@ -905,17 +906,17 @@ function Pages({ book, close, setPaper }) {
             scrolling.current = { finish, timer: setTimeout(finish, 200), place }
           }}
           className={`reader-text min-w-0 flex-1 text-stone-900 ${prefs.continuous ? 'overflow-y-auto' : 'paged'} ${boldText(prefs) ? 'reader-bold' : ''}`} />
-        {android && <button className="sr-only" onClick={() => turnTo(1)}>Next page</button>}
+        {android && <button className="sr-only" onClick={() => turnTo(1)}>{t('reading.nextPage')}</button>}
       </div>
     </div>
     {controls && <div {...paperColors(prefs.paper)} className={`reader-status reader-page-frame pointer-events-none select-none absolute inset-x-0 bottom-0 mx-auto flex items-start gap-3 text-xs text-stone-500 tabular-nums ${spread ? 'reader-spread' : ''}`} style={{ paddingInline: prefs.margin + 12 }}>
       <span className="min-w-0 flex-1 truncate">{title}</span>
-      <span className="shrink-0">{conflict ? 'Sync paused · ' : ''}{page.page} / {page.pages} · {Math.round(fraction * 100)}%</span>
+      <span className="shrink-0">{conflict ? t('reading.sync.paused') + ' · ' : ''}{page.page} / {page.pages} · {t('reading.percent', { value: Math.round(fraction * 100) })}</span>
     </div>}
     <p role="status" aria-live="assertive" className="sr-only">{clipped}</p>
     {passage && !noting && <ClippingMenu box={passage.box} entries={passage.saved ? clipActions(passage.saved) : [
-      { id: 'clip', title: 'Add clipping', Icon: Quote, run: () => clip(wholePassage()) },
-      { id: 'note', title: 'Add note', Icon: Pencil, run: () => clip(wholePassage(), true) },
+      { id: 'clip', title: t('reading.addClipping'), Icon: Quote, run: () => clip(wholePassage()) },
+      { id: 'note', title: t('reading.addNote'), Icon: Pencil, run: () => clip(wholePassage(), true) },
     ]} />}
     {tapped && <ClippingMenu box={openClip.box} onClose={() => setOpenClip(null)} entries={clipActions(tapped)} />}
     {noting && <NoteSheet clip={noting} saving={saving} onSave={confirmNote} onClose={closeNote} />}

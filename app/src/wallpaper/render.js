@@ -7,6 +7,7 @@ import { encodeGrayBmp } from './bmpGray.ts'
 import { GRAY_DISP, getQuantProfile } from './quantize.ts'
 import { buildLuminanceBuffer, buildToneLut, computeAutoLevels } from './tone.ts'
 import { DEFAULT_READER, readerFor } from '../readers.js'
+import { t } from '../i18n.js'
 
 export const DITHERS = [
   ['zhou-fang', 'Zhou-Fang'],
@@ -16,8 +17,8 @@ export const DITHERS = [
   ['stucki', 'Stucki'],
   ['burkes', 'Burkes'],
   ['bayer', 'Bayer'],
-  ['blue-noise', 'Blue noise'],
-  ['off', 'No dithering'],
+  ['blue-noise', t('wallpaper.blueNoise')],
+  ['off', t('wallpaper.noDithering')],
 ]
 
 export const DEFAULTS = {

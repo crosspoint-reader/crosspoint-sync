@@ -1,7 +1,9 @@
 import { useState } from 'react'
+import { Trans } from 'react-i18next'
 import { api, isApp } from './api.js'
 import { reader } from './catalogs.js'
 import { loadDevicePrefs, readText, uploadTo } from './device.js'
+import { t, translateError } from './i18n.js'
 import { saveFile, savedMessage } from './shareCard.js'
 import { Card, notify } from './ui.jsx'
 
@@ -50,7 +52,7 @@ export default function ReaderStats({ session }) {
     setBusy(kind)
     setError(null)
     setSaved(null)
-    try { await task() } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
+    try { await task() } catch (e) { setError(translateError(e instanceof Error ? e.message : String(e))) }
     finally { setBusy(null) }
   }
   const download = () => run('download', async () => {
@@ -60,27 +62,27 @@ export default function ReaderStats({ session }) {
   const send = () => run('send', async () => {
     const exported = await api.readerSessions(session)
     const base = await reader(loadDevicePrefs()).catch(() => {
-      throw new Error('Couldn’t reach your reader. Open File Transfer on it, join the same Wi-Fi, and try again.')
+      throw new Error(t('readerStats.unreachable'))
     })
     // Only a missing log starts empty: any other failure must not replace the reader's history.
     const existing = await readText(base, LOG_PATH).catch((e) => { if (e.status === 404) return ''; throw e })
     const { text, added } = mergeSessionLog(existing, exported)
     if (added) await uploadTo(base, LOG_PATH, new TextEncoder().encode(text))
-    notify({ title: added ? 'Reading history sent to your reader' : 'Your reader already has this history', detail: added ? `${added} sessions added.` : undefined })
+    notify({ title: added ? t('readerStats.sent') : t('readerStats.upToDate'), detail: added ? t('readerStats.added', { count: added }) : undefined })
   })
 
   return (
     <Card className="mt-3 space-y-3 p-4">
-      <h3 className="font-semibold text-stone-900">Reading history on your reader</h3>
-      <p className="text-sm text-stone-500">Start your reader’s Reading Stats from the history on this account: sessions from your other readers, KOReader imports and linked services. Time known only as a daily total shows as one session at noon, and days synced without any reading time get time estimated from their pages.</p>
+      <h3 className="font-semibold text-stone-900">{t('readerStats.title')}</h3>
+      <p className="text-sm text-stone-500">{t('readerStats.intro')}</p>
       {isApp
-        ? <p className="text-sm text-stone-500">To send it, open File Transfer on your reader and keep this phone on the same Wi-Fi. Sessions already on the reader are kept and not added twice.</p>
-        : <p className="text-sm text-stone-500">Send it from the CrossPoint Sync app, or download the file and copy it to your reader’s SD card as <span className="font-mono">{LOG_PATH}</span>. The .crosspoint folder is hidden: show hidden files on your computer. If that file already exists, run Sync Progress on the reader first, then replace it.</p>}
+        ? <p className="text-sm text-stone-500">{t('readerStats.sendHint')}</p>
+        : <p className="text-sm text-stone-500"><Trans i18nKey="readerStats.downloadHint" values={{ path: LOG_PATH }} components={{ path: <span className="font-mono" /> }} /></p>}
       <div className="flex flex-wrap gap-2">
-        {isApp && <button type="button" className={button} disabled={!!busy} onClick={send}>{busy === 'send' ? 'Sending…' : 'Send to reader'}</button>}
-        <button type="button" className={button} disabled={!!busy} onClick={download}>{busy === 'download' ? 'Working…' : 'Download file'}</button>
+        {isApp && <button type="button" className={button} disabled={!!busy} onClick={send}>{busy === 'send' ? t('readerStats.sending') : t('readerStats.send')}</button>}
+        <button type="button" className={button} disabled={!!busy} onClick={download}>{busy === 'download' ? t('readerStats.working') : t('readerStats.download')}</button>
       </div>
-      {saved && <p role="status" className="text-sm text-stone-600">{saved}{isApp && ` Copy it to your reader’s SD card as ${LOG_PATH}.`}</p>}
+      {saved && <p role="status" className="text-sm text-stone-600">{saved}{isApp && ` ${t('readerStats.copyHint', { path: LOG_PATH })}`}</p>}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
     </Card>
   )

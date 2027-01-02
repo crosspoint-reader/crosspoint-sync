@@ -97,8 +97,8 @@ private let addClippingMenu: Void = {
     guard !edits.contains(where: { page.canPerformAction($0, withSender: nil) }) else { return }
     page.evaluateJavaScript("dispatchEvent(new Event('reader-menu'))")
     // In the bar as one picture, in the list behind the arrow as a normal row.
-    let note = (selectedClipping == 2 ? "Edit note" : "Add note", "pencil", "note")
-    let buttons = selectedClipping > 0 ? [note, ("Remove clipping", "minus.circle", "remove")] : [("Clip", "quote.opening", "clip"), note]
+    let note = (selectedClipping == 2 ? String(localized: "Edit note") : String(localized: "Add note"), "pencil", "note")
+    let buttons = selectedClipping > 0 ? [note, (String(localized: "Remove clipping"), "minus.circle", "remove")] : [(String(localized: "Clip"), "quote.opening", "clip"), note]
     let clipping = { (inBar: Bool) in
       buttons.map { title, symbol, id in
         UIAction(title: inBar ? "" : title, image: inBar ? iconAndText(symbol, title) : UIImage(systemName: symbol), attributes: id == "remove" ? .destructive : []) { [weak page] _ in
@@ -107,7 +107,7 @@ private let addClippingMenu: Void = {
       }
     }
     // iOS adds its own only next to a Look Up in the bar.
-    let search = UIAction(title: "Search Web", image: UIImage(systemName: "magnifyingglass")) { [weak page] _ in
+    let search = UIAction(title: String(localized: "Search Web"), image: UIImage(systemName: "magnifyingglass")) { [weak page] _ in
       page?.evaluateJavaScript("getSelection().toString()") { text, _ in
         var url = URLComponents(string: "x-web-search://")
         url?.queryItems = [URLQueryItem(name: text as? String ?? "", value: nil)]
@@ -126,7 +126,7 @@ private let addClippingMenu: Void = {
         return menu.replacingChildren(menu.children + [search])
       }
       let arrow = UIImage(systemName: "chevron.right")
-      arrow?.accessibilityLabel = "More"
+      arrow?.accessibilityLabel = String(localized: "More")
       return clipping(true) + [UIMenu(image: arrow, children: [UIMenu(options: .displayInline, children: clipping(false))] + list)]
     }
   }

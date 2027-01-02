@@ -39,7 +39,7 @@ private enum RefreshError: Error { case unauthorized }
 struct Provider: TimelineProvider {
   private var dir: URL? { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) }
   func placeholder(in context: Context) -> ReadingEntry {
-    var data = ReadingData(label: "CONTINUE READING", title: "Eternity’s Tomb", author: "Dan Moren", percent: 62, stats: "1,923 pages · 4 finished this year")
+    var data = ReadingData(label: String(localized: "CONTINUE READING"), title: "Eternity’s Tomb", author: "Dan Moren", percent: 62, stats: String(localized: "\(1923.formatted()) pages · \(4) finished this year"))
     data.history_known = true
     data.session = Session(server: "https://example.invalid", username: "preview", key: "")
     data.history_days = (0..<35).filter { $0 % 8 != 5 }.map { ReadingMetrics.day(Calendar.current.date(byAdding: .day, value: -$0, to: Date())!) }
@@ -107,8 +107,8 @@ struct Provider: TimelineProvider {
       guard overview != nil || books != nil || goals != nil else { return }
       if let o = overview {
         data.stats = o.seconds >= 60
-          ? "\(o.current_streak)-day streak · \(Int((o.seconds / 3600).rounded()))h read"
-          : "\(o.pages_read.formatted()) pages · \(o.finished_this_year) finished this year"
+          ? String(localized: "\(o.current_streak)-day streak · \(Int((o.seconds / 3600).rounded()))h read")
+          : String(localized: "\(o.pages_read.formatted()) pages · \(o.finished_this_year) finished this year")
         data.history_known = true
         data.history_days = ReadingMetrics.dates(history: o.history_b64, anchor: o.anchor_day)
         data.current_streak = o.current_streak
@@ -130,8 +130,8 @@ struct Provider: TimelineProvider {
       }
       if let books {
         let current = books.items.first { $0.status == "reading" && ($0.title ?? $0.filename) != nil }
-        data.label = current == nil ? "CROSSPOINT SYNC" : "CONTINUE READING"
-        data.title = current?.title ?? current?.filename ?? "Nothing in progress"
+        data.label = current == nil ? "CROSSPOINT SYNC" : String(localized: "CONTINUE READING")
+        data.title = current?.title ?? current?.filename ?? String(localized: "Nothing in progress")
         data.author = current?.author ?? ""
         data.percent = current.map { min(100, max(0, Int((($0.percentage ?? 0) * 100).rounded()))) } ?? -1
         var link = current?.cover_url
@@ -161,7 +161,7 @@ struct Provider: TimelineProvider {
       }
       if overview != nil && books != nil && goals != nil { data.updated_at = ISO8601DateFormatter().string(from: Date()) }
     } catch {
-      data = ReadingData(label: "CROSSPOINT SYNC", title: "Sign in to see your reading", author: "", percent: -1, stats: "")
+      data = ReadingData(label: "CROSSPOINT SYNC", title: String(localized: "Sign in to see your reading"), author: "", percent: -1, stats: "")
       coverChanged = true
     }
     locked { dir in
@@ -287,7 +287,7 @@ private struct HistoryGrid: View {
   var body: some View {
     let known = Set(data.history_days ?? [])
     VStack(alignment: .leading, spacing: 7) {
-      Eyebrow(text: "LAST \(count) DAYS")
+      Eyebrow(text: String(localized: "LAST \(count) DAYS"))
       LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 7), spacing: 5) {
         ForEach(0..<count, id: \.self) { index in
           let date = Calendar.current.date(byAdding: .day, value: index - count + 1, to: now)!
@@ -295,7 +295,7 @@ private struct HistoryGrid: View {
           let read = known.contains(day)
           RoundedRectangle(cornerRadius: 3).fill(read ? brand : soft.opacity(0.12)).frame(minHeight: 10, maxHeight: 23)
             .overlay(Text("\(Calendar.current.component(.day, from: date))").font(.system(size: 9)).foregroundStyle(read ? paper : soft))
-            .accessibilityLabel("\(day): \(read ? "Read" : "No recorded reading")")
+            .accessibilityLabel("\(day): \(read ? String(localized: "Read") : String(localized: "No recorded reading"))")
         }
       }
     }
@@ -313,7 +313,7 @@ private struct WeekStrip: View {
         VStack(spacing: 5) {
           Text(date.formatted(.dateTime.weekday(.narrow))).font(.system(size: 9)).foregroundStyle(soft)
           Circle().fill(known.contains(day) ? brand : soft.opacity(0.15)).frame(maxWidth: 16, maxHeight: 16)
-        }.frame(maxWidth: .infinity).accessibilityElement(children: .ignore).accessibilityLabel("\(day): \(known.contains(day) ? "Read" : "No recorded reading")")
+        }.frame(maxWidth: .infinity).accessibilityElement(children: .ignore).accessibilityLabel("\(day): \(known.contains(day) ? String(localized: "Read") : String(localized: "No recorded reading"))")
       }
     }
   }
@@ -409,9 +409,9 @@ struct ReadingWidgetView: View {
   }
   private func readingTotals(_ data: ReadingData) -> some View {
     HStack(spacing: 14) {
-      if let streak = data.streak(at: entry.date) { Metric(value: "\(streak)", label: "day streak") }
-      if let pages = data.pages_read { Metric(value: pages.formatted(), label: "pages read") }
-      if let finished = data.finished_this_year { Metric(value: "\(finished)", label: "finished this year") }
+      if let streak = data.streak(at: entry.date) { Metric(value: "\(streak)", label: String(localized: "day streak")) }
+      if let pages = data.pages_read { Metric(value: pages.formatted(), label: String(localized: "pages read")) }
+      if let finished = data.finished_this_year { Metric(value: "\(finished)", label: String(localized: "finished this year")) }
     }
   }
   @ViewBuilder private func streak(_ data: ReadingData) -> some View {
@@ -419,10 +419,10 @@ struct ReadingWidgetView: View {
       if family == .systemExtraLarge {
         HStack(alignment: .top, spacing: 32) {
           VStack(alignment: .leading, spacing: 18) {
-            Eyebrow(text: "READING STREAK")
+            Eyebrow(text: String(localized: "READING STREAK"))
             Text("\(current)").font(.system(size: 72, weight: .semibold, design: .serif)).foregroundStyle(brand)
             Text(current == 1 ? "consecutive reading day" : "consecutive reading days").font(.system(.title3, design: .serif)).foregroundStyle(ink)
-            Metric(value: "\(data.longest_streak ?? current)", label: "longest streak")
+            Metric(value: "\(data.longest_streak ?? current)", label: String(localized: "longest streak"))
             Spacer(minLength: 0)
             readingTotals(data)
             Freshness(data: data)
@@ -431,25 +431,25 @@ struct ReadingWidgetView: View {
         }
       } else {
       VStack(alignment: .leading, spacing: small ? 8 : 14) {
-        Eyebrow(text: "READING STREAK")
+        Eyebrow(text: String(localized: "READING STREAK"))
         HStack(alignment: .firstTextBaseline, spacing: 8) {
           Text("\(current)").font(.system(size: small ? 46 : 58, weight: .semibold, design: .serif)).foregroundStyle(brand).minimumScaleFactor(0.6)
           Text(current == 1 ? "day" : "days").font(.system(.title3, design: .serif)).foregroundStyle(soft)
-          if !small { Spacer(); Metric(value: "\(data.longest_streak ?? current)", label: "longest streak").frame(maxWidth: 110) }
+          if !small { Spacer(); Metric(value: "\(data.longest_streak ?? current)", label: String(localized: "longest streak")).frame(maxWidth: 110) }
         }
         if expanded { HistoryGrid(data: data, now: entry.date, count: family == .systemExtraLarge ? 70 : 42) }
         else { Spacer(minLength: 0); WeekStrip(data: data, now: entry.date) }
         if expanded { Spacer(minLength: 0); readingTotals(data); Freshness(data: data) }
       }
       }
-    } else { empty("Your reading days", detail: "Open the app to sync your reading history.", symbol: "calendar") }
+    } else { empty(String(localized: "Your reading days"), detail: String(localized: "Open the app to sync your reading history."), symbol: "calendar") }
   }
   @ViewBuilder private func goal(_ data: ReadingData) -> some View {
     if let goal = data.activeGoal(at: entry.date) {
       if family == .systemExtraLarge {
         HStack(alignment: .top, spacing: 32) {
           VStack(alignment: .leading, spacing: 22) {
-            Eyebrow(text: "\(String(goal.year)) READING GOAL")
+            Eyebrow(text: String(localized: "\(String(goal.year)) READING GOAL"))
             Text("\(goal.completed) of \(goal.target)").font(.system(.largeTitle, design: .serif).weight(.semibold)).foregroundStyle(ink)
             Text("books finished").font(.title3).foregroundStyle(soft)
             ReadingProgress(fraction: goal.fraction)
@@ -462,7 +462,7 @@ struct ReadingWidgetView: View {
         }
       } else {
       VStack(alignment: .leading, spacing: expanded ? 18 : small ? 6 : 9) {
-        Eyebrow(text: "\(String(goal.year)) READING GOAL")
+        Eyebrow(text: String(localized: "\(String(goal.year)) READING GOAL"))
         if small {
           HStack(alignment: .center, spacing: 5) {
             Text("\(goal.completed)").font(.system(size: 46, weight: .semibold, design: .serif)).foregroundStyle(brand).minimumScaleFactor(0.6)
@@ -487,7 +487,7 @@ struct ReadingWidgetView: View {
           }
           if !availableGoalCovers(data).isEmpty { ReadingProgress(fraction: goal.fraction) }
         }
-        Text(goal.remaining == 0 ? "Goal reached" : "\(goal.remaining) \(goal.remaining == 1 ? "book" : "books") to go").font(.system(size: 12)).foregroundStyle(soft)
+        Text(goal.remaining == 0 ? "Goal reached" : "\(goal.remaining) books to go").font(.system(size: 12)).foregroundStyle(soft)
         if expanded {
           recentFinished(data, goal: goal)
           Spacer(minLength: 0)
@@ -495,7 +495,7 @@ struct ReadingWidgetView: View {
         }
       }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).accessibilityElement(children: .combine)
       }
-    } else { empty("Read at your own pace", detail: "If you’d like a yearly goal, choose one in Settings.", symbol: "book.circle") }
+    } else { empty(String(localized: "Read at your own pace"), detail: String(localized: "If you’d like a yearly goal, choose one in Settings."), symbol: "book.circle") }
   }
   private func availableGoalCovers(_ data: ReadingData) -> [(String, UIImage)] {
     guard data.recent_finished_year == Calendar.current.component(.year, from: entry.date) else { return [] }
@@ -513,7 +513,7 @@ struct ReadingWidgetView: View {
   private func recentFinished(_ data: ReadingData, goal: ReadingGoal) -> some View {
     VStack(alignment: .leading, spacing: 16) {
       if let finished = data.recent_finished, !finished.isEmpty, data.recent_finished_year == goal.year {
-        Eyebrow(text: "RECENTLY FINISHED")
+        Eyebrow(text: String(localized: "RECENTLY FINISHED"))
         ForEach(finished.prefix(family == .systemExtraLarge ? 4 : 3)) { book in
           HStack(spacing: 10) {
             Image(systemName: "checkmark.circle").foregroundStyle(brand)
@@ -526,7 +526,7 @@ struct ReadingWidgetView: View {
   }
   private func empty(_ title: String, detail: String, symbol: String) -> some View {
     VStack(alignment: .leading, spacing: 10) {
-      Eyebrow(text: focus == .goal ? "YEARLY GOAL · OPTIONAL" : "READING STREAK")
+      Eyebrow(text: focus == .goal ? String(localized: "YEARLY GOAL · OPTIONAL") : String(localized: "READING STREAK"))
       Image(systemName: symbol).font(.title).foregroundStyle(brand)
       Text(title).font(.system(.headline, design: .serif)).foregroundStyle(ink)
       Text(detail).font(.caption).foregroundStyle(soft)

@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { http, ipcBytes } from '../api.js'
+import { t } from '../i18n.js'
 
 // Fonts saved in the app's data folder, waiting to be sent: <family>/<file>.
 // Google and picked fonts keep their TTF/OTF files (sent as TrueType or converted at send time);
@@ -7,8 +8,8 @@ import { http, ipcBytes } from '../api.js'
 export const savedFonts = () => invoke('list_saved_fonts') // [{ family, files: [name] }]
 export const isPrebuilt = (font) => font.files.some((n) => /\.cpfont$/i.test(n))
 export const fontDetails = (font) => {
-  const count = (what) => `${font.files.length} ${what}${font.files.length === 1 ? '' : 's'}`
-  return isPrebuilt(font) ? `For e-readers only · .cpfont · ${count('size')}` : `TrueType · ${count('style')}`
+  const count = font.files.length
+  return isPrebuilt(font) ? `${t('fonts.readersOnly')} · ${t('fonts.sizes', { count })}` : t('fonts.styles', { count })
 }
 
 export const familyName = (family) => family.replace(/[^A-Za-z0-9_-]+/g, '')
@@ -28,7 +29,7 @@ export const savedName = async (family) => (await saved(family))?.family ?? fami
 export async function checkKind(name, prebuilt) {
   const font = await saved(name)
   if (font && isPrebuilt(font) !== prebuilt)
-    throw new Error(`${font.family} is already on this phone as ${prebuilt ? 'TrueType' : '.cpfont'}. Remove it there first.`)
+    throw new Error(t('fonts.otherFormat', { name: font.family, format: prebuilt ? 'TrueType' : '.cpfont' }))
 }
 
 // How often each family was saved, for what is drawn from its files.
@@ -79,7 +80,7 @@ const MANIFEST = 'https://github.com/crosspoint-reader/crosspoint-fonts/releases
 let manifest
 export function crossPointFonts() {
   manifest ??= http(MANIFEST)
-    .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`CrossPoint font list failed (${res.status})`))))
+    .then((res) => (res.ok ? res.json() : Promise.reject(new Error(t('fonts.crossPointListFailed', { status: res.status })))))
     .catch((e) => {
       manifest = null
       throw e
@@ -90,10 +91,10 @@ export function crossPointFonts() {
 export async function downloadPrebuilt(baseUrl, font, progress = () => {}) {
   const files = []
   for (const [i, file] of font.files.entries()) {
-    progress(`Downloading ${i + 1} of ${font.files.length}…`)
+    progress(t('fonts.downloadingOf', { number: i + 1, total: font.files.length }))
     const res = await http(baseUrl + file.name)
     const data = res.ok && new Uint8Array(await res.arrayBuffer())
-    if (!data || data.byteLength !== file.size) throw new Error(`Couldn't download ${file.name}`)
+    if (!data || data.byteLength !== file.size) throw new Error(t('fonts.downloadFailed', { name: file.name }))
     files.push({ name: file.name, data })
   }
   return files
@@ -122,7 +123,7 @@ export async function cpfontFamilies(files) {
   const families = { __proto__: null }
   for (const file of files) {
     const data = new Uint8Array(await file.arrayBuffer())
-    if (!isWhole(data)) throw new Error(`${file.name} isn't a complete .cpfont file`)
+    if (!isWhole(data)) throw new Error(t('fonts.incomplete', { name: file.name }))
     const family = phoneName(cpfontName(file.name))
     ;(families[Object.keys(families).find((f) => f.toLowerCase() === family.toLowerCase()) ?? family] ??= []).push({ name: file.name.replace(/cpfont$/i, 'cpfont'), data })
   }

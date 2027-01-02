@@ -7,6 +7,7 @@ import { connect, folders, loadDevicePrefs, makeFolder } from './device.js'
 import { findReader, readerFor, readers, refreshReaders } from './readers.js'
 import { isIosApp, saveImage, savedMessage } from './shareCard.js'
 import { Card, EmptyState, notify, Spinner, Toggle } from './ui.jsx'
+import { locale, t, translateError } from './i18n.js'
 import { CATEGORIES, canFilter, communityPage, fullImage } from './wallpaper/community.js'
 import { DEFAULTS, DITHERS, autoLevels, placement, renderWallpaper, toBmp } from './wallpaper/render.js'
 
@@ -87,7 +88,7 @@ function Community({ onPick }) {
         setPages((cur) => (page === 1 ? [r.items] : [...cur, r.items]))
         setTotal(r.total)
       })
-      .catch((e) => setError(String(e?.message ?? e)))
+      .catch((e) => setError(translateError(String(e?.message ?? e))))
       .finally(() => setLoading(false))
   }
   useEffect(() => {
@@ -109,15 +110,15 @@ function Community({ onPick }) {
   return (
     <section className="mt-10">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <h2 className="font-display text-xl text-stone-900">Community Wallpapers</h2>
+        <h2 className="font-display text-xl text-stone-900">{t('wallpaper.community')}</h2>
         <a href="https://www.readme.club/wallpapers" target="_blank" rel="noreferrer" className="text-xs font-medium text-stone-500">
-          from readme.club
+          {t('wallpaper.fromSite')}
         </a>
       </div>
       <div className="mt-3 flex max-w-xl gap-2">
         {canFilter && (
           <label className="flex h-11 shrink-0 items-center rounded-xl bg-surface px-3 ring-1 ring-stone-950/10">
-            <span className="sr-only">Category</span>
+            <span className="sr-only">{t('wallpaper.categoryLabel')}</span>
             <select value={category} onChange={(e) => setCategory(e.target.value)} className="h-full bg-transparent text-sm text-stone-900 outline-none">
               {CATEGORIES.map(([v, l]) => (
                 <option key={v} value={v}>
@@ -133,12 +134,12 @@ function Community({ onPick }) {
             type="search"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder={canFilter ? 'Search wallpapers' : 'Search the newest wallpapers'}
+            placeholder={canFilter ? t('wallpaper.search') : t('wallpaper.searchNewest')}
             className="h-full min-w-0 flex-1 bg-transparent text-sm text-stone-900 outline-none placeholder:text-stone-400"
           />
         </label>
       </div>
-      {canFilter && total > 0 && <p className="mt-2 font-mono text-xs text-stone-500">{total.toLocaleString()} wallpapers</p>}
+      {canFilter && total > 0 && <p className="mt-2 font-mono text-xs text-stone-500">{t('wallpaper.total', { count: total })}</p>}
 
       {items.length > 0 && (
         <div className="mt-4 grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
@@ -156,14 +157,14 @@ function Community({ onPick }) {
         </div>
       )}
       {error ? (
-        <p className="mt-4 text-sm text-stone-500">Couldn&apos;t load readme.club wallpapers ({error}).</p>
+        <p className="mt-4 text-sm text-stone-500">{t('wallpaper.loadFailed', { error })}</p>
       ) : loading ? (
         <div className="mt-6 grid place-items-center">
           <Loader2 className="size-6 animate-spin text-stone-400" />
         </div>
       ) : !items.length ? (
-        <EmptyState compact icon={Search} title="No wallpapers match">
-          Try another word or category.
+        <EmptyState compact icon={Search} title={t('wallpaper.noMatch')}>
+          {t('wallpaper.noMatchHint')}
         </EmptyState>
       ) : (
         more && (
@@ -172,7 +173,7 @@ function Community({ onPick }) {
             onClick={() => load(pages.length + 1)}
             className="mx-auto mt-6 flex h-11 w-full max-w-xs items-center justify-center rounded-xl bg-surface px-6 text-sm font-semibold text-stone-800 ring-1 ring-stone-950/10 active:bg-stone-50 md:hover:bg-stone-50"
           >
-            Load more
+            {t('wallpaper.loadMore')}
           </button>
         )
       )}
@@ -180,6 +181,7 @@ function Community({ onPick }) {
   )
 }
 
+const decimals = (v, digits) => v.toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits })
 const baseName = (name) => name.replace(/\.[^.]+$/, '').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'wallpaper'
 
 const EDITOR = '#/send/wallpaper/edit'
@@ -269,14 +271,14 @@ export default function Wallpaper({ editing }) {
   const open = (file, entry) => {
     if (!file) return
     setStatus(null)
-    return load(URL.createObjectURL(file), file.name, "That file isn't an image this device can open.", entry?.id, true)
+    return load(URL.createObjectURL(file), file.name, t('wallpaper.notAnImage'), entry?.id, true)
   }
   const pick = async (w) => {
-    const failed = "Couldn't download that wallpaper. Check your connection and try again."
+    const failed = t('wallpaper.downloadFailed')
     const request = ++imageRequest.current
     listTop.current = window.scrollY
     setImg(null)
-    setStatus({ busy: true, text: 'Loading wallpaper…' })
+    setStatus({ busy: true, text: t('wallpaper.loading') })
     location.hash = EDITOR
     try {
       const src = await fullImage(w)
@@ -368,7 +370,7 @@ export default function Wallpaper({ editing }) {
   const fileName = () => `${baseName(img.name)}-${s.device}-${Date.now().toString(36).slice(-4)}.bmp`
 
   async function send() {
-    setStatus({ busy: true, text: 'Sending to reader…' })
+    setStatus({ busy: true, text: t('wallpaper.sending') })
     const prefs = { ...loadDevicePrefs(), optimize: false, renameFromMetadata: false }
     try {
       const file = new File([toBmp(renderWallpaper(img.el, s))], fileName(), { type: 'image/bmp' })
@@ -389,15 +391,15 @@ export default function Wallpaper({ editing }) {
       const folder = await (img.importId ? runImportedAsset(img.importId, upload) : upload())
       setImg(current => current === img ? { ...current, importId: null } : current)
       setStatus(null)
-      notify({ title: 'Wallpaper sent to your reader', detail: `${file.name} in ${folder}` })
+      notify({ title: t('wallpaper.sent'), detail: t('wallpaper.sentTo', { file: file.name, folder }) })
     } catch (e) {
       setStatus(null)
-      notify({ error: true, title: "Couldn't send the wallpaper", detail: String(e?.message ?? e) })
+      notify({ error: true, title: t('wallpaper.sendFailed'), detail: translateError(String(e?.message ?? e)) })
     }
   }
 
   async function save() {
-    setStatus({ busy: true, text: 'Saving…' })
+    setStatus({ busy: true, text: t('common.saving') })
     try {
       const name = fileName()
       const saved = await saveImage(toBmp(result.current), { fileName: name })
@@ -405,12 +407,12 @@ export default function Wallpaper({ editing }) {
       // iOS keeps the BMP as is in Files; Photos would need it converted.
       const ios = !saved.photos && isIosApp()
       notify({
-        title: saved.photos ? 'Saved to your photos' : ios ? 'Saved to Files' : isApp ? 'Saved to Downloads' : 'Downloaded',
+        title: saved.photos ? t('wallpaper.savedPhotos') : ios ? t('wallpaper.savedFiles') : isApp ? t('wallpaper.savedDownloads') : t('wallpaper.downloaded'),
         detail: ios ? savedMessage(saved) : name,
       })
     } catch (e) {
       setStatus(null)
-      notify({ error: true, title: "Couldn't save the wallpaper", detail: String(e?.message ?? e) })
+      notify({ error: true, title: t('wallpaper.saveFailed'), detail: translateError(String(e?.message ?? e)) })
     }
   }
 
@@ -419,7 +421,7 @@ export default function Wallpaper({ editing }) {
 
   return (
     <div className="mt-5">
-      <div hidden={!!shown}><ImportedAssets kind="wallpaper" actionLabel="Edit sleep screen" onAction={open} removeAfter={false} onRemoved={entry => {
+      <div hidden={!!shown}><ImportedAssets kind="wallpaper" actionLabel={t('wallpaper.edit')} onAction={open} removeAfter={false} onRemoved={entry => {
         if (pendingImport.current === entry.id) { imageRequest.current += 1; pendingImport.current = null }
         setImg(current => current?.importId === entry.id ? { ...current, importId: null } : current)
       }} actionDisabled={!!status?.busy} removalDisabled={!!status?.busy} /></div>
@@ -442,8 +444,8 @@ export default function Wallpaper({ editing }) {
         >
           <ImagePlus className="size-6 shrink-0 text-brand-500" strokeWidth={1.5} />
           <span className="min-w-0 flex-1">
-            <span className="block font-medium text-stone-900">Choose a photo</span>
-            <span className="block text-xs text-stone-500">Dithered to your reader&apos;s four shades of grey</span>
+            <span className="block font-medium text-stone-900">{t('wallpaper.choosePhoto')}</span>
+            <span className="block text-xs text-stone-500">{t('wallpaper.choosePhotoHint')}</span>
           </span>
         </button>
       ) : null}
@@ -467,23 +469,23 @@ export default function Wallpaper({ editing }) {
             />
             <p className="mt-2 text-center font-mono text-[0.65rem] text-stone-400">
               {w}×{h}
-              {s.mode === 'fill' && ' · hold and drag to move the crop'}
+              {s.mode === 'fill' && ` · ${t('wallpaper.holdHint')}`}
             </p>
           </div>
 
           <div className="mt-6 md:mt-0">
-            <h2 className={section}>Layout</h2>
+            <h2 className={section}>{t('wallpaper.layout')}</h2>
             <Card className="mt-3 divide-y divide-stone-100">
-              <Choice label="Device" value={s.device} options={devices.map((d) => [d.id, `${d.name} (${d.width}×${d.height})`])} onChange={(device) => set({ device })} />
-              <Choice label="Size" value={s.mode} options={[['fill', 'Fill screen'], ['fit', 'Fit whole photo']]} onChange={(mode) => set({ mode })} />
+              <Choice label={t('wallpaper.device')} value={s.device} options={devices.map((d) => [d.id, `${d.name} (${d.width}×${d.height})`])} onChange={(device) => set({ device })} />
+              <Choice label={t('wallpaper.size')} value={s.mode} options={[['fill', t('wallpaper.fill')], ['fit', t('wallpaper.fit')]]} onChange={(mode) => set({ mode })} />
               {s.mode === 'fill' ? (
-                <Slider label="Zoom" value={s.zoom} min={1} max={4} step={0.05} onChange={(zoom) => set({ zoom })} format={(v) => `${v.toFixed(1)}×`} />
+                <Slider label={t('wallpaper.zoom')} value={s.zoom} min={1} max={4} step={0.05} onChange={(zoom) => set({ zoom })} format={(v) => `${decimals(v, 1)}×`} />
               ) : (
-                <Choice label="Edges" value={s.background} options={[['white', 'White'], ['black', 'Black']]} onChange={(background) => set({ background })} />
+                <Choice label={t('wallpaper.edges')} value={s.background} options={[['white', t('wallpaper.white')], ['black', t('wallpaper.black')]]} onChange={(background) => set({ background })} />
               )}
               <div className={row}>
-                <span className="flex-1">Rotate</span>
-                {[['Rotate left', RotateCcw, 270], ['Rotate right', RotateCw, 90]].map(([label, Icon, by]) => (
+                <span className="flex-1">{t('wallpaper.rotate')}</span>
+                {[[t('wallpaper.rotateLeft'), RotateCcw, 270], [t('wallpaper.rotateRight'), RotateCw, 90]].map(([label, Icon, by]) => (
                   <button key={label} type="button" aria-label={label} onClick={() => set({ rotation: (s.rotation + by) % 360 })} className="-mr-3 grid size-11 place-items-center rounded-full text-stone-600 active:bg-stone-100">
                     <Icon className="size-5" />
                   </button>
@@ -492,42 +494,41 @@ export default function Wallpaper({ editing }) {
             </Card>
 
             <div className="mt-6 flex items-center justify-between">
-              <h2 className={section}>Tone</h2>
+              <h2 className={section}>{t('wallpaper.tone')}</h2>
               <button
                 type="button"
                 onClick={() => tone({ blackPoint: 0, whitePoint: 255, gammaValue: 1, contrastValue: 0, invert: false })}
                 className="-my-2 h-11 px-2 text-sm font-semibold text-brand-600"
               >
-                Reset
+                {t('wallpaper.reset')}
               </button>
             </div>
             <Card className="mt-3 divide-y divide-stone-100">
-              <label className={row}><span className="flex-1">Automatic</span><Toggle checked={auto} label="Automatic" onChange={setAuto} /></label>
-              <Slider label="Blacks" value={s.blackPoint} min={0} max={254} step={1} onChange={(v) => tone({ blackPoint: Math.min(v, s.whitePoint - 1) })} />
-              <Slider label="Whites" value={s.whitePoint} min={1} max={255} step={1} onChange={(v) => tone({ whitePoint: Math.max(v, s.blackPoint + 1) })} />
-              <Slider label="Gamma" value={s.gammaValue} min={0.3} max={3} step={0.05} onChange={(gammaValue) => tone({ gammaValue })} format={(v) => v.toFixed(2)} />
-              <Slider label="Contrast" value={s.contrastValue} min={-100} max={100} step={1} onChange={(contrastValue) => tone({ contrastValue })} />
-              <label className={row}><span className="flex-1">Invert</span><Toggle checked={s.invert} label="Invert" onChange={(invert) => tone({ invert })} /></label>
-              <Choice label="Dithering" value={s.dither} options={DITHERS} onChange={(dither) => set({ dither })} />
+              <label className={row}><span className="flex-1">{t('wallpaper.auto')}</span><Toggle checked={auto} label={t('wallpaper.auto')} onChange={setAuto} /></label>
+              <Slider label={t('wallpaper.blacks')} value={s.blackPoint} min={0} max={254} step={1} onChange={(v) => tone({ blackPoint: Math.min(v, s.whitePoint - 1) })} />
+              <Slider label={t('wallpaper.whites')} value={s.whitePoint} min={1} max={255} step={1} onChange={(v) => tone({ whitePoint: Math.max(v, s.blackPoint + 1) })} />
+              <Slider label={t('wallpaper.gamma')} value={s.gammaValue} min={0.3} max={3} step={0.05} onChange={(gammaValue) => tone({ gammaValue })} format={(v) => decimals(v, 2)} />
+              <Slider label={t('wallpaper.contrast')} value={s.contrastValue} min={-100} max={100} step={1} onChange={(contrastValue) => tone({ contrastValue })} />
+              <label className={row}><span className="flex-1">{t('wallpaper.invert')}</span><Toggle checked={s.invert} label={t('wallpaper.invert')} onChange={(invert) => tone({ invert })} /></label>
+              <Choice label={t('wallpaper.dithering')} value={s.dither} options={DITHERS} onChange={(dither) => set({ dither })} />
             </Card>
 
             <div className="mt-6 grid grid-cols-2 gap-2">
               {isApp && (
                 <button onClick={send} disabled={status?.busy} className={`${actionBase} col-span-2 bg-brand-500 text-white md:hover:bg-brand-600`}>
-                  {status?.busy ? <Loader2 className="size-5 animate-spin" /> : <SendIcon className="size-5" />} Send to reader
+                  {status?.busy ? <Loader2 className="size-5 animate-spin" /> : <SendIcon className="size-5" />} {t('wallpaper.send')}
                 </button>
               )}
               <button onClick={save} disabled={status?.busy} className={`${actionBase} bg-surface text-stone-800 ring-1 ring-stone-950/10`}>
-                <Download className="size-4" /> Save image
+                <Download className="size-4" /> {t('wallpaper.saveImage')}
               </button>
               <button onClick={startOver} disabled={status?.busy} className={`${actionBase} bg-surface text-stone-800 ring-1 ring-stone-950/10`}>
-                <Undo2 className="size-4" /> Start over
+                <Undo2 className="size-4" /> {t('wallpaper.startOver')}
               </button>
             </div>
             {status?.text && <p className={`mt-3 text-sm ${status.error ? 'text-red-700' : 'text-stone-600'}`}>{status.text}</p>}
             <p className="mt-3 text-xs/5 text-stone-500">
-              On your reader, set Sleep Screen Cover Filter to No Filter to keep all four shades. A /sleep.bmp in the SD Card Root overrides
-              the rotating sleep screens.
+              {t('wallpaper.readerHint')}
             </p>
           </div>
         </div>

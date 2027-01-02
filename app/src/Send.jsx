@@ -15,6 +15,7 @@ import {
   Send as SendIcon,
   Trash2,
 } from 'lucide-react'
+import { t } from './i18n.js'
 import { api, cached, isApp } from './api.js'
 import { DEFAULT_HOST, connect, deleteFiles, folders, isBook, joinPath, listFiles, loadDevicePrefs, makeFolder, renameFile, saveDevicePrefs } from './device.js'
 import { copyToPhone, downloads as listDownloads, epubCover, epubDetails, getDownloadGeneration, plannedDownloadName, rememberReaderConnection, removeDownload, sendBook } from './catalogs.js'
@@ -40,18 +41,18 @@ const size = (n) => {
 }
 export function bookSentNotice(result, folder) {
   return result.skipped
-    ? { title: `Saved ${result.name} to your reader`, detail: result.skipped }
-    : { title: 'Sent to your reader', detail: `${result.fetched ?? result.name} in ${folderLabel(folder)}` }
+    ? { title: t('send.savedToReader', { name: result.name }), detail: result.skipped }
+    : { title: t('send.sentToReader', { count: 1 }), detail: t('send.bookInFolder', { name: result.fetched ?? result.name, folder: folderLabel(folder) }) }
 }
 
 // Shared progress from the WebView optimizer and native transfers.
 export function progressLabel(p) {
-  if (!p) return 'Sending…'
-  if (p.stage === 'downloading') return p.total ? `Downloading ${Math.round((p.done / p.total) * 100)}%` : `Downloading ${size(p.done)}`
-  if (p.stage === 'repairing') return 'Fixing cover and details…'
-  if (p.stage === 'optimizing') return p.total ? `Optimizing EPUB ${Math.round(p.done / p.total * 100)}%` : 'Optimizing EPUB…'
-  if (p.stage === 'fulfilling') return p.phase === 'fetching' ? 'Step 2 of 2 · Reader is fetching the book…' : 'Step 2 of 2 · Waiting for the reader…'
-  return 'Sending to reader…'
+  if (!p) return t('send.progress.sending')
+  if (p.stage === 'downloading') return p.total ? t('send.progress.downloadingPercent', { percent: Math.round((p.done / p.total) * 100) }) : t('send.progress.downloadingSize', { size: size(p.done) })
+  if (p.stage === 'repairing') return t('send.progress.repairing')
+  if (p.stage === 'optimizing') return p.total ? t('send.progress.optimizingPercent', { percent: Math.round(p.done / p.total * 100) }) : t('send.progress.optimizing')
+  if (p.stage === 'fulfilling') return p.phase === 'fetching' ? t('send.progress.fetching') : t('send.progress.waiting')
+  return t('send.progress.uploading')
 }
 
 const clock = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`
@@ -88,12 +89,12 @@ function Device({ prefs, setPrefs, device, onRetry, books, syncState }) {
         <span className="min-w-0 flex-1">
           <span className="block wrap-anywhere text-stone-500" role="status">
             <span className="font-semibold text-stone-900">
-              {state === 'searching' ? `Looking for ${prefs.host}…` : state === 'ok' ? `CrossPoint ${status.device ?? ''}`.trim() : 'Reader not found'}
+              {state === 'searching' ? t('send.connection.searching', { host: prefs.host }) : state === 'ok' ? `CrossPoint ${status.device ?? ''}`.trim() : t('send.connection.notFound')}
             </span>
           </span>
-          {state === 'ok' && books && <span className="block truncate text-sm/5 text-stone-500">Books go to {folderLabel(prefs.folder)}</span>}
+          {state === 'ok' && books && <span className="block truncate text-sm/5 text-stone-500">{t('send.connection.booksGoTo', { folder: folderLabel(prefs.folder) })}</span>}
           {state === 'ok' && syncState && <span className="block truncate text-sm/5 text-stone-500" role="status">{syncState}</span>}
-          {state === 'error' && <span className="block text-sm/5 text-stone-500">Open File Transfer on the same Wi-Fi.</span>}
+          {state === 'error' && <span className="block text-sm/5 text-stone-500">{t('send.connection.openFileTransfer')}</span>}
         </span>
         {state === 'error' && (
           <button
@@ -103,7 +104,7 @@ function Device({ prefs, setPrefs, device, onRetry, books, syncState }) {
             }}
             className="h-11 rounded-lg px-2 font-semibold text-brand-600 active:bg-stone-100"
           >
-            Retry
+            {t('send.connection.retry')}
           </button>
         )}
         {state === 'searching' ? <Loader2 className="size-5 shrink-0 animate-spin text-stone-400" /> : state === 'ok' && <CircleCheck className="size-6 shrink-0 text-brand-600" strokeWidth={1.75} />}
@@ -111,7 +112,7 @@ function Device({ prefs, setPrefs, device, onRetry, books, syncState }) {
       </summary>
 
       <div className="space-y-5 pt-1 pb-5 text-sm text-stone-900">
-        <TransferGroup title="Connection">
+        <TransferGroup title={t('send.connection.title')}>
           {editing ? (
             <form
               className={settingRow}
@@ -123,27 +124,27 @@ function Device({ prefs, setPrefs, device, onRetry, books, syncState }) {
             >
               <input
                 autoFocus
-                aria-label="Reader address"
+                aria-label={t('send.connection.address')}
                 value={host}
                 onChange={(e) => setHost(e.target.value)}
-                placeholder="crosspoint.local or 192.168.1.40"
+                placeholder={t('send.connection.addressExample')}
                 inputMode="url"
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
                 className="h-11 min-w-0 flex-1 rounded-lg bg-surface px-3 font-mono text-sm ring-1 ring-stone-950/10 outline-none focus:ring-2 focus:ring-brand-500/60"
               />
-              <button className="h-11 rounded-lg bg-brand-500 px-3 font-semibold text-white">Save</button>
+              <button className="h-11 rounded-lg bg-brand-500 px-3 font-semibold text-white">{t('common.save')}</button>
             </form>
           ) : (
             <div className={settingRow}>
-              <span className="flex-1">Reader address</span>
+              <span className="flex-1">{t('send.connection.address')}</span>
               <button onClick={() => setEditing(true)} className="h-11 max-w-[60%] truncate font-mono text-stone-600 underline decoration-stone-300 underline-offset-4">
                 {prefs.host}
               </button>
             </div>
           )}
-          {state === 'ok' && <p className="py-3 font-mono text-xs wrap-anywhere text-stone-500">{status.ip ?? prefs.host} · firmware {status.version}</p>}
+          {state === 'ok' && <p className="py-3 font-mono text-xs wrap-anywhere text-stone-500">{t('send.connection.firmware', { address: status.ip ?? prefs.host, version: status.version })}</p>}
           {state === 'error' && error && <p role="alert" className="py-3 font-mono text-xs break-all text-stone-500">{error}</p>}
         </TransferGroup>
       </div>
@@ -169,7 +170,7 @@ export function SendingOptions({ session }) {
   return (
     <Card className="mt-3 divide-y divide-stone-100 px-5 text-base text-stone-900">
         <label className={settingRow}>
-          <span className="flex-1">Save to</span>
+          <span className="flex-1">{t('send.options.folder')}</span>
           <select
             value={prefs.folder}
             onChange={(e) => setPrefs({ ...prefs, folder: e.target.value })}
@@ -184,28 +185,28 @@ export function SendingOptions({ session }) {
         </label>
         <div className={settingRow}>
           <div className="min-w-0 flex-1">
-            <p>Sync books</p>
-            <p className="text-xs/5 text-stone-500">Send downloaded books once to each reader when connected.</p>
+            <p>{t('send.options.syncBooks')}</p>
+            <p className="text-xs/5 text-stone-500">{t('send.options.syncBooksHint')}</p>
           </div>
-          <Toggle label="Sync books" checked={!!prefs.syncBooks} onChange={(syncBooks) => setPrefs({ ...prefs, syncBooks, syncCrossPaper: syncBooks && !!prefs.syncCrossPaper })} />
+          <Toggle label={t('send.options.syncBooks')} checked={!!prefs.syncBooks} onChange={(syncBooks) => setPrefs({ ...prefs, syncBooks, syncCrossPaper: syncBooks && !!prefs.syncCrossPaper })} />
         </div>
         {prefs.syncBooks && session && <div className={settingRow}>
           <div className="min-w-0 flex-1">
-            <p>Sync CrossPaper</p>
-            <p className="text-xs/5 text-stone-500">Send today&apos;s edition once; articles added later won&apos;t update it.</p>
+            <p>{t('send.options.syncCrossPaper')}</p>
+            <p className="text-xs/5 text-stone-500">{t('send.options.syncCrossPaperHint')}</p>
           </div>
-          <Toggle label="Sync CrossPaper" checked={!!prefs.syncCrossPaper} onChange={(syncCrossPaper) => setPrefs({ ...prefs, syncCrossPaper })} />
+          <Toggle label={t('send.options.syncCrossPaper')} checked={!!prefs.syncCrossPaper} onChange={(syncCrossPaper) => setPrefs({ ...prefs, syncCrossPaper })} />
         </div>}
         <div className={settingRow}>
           <div className="min-w-0 flex-1">
-            <p>Optimize EPUB</p>
-            <p className="text-xs/5 text-stone-500">Grayscale images sized for your reader, no embedded fonts.</p>
+            <p>{t('send.options.optimize')}</p>
+            <p className="text-xs/5 text-stone-500">{t('send.options.optimizeHint')}</p>
           </div>
-          <Toggle label="Optimize EPUB" checked={prefs.optimize} onChange={(optimize) => setPrefs({ ...prefs, optimize })} />
+          <Toggle label={t('send.options.optimize')} checked={prefs.optimize} onChange={(optimize) => setPrefs({ ...prefs, optimize })} />
         </div>
         {prefs.optimize && (
           <label className={settingRow}>
-            Image quality
+            {t('send.options.quality')}
             <input
               type="range"
               min="30"
@@ -221,19 +222,19 @@ export function SendingOptions({ session }) {
         {prefs.optimize && (
           <div className={settingRow}>
             <div className="min-w-0 flex-1">
-              <p>Fix cover and details</p>
-              <p className="text-xs/5 text-stone-500">Uploads the book to metadata.dev to repair its cover, title, author and file name.</p>
+              <p>{t('send.options.fixMetadata')}</p>
+              <p className="text-xs/5 text-stone-500">{t('send.options.fixMetadataHint')}</p>
             </div>
-            <Toggle label="Fix cover and details" checked={!!prefs.fixMetadata} onChange={(fixMetadata) => setPrefs({ ...prefs, fixMetadata })} />
+            <Toggle label={t('send.options.fixMetadata')} checked={!!prefs.fixMetadata} onChange={(fixMetadata) => setPrefs({ ...prefs, fixMetadata })} />
           </div>
         )}
         <div className={settingRow}>
           <div className="min-w-0 flex-1">
-            <p>Rename from metadata</p>
-            <p className="text-xs/5 text-stone-500">Title - Author.epub</p>
+            <p>{t('send.options.rename')}</p>
+            <p className="text-xs/5 text-stone-500">{t('send.options.renameHint')}</p>
           </div>
           <Toggle
-            label="Rename from book metadata"
+            label={t('send.options.renameLabel')}
             checked={prefs.renameFromMetadata}
             onChange={(renameFromMetadata) => setPrefs({ ...prefs, renameFromMetadata })}
           />
@@ -250,9 +251,9 @@ function Status({ state, error, progress, sentAs, fetched, saved }) {
         {progress?.since && <Elapsed since={progress.since} />}
       </span>
     )
-  if (state === 'done' && fetched) return <span className="text-brand-600">Fetched {fetched}</span>
-  if (state === 'done' && saved) return <span className="text-amber-700">Saved the .acsm · see Details</span>
-  if (state === 'done') return <span className="text-brand-600">{sentAs ? `Sent as ${sentAs}` : 'Sent'}</span>
+  if (state === 'done' && fetched) return <span className="text-brand-600">{t('send.status.fetched', { title: fetched })}</span>
+  if (state === 'done' && saved) return <span className="text-amber-700">{t('send.status.savedAcsm')}</span>
+  if (state === 'done') return <span className="text-brand-600">{sentAs ? t('send.status.sentAs', { name: sentAs }) : t('send.status.sent')}</span>
   if (state === 'error') return <span className="text-red-600">{plainError(error)}</span>
   return null
 }
@@ -284,9 +285,9 @@ function FileRow({ session, file, remote, folder, copy, known, job = {}, badge, 
   const info = [!remote && TYPES.exec(file.name)?.[1].toUpperCase(), size(file.size)].filter(Boolean).join(' · ')
   const entries = [
     // Only a file on this phone can be opened.
-    isEpub(file) && { id: 'read', title: 'Read', Icon: BookOpen, sfSymbol: 'book', run: async () => onRead ? onRead(file) : setReading(local ?? await onCopy()) },
-    onCopy && { id: 'copy', title: 'Copy to phone', Icon: Smartphone, sfSymbol: 'iphone', run: onCopy },
-    onRemove && { id: 'remove', title: 'Remove', Icon: Trash2, sfSymbol: 'trash', destructive: true, run: () => onRemove(title) },
+    isEpub(file) && { id: 'read', title: t('send.file.read'), Icon: BookOpen, sfSymbol: 'book', run: async () => onRead ? onRead(file) : setReading(local ?? await onCopy()) },
+    onCopy && { id: 'copy', title: t('send.file.copyToPhone'), Icon: Smartphone, sfSymbol: 'iphone', run: onCopy },
+    onRemove && { id: 'remove', title: t('common.remove'), Icon: Trash2, sfSymbol: 'trash', destructive: true, run: () => onRemove(title) },
   ].filter(Boolean)
   const close = () => setMenu(null)
   const native = useNativeMenu(menu, entries, close)
@@ -314,21 +315,21 @@ function FileRow({ session, file, remote, folder, copy, known, job = {}, badge, 
                 {details}
               </p>
             </div>
-            {job.state === 'sending' && <Loader2 role="status" aria-label={`${remote ? 'Copying' : 'Sending'} ${title}`} className="mr-3 size-5 shrink-0 animate-spin text-brand-500" />}
+            {job.state === 'sending' && <Loader2 role="status" aria-label={remote ? t('send.file.copying', { title }) : t('send.file.sending', { title })} className="mr-3 size-5 shrink-0 animate-spin text-brand-500" />}
             {onSend && (
               <button
                 disabled={!ready}
                 onClick={onSend}
                 className="h-9 shrink-0 rounded-xl bg-brand-500 px-4 text-sm font-semibold text-white transition active:scale-[0.98] disabled:opacity-50 md:hover:bg-brand-600"
               >
-                Send
+                {t('send.send')}
               </button>
             )}
             {job.state !== 'sending' && entries.length > 0 && (
               <div className="relative shrink-0">
                 <button
                   type="button"
-                  aria-label={`More for ${title}`}
+                  aria-label={t('send.file.more', { title })}
                   aria-haspopup="menu"
                   aria-expanded={!!menu}
                   onClick={(e) => setMenu(e.currentTarget.getBoundingClientRect())}
@@ -375,13 +376,13 @@ function Shelf({ prefs, ready, session, onReader, onSent, onRemoved }) {
       onSent()
     } catch (e) {
       set({ state: 'error', error: String(e) })
-      notify({ error: true, title: "Couldn't send that book", detail: String(e) })
+      notify({ error: true, title: t('send.sendFailed', { count: 1 }), detail: String(e) })
     }
   }
 
   return (
     <section className="mt-10">
-      <h2 className="font-display text-xl text-stone-900">Downloaded</h2>
+      <h2 className="font-display text-xl text-stone-900">{t('send.downloaded')}</h2>
       <Card className="mt-3 divide-y divide-stone-100">
         {books.map((b) => {
           const job = jobs[b.name]
@@ -392,7 +393,7 @@ function Shelf({ prefs, ready, session, onReader, onSent, onRemoved }) {
               session={session}
               file={b}
               job={job}
-              badge={there && 'On your reader'}
+              badge={there && t('send.onReader')}
               onSend={!there && (!job || job.state === 'error') && (() => send(b.name))}
               ready={ready}
               onRemove={() => removeDownload(b.name).then(() => { onRemoved(b.name); reload() })}
@@ -417,12 +418,12 @@ function ReaderBooks({ session, base, files, error, onPhone, onCopied, onRemoved
     // The reader does one thing at a time.
     return bookSyncQueue = bookSyncQueue.catch(() => {}).then(() => copyToPhone(base, path, known, progress)).then((copied) => {
       set()
-      notify({ title: 'Copied to your phone', detail: file.name })
+      notify({ title: t('send.copied'), detail: file.name })
       onCopied(path, copied)
       return copied
     }, (e) => {
       set({ state: 'error', error: String(e) })
-      notify({ error: true, title: "Couldn't copy that book", detail: String(e) })
+      notify({ error: true, title: t('send.copyFailed'), detail: String(e) })
     })
   }
   const rows = useMemo(() => {
@@ -431,10 +432,10 @@ function ReaderBooks({ session, base, files, error, onPhone, onCopied, onRemoved
   }, [session, files])
   return (
     <section className="mt-10">
-      <h2 className="font-display text-xl text-stone-900">On Your E-Reader</h2>
-      {error ? <p role="alert" className="mt-2 text-sm text-red-600">Couldn&apos;t load the books on your reader.</p>
-        : !rows ? <Loader2 role="status" aria-label="Loading the books on your reader" className="mx-auto my-6 size-5 animate-spin text-stone-400" />
-          : !rows.length ? <EmptyState compact icon={BookOpen} title="No books on your reader yet" />
+      <h2 className="font-display text-xl text-stone-900">{t('send.onEReader')}</h2>
+      {error ? <p role="alert" className="mt-2 text-sm text-red-600">{t('send.books.failed')}</p>
+        : !rows ? <Loader2 role="status" aria-label={t('send.books.loading')} className="mx-auto my-6 size-5 animate-spin text-stone-400" />
+          : !rows.length ? <EmptyState compact icon={BookOpen} title={t('send.books.empty')} />
             : (
               <Card className="mt-3 divide-y divide-stone-100">
                 {rows.map(({ file, known, path }) => {
@@ -448,7 +449,7 @@ function ReaderBooks({ session, base, files, error, onPhone, onCopied, onRemoved
                     known={known}
                     job={jobs[path]}
                     folder={folderLabel(file.folder)}
-                    badge={here && 'On your phone'}
+                    badge={here && t('send.onPhone')}
                     onCopy={!here && isBook(file) && (() => copy(path, file, known))}
                     onRemove={(title) => setRemoving({ title, path })}
                   />
@@ -457,9 +458,9 @@ function ReaderBooks({ session, base, files, error, onPhone, onCopied, onRemoved
             )}
       {removing && (
         <ActionSheet
-          title={`Remove ${removing.title}?`}
-          actionLabel="Remove"
-          pendingLabel="Removing…"
+          title={t('send.books.removeTitle', { title: removing.title })}
+          actionLabel={t('common.remove')}
+          pendingLabel={t('send.books.removing')}
           danger
           onClose={() => setRemoving(null)}
           onConfirm={async () => {
@@ -467,7 +468,7 @@ function ReaderBooks({ session, base, files, error, onPhone, onCopied, onRemoved
             onRemoved(removing.path)
           }}
         >
-          {`This deletes ${removing.path} from your reader.`}
+          {t('send.books.removeText', { path: removing.path })}
         </ActionSheet>
       )}
     </section>
@@ -512,11 +513,11 @@ function ReaderFiles({ base, sends }) {
   return (
     <section className="mt-10">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="font-display text-xl text-stone-900">On Your E-Reader</h2>
+        <h2 className="font-display text-xl text-stone-900">{t('send.onEReader')}</h2>
         <button
           disabled={locked}
           onClick={() => setCreatingIn(path)}
-          aria-label="New folder"
+          aria-label={t('send.files.newFolder')}
           className="-mr-2 grid size-9 place-items-center rounded-full text-stone-500 active:bg-stone-100"
         >
           <FolderPlus className="size-5" strokeWidth={1.75} />
@@ -524,7 +525,7 @@ function ReaderFiles({ base, sends }) {
       </div>
       <div className="-ml-1.5 flex flex-wrap items-center gap-1 text-sm">
         <button disabled={locked} onClick={() => setPath('/')} className="rounded-md px-1.5 py-0.5 font-medium text-brand-600 active:bg-stone-100">
-          SD card
+          {t('send.files.sdCard')}
         </button>
         {crumbs.map((c, i) => (
           <span key={i} className="flex items-center gap-1">
@@ -542,7 +543,7 @@ function ReaderFiles({ base, sends }) {
             <Loader2 className="mx-auto size-5 animate-spin text-stone-400" />
           </div>
         ) : files.length === 0 ? (
-          <EmptyState compact icon={Folder} title="This folder is empty" />
+          <EmptyState compact icon={Folder} title={t('send.files.empty')} />
         ) : (
           files.map((f) => {
             const full = joinPath(path, f.name)
@@ -563,7 +564,7 @@ function ReaderFiles({ base, sends }) {
                   disabled={locked}
                   onClick={() => setRenaming({ ...f, path: full })}
                   className="grid size-9 place-items-center rounded-full text-stone-400 active:bg-stone-100"
-                  aria-label={`Rename ${f.name}`}
+                  aria-label={t('send.files.renameTitle', { name: f.name })}
                 >
                   <Pencil className="size-4" />
                 </button>
@@ -571,7 +572,7 @@ function ReaderFiles({ base, sends }) {
                   disabled={locked}
                   onClick={() => setDeleting({ ...f, path: full })}
                   className="-mr-2 grid size-9 place-items-center rounded-full text-stone-400 active:bg-stone-100"
-                  aria-label={`Delete ${f.name}`}
+                  aria-label={t('send.files.delete', { name: f.name })}
                 >
                   <Trash2 className="size-4" />
                 </button>
@@ -582,36 +583,36 @@ function ReaderFiles({ base, sends }) {
       </div>
       {creatingIn !== null && (
         <ActionSheet
-          title="New folder"
-          inputLabel="Folder name"
-          actionLabel="Create folder"
-          pendingLabel="Creating…"
+          title={t('send.files.newFolder')}
+          inputLabel={t('send.files.folderName')}
+          actionLabel={t('send.files.create')}
+          pendingLabel={t('send.files.creating')}
           onClose={() => setCreatingIn(null)}
           onConfirm={(name) => run(() => makeFolder(base, creatingIn, name))}
         />
       )}
       {renaming && (
         <ActionSheet
-          title={`Rename ${renaming.name}`}
-          inputLabel="New name"
+          title={t('send.files.renameTitle', { name: renaming.name })}
+          inputLabel={t('send.files.newName')}
           initialValue={renaming.name}
           isValid={(value) => value !== renaming.name}
-          actionLabel="Rename"
-          pendingLabel="Renaming…"
+          actionLabel={t('send.files.rename')}
+          pendingLabel={t('send.files.renaming')}
           onClose={() => setRenaming(null)}
           onConfirm={(name) => run(() => renameFile(base, renaming.path, name))}
         />
       )}
       {deleting && (
         <ActionSheet
-          title={`Delete ${deleting.name}?`}
-          actionLabel="Delete"
-          pendingLabel="Deleting…"
+          title={t('send.files.deleteTitle', { name: deleting.name })}
+          actionLabel={t('common.delete')}
+          pendingLabel={t('send.files.deleting')}
           danger
           onClose={() => setDeleting(null)}
           onConfirm={() => run(() => deleteFiles(base, [deleting.path]))}
         >
-          {deleting.isDirectory ? 'Delete this folder from your reader? The folder must be empty.' : 'Delete this file from your reader?'}
+          {deleting.isDirectory ? t('send.files.deleteFolderText') : t('send.files.deleteFileText')}
         </ActionSheet>
       )}
     </section>
@@ -622,10 +623,10 @@ const activeImports = new Set()
 let bookSyncQueue = Promise.resolve()
 
 const TABS = [
-  ['', 'Books'],
-  ['fonts', 'Fonts'],
-  ['wallpaper', 'Sleep screens'],
-  ['plugins', 'Plugins'],
+  ['', t('send.tabs.books')],
+  ['fonts', t('send.tabs.fonts')],
+  ['wallpaper', t('send.tabs.wallpaper')],
+  ['plugins', t('send.tabs.plugins')],
 ]
 
 // Today's edition, straight from Reader. CrossPaper itself opens from the Library.
@@ -637,13 +638,13 @@ function SendCrossPaper({ session, onSent }) {
       await sendEdition(session, await api.crossPaperEpub(session, 'today'))
       onSent()
     } catch (e) {
-      notify({ error: true, title: e.message || "Couldn't build that edition" })
+      notify({ error: true, title: e.message || t('send.crossPaperFailed') })
     }
     setBusy(false)
   }
   return (
     <button type="button" onClick={send} disabled={busy} className={`${linkRow} w-full text-left`}>
-      <span className="flex-1">Send today&apos;s CrossPaper</span>
+      <span className="flex-1">{t('send.crossPaperToday')}</span>
       {busy ? <Loader2 className="size-4 animate-spin text-stone-400" /> : <SendIcon className="size-4 text-stone-400" />}
     </button>
   )
@@ -717,29 +718,31 @@ export default function Send({ view = 'send', tab = '', editing = false, session
     const current = { ...prefs }
     bookSyncQueue = bookSyncQueue.catch(() => {}).then(async () => {
       if (!live) return
-      setSyncState('Checking books on your reader…')
+      setSyncState(t('send.sync.checking'))
       try {
         const { sent, failed, crossPaperSatisfied } = await syncBooks({
           base: device.base, status: device.status, prefs: current, session,
           listFiles: (base, path) => listFiles(base, path, true), downloads: listDownloads,
           sendBook: (source, prefs, progress) => sendBook(source, prefs, progress, undefined, false, { base: device.base, status: device.status }),
-          crossPaperEpub: api.crossPaperEpub, destinationName: plannedDownloadName, downloadGeneration: getDownloadGeneration,
-          onProgress: ({ name, state }) => { if (live && state === 'sending') setSyncState(`Sending ${name}…`) },
+          // syncBooks compares the server's own words.
+          crossPaperEpub: (...edition) => api.crossPaperEpub(...edition).catch((e) => { throw typeof e.cause === 'string' ? new Error(e.cause) : e }),
+          destinationName: plannedDownloadName, downloadGeneration: getDownloadGeneration,
+          onProgress: ({ name, state }) => { if (live && state === 'sending') setSyncState(t('send.sync.sending', { name })) },
           shouldContinue: () => live,
         })
         if (sent.length) bookSent()
         if (crossPaperSatisfied) {
           try { await clearQueuedCrossPaper(session, crossPaperSatisfied) } catch (error) {
-            if (live) notify({ error: true, title: "Couldn't clear queued CrossPaper", detail: error.message ?? String(error) })
+            if (live) notify({ error: true, title: t('send.sync.clearFailed'), detail: error.message ?? String(error) })
           }
         }
         if (!live) return
-        setSyncState(failed.length ? `${failed.length} book${failed.length === 1 ? '' : 's'} could not sync` : sent.length ? `Synced ${sent.length} book${sent.length === 1 ? '' : 's'}` : 'Books are up to date')
-        if (failed.length) notify({ error: true, title: "Couldn't sync all books", detail: failed[0].error })
+        setSyncState(failed.length ? t('send.sync.failedCount', { count: failed.length }) : sent.length ? t('send.sync.synced', { count: sent.length }) : t('send.sync.upToDate'))
+        if (failed.length) notify({ error: true, title: t('send.sync.someFailed'), detail: failed[0].error })
       } catch (error) {
         if (live) {
-          setSyncState('Could not check books on your reader')
-          notify({ error: true, title: "Couldn't sync books", detail: error.message ?? String(error) })
+          setSyncState(t('send.sync.checkFailed'))
+          notify({ error: true, title: t('send.sync.failed'), detail: error.message ?? String(error) })
         }
       }
     })
@@ -820,7 +823,7 @@ export default function Send({ view = 'send', tab = '', editing = false, session
         })
       } catch (error) {
         if (!live || request !== latest) return
-        if (!reported) notify({ error: true, title: "Couldn't load queued files", detail: String(error) })
+        if (!reported) notify({ error: true, title: t('send.queue.loadFailed'), detail: String(error) })
         reported = true
         schedule(1000)
       }
@@ -841,7 +844,7 @@ export default function Send({ view = 'send', tab = '', editing = false, session
         setFiles(cur => cur.some(item => item.id === entry.id) ? cur : [...cur, { id: entry.id, file: entry, state: 'queued' }])
         window.dispatchEvent(new Event('crosspoint-imports-changed'))
       } catch (error) {
-        notify({ error: true, title: `Couldn't queue ${file.name}`, detail: String(error) })
+        notify({ error: true, title: t('send.queue.addFailed', { name: file.name }), detail: String(error) })
       }
     }
   }
@@ -854,7 +857,7 @@ export default function Send({ view = 'send', tab = '', editing = false, session
       setFiles(cur => cur.filter(f => f.id !== item.id))
       window.dispatchEvent(new Event('crosspoint-imports-changed'))
     } catch (error) {
-      notify({ error: true, title: "Couldn't remove queued file", detail: String(error) })
+      notify({ error: true, title: t('send.queue.removeFailed'), detail: String(error) })
     }
   }
 
@@ -892,15 +895,14 @@ export default function Send({ view = 'send', tab = '', editing = false, session
     }
     setSending(false)
     if (sent.length) bookSent()
-    const books = (n) => `${n} book${n === 1 ? '' : 's'}`
     if (failed.length) {
       notify({
         error: true,
-        title: sent.length ? `Sent ${books(sent.length)}, ${failed.length} failed` : `Couldn't send ${failed.length === 1 ? 'that book' : books(failed.length)}`,
+        title: sent.length ? t('send.sentSome', { count: sent.length, failed: failed.length }) : t('send.sendFailed', { count: failed.length }),
         detail: failed[0],
       })
     } else if (sent.length) {
-      notify({ title: sent.length === 1 ? 'Sent to your reader' : `Sent ${books(sent.length)} to your reader`, detail: `${sent.length === 1 ? `${sent[0]} in ` : 'In '}${folderLabel(prefs.folder)}` })
+      notify({ title: t('send.sentToReader', { count: sent.length }), detail: sent.length === 1 ? t('send.bookInFolder', { name: sent[0], folder: folderLabel(prefs.folder) }) : t('send.inFolder', { folder: folderLabel(prefs.folder) }) })
     }
   }
 
@@ -913,17 +915,17 @@ export default function Send({ view = 'send', tab = '', editing = false, session
 
   return (
     <div className="px-4 pt-4 pb-4 md:px-8 md:pt-6 lg:px-12">
-      {view === 'reader' && !settings ? <h1 className={title}>Reader</h1> : (
+      {view === 'reader' && !settings ? <h1 className={title}>{t('send.reader')}</h1> : (
         <>
-          <BackBar {...(editing ? { back: 'history', label: 'Sleep screens' } : { back: '#/reader', label: 'Reader' })} />
-          <h1 className={title}>{settings ? 'E-Reader Settings' : editing ? 'Edit Sleep Screen' : 'Send'}</h1>
+          <BackBar {...(editing ? { back: 'history', label: t('send.tabs.wallpaper') } : { back: '#/reader', label: t('send.reader') })} />
+          <h1 className={title}>{settings ? t('send.settingsTitle') : editing ? t('wallpaper.editTitle') : t('send.send')}</h1>
         </>
       )}
       <OfflineNote stale={false} />
 
       {!isApp ? (
         <p className="mt-3 max-w-md text-sm/6 text-stone-500">
-          Sending needs the CrossPoint Sync app: a browser can&apos;t reach your reader on the local network.
+          {t('send.needsApp')}
         </p>
       ) : view === 'reader' || settings ? (
         <div className="max-w-3xl">
@@ -931,8 +933,8 @@ export default function Send({ view = 'send', tab = '', editing = false, session
           {settings ? <ReaderSettings key={device.base ?? device.state} device={device} /> : (
             <>
               <Card className="mt-4 divide-y divide-stone-100">
-                <a href="#/reader/settings" className={linkRow}><span className="flex-1">E-reader settings</span><ChevronRight className="size-4 text-stone-400" /></a>
-                <a href="#/send" className={linkRow}><span className="flex-1">Send books and files</span>{waiting > 0 && <span className="text-stone-500 tabular-nums">{waiting} waiting</span>}<ChevronRight className="size-4 text-stone-400" /></a>
+                <a href="#/reader/settings" className={linkRow}><span className="flex-1">{t('send.settingsLink')}</span><ChevronRight className="size-4 text-stone-400" /></a>
+                <a href="#/send" className={linkRow}><span className="flex-1">{t('send.sendFiles')}</span>{waiting > 0 && <span className="text-stone-500 tabular-nums">{t('send.waiting', { count: waiting })}</span>}<ChevronRight className="size-4 text-stone-400" /></a>
                 {session && paper && <SendCrossPaper session={session} onSent={bookSent} />}
               </Card>
               {device.state === 'ok' && <ReaderFiles base={device.base} sends={sends} />}
@@ -983,14 +985,14 @@ export default function Send({ view = 'send', tab = '', editing = false, session
                   >
                     <BookUp className="size-6 shrink-0 text-brand-500" strokeWidth={1.5} />
                     <span className="min-w-0 flex-1">
-                      <span className="block font-medium text-stone-900">Add books</span>
+                      <span className="block font-medium text-stone-900">{t('send.addBooks')}</span>
                       <span className="block font-mono text-xs text-stone-500">epub · md · txt · acsm</span>
                     </span>
-                    <span className="hidden text-xs text-stone-500 md:block">or drop them here</span>
+                    <span className="hidden text-xs text-stone-500 md:block">{t('send.dropHere')}</span>
                   </button>
                   {skipped > 0 && (
                     <p className="mt-2 text-xs text-stone-500">
-                      Skipped {skipped} file{skipped === 1 ? '' : 's'}: choose EPUB, Markdown, text or ACSM files.
+                      {t('send.skipped', { count: skipped })}
                     </p>
                   )}
 
@@ -1002,7 +1004,7 @@ export default function Send({ view = 'send', tab = '', editing = false, session
                           session={session}
                           file={file}
                           job={job.state === 'queued' ? undefined : job}
-                          badge={isThere({ file, ...job }) && 'On your reader'}
+                          badge={isThere({ file, ...job }) && t('send.onReader')}
                           onRead={setReading}
                           onRemove={!busy && job.state !== 'done' && (() => remove({ id }))}
                         />
@@ -1018,7 +1020,7 @@ export default function Send({ view = 'send', tab = '', editing = false, session
                       onClick={sendAll}
                       className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand-500 text-base font-semibold text-white transition active:scale-[0.98] disabled:opacity-50 md:hover:bg-brand-600"
                     >
-                      {sending ? <Loader2 className="size-5 animate-spin" /> : `Send ${pending} book${pending === 1 ? '' : 's'}`}
+                      {sending ? <Loader2 className="size-5 animate-spin" /> : t('send.sendCount', { count: pending })}
                     </button>
                   )}
 

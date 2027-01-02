@@ -17,10 +17,10 @@ final class ShareViewController: UIViewController {
         let title = UILabel()
         title.text = "CrossPoint Sync"
         title.font = .preferredFont(forTextStyle: .title2)
-        message.text = "Saving…"
+        message.text = String(localized: "Saving…")
         message.font = .preferredFont(forTextStyle: .body)
         message.numberOfLines = 0
-        done.setTitle("Done", for: .normal)
+        done.setTitle(String(localized: "Done"), for: .normal)
         done.isEnabled = false
         done.addTarget(self, action: #selector(close), for: .touchUpInside)
         let stack = UIStackView(arrangedSubviews: [title, message, done])
@@ -50,8 +50,7 @@ final class ShareViewController: UIViewController {
                 extensionContext?.completeRequest(returningItems: nil)
                 return
             }
-            let summary = saved == 1 ? "1 item queued." : "\(saved) items queued."
-            message.text = (saved > 0 ? summary + " Open CrossPoint Sync to finish." : "Nothing queued.") +
+            message.text = (saved > 0 ? String(localized: "\(saved) items queued. Open CrossPoint Sync to finish.") : String(localized: "Nothing queued.")) +
                 (failures.isEmpty ? "" : "\n\n" + failures.joined(separator: "\n"))
             done.isEnabled = true
             return
@@ -124,9 +123,9 @@ enum ImportFailure: LocalizedError {
     case unsupported, unreadable, storage
     var errorDescription: String? {
         switch self {
-        case .unsupported: return "Choose books, TTF/OTF/CPFONT fonts, or PNG/JPG/WebP/GIF/BMP sleep screens."
-        case .unreadable: return "Couldn't read the shared file."
-        case .storage: return "Couldn't access CrossPoint Sync storage."
+        case .unsupported: return String(localized: "Choose books, TTF/OTF/CPFONT fonts, or PNG/JPG/WebP/GIF/BMP sleep screens.")
+        case .unreadable: return String(localized: "Couldn't read the shared file.")
+        case .storage: return String(localized: "Couldn't access CrossPoint Sync storage.")
         }
     }
 }
