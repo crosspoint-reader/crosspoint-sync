@@ -2300,6 +2300,102 @@ test('moves the mark of a clipping in a drawing with its words when an imported 
   expect(Math.abs(words - mark)).toBeLessThan(2)
 })
 
+test('saves and uploads the place scrolled to when the app is left before the scrolling pauses', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('crosspoint-sync-session', JSON.stringify({ server: 'http://127.0.0.1:9', username: 'reader', key: 'k' }))
+    window.uploads = []
+    window.fetch = async (url, { method, body } = {}) => {
+      if (method !== 'PUT' || !url.endsWith('/progress')) return Response.json({ devices: [] })
+      uploads.push(JSON.parse(body).progress)
+      return Response.json({ document: JSON.parse(body).document, timestamp: Date.now() / 1000 })
+    }
+  })
+  const book = await openScrolled(page, { query: '?session' })
+  // Nothing else is left to upload.
+  await expect.poll(() => page.evaluate(() => Object.values(localStorage).some(value => value.includes('"pending":true')))).toBe(false)
+  const [place, uploaded] = await book.evaluate(async el => {
+    el.scrollTop = el.scrollHeight / 2
+    await frames(2)
+    const place = firstCharacter()
+    Object.defineProperty(document, 'hidden', { value: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await pause(150) // iOS stops the timers soon after
+    return [place, uploads.at(-1)]
+  })
+  expect(uploaded).toContain(place)
+})
+
+test('saves the place scrolled to when the page is reloaded before the scrolling pauses', async ({ page }) => {
+  const book = await openScrolled(page)
+  const loaded = page.waitForEvent('load')
+  await book.evaluate(async el => {
+    el.scrollTop = el.scrollHeight / 2
+    await frames(2)
+    sessionStorage.setItem('place', firstCharacter())
+    location.reload()
+  }).catch(() => {}) // the page can go before the answer
+  await loaded
+  expect((await guestPlace(page)).progress).toContain(await page.evaluate(() => sessionStorage.getItem('place')))
+})
+
+const storedBookmarks = page => page.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k => k.endsWith(':bookmarks')))))
+
+test('keeps a bookmark at the text scrolled to when the button was for the page before', async ({ page }) => {
+  const book = await openScrolled(page)
+  for (const top of [0, 1500]) {
+    await book.evaluate(async (el, top) => { el.scrollTop = top; await pause(300) }, top)
+    await page.getByRole('button', { name: 'Add bookmark' }).click()
+  }
+  for (const [from, name] of [[1500, 'Remove bookmark'], [700, 'Add bookmark']]) {
+    await book.evaluate(async (el, { from, name }) => {
+      el.scrollTop = from
+      await pause(300)
+      el.scrollTop = 0
+      await frames(2)
+      document.querySelector(`[aria-label="${name}"]`).click()
+    }, { from, name })
+    await expect(page.getByRole('button', { name: 'Remove bookmark' })).toBeVisible()
+    const saved = await storedBookmarks(page)
+    expect(saved).toHaveLength(2)
+    expect(saved.filter(b => b.deleted)).toEqual([])
+  }
+})
+
+for (const wait of [0, 300]) test(`adds a bookmark at the text scrolled to while it bounces at the end${wait ? ', after the pause' : ''}`, async ({ page }) => {
+  const book = await openScrolled(page)
+  await page.getByRole('button', { name: 'Add bookmark' }).click()
+  const place = await book.evaluate(async (el, wait) => {
+    el.scrollTop = el.scrollHeight / 2
+    await frames(2)
+    const place = firstCharacter()
+    // Only iOS reports an offset past the end.
+    Object.defineProperty(el, 'scrollTop', { configurable: true, get: () => el.scrollHeight - el.clientHeight + 80 })
+    el.dispatchEvent(new Event('scroll'))
+    await pause(wait)
+    document.querySelector('[aria-label$=" bookmark"]').click()
+    return place
+  }, wait)
+  await expect(page.getByRole('button', { name: 'Remove bookmark' })).toBeVisible()
+  const saved = await storedBookmarks(page)
+  expect(saved).toMatchObject([{ summary: expect.stringContaining('Chapter one') }, { xpath: expect.stringContaining(place) }])
+  expect(saved[0].deleted).toBeUndefined()
+})
+
+test('adds a bookmark at the text on the screen while it scrolls, and keeps the one on the page before', async ({ page }) => {
+  const book = await openScrolled(page)
+  await page.getByRole('button', { name: 'Add bookmark' }).click()
+  const place = await book.evaluate(async el => {
+    el.scrollTop = el.scrollHeight / 2
+    await frames(2)
+    document.querySelector('[aria-label="Remove bookmark"]').click()
+    return firstCharacter()
+  })
+  await expect(page.getByRole('button', { name: 'Remove bookmark' })).toBeVisible()
+  const saved = await storedBookmarks(page)
+  expect(saved).toMatchObject([{ summary: expect.stringContaining('Chapter one') }, { xpath: expect.stringContaining(place), summary: expect.stringMatching(/\w/) }])
+  expect(saved[0].deleted).toBeUndefined()
+})
+
 test('keeps the place when the reader has another size for one frame', async ({ page }) => {
   const book = await openScrolled(page)
   await page.locator('.reader-page-holder').evaluate(el => { el.style.maxWidth = '60%' })
