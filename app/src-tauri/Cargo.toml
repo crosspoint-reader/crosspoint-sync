@@ -24,7 +24,7 @@ base64 = "0.22"
 sanitize-filename = "0.6"
 unicode-normalization = "0.1"
 zip = { version = "8.6", default-features = false, features = ["deflate"] }
-tokio = { version = "1", features = ["time"] }
+tokio = { version = "1", features = ["sync", "time"] }
 tauri-plugin-opener = "2"
 # https app links back from browser sign-in.
 tauri-plugin-deep-link = "2"
