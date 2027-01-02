@@ -41,7 +41,7 @@ it('keeps a long French quote within the limit', async () => {
 const flat = (texts, path = '') => Object.entries(texts).flatMap(([key, value]) => typeof value === 'object' ? flat(value, `${path}${key}.`) : [[path + key, value]])
 const names = value => [...new Set([...value.matchAll(/{{\s*(\w+)|<(\/?\w+)/g)].map(m => m[1] ?? m[2]))].sort()
 
-it.each(Object.entries(import.meta.glob('./locales/*.json', { eager: true, import: 'default' })))('%s has the placeholders of the English texts', (path, { errors, ...texts }) => {
+it.each(Object.entries(import.meta.glob('./locales/*.json', { eager: true, import: 'default' })))('%s has the placeholders of the English texts', (path, texts) => {
   const source = new Map(flat(en))
   for (const [key, value] of flat(texts)) {
     const english = source.get(key) ?? source.get(key.replace(/_(zero|one|two|few|many)$/, '_other'))
@@ -53,5 +53,8 @@ it.each(Object.entries(import.meta.glob('./locales/*.json', { eager: true, impor
 it.each(Object.entries({ German: de, French: fr }))('%s has every text', (_, texts) => {
   const keys = new Set(flat(texts).map(([key]) => key))
   expect(flat(en).map(([key]) => key).filter(key => !keys.has(key))).toEqual([])
-  expect(Object.keys(texts.errors).sort()).toEqual(Object.keys(de.errors).sort())
+})
+
+it('English error messages are the same on both sides', () => {
+  expect(Object.entries(en.errors).filter(([message, text]) => message !== text)).toEqual([])
 })
