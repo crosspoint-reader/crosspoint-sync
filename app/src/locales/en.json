@@ -2252,6 +2252,7 @@
     "Target already exists": "Target already exists",
     "That address did not answer with an OPDS catalog.": "That address did not answer with an OPDS catalog.",
     "That address didn't return an OPDS catalog": "That address didn't return an OPDS catalog",
+    "That address is on a private network, which this server doesn't allow.": "That address is on a private network, which this server doesn't allow.",
     "That catalog needs a username and password.": "That catalog needs a username and password.",
     "That image couldn't be read.": "That image couldn't be read.",
     "The catalog did not accept that username and password.": "The catalog did not accept that username and password.",

@@ -2252,6 +2252,7 @@
     "Target already exists": "Diesen Namen gibt es schon",
     "That address did not answer with an OPDS catalog.": "Unter dieser Adresse gibt es keinen OPDS-Katalog.",
     "That address didn't return an OPDS catalog": "Unter dieser Adresse gibt es keinen OPDS-Katalog",
+    "That address is on a private network, which this server doesn't allow.": "Diese Adresse liegt in einem privaten Netzwerk. Dieser Server erlaubt das nicht.",
     "That catalog needs a username and password.": "Für diesen Katalog brauchst du einen Benutzernamen und ein Passwort.",
     "That image couldn't be read.": "Das Bild konnte nicht gelesen werden.",
     "The catalog did not accept that username and password.": "Der Benutzername oder das Passwort für diesen Katalog ist falsch.",
