@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import de from './locales/de.json'
 import en from './locales/en.json'
+import fr from './locales/fr.json'
 
 afterEach(() => { localStorage.clear(); vi.unstubAllGlobals(); vi.resetModules() })
 const start = async languages => {
@@ -24,6 +25,18 @@ it('tells the weekdays apart in the German calendar', async () => {
   expect(WEEKDAYS.map(dayLabel)).toEqual(['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'])
 })
 
+it('closes a shared French quote once, before the note', async () => {
+  await start(['fr'])
+  const { shareText } = await import('./shareCard.js')
+  expect(shareText({ quote: 'Un passage', title: 'Titre', author: 'Auteur', note: 'Ma note' }).match(/»/g)).toHaveLength(1)
+})
+
+it('keeps a long French quote within the limit', async () => {
+  await start(['fr'])
+  const { shareText } = await import('./shareCard.js')
+  expect(shareText({ quote: 'x'.repeat(400), title: 'Titre', author: 'Auteur' }, 280)).toHaveLength(280)
+})
+
 // "books_one" and "books_few" belong to the same text.
 const flat = (texts, path = '') => Object.entries(texts).flatMap(([key, value]) => typeof value === 'object' ? flat(value, `${path}${key}.`) : [[path + key, value]])
 const names = value => [...new Set([...value.matchAll(/{{\s*(\w+)|<(\/?\w+)/g)].map(m => m[1] ?? m[2]))].sort()
@@ -37,7 +50,8 @@ it.each(Object.entries(import.meta.glob('./locales/*.json', { eager: true, impor
   }
 })
 
-it('German has every text', () => {
-  const german = new Set(flat(de).map(([key]) => key))
-  expect(flat(en).map(([key]) => key).filter(key => !german.has(key))).toEqual([])
+it.each(Object.entries({ German: de, French: fr }))('%s has every text', (_, texts) => {
+  const keys = new Set(flat(texts).map(([key]) => key))
+  expect(flat(en).map(([key]) => key).filter(key => !keys.has(key))).toEqual([])
+  expect(Object.keys(texts.errors).sort()).toEqual(Object.keys(de.errors).sort())
 })

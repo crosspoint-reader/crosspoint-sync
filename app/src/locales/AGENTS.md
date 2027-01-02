@@ -144,3 +144,38 @@ there. A message with a changing name or number in it can't be translated this w
     streak, not "in Folge".
   - "das Wallpaper, die Wallpaper", without an "s". Keep the reader's own names
     ("Standby-Coverfilter").
+
+## French
+- Always "vous", never "tu", as on the reader.
+- Buttons: infinitive ("Ajouter un livre"). Hints: imperative ("Ouvrez un livre").
+- Sentence case, not English Title Case ("Sur ce téléphone").
+- Use « … » for quotes. A no-break space goes inside them, before : ; ? ! and %, and
+  between a number and its unit. Write the apostrophe as ’. Capitals keep their accents
+  ("État", "À lire").
+- 0 and 1 are singular in French. A `_one` text shows `{{count}}` wherever 0 is possible,
+  not a written "1" or "un". `_many` is only for whole millions ("2 000 000 de pages",
+  but "1 500 000 pages").
+- Say it the way you would tell a friend. Read the French text without the English one:
+  if nobody would say it like that, write a new sentence.
+  - "Impossible d’ouvrir le livre.", not "Échec de l’ouverture du livre".
+  - "Une erreur s’est produite", not "Quelque chose s’est mal passé".
+  - No chains of "de": "Supprimer du compte", not "Suppression des données du compte".
+  - Two statements are two sentences.
+  - Empty pages: what to do, then what happens. With a past action, "Pas encore de livre
+    terminé", not "Aucun livre terminé pour l’instant".
+  - Headings are nouns: "Vos lectures", not "Ce que vous lisez".
+  - No "Veuillez". The imperative is polite enough with "vous".
+- A person’s gender is not known: "Connexion réussie", not "Vous êtes connecté(e)".
+- Statuses and numbers about books agree with "livre": "Terminé", "3 terminés".
+- Labels must stay short. Drop the article ("Taille de police") before the layout changes.
+- "Liseuse" is the device and the tab. The part of the app that opens books is "lecteur".
+- "Extrait" is a clipping, "marque-page" a bookmark, "couverture" a cover. A wallpaper
+  is an "écran de veille", as on the reader, not a "fond d’écran".
+- "Connecter" is for a service, "associer" for a book and its match in a service, "se
+  connecter" for signing in.
+- "Stats" is the tab and stands on buttons. In sentences it is "statistiques".
+- "3 jours de suite" with a number, "Série" alone.
+- English words that people use in French stay: "widget", "plugin", "Wi-Fi", "web". Say
+  "e-mail", "lien", "flux" (feed), "sauvegarde" (backup), "mot de passe", "se connecter"
+  (login), "publier" (post).
+- Names from the reader’s firmware: "Réglages", "Transfert de fichiers", "Gérer les polices".
