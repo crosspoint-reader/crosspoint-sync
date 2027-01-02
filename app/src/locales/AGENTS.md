@@ -153,7 +153,8 @@ there. A message with a changing name or number in it can't be translated this w
   between a number and its unit. Write the apostrophe as ’. Capitals keep their accents
   ("État", "À lire").
 - 0 and 1 are singular in French. A `_one` text shows `{{count}}` wherever 0 is possible,
-  not a written "1" or "un". `_many` is for a million and more ("1 000 000 de pages").
+  not a written "1" or "un". `_many` is only for whole millions ("2 000 000 de pages",
+  but "1 500 000 pages").
 - Say it the way you would tell a friend. Read the French text without the English one:
   if nobody would say it like that, write a new sentence.
   - "Impossible d’ouvrir le livre.", not "Échec de l’ouverture du livre".

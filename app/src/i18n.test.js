@@ -31,6 +31,12 @@ it('closes a shared French quote once, before the note', async () => {
   expect(shareText({ quote: 'Un passage', title: 'Titre', author: 'Auteur', note: 'Ma note' }).match(/»/g)).toHaveLength(1)
 })
 
+it('keeps a long French quote within the limit', async () => {
+  await start(['fr'])
+  const { shareText } = await import('./shareCard.js')
+  expect(shareText({ quote: 'x'.repeat(400), title: 'Titre', author: 'Auteur' }, 280)).toHaveLength(280)
+})
+
 // "books_one" and "books_few" belong to the same text.
 const flat = (texts, path = '') => Object.entries(texts).flatMap(([key, value]) => typeof value === 'object' ? flat(value, `${path}${key}.`) : [[path + key, value]])
 const names = value => [...new Set([...value.matchAll(/{{\s*(\w+)|<(\/?\w+)/g)].map(m => m[1] ?? m[2]))].sort()
