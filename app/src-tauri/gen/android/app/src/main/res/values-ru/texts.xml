@@ -1,0 +1,61 @@
+<!-- Written by scripts/native-texts.mjs from src/locales/ru.json. -->
+<resources>
+    <string name="streak_widget_name">Серия чтения</string>
+    <string name="reading_widget_name">Продолжить чтение</string>
+    <string name="goal_widget_name">Цель на год</string>
+    <string name="widget_continue">ПРОДОЛЖИТЬ ЧТЕНИЕ</string>
+    <string name="widget_nothing">Нет начатых книг</string>
+    <string name="widget_signed_out">Войдите, чтобы увидеть ваше чтение</string>
+    <string name="widget_open_app">Откройте приложение, чтобы войти</string>
+    <string name="widget_streak">СЕРИЯ ЧТЕНИЯ</string>
+    <string name="widget_reading_days">Ваши дни чтения</string>
+    <string name="widget_no_goal">ЦЕЛЬ НА ГОД · НЕОБЯЗАТЕЛЬНО</string>
+    <string name="widget_own_pace">Читайте в своём темпе</string>
+    <string name="widget_goal_progress">%1$d из %2$d</string>
+    <string name="widget_books_finished">книг прочитано</string>
+    <string name="widget_goal_reached">Цель достигнута</string>
+    <string name="widget_finish_book">Дочитайте книгу, чтобы она появилась здесь.</string>
+    <string name="widget_recently_finished">НЕДАВНО ПРОЧИТАНО</string>
+    <string name="widget_read">Прочитано</string>
+    <string name="widget_not_read">Нет данных о чтении</string>
+    <string name="widget_stats_pages">%1$s стр. · %2$d за год</string>
+    <plurals name="widget_to_go">
+        <item quantity="one">До цели %d книга</item>
+        <item quantity="few">До цели %d книги</item>
+        <item quantity="many">До цели %d книг</item>
+        <item quantity="other">До цели %d книги</item>
+    </plurals>
+    <plurals name="widget_stats_time">
+        <item quantity="one">Серия %1$d день · %2$d ч чтения</item>
+        <item quantity="few">Серия %1$d дня · %2$d ч чтения</item>
+        <item quantity="many">Серия %1$d дней · %2$d ч чтения</item>
+        <item quantity="other">Серия %1$d дня · %2$d ч чтения</item>
+    </plurals>
+    <string name="widget_description">Текущая книга и итоги чтения</string>
+    <string name="streak_widget_description">Ваша серия чтения и недавние дни чтения.</string>
+    <string name="goal_widget_description">Прогресс к необязательной цели чтения на год.</string>
+    <string name="widget_sync_history">Откройте приложение, чтобы синхронизировать историю</string>
+    <string name="widget_goal">ЦЕЛЬ ЧТЕНИЯ НА %d ГОД</string>
+    <string name="widget_choose_goal">Выберите цель в настройках, если хотите</string>
+    <string name="import_folder">Не удалось создать папку импорта</string>
+    <string name="import_save_link">Не удалось сохранить ссылку</string>
+    <string name="import_record_link">Не удалось записать ссылку из общего доступа</string>
+    <string name="import_record_file">Не удалось записать импортированный файл</string>
+    <string name="import_no_name">Нет имени файла</string>
+    <string name="import_unsupported">Выберите книги, шрифты TTF/OTF/CPFONT или заставки PNG/JPG/WebP/GIF/BMP: %s</string>
+    <string name="import_read">Не удалось прочитать %s</string>
+    <string name="import_save">Не удалось сохранить %s</string>
+    <string name="import_failed">Не удалось импортировать файл</string>
+    <plurals name="widget_days">
+        <item quantity="one">%d день</item>
+        <item quantity="few">%d дня</item>
+        <item quantity="many">%d дней</item>
+        <item quantity="other">%d дня</item>
+    </plurals>
+    <plurals name="widget_longest">
+        <item quantity="one">Самая длинная серия: %d день</item>
+        <item quantity="few">Самая длинная серия: %d дня</item>
+        <item quantity="many">Самая длинная серия: %d дней</item>
+        <item quantity="other">Самая длинная серия: %d дня</item>
+    </plurals>
+</resources>

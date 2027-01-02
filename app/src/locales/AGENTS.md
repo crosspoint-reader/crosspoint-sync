@@ -181,3 +181,30 @@ can't be translated this way.
   "e-mail", "lien", "flux" (feed), "sauvegarde" (backup), "mot de passe", "se connecter"
   (login), "publier" (post).
 - Names from the reader’s firmware: "Réglages", "Transfert de fichiers", "Gérer les polices".
+
+## Russian
+- Always "вы" and "ваш" in lower case, except at the start of a sentence or a label. Never "Вы". Buttons: infinitive ("Добавить книгу"). Hints: imperative ("Откройте книгу").
+- Sentence case. Use «…» for quotes, `…` for ellipsis and `—` for a dash.
+- Write how people talk. No exclamation marks or slogans that the English text doesn't have.
+- No gender of the person where it can be avoided: "Вход выполнен", not "Вы вошли".
+- Statuses of a book, in a row: "Не начата, Читаю, Отложена, Прочитана, Не дочитана".
+- "Читаю сейчас" is the shelf; "Читаю" is the status.
+- Reader (the device and the tab) is "Ридер", not "читалка".
+- "Выписка" is a clipping, "заметка" a note. Don't call a clipping "клип".
+- "Stats" is "Статистика" on the tab and on buttons; in sentences it is also "статистика".
+- "Reading streak" is "Серия чтения", or just "Серия" on a label. "Longest streak" is "Самая длинная серия".
+- A reading session is "сеанс" or "сеанс чтения".
+- "Sleep screen" and "wallpaper" are "Заставка".
+- "Sign in" is "Войти", "sign out" is "выйти". The sign-in screen is "Вход".
+- "Account" is "Аккаунт" (only if it doesn't fit: "учётная запись").
+- "Recovery token" is "Код восстановления".
+- Connect a service is "подключить", match a book with a service is "сопоставить" ("привязка" as a noun).
+- Follow a feed is "подписаться", unfollow is "отписаться".
+- "Turn on" is "включить", "turn off" is "выключить".
+- Merge books is "объединить"; merge clippings or service matches is "собрать" or "объединить".
+- "Tracked with CrossPoint Sync" is "Отслеживается с помощью CrossPoint Sync" (short: "Учёт в CrossPoint Sync").
+- "Send" (the tab) is "Отправка", "send to the reader" is "Отправить".
+- The book's "Series" is "Серия"; don't confuse it with "Серия чтения".
+- Apple Shortcuts is "Команды".
+- "Clipping of the Day" is "Выписка дня".
+- Do not translate: CrossPoint, CrossPoint Sync, CrossPoint Reader, CrossPaper, CrossInk, Micro.blog, Kagi News, Readwise, Hardcover, Spotify, Audiobookshelf, Goodreads, StoryGraph, KOReader, KOInsight, Project Gutenberg, Calibre, Kavita, Mayberry, EPUB, OPDS, ISBN, ACSM, Markdown, TTF/OTF/CPFONT.

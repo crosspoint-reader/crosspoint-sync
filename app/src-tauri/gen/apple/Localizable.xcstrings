@@ -14,6 +14,12 @@
             "state": "translated",
             "value": "Série de lecture"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Серия чтения"
+          }
         }
       }
     },
@@ -29,6 +35,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Reprendre la lecture"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Продолжить чтение"
           }
         }
       }
@@ -46,6 +58,12 @@
             "state": "translated",
             "value": "Objectif annuel"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Цель на год"
+          }
         }
       }
     },
@@ -61,6 +79,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "REPRENDRE LA LECTURE"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ПРОДОЛЖИТЬ ЧТЕНИЕ"
           }
         }
       }
@@ -78,6 +102,12 @@
             "state": "translated",
             "value": "Aucun livre en cours"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет начатых книг"
+          }
         }
       }
     },
@@ -93,6 +123,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Connectez-vous pour voir votre livre en cours"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войдите, чтобы увидеть ваше чтение"
           }
         }
       }
@@ -110,6 +146,12 @@
             "state": "translated",
             "value": "Ouvrez l’app pour vous connecter"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Откройте приложение, чтобы войти"
+          }
         }
       }
     },
@@ -125,6 +167,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "SÉRIE"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "СЕРИЯ ЧТЕНИЯ"
           }
         }
       }
@@ -142,6 +190,12 @@
             "state": "translated",
             "value": "Vos jours de lecture"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваши дни чтения"
+          }
         }
       }
     },
@@ -157,6 +211,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "OBJECTIF ANNUEL · FACULTATIF"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ЦЕЛЬ НА ГОД · НЕОБЯЗАТЕЛЬНО"
           }
         }
       }
@@ -174,6 +234,12 @@
             "state": "translated",
             "value": "Lisez à votre rythme"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Читайте в своём темпе"
+          }
         }
       }
     },
@@ -189,6 +255,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$lld sur %2$lld"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld из %2$lld"
           }
         }
       }
@@ -206,6 +278,12 @@
             "state": "translated",
             "value": "livres terminés"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "книг прочитано"
+          }
         }
       }
     },
@@ -221,6 +299,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Objectif atteint"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Цель достигнута"
           }
         }
       }
@@ -238,6 +322,12 @@
             "state": "translated",
             "value": "Vos livres terminés apparaîtront ici."
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дочитайте книгу, чтобы она появилась здесь."
+          }
         }
       }
     },
@@ -253,6 +343,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "TERMINÉS RÉCEMMENT"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "НЕДАВНО ПРОЧИТАНО"
           }
         }
       }
@@ -270,6 +366,12 @@
             "state": "translated",
             "value": "Lecture"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прочитано"
+          }
         }
       }
     },
@@ -286,6 +388,12 @@
             "state": "translated",
             "value": "Pas de lecture"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет данных о чтении"
+          }
         }
       }
     },
@@ -301,6 +409,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ pages · %2$lld terminés cette année"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ стр. · %2$lld за год"
           }
         }
       }
@@ -362,6 +476,36 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "Encore %lld de livres"
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "До цели %lld книга"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "До цели %lld книги"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "До цели %lld книг"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "До цели %lld книги"
                 }
               }
             }
@@ -460,6 +604,46 @@
               }
             }
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%#@text@"
+          },
+          "substitutions": {
+            "text": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "Серия %1$lld день · %2$lld ч чтения"
+                    }
+                  },
+                  "few": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "Серия %1$lld дня · %2$lld ч чтения"
+                    }
+                  },
+                  "many": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "Серия %1$lld дней · %2$lld ч чтения"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "Серия %1$lld дня · %2$lld ч чтения"
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -475,6 +659,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "OBJECTIF DE LECTURE %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ЦЕЛЬ ЧТЕНИЯ НА %@ ГОД"
           }
         }
       }
@@ -492,6 +682,12 @@
             "state": "translated",
             "value": "%lld pour cent"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld процентов"
+          }
         }
       }
     },
@@ -507,6 +703,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld %%"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld%%"
           }
         }
       }
@@ -524,6 +726,12 @@
             "state": "translated",
             "value": "Progression dans le livre"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прогресс книги"
+          }
         }
       }
     },
@@ -539,6 +747,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Vous pouvez choisir un objectif annuel dans les réglages."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Если хотите цель на год, выберите её в настройках."
           }
         }
       }
@@ -556,6 +770,12 @@
             "state": "translated",
             "value": "%lld DERNIERS JOURS"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ЗА %lld ДН."
+          }
         }
       }
     },
@@ -571,6 +791,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dernière synchronisation : %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Последняя полная синхронизация: %@"
           }
         }
       }
@@ -588,6 +814,12 @@
             "state": "translated",
             "value": "Ouvrez l’app pour synchroniser votre historique de lecture."
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Откройте приложение, чтобы синхронизировать историю чтения."
+          }
         }
       }
     },
@@ -603,6 +835,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Où vous en êtes de votre objectif de lecture."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прогресс к выбранной цели чтения."
           }
         }
       }
@@ -620,6 +858,12 @@
             "state": "translated",
             "value": "Dernières données enregistrées"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранённый снимок чтения"
+          }
         }
       }
     },
@@ -635,6 +879,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Votre livre en cours, votre progression et vos jours de lecture."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Текущая книга, прогресс и активность чтения."
           }
         }
       }
@@ -652,6 +902,12 @@
             "state": "translated",
             "value": "Vos jours de lecture et votre série en cours."
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дни чтения и привычка, которую вы формируете."
+          }
         }
       }
     },
@@ -667,6 +923,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "jour de lecture de suite"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "день чтения подряд"
           }
         }
       }
@@ -684,6 +946,12 @@
             "state": "translated",
             "value": "jours de lecture de suite"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "дней чтения подряд"
+          }
         }
       }
     },
@@ -699,6 +967,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "jour"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "день"
           }
         }
       }
@@ -716,6 +990,12 @@
             "state": "translated",
             "value": "jours de suite"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "дней подряд"
+          }
         }
       }
     },
@@ -731,6 +1011,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "jours"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "дней"
           }
         }
       }
@@ -748,6 +1034,12 @@
             "state": "translated",
             "value": "terminés cette année"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "прочитано за год"
+          }
         }
       }
     },
@@ -763,6 +1055,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "plus longue série"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "самая длинная серия"
           }
         }
       }
@@ -780,6 +1078,12 @@
             "state": "translated",
             "value": "sur %lld livres"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "из %lld книг"
+          }
         }
       }
     },
@@ -795,6 +1099,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "pages lues"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "страниц прочитано"
           }
         }
       }
@@ -812,6 +1122,12 @@
             "state": "translated",
             "value": "%lld sur 5"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld из 5"
+          }
         }
       }
     },
@@ -827,6 +1143,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ajouter"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить"
           }
         }
       }
@@ -844,6 +1166,12 @@
             "state": "translated",
             "value": "Ajouter %@"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить %@"
+          }
         }
       }
     },
@@ -859,6 +1187,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Retour"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Назад"
           }
         }
       }
@@ -876,6 +1210,12 @@
             "state": "translated",
             "value": "Effacer %@"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очистить %@"
+          }
         }
       }
     },
@@ -891,6 +1231,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Effacer le texte"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очистить текст"
           }
         }
       }
@@ -908,6 +1254,12 @@
             "state": "translated",
             "value": "Fermer"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закрыть"
+          }
         }
       }
     },
@@ -923,6 +1275,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Copié"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скопировано"
           }
         }
       }
@@ -940,6 +1298,12 @@
             "state": "translated",
             "value": "Copier"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Копировать"
+          }
         }
       }
     },
@@ -955,6 +1319,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Actuel"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Текущее"
           }
         }
       }
@@ -972,6 +1342,12 @@
             "state": "translated",
             "value": "Diminuer :"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Уменьшить"
+          }
         }
       }
     },
@@ -987,6 +1363,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Augmenter :"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Увеличить"
           }
         }
       }
@@ -1004,6 +1386,12 @@
             "state": "translated",
             "value": "Retirer %@"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить %@"
+          }
         }
       }
     },
@@ -1019,6 +1407,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sélectionné"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выбрано"
           }
         }
       }
@@ -1036,6 +1430,12 @@
             "state": "translated",
             "value": "Ajouter une note"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить заметку"
+          }
         }
       }
     },
@@ -1051,6 +1451,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Extrait"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сделать выписку"
           }
         }
       }
@@ -1068,6 +1474,12 @@
             "state": "translated",
             "value": "Modifier la note"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Изменить заметку"
+          }
         }
       }
     },
@@ -1083,6 +1495,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Plus"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ещё"
           }
         }
       }
@@ -1100,6 +1518,12 @@
             "state": "translated",
             "value": "Supprimer l’extrait"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить выписку"
+          }
         }
       }
     },
@@ -1115,6 +1539,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rechercher sur le web"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Искать в интернете"
           }
         }
       }
@@ -1132,6 +1562,12 @@
             "state": "translated",
             "value": "Auteur"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автор"
+          }
         }
       }
     },
@@ -1147,6 +1583,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Livre"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Книга"
           }
         }
       }
@@ -1164,6 +1606,12 @@
             "state": "translated",
             "value": "Date d’enregistrement"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дата кэширования"
+          }
         }
       }
     },
@@ -1179,6 +1627,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chapitre"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Глава"
           }
         }
       }
@@ -1196,6 +1650,12 @@
             "state": "translated",
             "value": "Extrait"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выписка"
+          }
         }
       }
     },
@@ -1211,6 +1671,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Date de création"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дата создания"
           }
         }
       }
@@ -1228,6 +1694,12 @@
             "state": "translated",
             "value": "Créé à partir du"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Создано не ранее"
+          }
         }
       }
     },
@@ -1243,6 +1715,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Abandonné"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не дочитана"
           }
         }
       }
@@ -1260,6 +1738,12 @@
             "state": "translated",
             "value": "Rechercher des livres"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Найти книги"
+          }
         }
       }
     },
@@ -1275,6 +1759,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rechercher des extraits"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Найти выписки"
           }
         }
       }
@@ -1292,6 +1782,12 @@
             "state": "translated",
             "value": "Rechercher des livres"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Найти книги"
+          }
         }
       }
     },
@@ -1307,6 +1803,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Recherche des livres dans votre bibliothèque CrossPoint Sync enregistrée, même hors ligne. Les derniers livres synchronisés apparaissent en premier. Ouvrez l’app pour actualiser les données."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Находит книги в сохранённой библиотеке CrossPoint Sync, даже без сети. Результаты упорядочены по последней синхронизации: новые сначала. Откройте приложение, чтобы обновить кэш."
           }
         }
       }
@@ -1324,6 +1826,12 @@
             "state": "translated",
             "value": "Rechercher des extraits"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Найти выписки"
+          }
         }
       }
     },
@@ -1339,6 +1847,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Recherche des extraits enregistrés par livre, passage, note, chapitre ou date de création. Les plus récents apparaissent en premier. Pour enregistrer des extraits, ouvrez Extraits ou un livre dans l’app. La liste de tous les livres se limite aux 5 000 extraits les plus récents."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Находит сохранённые выписки по книге, отрывку, заметке, главе или дате создания. Откройте «Выписки» или отдельные книги в приложении, чтобы сохранить отрывки. Список по всем книгам ограничен 5 000 самыми новыми. Результаты: новые сначала."
           }
         }
       }
@@ -1356,6 +1870,12 @@
             "state": "translated",
             "value": "Terminé"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прочитана"
+          }
         }
       }
     },
@@ -1371,6 +1891,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Obtenir le livre"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Получить книгу"
           }
         }
       }
@@ -1388,6 +1914,12 @@
             "state": "translated",
             "value": "Obtient la progression enregistrée d’un livre, sa dernière synchronisation et la date d’enregistrement des données, même hors ligne."
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Получает сохранённый прогресс книги, дату последней синхронизации и время кэширования без сетевого запроса."
+          }
         }
       }
     },
@@ -1403,6 +1935,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dernière synchronisation"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Последняя синхронизация"
           }
         }
       }
@@ -1420,6 +1958,12 @@
             "state": "translated",
             "value": "Note"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заметка"
+          }
         }
       }
     },
@@ -1435,6 +1979,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ouvrez Extraits dans CrossPoint Sync pour utiliser vos extraits hors ligne dans Raccourcis."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Откройте «Выписки» в CrossPoint Sync, чтобы сохранить выписки для Команд без сети."
           }
         }
       }
@@ -1452,6 +2002,12 @@
             "state": "translated",
             "value": "Ouvrez CrossPoint Sync et connectez-vous pour utiliser vos données hors ligne dans Raccourcis."
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Откройте CrossPoint Sync и войдите, чтобы ваши данные стали доступны в Командах без сети."
+          }
         }
       }
     },
@@ -1467,6 +2023,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ouvrez la bibliothèque dans CrossPoint Sync pour utiliser vos livres hors ligne dans Raccourcis."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Откройте «Библиотеку» в CrossPoint Sync, чтобы сохранить книги для Команд без сети."
           }
         }
       }
@@ -1484,6 +2046,12 @@
             "state": "translated",
             "value": "En pause"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отложена"
+          }
         }
       }
     },
@@ -1499,6 +2067,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Progression (%)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прогресс (%)"
           }
         }
       }
@@ -1516,6 +2090,12 @@
             "state": "translated",
             "value": "En cours"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Читаю"
+          }
         }
       }
     },
@@ -1531,6 +2111,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Statut de lecture"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Статус чтения"
           }
         }
       }
@@ -1548,6 +2134,12 @@
             "state": "translated",
             "value": "Texte"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Текст"
+          }
         }
       }
     },
@@ -1563,6 +2155,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Le texte contient"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Текст содержит"
           }
         }
       }
@@ -1580,6 +2178,12 @@
             "state": "translated",
             "value": "Ce livre n’est plus dans la bibliothèque enregistrée. Sélectionnez-le à nouveau dans Raccourcis."
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этой книги больше нет в сохранённой библиотеке. Выберите её снова в Командах."
+          }
         }
       }
     },
@@ -1595,6 +2199,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Titre"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Название"
           }
         }
       }
@@ -1612,6 +2222,12 @@
             "state": "translated",
             "value": "Le titre ou l’auteur contient"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Название или автор содержит"
+          }
         }
       }
     },
@@ -1627,6 +2243,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Obtenir ${book}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Получить ${book}"
           }
         }
       }
@@ -1644,6 +2266,12 @@
             "state": "translated",
             "value": "Choisissez des livres, des polices (TTF/OTF/CPFONT) ou des écrans de veille (PNG/JPG/WebP/GIF/BMP)."
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите книги, шрифты TTF/OTF/CPFONT или заставки PNG/JPG/WebP/GIF/BMP."
+          }
         }
       }
     },
@@ -1659,6 +2287,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Impossible d’accéder au stockage de CrossPoint Sync."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось получить доступ к хранилищу CrossPoint Sync."
           }
         }
       }
@@ -1676,6 +2310,12 @@
             "state": "translated",
             "value": "Impossible de lire le fichier partagé."
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось прочитать файл."
+          }
         }
       }
     },
@@ -1691,6 +2331,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "OK"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Готово"
           }
         }
       }
@@ -1708,6 +2354,12 @@
             "state": "translated",
             "value": "Rien n’a été ajouté."
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В очереди ничего нет."
+          }
         }
       }
     },
@@ -1723,6 +2375,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Enregistrement…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранение…"
           }
         }
       }
@@ -1788,6 +2446,36 @@
               }
             }
           }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld элемент в очереди. Откройте CrossPoint Sync, чтобы завершить."
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld элемента в очереди. Откройте CrossPoint Sync, чтобы завершить."
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld элементов в очереди. Откройте CrossPoint Sync, чтобы завершить."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld элемента в очереди. Откройте CrossPoint Sync, чтобы завершить."
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -1803,6 +2491,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "CrossPoint Sync ne peut pas ajouter d’images à vos photos. Autorisez l’accès à Photos pour CrossPoint Sync dans Réglages."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CrossPoint Sync не может добавлять фото в вашу медиатеку. Включите доступ к «Фото» для CrossPoint Sync в настройках."
           }
         }
       }
@@ -1820,6 +2514,12 @@
             "state": "translated",
             "value": "Impossible d’enregistrer l’image dans Photos."
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Фото» не сохранило изображение."
+          }
         }
       }
     },
@@ -1835,6 +2535,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Impossible de lire cette image."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось прочитать это изображение."
           }
         }
       }

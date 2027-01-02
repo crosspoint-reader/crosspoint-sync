@@ -21,6 +21,12 @@
             "state": "translated",
             "value": "Fichier ACSM"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Файл ACSM"
+          }
         }
       }
     },
@@ -43,6 +49,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Police CrossPoint"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Встроенный шрифт CrossPoint"
           }
         }
       }
@@ -67,6 +79,12 @@
             "state": "translated",
             "value": "Livre EPUB"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Книга EPUB"
+          }
         }
       }
     },
@@ -89,6 +107,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Document Markdown"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Документ Markdown"
           }
         }
       }
@@ -113,6 +137,12 @@
             "state": "translated",
             "value": "CrossPoint Sync utilise l’appareil photo lorsque vous prenez une photo pour un écran de veille."
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CrossPoint Sync использует камеру, когда вы делаете фото для заставки."
+          }
         }
       }
     },
@@ -135,6 +165,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "CrossPoint Sync envoie des livres à votre liseuse CrossPoint via votre réseau Wi-Fi."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CrossPoint Sync отправляет книги на ваш ридер CrossPoint по Wi-Fi."
           }
         }
       }
@@ -159,6 +195,12 @@
             "state": "translated",
             "value": "CrossPoint Sync enregistre dans votre photothèque les images que vous créez, comme les écrans de veille et les images à partager."
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CrossPoint Sync сохраняет созданные изображения, например заставки и карточки для публикации, в вашу медиатеку."
+          }
         }
       }
     },
@@ -181,6 +223,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Livres, polices et écrans de veille pour liseuse"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Книги, шрифты и заставки для ридера"
           }
         }
       }
