@@ -90,6 +90,23 @@ it('renames and removes a bookmark on its own page', async () => {
   expect(props.edit).toHaveBeenLastCalledWith({ id: 'm1', deleted: 1 })
 })
 
+it('goes to a search result by its place, and nowhere when it is gone', async () => {
+  const hit = (from, match) => ({ index: 0, from, to: from, position: { progress: from, percentage: 0.1 }, label: 'One', before: 'a ', match, after: ' b\ud83c' })
+  const search = { query: 'w', setQuery: vi.fn(), message: '1 result', hits: [hit('x.1', 'wave')], opened: { current: 'x.2' }, focus: true }
+  const view = render(<Panels {...props} panel="Search" prefs={preferences()} search={search} />)
+  await waitFor(() => expect(row('hit-x.1')).toMatchObject({ parts: ['a ', 'wave', ' b\ufffd'], detail: 'One · 10%' }))
+  expect(row('query')).toMatchObject({ value: 'w', focus: true })
+  fire('onField', 'query', 'wa')
+  expect(search.setQuery).toHaveBeenCalledWith('wa')
+  props.go.mockClear()
+  view.rerender(<Panels {...props} panel="Search" prefs={preferences()} search={{ ...search, hits: [hit('x.2', 'whale')] }} />)
+  await waitFor(() => expect(row('hit-x.2').show).toBe(true)) // opened before
+  fire('onRow', 'hit-x.1')
+  expect(props.go).not.toHaveBeenCalled()
+  fire('onRow', 'hit-x.2')
+  expect(props.go).toHaveBeenCalledWith(expect.objectContaining({ found: expect.objectContaining({ match: 'whale' }) }))
+})
+
 it('jumps to a chapter or a percentage, and starts each bookmark with its own name', async () => {
   const toc = [{ label: 'One', level: 0 }, { label: 'Two', level: 1 }]
   const view = render(<Panels {...props} panel="Contents" book={{ toc, chapters: [], ends: [0.5, 1] }} entry={toc[1]} prefs={preferences()} />)

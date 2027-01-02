@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { invoke } from '@tauri-apps/api/core'
-import { ArrowLeft, Bookmark, BookmarkCheck, CircleMinus, Link, List, MoreHorizontal, Pencil, Quote, RefreshCw, Type, X } from 'lucide-react'
+import { ArrowLeft, Bookmark, BookmarkCheck, CircleMinus, Link, List, MoreHorizontal, Pencil, Quote, RefreshCw, Search, Type, X } from 'lucide-react'
 import { api, cached, fileBytes, isApp } from '../api.js'
 import { isIos, isIosApp } from '../shareCard.js'
 import { paperColors, paperPage, usePaper } from '../theme.js'
@@ -11,8 +11,9 @@ import { t, translateError } from '../i18n.js'
 import { openEpub, sameChapter, spine } from './read.js'
 import { readerState, savedPlace } from './position.js'
 import { usePosition } from './usePosition.js'
+import { useSearch } from './search.js'
 import { aimAnchors, boldWordStarts, hideBefore, keepDrawings, metrics, opensFile, pageBox, restore, startsBefore, startShows, visiblePlace } from './layout.js'
-import { covers, onPage, pageEdge, paint, passageBox, passageRange, selectedClip, selectedPassage, wholeSelection } from './clippings.js'
+import { covers, markFound, onPage, pageEdge, paint, passageBox, passageRange, selectedClip, selectedPassage, wholeSelection } from './clippings.js'
 import { ClippingMenu, NoteSheet, changedNote } from './ClippingMenu.jsx'
 import { itemId, bookmarkSummary, editMark, marks, syncMarks, syncTime } from './annotations.js'
 import { boldText, preferences, savePreferences, twoPageSupported, typography, useFonts } from './preferences.jsx'
@@ -54,7 +55,7 @@ export default function Reader({ session, file, onClose, onOpen }) {
 }
 
 // The ⋯ menu: [sheet it opens, icon, iOS symbol]. Aa opens the Appearance sheet directly.
-const tools = [['Contents', List, 'list.bullet'], ['Bookmarks', BookmarkCheck, 'bookmark'], ['Links and footnotes', Link, 'link']]
+const tools = [['Contents', List, 'list.bullet'], ['Search', Search, 'magnifyingglass'], ['Bookmarks', BookmarkCheck, 'bookmark'], ['Links and footnotes', Link, 'link']]
 const item = 'flex min-h-12 w-full items-center gap-3.5 px-4 text-left active:bg-stone-950/5 disabled:opacity-60'
 const icon = 'grid size-11 place-items-center rounded-full active:bg-stone-950/10 disabled:opacity-50'
 const activeItems = key => marks(key).filter(item => !item.deleted)
@@ -127,6 +128,10 @@ function Pages({ book, close, setPaper }) {
   const [saving, setSaving] = useState(false) // its note is on the way to the server
   const [clipped, setClipped] = useState('') // for screen readers
   const [syncMessage, setSyncMessage] = useState('')
+  const search = useSearch(book)
+  const searched = useRef() // the result the page shows
+  const byKey = useRef(false) // the search was opened with the keyboard
+  useEffect(() => { if (!panel) byKey.current = false }, [panel])
   const { place, fraction, status, conflict, resolve, sync, save } = usePosition(book, setTarget, warn)
   // An imported font can arrive after the page was placed. It moves the text, so the page is placed again at once,
   // before a scroll can note a place in the moved text.
@@ -158,12 +163,19 @@ function Pages({ book, close, setPaper }) {
     const place = scrolling.current?.place
     drop()
     if (!place) return
+    unmark()
     visible.current = place
     lastOffset.current = null // unknown: a bounce can end where the page was before
     save(place)
     const position = { ...place, left: place.progress }
     setPage(page => ({ ...page, ...position }))
     return position
+  }
+
+  // The words a search went to are marked until the page is turned.
+  function unmark() {
+    searched.current = null
+    markFound()
   }
 
   // Place the current chapter again at the place being read, e.g. after its layout changed.
@@ -183,6 +195,7 @@ function Pages({ book, close, setPaper }) {
     lastDuoPages.current = duoPages(view.current) // these are in place already, so they need not fade in
     replace(view.current)
     paint(painted.current) // the marks in a drawing are placed by its letters
+    if (!panel) markFound(current.current, searched.current)
     // A font just chosen loads while the text shows in another one. Its bold and italic can come later than the rest, and each
     // of them moves the text, so the page is placed again each time.
     for (const face of document.fonts) {
@@ -210,7 +223,10 @@ function Pages({ book, close, setPaper }) {
     lastExtent.current = info.extent
     lastLayout.current = layout(box)
     // A page turn while the text still scrolls is newer than the place that waits for the pause.
-    if (moved) drop()
+    if (moved) {
+      drop()
+      unmark()
+    }
     const position = { ...currentPlace(box, chapter), start: startShows(box, chapter) }
     // A new layout keeps the place it was laid out for: the top of its page can be before it, and each fold would go further back.
     if (moved || !visible.current) visible.current = position
@@ -298,6 +314,7 @@ function Pages({ book, close, setPaper }) {
       }
       visible.current = null
       updatePage(target.moved)
+      searched.current = target.found
       // A heading or bookmark can be further down the page than its first words. A new layout keeps what was jumped to.
       if (found) visible.current = position
       if (flicked) requestAnimationFrame(() => requestAnimationFrame(() => { if (live) box.style.overflow = '' }))
@@ -346,13 +363,14 @@ function Pages({ book, close, setPaper }) {
 
   const unlock = useRef()
   // Android makes the screen shorter for the keyboard. The page keeps its height, or it would be laid out again and move.
+  const typing = !!noting || (android && panel === 'Search')
   useLayoutEffect(() => {
-    if (!noting) return
+    if (!typing) return
     clearTimeout(unlock.current)
     const { style, offsetHeight } = view.current
     style.minHeight = offsetHeight + 'px'
     return () => { unlock.current = setTimeout(() => { style.minHeight = '' }, 500) } // the keyboard is still closing
-  }, [!noting])
+  }, [typing])
 
   useEffect(() => {
     if (loading || !current.current?.readable) return
@@ -365,6 +383,12 @@ function Pages({ book, close, setPaper }) {
 
   // WebKit leaves the highlights out of text it lays out again while a panel covers the page.
   useEffect(() => { if (!panel) paint(painted.current) }, [panel])
+
+  useEffect(() => {
+    if (loading || panel || !current.current?.readable) return
+    markFound(current.current, searched.current)
+    return () => markFound()
+  }, [target, shown, loading, panel])
 
   useEffect(() => {
     const send = () => syncClips().catch(() => {})
@@ -605,6 +629,19 @@ function Pages({ book, close, setPaper }) {
   useEffect(() => {
     const key = e => {
       if (e.detail === 'back' || e.key === 'Escape') { e.preventDefault(); return back() }
+      // Not over another panel, where the new name of a bookmark would be lost.
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key?.toLowerCase() === 'f' && !noting && !conflict && (!panel || panel === 'Search')) {
+        e.preventDefault()
+        byKey.current = true
+        flushSync(() => {
+          setMenu(false)
+          setOpenClip(null)
+          deselect()
+          setPanel('Search')
+        })
+        search.field.current?.focus()
+        return search.field.current?.select()
+      }
       if (panel || noting || e.target.closest?.('input,select,textarea')) return
       const side = prefs.keys.split(' / ')[e.detail === 'up' ? 0 : 1]
       if (e.type === 'reader-key') turn(side === 'Next' ? 1 : -1)
@@ -668,7 +705,7 @@ function Pages({ book, close, setPaper }) {
     // Focus Reading splits the text. Most other settings are only styles, so the chapter stays, with its pictures.
     if (!sameChapter(saved, prefs) || saved.focus !== prefs.focus || (!loading && !current.current?.readable)) {
       setPrefs(saved)
-      return setTarget({ index, position: visible.current ?? place.current })
+      return setTarget({ index, position: visible.current ?? place.current, found: loading ? target.found : searched.current })
     }
     flushSync(() => { setPrefs(saved); warn('') })
     relayout()
@@ -937,7 +974,7 @@ function Pages({ book, close, setPaper }) {
     {tapped && <ClippingMenu box={openClip.box} onClose={() => setOpenClip(null)} entries={clipActions(tapped)} />}
     {noting && <NoteSheet clip={noting} saving={saving} onSave={confirmNote} onClose={closeNote} />}
     {panel && <Panels key={panel} panel={panel} close={closePanel} entry={entry} links={current.current?.links ?? []}
-      book={book} go={go} prefs={prefs} fonts={fonts} added={added} addFonts={addFonts} change={change} bookmarks={bookmarks} edit={edit} duo={duo}
+      book={book} go={go} prefs={prefs} fonts={fonts} added={added} addFonts={addFonts} change={change} bookmarks={bookmarks} edit={edit} search={{ ...search, focus: !search.query || byKey.current }} duo={duo}
       />}
   </>
 }

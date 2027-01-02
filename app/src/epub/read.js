@@ -331,6 +331,46 @@ function copyLanguage(el, copy) {
 // False for a paragraph or a part of one: it holds only parts of a line.
 export const holdsBlocks = el => !!el.querySelector(':not(a, b, big, br, cite, code, del, dfn, em, i, img, ins, rt, ruby, s, small, span, strike, strong, sub, sup, svg, svg *, u)')
 
+// Not part of the book's text, or only once it is drawn.
+const skipped = /^(script|style|head|title|rp|iframe|object|template)$/i
+
+const rootOf = index => '/body/DocFragment[' + (index + 1) + ']/body'
+
+// The text of a chapter without the page: { text, nodes: each text with its place as in chapter(), ids: where each element starts }.
+function plainText(body, root) {
+  const nodes = [], ids = new Map()
+  let text = '', count = 0
+  function read(parent, path, drawing, hidden, depth) {
+    if (depth > 64) throw Error(t('reading.epub.tooDeep'))
+    const indexes = new Map()
+    for (const el of parent.childNodes) {
+      if (![1, 3, 4].includes(el.nodeType)) continue
+      const name = el.localName || 'text()'
+      const index = (indexes.get(name) || 0) + 1
+      indexes.set(name, index)
+      const address = path + '/' + name + '[' + index + ']'
+      if (el.nodeType !== 1) {
+        if (!hidden) {
+          if (el.data.trim()) nodes.push({ path: address, at: text.length, count })
+          text += el.data
+        }
+        count += el.data.length
+      } else if (!skipped.test(name)) {
+        const id = el.id || el.getAttribute('name')
+        if (id) ids.set(id, text.length)
+        const drawn = el.namespaceURI === SVG && (drawing || (name === 'svg' && !!el.querySelector(shapes)))
+        // Words in two paragraphs are no single word.
+        const block = /^(address|article|aside|blockquote|br|caption|center|dd|details|div|dl|dt|figcaption|figure|footer|form|h[1-6]|header|hr|image|img|li|main|nav|ol|p|pre|section|summary|svg|table|tbody|td|text|tfoot|th|thead|tr|ul)$/.test(name)
+        if (block) text += '\n'
+        if (!/^(img|image)$/.test(name)) read(el, address, drawn, hidden || /^(rt|rtc)$/.test(name) || (drawn && name !== 'a' && (!drawable.test(name) || el.matches(unseen))), depth + 1)
+        if (block) text += '\n'
+      }
+    }
+  }
+  read(body, root, false, false, 0)
+  return { text, nodes, ids, count }
+}
+
 export async function openEpub(data) {
   const zip = await JSZip.loadAsync(data)
   const container = await xml(zip, 'META-INF/container.xml')
@@ -350,6 +390,9 @@ export async function openEpub(data) {
   return {
     title: field('title'), authors: field('creator'), language: field('language'), chapters, toc,
     ends: chapterEnds(chapters.map(p => zip.file(p)._data.uncompressedSize)),
+    async text(index) {
+      return plainText(elements(await xml(zip, chapters[index]), 'body')[0], rootOf(index))
+    },
     async preview({ index, fragment }) {
       const doc = await xml(zip, chapters[index])
       const note = fragment ? doc.getElementById(fragment) : elements(doc, 'body')[0]
@@ -419,7 +462,7 @@ export async function openEpub(data) {
             if (el.id) fragments.set(el.id, img)
             illustrations.set(address, img)
             if (src) images.push([img, src, el.hasAttribute('alt')])
-          } else if (!/^(script|style|head|title|rp|iframe|object|template)$/i.test(name)) {
+          } else if (!skipped.test(name)) {
             const safe = /^(p|div|section|article|h[1-6]|br|hr|em|i|b|strong|cite|dfn|u|s|strike|ins|del|sup|sub|blockquote|pre|code|ol|ul|li|dl|dt|dd|ruby|rt|big|small|figure|figcaption|table|caption|thead|tbody|tfoot|tr|th|td)$/
             const link = name === 'a' && linkTarget(chapters, source, el.getAttribute('href') || el.getAttribute('xlink:href'))
             const child = drawing ? drawingPart(el, link ? 'a' : name === 'a' ? 'g' : drawable.test(name) ? name : 'defs', ids)
@@ -451,7 +494,7 @@ export async function openEpub(data) {
           span.append(node)
         }
       }
-      const root = '/body/DocFragment[' + (index + 1) + ']/body'
+      const root = rootOf(index)
       copy(body, wrapper, root, 0)
       const generated = await styles(zip, body.ownerDocument, source, prefs, fonts, copies, ids, job, room)
       // A chapter already starts on a new page: its opening elements, however deeply nested, need no break

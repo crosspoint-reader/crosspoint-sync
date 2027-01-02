@@ -1,3 +1,4 @@
+import { locate } from './read.js'
 import { drawnBox, metrics, pageBox, pieces, textRect } from './layout.js'
 
 // Not part of a clipping's text, as on the e-reader.
@@ -86,6 +87,20 @@ export function pageEdge(chapter, view, place, back, lines) {
     past: !range.comparePoint(...point(entries[there], at, back ? 1 : 0)),
     word: [...point(entries[there], from), ...point(entries[there], to, 1)],
   }
+}
+
+// Marks the words a search went to, or nothing.
+export function markFound(chapter, found) {
+  const [start, end] = found ? [found.from, found.to].map(progress => locate(chapter, progress)) : []
+  const ranges = []
+  if (start && end) {
+    const range = document.createRange()
+    range.setStart(...point(start, start.offset))
+    range.setEnd(...point(end, end.offset, String.fromCodePoint(end.node.data.codePointAt(end.offset)).length))
+    ranges.push(range)
+  }
+  markDrawings('reader-found', ranges.map(range => [range]))
+  if (window.CSS?.highlights) CSS.highlights.set('found', new Highlight(...ranges))
 }
 
 // The text between a clipping's saved places.
@@ -233,13 +248,14 @@ export function passageBox(range, view) {
 export const covers = (range, x, y) => boxes(range).some(r => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)
 
 // iOS paints no highlight on the text of a drawing, so the drawing gets a mark over it.
-function markDrawings(clips) {
-  document.querySelectorAll('.reader-mark').forEach(mark => mark.remove())
+// marks: [range, another class].
+function markDrawings(name, marks) {
+  document.querySelectorAll('.' + name).forEach(mark => mark.remove())
   for (const text of document.querySelectorAll('.reader-text svg text')) {
-    for (const [clip, range] of clips) {
+    for (const [range, kind] of marks) {
       for (const line of drawnLines(text, range)) {
         const mark = document.createElementNS(text.namespaceURI, 'rect')
-        mark.setAttribute('class', clip.note ? 'reader-mark reader-mark-note' : 'reader-mark')
+        mark.setAttribute('class', kind ? name + ' ' + kind : name)
         const { a, b, c, d, e, f } = text.parentElement.getCTM().inverse().multiply(text.getCTM())
         mark.setAttribute('transform', `matrix(${[a, b, c, d, e, f]})`)
         for (const [side, value] of Object.entries(line)) mark.setAttribute(side, value)
@@ -251,7 +267,7 @@ function markDrawings(clips) {
 
 // Drawn by the browser over the text, so the page itself stays unchanged. Older ones show none.
 export function paint(clips) {
-  markDrawings(clips)
+  markDrawings('reader-mark', clips.map(([clip, range]) => [range, clip.note && 'reader-mark-note']))
   if (!window.CSS?.highlights) return
   const ranges = noted => clips.filter(([clip]) => !!clip.note === noted).map(([, range]) => range)
   CSS.highlights.set('clippings', new Highlight(...ranges(false)))
