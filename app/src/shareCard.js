@@ -315,7 +315,7 @@ export function shareText(meta, limit = Infinity) {
   const note = meta.note?.trim() || ''
   const noteRoom = Number.isFinite(limit) ? Math.max(0, limit - bylineTail.length - 5) : Infinity
   const noteTail = note && noteRoom > 0 ? `\n\n${note.length > noteRoom ? `${note.slice(0, noteRoom - 1).trimEnd()}…` : note}` : ''
-  const tail = `${t('shareCard.quoteEnd')}${noteTail}${bylineTail.slice(1)}`
+  const tail = `${t('shareCard.quoteEnd')}${noteTail}${bylineTail.slice(t('shareCard.quoteEnd').length)}`
   const room = limit - tail.length - 1
   const quote = meta.quote.length > room ? `${meta.quote.slice(0, Math.max(0, room - 1)).replace(/\s+\S*$/, '')}\u2026` : meta.quote
   return `${t('shareCard.quoteStart')}${quote}${tail}`

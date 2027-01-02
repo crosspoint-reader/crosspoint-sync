@@ -8,6 +8,12 @@
             "state": "translated",
             "value": "Streak"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Série de lecture"
+          }
         }
       }
     },
@@ -17,6 +23,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Weiterlesen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reprendre la lecture"
           }
         }
       }
@@ -28,6 +40,12 @@
             "state": "translated",
             "value": "Jahresziel"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Objectif annuel"
+          }
         }
       }
     },
@@ -37,6 +55,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "WEITERLESEN"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "REPRENDRE LA LECTURE"
           }
         }
       }
@@ -48,6 +72,12 @@
             "state": "translated",
             "value": "Kein aktuelles Buch"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun livre en cours"
+          }
         }
       }
     },
@@ -57,6 +87,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Melde dich an, um dein aktuelles Buch zu sehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connectez-vous pour voir votre livre en cours"
           }
         }
       }
@@ -68,6 +104,12 @@
             "state": "translated",
             "value": "Öffne die App, um dich anzumelden"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrez l’app pour vous connecter"
+          }
         }
       }
     },
@@ -77,6 +119,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "STREAK"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SÉRIE"
           }
         }
       }
@@ -88,6 +136,12 @@
             "state": "translated",
             "value": "Deine Lesetage"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vos jours de lecture"
+          }
         }
       }
     },
@@ -97,6 +151,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "JAHRESZIEL · OPTIONAL"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OBJECTIF ANNUEL · FACULTATIF"
           }
         }
       }
@@ -108,6 +168,12 @@
             "state": "translated",
             "value": "Lies in deinem Tempo"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lisez à votre rythme"
+          }
         }
       }
     },
@@ -117,6 +183,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$lld von %2$lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld sur %2$lld"
           }
         }
       }
@@ -128,6 +200,12 @@
             "state": "translated",
             "value": "Gelesene Bücher"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "livres terminés"
+          }
         }
       }
     },
@@ -137,6 +215,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ziel erreicht"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Objectif atteint"
           }
         }
       }
@@ -148,6 +232,12 @@
             "state": "translated",
             "value": "Hier siehst du Bücher, die du zu Ende gelesen hast."
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vos livres terminés apparaîtront ici."
+          }
         }
       }
     },
@@ -157,6 +247,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ZULETZT GELESEN"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TERMINÉS RÉCEMMENT"
           }
         }
       }
@@ -168,6 +264,12 @@
             "state": "translated",
             "value": "Gelesen"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lecture"
+          }
         }
       }
     },
@@ -178,6 +280,12 @@
             "state": "translated",
             "value": "Nicht gelesen"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas de lecture"
+          }
         }
       }
     },
@@ -187,6 +295,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ Seiten · %2$lld dieses Jahr gelesen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ pages · %2$lld terminés cette année"
           }
         }
       }
@@ -224,6 +338,30 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "%lld books to go"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Encore %lld livre"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Encore %lld livres"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Encore %lld de livres"
                 }
               }
             }
@@ -288,6 +426,40 @@
               }
             }
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%#@text@"
+          },
+          "substitutions": {
+            "text": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%1$lld jour de suite · %2$lld h de lecture"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%1$lld jours de suite · %2$lld h de lecture"
+                    }
+                  },
+                  "many": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%1$lld de jours de suite · %2$lld h de lecture"
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -297,6 +469,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "LESEZIEL %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OBJECTIF DE LECTURE %@"
           }
         }
       }
@@ -308,6 +486,12 @@
             "state": "translated",
             "value": "%lld Prozent"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld pour cent"
+          }
         }
       }
     },
@@ -317,6 +501,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld %%"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld %%"
           }
         }
       }
@@ -328,6 +518,12 @@
             "state": "translated",
             "value": "Buchfortschritt"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Progression dans le livre"
+          }
         }
       }
     },
@@ -337,6 +533,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "In den Einstellungen kannst du dir ein Jahresziel setzen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous pouvez choisir un objectif annuel dans les réglages."
           }
         }
       }
@@ -348,6 +550,12 @@
             "state": "translated",
             "value": "LETZTE %lld TAGE"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld DERNIERS JOURS"
+          }
         }
       }
     },
@@ -357,6 +565,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zuletzt synchronisiert: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dernière synchronisation : %@"
           }
         }
       }
@@ -368,6 +582,12 @@
             "state": "translated",
             "value": "Öffne die App, um deine Lesetage zu laden."
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrez l’app pour synchroniser votre historique de lecture."
+          }
         }
       }
     },
@@ -377,6 +597,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "So weit bist du mit deinem Leseziel."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Où vous en êtes de votre objectif de lecture."
           }
         }
       }
@@ -388,6 +614,12 @@
             "state": "translated",
             "value": "Zuletzt gespeicherter Stand"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dernières données enregistrées"
+          }
         }
       }
     },
@@ -397,6 +629,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dein aktuelles Buch, dein Fortschritt und deine Lesetage."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre livre en cours, votre progression et vos jours de lecture."
           }
         }
       }
@@ -408,6 +646,12 @@
             "state": "translated",
             "value": "Deine Lesetage und dein Streak."
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vos jours de lecture et votre série en cours."
+          }
         }
       }
     },
@@ -417,6 +661,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lesetag am Stück"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "jour de lecture de suite"
           }
         }
       }
@@ -428,6 +678,12 @@
             "state": "translated",
             "value": "Lesetage am Stück"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "jours de lecture de suite"
+          }
         }
       }
     },
@@ -437,6 +693,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tag"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "jour"
           }
         }
       }
@@ -448,6 +710,12 @@
             "state": "translated",
             "value": "Streak"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "jours de suite"
+          }
         }
       }
     },
@@ -457,6 +725,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tage"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "jours"
           }
         }
       }
@@ -468,6 +742,12 @@
             "state": "translated",
             "value": "dieses Jahr gelesen"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "terminés cette année"
+          }
         }
       }
     },
@@ -477,6 +757,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "längster Streak"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "plus longue série"
           }
         }
       }
@@ -488,6 +774,12 @@
             "state": "translated",
             "value": "von %lld Büchern"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sur %lld livres"
+          }
         }
       }
     },
@@ -497,6 +789,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gelesene Seiten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pages lues"
           }
         }
       }
@@ -508,6 +806,12 @@
             "state": "translated",
             "value": "%lld von 5"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld sur 5"
+          }
         }
       }
     },
@@ -517,6 +821,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hinzufügen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajouter"
           }
         }
       }
@@ -528,6 +838,12 @@
             "state": "translated",
             "value": "%@ hinzufügen"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajouter %@"
+          }
         }
       }
     },
@@ -537,6 +853,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zurück"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retour"
           }
         }
       }
@@ -548,6 +870,12 @@
             "state": "translated",
             "value": "%@ leeren"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Effacer %@"
+          }
         }
       }
     },
@@ -557,6 +885,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Text löschen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Effacer le texte"
           }
         }
       }
@@ -568,6 +902,12 @@
             "state": "translated",
             "value": "Schließen"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fermer"
+          }
         }
       }
     },
@@ -577,6 +917,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kopiert"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copié"
           }
         }
       }
@@ -588,6 +934,12 @@
             "state": "translated",
             "value": "Kopieren"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copier"
+          }
         }
       }
     },
@@ -597,6 +949,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aktuell"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actuel"
           }
         }
       }
@@ -608,6 +966,12 @@
             "state": "translated",
             "value": "Verringern:"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diminuer :"
+          }
         }
       }
     },
@@ -617,6 +981,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Erhöhen:"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Augmenter :"
           }
         }
       }
@@ -628,6 +998,12 @@
             "state": "translated",
             "value": "%@ entfernen"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirer %@"
+          }
         }
       }
     },
@@ -637,6 +1013,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ausgewählt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sélectionné"
           }
         }
       }
@@ -648,6 +1030,12 @@
             "state": "translated",
             "value": "Notiz hinzufügen"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajouter une note"
+          }
         }
       }
     },
@@ -657,6 +1045,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Clipping"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extrait"
           }
         }
       }
@@ -668,6 +1062,12 @@
             "state": "translated",
             "value": "Notiz bearbeiten"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifier la note"
+          }
         }
       }
     },
@@ -677,6 +1077,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mehr"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plus"
           }
         }
       }
@@ -688,6 +1094,12 @@
             "state": "translated",
             "value": "Clipping entfernen"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer l’extrait"
+          }
         }
       }
     },
@@ -697,6 +1109,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Im Web suchen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher sur le web"
           }
         }
       }
@@ -708,6 +1126,12 @@
             "state": "translated",
             "value": "Autor"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auteur"
+          }
         }
       }
     },
@@ -717,6 +1141,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Buch"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Livre"
           }
         }
       }
@@ -728,6 +1158,12 @@
             "state": "translated",
             "value": "Gespeichert am"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Date d’enregistrement"
+          }
         }
       }
     },
@@ -737,6 +1173,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kapitel"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chapitre"
           }
         }
       }
@@ -748,6 +1190,12 @@
             "state": "translated",
             "value": "Clipping"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extrait"
+          }
         }
       }
     },
@@ -757,6 +1205,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Erstellt am"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Date de création"
           }
         }
       }
@@ -768,6 +1222,12 @@
             "state": "translated",
             "value": "Erstellt ab"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Créé à partir du"
+          }
         }
       }
     },
@@ -777,6 +1237,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Abgebrochen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abandonné"
           }
         }
       }
@@ -788,6 +1254,12 @@
             "state": "translated",
             "value": "Bücher suchen"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher des livres"
+          }
         }
       }
     },
@@ -797,6 +1269,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Clippings suchen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher des extraits"
           }
         }
       }
@@ -808,6 +1286,12 @@
             "state": "translated",
             "value": "Bücher suchen"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher des livres"
+          }
         }
       }
     },
@@ -817,6 +1301,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Durchsucht deine Bibliothek, auch offline. Bücher, die zuletzt synchronisiert wurden, stehen oben. Öffne die App, um die Daten zu aktualisieren."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recherche des livres dans votre bibliothèque CrossPoint Sync enregistrée, même hors ligne. Les derniers livres synchronisés apparaissent en premier. Ouvrez l’app pour actualiser les données."
           }
         }
       }
@@ -828,6 +1318,12 @@
             "state": "translated",
             "value": "Clippings suchen"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher des extraits"
+          }
         }
       }
     },
@@ -837,6 +1333,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Durchsucht deine gespeicherten Clippings nach Buch, Text, Notiz, Kapitel oder Datum. Die neuesten stehen oben. Öffne die Clippings oder ein Buch in der App, damit sie gespeichert werden. In der Liste mit allen Büchern sind nur die neuesten 5.000 Clippings."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recherche des extraits enregistrés par livre, passage, note, chapitre ou date de création. Les plus récents apparaissent en premier. Pour enregistrer des extraits, ouvrez Extraits ou un livre dans l’app. La liste de tous les livres se limite aux 5 000 extraits les plus récents."
           }
         }
       }
@@ -848,6 +1350,12 @@
             "state": "translated",
             "value": "Gelesen"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminé"
+          }
         }
       }
     },
@@ -857,6 +1365,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Buch laden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obtenir le livre"
           }
         }
       }
@@ -868,6 +1382,12 @@
             "state": "translated",
             "value": "Zeigt den gespeicherten Fortschritt eines Buchs und wann es zuletzt synchronisiert wurde. Das funktioniert auch offline."
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obtient la progression enregistrée d’un livre, sa dernière synchronisation et la date d’enregistrement des données, même hors ligne."
+          }
         }
       }
     },
@@ -877,6 +1397,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Letzte Synchronisierung"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dernière synchronisation"
           }
         }
       }
@@ -888,6 +1414,12 @@
             "state": "translated",
             "value": "Notiz"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Note"
+          }
         }
       }
     },
@@ -897,6 +1429,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Öffne die Clippings in CrossPoint Sync, um sie in Kurzbefehlen zu nutzen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrez Extraits dans CrossPoint Sync pour utiliser vos extraits hors ligne dans Raccourcis."
           }
         }
       }
@@ -908,6 +1446,12 @@
             "state": "translated",
             "value": "Melde dich in CrossPoint Sync an, um deine Daten in Kurzbefehlen zu nutzen."
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrez CrossPoint Sync et connectez-vous pour utiliser vos données hors ligne dans Raccourcis."
+          }
         }
       }
     },
@@ -917,6 +1461,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Öffne die Bibliothek in CrossPoint Sync, um deine Bücher in Kurzbefehlen zu nutzen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrez la bibliothèque dans CrossPoint Sync pour utiliser vos livres hors ligne dans Raccourcis."
           }
         }
       }
@@ -928,6 +1478,12 @@
             "state": "translated",
             "value": "Pausiert"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En pause"
+          }
         }
       }
     },
@@ -937,6 +1493,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fortschritt (%)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Progression (%)"
           }
         }
       }
@@ -948,6 +1510,12 @@
             "state": "translated",
             "value": "Am Lesen"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En cours"
+          }
         }
       }
     },
@@ -957,6 +1525,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lesestatus"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Statut de lecture"
           }
         }
       }
@@ -968,6 +1542,12 @@
             "state": "translated",
             "value": "Text"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Texte"
+          }
         }
       }
     },
@@ -977,6 +1557,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Text enthält"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le texte contient"
           }
         }
       }
@@ -988,6 +1574,12 @@
             "state": "translated",
             "value": "Dieses Buch ist nicht mehr in deiner gespeicherten Bibliothek. Wähle es im Kurzbefehl neu aus."
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce livre n’est plus dans la bibliothèque enregistrée. Sélectionnez-le à nouveau dans Raccourcis."
+          }
         }
       }
     },
@@ -997,6 +1589,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Titel"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Titre"
           }
         }
       }
@@ -1008,6 +1606,12 @@
             "state": "translated",
             "value": "Titel oder Autor enthält"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le titre ou l’auteur contient"
+          }
         }
       }
     },
@@ -1017,6 +1621,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "${book} laden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obtenir ${book}"
           }
         }
       }
@@ -1028,6 +1638,12 @@
             "state": "translated",
             "value": "Wähle Bücher, Schriftarten (TTF/OTF/CPFONT) oder Wallpaper (PNG/JPG/WebP/GIF/BMP)."
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez des livres, des polices (TTF/OTF/CPFONT) ou des écrans de veille (PNG/JPG/WebP/GIF/BMP)."
+          }
         }
       }
     },
@@ -1037,6 +1653,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Das konnte nicht gespeichert werden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’accéder au stockage de CrossPoint Sync."
           }
         }
       }
@@ -1048,6 +1670,12 @@
             "state": "translated",
             "value": "Die geteilte Datei konnte nicht gelesen werden."
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de lire le fichier partagé."
+          }
         }
       }
     },
@@ -1057,6 +1685,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fertig"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
           }
         }
       }
@@ -1068,6 +1702,12 @@
             "state": "translated",
             "value": "Nichts hinzugefügt."
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rien n’a été ajouté."
+          }
         }
       }
     },
@@ -1077,6 +1717,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wird gespeichert…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrement…"
           }
         }
       }
@@ -1118,6 +1764,30 @@
               }
             }
           }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld élément ajouté. Ouvrez CrossPoint Sync pour terminer."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld éléments ajoutés. Ouvrez CrossPoint Sync pour terminer."
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld d’éléments ajoutés. Ouvrez CrossPoint Sync pour terminer."
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -1127,6 +1797,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "CrossPoint Sync darf keine Fotos speichern. Erlaube der App in den Einstellungen den Zugriff auf deine Fotos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CrossPoint Sync ne peut pas ajouter d’images à vos photos. Autorisez l’accès à Photos pour CrossPoint Sync dans Réglages."
           }
         }
       }
@@ -1138,6 +1814,12 @@
             "state": "translated",
             "value": "Das Bild konnte nicht gespeichert werden."
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’enregistrer l’image dans Photos."
+          }
         }
       }
     },
@@ -1147,6 +1829,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Das Bild konnte nicht gelesen werden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de lire cette image."
           }
         }
       }
