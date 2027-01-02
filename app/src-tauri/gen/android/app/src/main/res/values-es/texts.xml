@@ -1,0 +1,53 @@
+<!-- Written by scripts/native-texts.mjs from src/locales/es.json. -->
+<resources>
+    <string name="streak_widget_name">Racha de lectura</string>
+    <string name="reading_widget_name">Seguir leyendo</string>
+    <string name="goal_widget_name">Objetivo anual</string>
+    <string name="widget_continue">SEGUIR LEYENDO</string>
+    <string name="widget_nothing">Nada pendiente</string>
+    <string name="widget_signed_out">Inicia sesión para ver tus lecturas</string>
+    <string name="widget_open_app">Abre la aplicación para iniciar sesión</string>
+    <string name="widget_streak">RACHA DE LECTURA</string>
+    <string name="widget_reading_days">Tus días de lectura</string>
+    <string name="widget_no_goal">OBJETIVO ANUAL · OPCIONAL</string>
+    <string name="widget_own_pace">Lee a tu ritmo</string>
+    <string name="widget_goal_progress">%1$d de %2$d</string>
+    <string name="widget_books_finished">libros terminados</string>
+    <string name="widget_goal_reached">Objetivo alcanzado</string>
+    <string name="widget_finish_book">Termina un libro para verlo aquí.</string>
+    <string name="widget_recently_finished">TERMINADOS RECIENTEMENTE</string>
+    <string name="widget_read">Leído</string>
+    <string name="widget_not_read">Sin lecturas registradas</string>
+    <string name="widget_stats_pages">%1$s páginas · %2$d terminados este año</string>
+    <plurals name="widget_to_go">
+        <item quantity="one">Falta %d libro</item>
+        <item quantity="other">Faltan %d libros</item>
+    </plurals>
+    <plurals name="widget_stats_time">
+        <item quantity="one">%1$d día de racha · %2$d h de lectura</item>
+        <item quantity="other">%1$d días de racha · %2$d h de lectura</item>
+    </plurals>
+    <string name="widget_description">Tu libro actual y tus totales de lectura</string>
+    <string name="streak_widget_description">Tu racha de lectura y tus últimos días de lectura.</string>
+    <string name="goal_widget_description">Progreso hacia tu objetivo anual de lectura, si has elegido uno.</string>
+    <string name="widget_sync_history">Abre la aplicación para sincronizar tu historial</string>
+    <string name="widget_goal">OBJETIVO DE LECTURA DE %d</string>
+    <string name="widget_choose_goal">Si quieres, elige un objetivo en Ajustes</string>
+    <string name="import_folder">No se ha podido crear la carpeta de importación</string>
+    <string name="import_save_link">No se ha podido guardar el enlace</string>
+    <string name="import_record_link">No se ha podido registrar el enlace compartido</string>
+    <string name="import_record_file">No se ha podido registrar el archivo importado</string>
+    <string name="import_no_name">Falta el nombre del archivo</string>
+    <string name="import_unsupported">Elige libros, fuentes TTF/OTF/CPFONT o pantallas de reposo PNG/JPG/WebP/GIF/BMP: %s</string>
+    <string name="import_read">No se ha podido leer %s</string>
+    <string name="import_save">No se ha podido guardar %s</string>
+    <string name="import_failed">No se ha podido importar el archivo</string>
+    <plurals name="widget_days">
+        <item quantity="one">%d día</item>
+        <item quantity="other">%d días</item>
+    </plurals>
+    <plurals name="widget_longest">
+        <item quantity="one">Racha más larga: %d día</item>
+        <item quantity="other">Racha más larga: %d días</item>
+    </plurals>
+</resources>
