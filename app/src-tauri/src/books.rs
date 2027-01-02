@@ -355,6 +355,16 @@ fn upload_filename(name: &str, bytes: &[u8], rename: bool) -> String {
   metadata_name.as_deref().unwrap_or(name).nfc().collect()
 }
 
+fn upload(url: &str, name: &str, bytes: Vec<u8>) -> Res<reqwest::RequestBuilder> {
+  // Ten minutes, and more for a large book: it can go over slow Wi-Fi at 50 KB a second.
+  let timeout = std::time::Duration::from_secs(600 + bytes.len() as u64 / 50_000);
+  let part = reqwest::multipart::Part::bytes(bytes).file_name(name.to_string()).mime_str(mime_for(name)).map_err(err)?;
+  Ok(reqwest::Client::new().post(url).multipart(reqwest::multipart::Form::new().part("file", part)).timeout(timeout))
+}
+
+// The reader takes one book at a time. The time of the next one starts when it is its turn.
+static UPLOADING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 async fn send(
   base: &str,
   folder: &str,
@@ -371,12 +381,9 @@ async fn send(
   let name = upload_filename(name, &bytes, rename);
   let name = name.as_str();
   emit(Progress::Uploading);
-  let part = reqwest::multipart::Part::bytes(bytes).file_name(name.to_string()).mime_str(mime_for(name)).map_err(err)?;
   let url = format!("{}/upload?path={}", base.trim_end_matches('/'), urlencoding_encode(folder));
-  let resp = reqwest::Client::new()
-    .post(&url)
-    .multipart(reqwest::multipart::Form::new().part("file", part))
-    .timeout(std::time::Duration::from_secs(600))
+  let _turn = UPLOADING.lock().await;
+  let resp = upload(&url, name, bytes)?
     .send()
     .await
     .map_err(|e| format!("Couldn't reach your reader: {}", e))?;
@@ -537,6 +544,35 @@ mod tests {
         assert_eq!(upload_filename(input, &[], rename), expected);
       }
     }
+  }
+
+  #[test]
+  fn a_large_book_gets_more_time_to_upload() {
+    let seconds = |size| upload("http://reader/upload", "Dune.epub", vec![0; size]).unwrap().build().unwrap().timeout().unwrap().as_secs();
+    assert_eq!([seconds(0), seconds(30_000_000), seconds(168_000_000)], [600, 1200, 3960]);
+  }
+
+  #[tokio::test]
+  async fn a_book_waits_until_the_one_before_it_is_sent() {
+    use std::io::{Read, Write};
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", server.local_addr().unwrap());
+    let reader = std::thread::spawn(move || {
+      let (mut first, _) = server.accept().unwrap();
+      std::thread::sleep(std::time::Duration::from_millis(300));
+      server.set_nonblocking(true).unwrap();
+      let waited = server.accept().is_err();
+      server.set_nonblocking(false).unwrap();
+      let answer = |socket: &mut std::net::TcpStream| {
+        let _ = socket.read(&mut [0; 4096]);
+        socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+      };
+      answer(&mut first);
+      if waited { answer(&mut server.accept().unwrap().0) }
+      waited
+    });
+    let _ = tokio::join!(send(&base, "/", "a.txt", vec![1], false, None), send(&base, "/", "b.txt", vec![1], false, None));
+    assert!(reader.join().unwrap());
   }
 
   #[test]

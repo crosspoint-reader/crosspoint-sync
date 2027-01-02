@@ -51,16 +51,22 @@ fn auth_for<'a>(auth: &'a Auth, catalog: &str, url: &str) -> &'a Auth {
   }
 }
 
-fn client(timeout: u64) -> reqwest::Client {
+fn builder() -> reqwest::ClientBuilder {
   let mut headers = HeaderMap::new();
   headers.insert(ACCEPT, HeaderValue::from_static(OPDS_ACCEPT));
   headers.insert(USER_AGENT, HeaderValue::from_static(UA));
   reqwest::Client::builder()
     .default_headers(headers)
-    .timeout(Duration::from_secs(timeout))
     .connect_timeout(Duration::from_secs(15))
-    .build()
-    .expect("reqwest client")
+}
+
+fn client(timeout: u64) -> reqwest::Client {
+  builder().timeout(Duration::from_secs(timeout)).build().expect("reqwest client")
+}
+
+/// A large book can take long, so here `timeout` is only for how long nothing arrives.
+fn book_client(timeout: u64) -> reqwest::Client {
+  builder().read_timeout(Duration::from_secs(timeout)).build().expect("reqwest client")
 }
 
 fn check(resp: reqwest::Response) -> Result<reqwest::Response> {
@@ -139,7 +145,7 @@ pub async fn download(
   url: &str,
   mut on_progress: impl FnMut(u64, Option<u64>),
 ) -> Result<(Vec<u8>, Option<String>, Option<String>)> {
-  let mut resp = check(apply(client(600).get(url), auth).send().await?)?;
+  let mut resp = check(apply(book_client(600).get(url), auth).send().await?)?;
   let header = |k| resp.headers().get(k).and_then(|v| v.to_str().ok()).map(String::from);
   let ct = header(reqwest::header::CONTENT_TYPE);
   let cd = header(reqwest::header::CONTENT_DISPOSITION);
@@ -410,6 +416,31 @@ mod live_tests {
   }
 }
 
+#[cfg(test)]
+mod timeout_tests {
+  use std::io::{Read, Write};
+  use std::time::Duration;
 
+  /// Downloads four bytes from a server that waits this long before each, when the limit is one second.
+  async fn download(pause: Duration) -> reqwest::Result<Vec<u8>> {
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", server.local_addr().unwrap());
+    std::thread::spawn(move || {
+      let (mut socket, _) = server.accept().unwrap();
+      let _ = socket.read(&mut [0; 1024]);
+      let _ = socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n");
+      for byte in b"book" {
+        std::thread::sleep(pause);
+        if socket.write_all(&[*byte]).is_err() { return }
+      }
+    });
+    Ok(super::book_client(1).get(url).send().await?.bytes().await?.to_vec())
+  }
 
-
+  #[tokio::test]
+  async fn a_download_goes_on_past_the_limit_until_nothing_arrives() {
+    let (slow, stuck) = tokio::join!(download(Duration::from_millis(400)), download(Duration::from_secs(3)));
+    assert_eq!(slow.unwrap(), b"book");
+    assert!(stuck.unwrap_err().is_timeout());
+  }
+}
