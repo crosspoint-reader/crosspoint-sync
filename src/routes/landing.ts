@@ -375,7 +375,7 @@ try {
 <pre class="code"><code><b>$</b> docker run -d --name crosspoint-sync \\
     -p 8080:8080 \\
     -v crosspoint-data:/data \\
-    ghcr.io/crosspoint-reader/crosspoint-sync:main</code></pre></div>
+    ghcr.io/crosspoint-reader/crosspoint-sync:latest</code></pre></div>
 </div></section>
 
 <div class="wrap start"><h2>Start syncing in a minute.</h2>${STORES}</div>

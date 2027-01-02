@@ -152,7 +152,7 @@ export const GUIDES: Guide[] = [
     -p 8080:8080 \\
     -v crosspoint-data:/data \\
     -e TOKEN_ENC_KEY=&lt;the key from above&gt; \\
-    ghcr.io/crosspoint-reader/crosspoint-sync:main</code></pre>
+    ghcr.io/crosspoint-reader/crosspoint-sync:latest</code></pre>
 <p><code>TOKEN_ENC_KEY</code> is only needed to link services like Hardcover. Keep the same key: changing it later makes saved service logins unreadable, and you'd have to link them again.</p>
 <h2>Point KOReader at it</h2>
 <p>In KOReader: <b>Tools → Progress sync → Custom sync server</b>, enter <code>http://&lt;pi-address&gt;:8080</code>, then Register. For access away from home, put it behind an HTTPS reverse proxy and set <code>TRUST_PROXY=true</code>, or use Tailscale.</p>

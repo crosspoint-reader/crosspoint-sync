@@ -51,8 +51,11 @@ docker run -d --name crosspoint-sync \
   -p 8080:8080 \
   -v crosspoint-data:/data \
   -e TOKEN_ENC_KEY=<output of openssl rand -hex 32> \
-  ghcr.io/crosspoint-reader/crosspoint-sync:main
+  ghcr.io/crosspoint-reader/crosspoint-sync:latest
 ```
+
+`latest` is the newest release. Use a version such as `0.6` to stay on it, or `main` for
+the development version, which changes with every merge.
 
 `TOKEN_ENC_KEY` is optional. Without it, sync works but linking services (Hardcover,
 Micro.blog, etc.) is disabled. Generate it once with `openssl rand -hex 32` and keep it:

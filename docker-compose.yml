@@ -1,6 +1,6 @@
 services:
   crosspoint-sync:
-    image: ghcr.io/crosspoint-reader/crosspoint-sync:main
+    image: ghcr.io/crosspoint-reader/crosspoint-sync:latest
     ports:
       - "8080:8080"
     volumes:
