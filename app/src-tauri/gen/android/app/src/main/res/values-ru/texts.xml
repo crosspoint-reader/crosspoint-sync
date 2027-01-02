@@ -5,7 +5,7 @@
     <string name="goal_widget_name">Цель на год</string>
     <string name="widget_continue">ПРОДОЛЖИТЬ ЧТЕНИЕ</string>
     <string name="widget_nothing">Нет начатых книг</string>
-    <string name="widget_signed_out">Войдите, чтобы увидеть ваше чтение</string>
+    <string name="widget_signed_out">Войдите, чтобы увидеть ваш прогресс чтения</string>
     <string name="widget_open_app">Откройте приложение, чтобы войти</string>
     <string name="widget_streak">СЕРИЯ ЧТЕНИЯ</string>
     <string name="widget_reading_days">Ваши дни чтения</string>
