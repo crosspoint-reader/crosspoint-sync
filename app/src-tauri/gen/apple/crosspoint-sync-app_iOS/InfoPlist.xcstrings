@@ -27,6 +27,12 @@
             "state": "translated",
             "value": "ACSM-fájl"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Файл ACSM"
+          }
         }
       }
     },
@@ -55,6 +61,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Előre elkészített CrossPoint-betűtípus"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Встроенный шрифт CrossPoint"
           }
         }
       }
@@ -85,6 +97,12 @@
             "state": "translated",
             "value": "EPUB-könyv"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Книга EPUB"
+          }
         }
       }
     },
@@ -113,6 +131,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Markdown-dokumentum"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Документ Markdown"
           }
         }
       }
@@ -143,6 +167,12 @@
             "state": "translated",
             "value": "A CrossPoint Sync a kamerát háttérképkészítéshez használja, amikor fényképet készítesz."
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CrossPoint Sync использует камеру, когда вы делаете фото для заставки."
+          }
         }
       }
     },
@@ -171,6 +201,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "A CrossPoint Sync a Wi-Fi hálózaton keresztül küld könyveket a CrossPoint olvasóeszközödre."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CrossPoint Sync отправляет книги на ваш ридер CrossPoint по Wi-Fi."
           }
         }
       }
@@ -201,6 +237,12 @@
             "state": "translated",
             "value": "A CrossPoint Sync az általad létrehozott képeket, például háttérképeket és megosztási kártyákat, a fotókönyvtáradba menti."
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CrossPoint Sync сохраняет созданные изображения, например заставки и карточки для публикации, в вашу медиатеку."
+          }
         }
       }
     },
@@ -229,6 +271,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Olvasóeszköz-könyvek, betűtípusok és alvóképernyők"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Книги, шрифты и заставки для ридера"
           }
         }
       }
