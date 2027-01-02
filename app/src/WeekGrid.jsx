@@ -4,8 +4,8 @@ import { language, locale as appLocale, t } from './i18n.js'
 const DAY_MS = 86400000
 // Monday to Sunday: 1 January 2024 was a Monday.
 export const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7].map((d) => new Date(Date.UTC(2024, 0, d)).toLocaleDateString(language, { weekday: 'short', timeZone: 'UTC' }))
-// One letter is not enough: Montag and Mittwoch.
-export const dayLabel = (weekday) => weekday.slice(0, 2)
+// Hungarian needs three letters to distinguish Wednesday (Sze) and Saturday (Szo).
+export const dayLabel = (weekday) => language === 'hu' ? weekday : weekday.slice(0, 2)
 // Shades for the reading calendar, light to dark; levels 1-4 are relative to your median day.
 export const SHADES = ['bg-stone-100', 'bg-brand-200', 'bg-brand-300', 'bg-brand-400', 'bg-brand-500']
 export const FALLBACK_PAGES = 20 // median assumed until there is enough history
